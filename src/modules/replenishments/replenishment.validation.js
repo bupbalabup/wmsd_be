@@ -277,6 +277,18 @@ export const evaluateReplenishmentSchema = z.object({
     }).strict()).min(1).max(100),
   }).strict(),
 });
+export const suggestReplenishmentSchema = z.object({
+  params: emptyQuery,
+  query: emptyQuery,
+  body: z.object({
+    warehouseId: objectIdSchema,
+    requestId: documentIdentifier.optional(),
+    lines: z.array(z.object({
+      productId: objectIdSchema,
+      source: sourceSchema.optional(),
+    }).strict()).min(1).max(100),
+  }).strict(),
+});
 export const cancelReplenishmentSchema = z.object({
   params: z.object({ id: documentIdentifier }).strict(), query: emptyQuery,
   body: z.object({ expectedVersion, operationKey, reason: reasonNote }).strict(),

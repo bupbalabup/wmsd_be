@@ -7,7 +7,7 @@ domain: Replenishment
 tags: [replenishment, warnings]
 depends_on: [DOC-API-NATIVE-RUNTIME]
 author: Codex
-last_updated: 2026-11-11
+last_updated: 2026-11-29
 ---
 
 # Cảnh báo yêu cầu bổ sung hàng
@@ -32,7 +32,21 @@ Khi sửa, thêm `requestId=<id>` để kiểm quyền `replenishment_request:up
 - Đơn bán yêu cầu `sales_order:read`. Owner và Accountant xem theo phạm vi rộng, các vai trò khác chỉ thấy đơn do mình lập. API loại đơn `CANCELLED`, `REJECTED` và `COMPLETED`.
 - Kiểm kê yêu cầu `stocktake:read`. API chỉ lấy phiên `COMPLETED` hoặc `CLOSED` có mốc `completedAt` trong phạm vi kho. Mỗi sản phẩm xuất hiện một lần trong mỗi phiên, kể cả khi có mặt ở cả dòng kiểm kê và snapshot theo lô.
 
-Response trả `data: { items, total, page, limit }`. Mỗi chứng từ có `id`, `documentNo`, `documentType`, `version` và `items`. Đơn bán trả `documentType: "sales_orders"` với dòng `{ id, productId, label }`. Kiểm kê trả `documentType: "stocktakes"`, thêm `warehouseId` và có dòng `{ productId, label }`. Tìm kiếm hợp lệ không có kết quả trả HTTP 200 với `items: []`. Chứng từ được kiểm tra lại khi đánh giá và lưu RR. Form chưa gọi endpoint này.
+Response trả `data: { items, total, page, limit }`. Mỗi chứng từ có `id`, `documentNo`, `documentType`, `version` và `items`. Đơn bán trả `documentType: "sales_orders"` với dòng `{ id, productId, label }`. Kiểm kê trả `documentType: "stocktakes"`, thêm `warehouseId` và có dòng `{ productId, label }`. Tìm kiếm hợp lệ không có kết quả trả HTTP 200 với `items: []`. Chứng từ được kiểm tra lại khi đánh giá và lưu RR.
+
+## Gợi ý số lượng lazy (29/11/2026)
+
+`POST /api/replenishments/suggestions` chỉ đọc (không ghi DB, không đổi schema `replenishment-details.schema.js`), phục vụ quét lazy trên màn hình tạo/sửa RR khi thêm dòng, chọn/đổi chứng từ nguồn, đổi kho nhận (trên RR mới) hoặc mở RR nháp đã có dòng. Endpoint này tách riêng khỏi `POST /api/replenishments/evaluate` để giữ nguyên hợp đồng cảnh báo lúc bấm Lưu nháp / Lưu / Gửi duyệt.
+
+- **Quyền và phạm vi**: tạo mới cần `replenishment_request:create`; sửa phiếu (`requestId`) cần `replenishment_request:read` và kiểm quyền truy cập phiếu giống `POST /evaluate`. Kho nhận phải đang hoạt động và thuộc phạm vi `requireWarehouseAccess(user, warehouseId)`.
+- **Đầu vào**: `{ warehouseId, requestId?, lines: [{ productId, source? }] }` (từ 1 đến 100 dòng; không cần `neededOn`, `enteredQty`, `enteredUnit`, `lotId`, `reasonNote`).
+- **Đầu ra `data`** (mảng đúng thứ tự `lines[]`): mỗi phần tử gồm `lineNo`, `productId`, `basis` (`"SALES_SHORTAGE" | "MIN_STOCK"`), `suggestedQtyBase` (chuỗi thập phân dương, `"0"` hoặc `null`), `availableQtyBase` (`string | null`), `minimumQtyBase` (`string | null`) và `status` (`"OK" | "NO_THRESHOLD" | "SOURCE_UNAVAILABLE" | "PRODUCT_INACTIVE"`).
+- **Quy tắc tính (theo đơn vị gốc, bỏ qua `DeliverySchedule`)**:
+  - `SALES_SHORTAGE` (SO hoặc WIR trỏ về SO): gọi `lineProgress(so, null)` (mặc định trừ tồn khả dụng trên tất cả kho đang hoạt động cho đúng lô SO) và lấy `shortageQtyBase` của dòng SO khớp `salesOrderItemId`. Nếu nguồn hết hiệu lực (`CANCELLED`/`REJECTED`/`COMPLETED`), ngoài quyền đọc `canReadRelated`, hoặc không khớp sản phẩm thì trả `suggestedQtyBase: null`, `status: "SOURCE_UNAVAILABLE"` cho riêng dòng đó.
+  - Các trường hợp còn lại (`MANUAL_OTHER`, `STOCK_THRESHOLD`, `STOCKTAKE_LOW_STOCK`, hoặc bỏ qua `source`): tính `max(0, minimumQty - availableQty)` tại `warehouseId` đang chọn bằng `availableStocks` (tồn khả dụng GOOD/STORE tại STORAGE mở khóa kiểm kê, đã trừ giữ hàng/công việc chuyển vị trí/hàng giữ do lỗi). Chưa cấu hình `minimumQty` dương tại kho nhận trả `suggestedQtyBase: null`, `status: "NO_THRESHOLD"`.
+  - Sản phẩm ngừng hoạt động hoặc không tồn tại trả `suggestedQtyBase: null`, `status: "PRODUCT_INACTIVE"` cho riêng dòng đó, không làm hỏng các dòng hợp lệ khác.
+- **Tối ưu truy vấn**: đọc `Product` 1 lần theo danh sách `productId` duy nhất, gọi `availableStocks` 1 lần cho toàn bộ nhóm `MIN_STOCK`, và cache `lineProgress(so, null)` theo từng `so._id` trong cùng request.
+- **Hành vi FE**: gom thay đổi `(warehouseId, productId, sourceKey)` với debounce ~200 ms, gắn kết quả theo khóa dòng ổn định + chữ ký dòng + số thứ tự request để tránh lệch dòng khi xóa hoặc phản hồi về muộn; không gọi lại khi sửa số lượng/đơn vị/lô/ghi chú hoặc bấm **Áp dụng** (điền `suggestedQtyBase` và chuyển về `product.baseUnit`); khóa chọn kho khi sửa RR nháp (`isInitialData === true`).
 
 ## Đánh giá cảnh báo
 

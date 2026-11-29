@@ -35,6 +35,26 @@ Validation performed / not performed:
 
 ## Log entries
 
+### 2026-11-29 - Review and harden base-unit enforcement for loose goods inspections (UC-37)
+
+- **Tool and model:** Antigravity, Gemini 4.
+- **Prompt summary:** Review the FE/BE change blocking confirmation when carton unit and `LOOSE` packaging are combined on an inspection line, then apply the recommended improvements.
+- **Result used:** Prioritized the loose-unit validation error before the integer-carton check in `prepare` (avoiding misleading messages on fractional carton + `LOOSE`), added defensive optional chaining in `assertLooseBaseUnits`, added integration assertions for fractional carton + `LOOSE` and `POST /goods-inspections/:id/corrections`, and updated shifted line anchors in documentation.
+- **Intervention:** Adopted.
+- **Human changes:** User reviewed the findings and approved applying all proposed refinements.
+- **Files affected:** [Goods inspection service](../src/modules/goods-inspections/goods-inspection.service.js), [native API integration tests](../test/native-api.integration.test.js), [RR-to-receiving guide](../git_doc/docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md), [BF01 diagrams](../git_doc/docs/04_so_do/WMSD_BF01_Diagrams_Review.md), [change log](../git_doc/change_logs.md), and [BE RTM](rtm.md).
+- **Validation:** 4/4 focused inspection integration tests passed on an isolated database on the local MongoDB `rs0` replica set (mixed confirmation, loose-unit guard across create/update/confirm/correction, packaging/volume validation, and inspection correction). `npm run docs:check` passed. Full backend suite was not run.
+
+### 2026-11-29 - Verify the simplified Goods Inspection form (UC-37)
+
+- **Tool and model:** Codex, GPT-6 family.
+- **Prompt summary:** Implement the approved inspection choices and verify that the existing receiving API still handles the form payloads.
+- **Result used:** Added integration coverage for confirming one accepted line and one `PENDING` custody line in the same inspection. Confirmation creates separate purchase and supplier custody drafts. Added an assertion that a `SEALED` line rejects a count that is not a whole multiple of the carton size. Updated the receiving contract and the RR-to-receiving guide.
+- **Intervention:** Adopted.
+- **Human changes:** The user approved the reduced choices and the wording **Thùng mở/rách**. Backend work uses the existing inspection API and stored codes.
+- **Files affected:** [Native API integration tests](../test/native-api.integration.test.js), [receiving contract](../git_doc/docs/08_api/GOODS_RECEIPTS.md#lựa-chọn-trên-form-kiểm-hàng), [RR-to-receiving guide](../git_doc/docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md), [change log](../git_doc/change_logs.md), and [BE RTM](rtm.md).
+- **Validation:** Six custody policy tests and five selected native API integration tests passed. The integration run used an isolated database on the local MongoDB replica set and covered mixed confirmation, carton and loose-unit volumes, packaging validation, inspection correction, and the PO lifecycle. `npm run docs:check` passed. The full backend suite was outside the focused run.
+
 ### 2026-11-25 — Plan and review: split `po-receiving` by document type (UC-08, UC-15, UC-16, UC-37)
 
 - **Work item:** Pure refactor of `src/modules/po-receiving`. PO create, edit and cancel were already in `purchase-orders`. AI wrote the plan and reviewed the implementation; the user implemented it.

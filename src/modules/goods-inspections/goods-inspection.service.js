@@ -34,6 +34,17 @@ export async function inspectionSource(user, id, session) {
   return { inspection, arrival };
 }
 
+const LOOSE_BASE_UNIT_ERROR = 'Hàng lẻ phải nhập theo đơn vị gốc dùng để đếm hàng rời, ví dụ Viên';
+
+async function assertLooseBaseUnits(items, session) {
+  const loose = items.filter(item => item.details?.packagingCondition === 'LOOSE');
+  if (!loose.length) return;
+  if (loose.some(item => item.enteredUnit !== item.baseUnitSnapshot) ||
+      await Uom.exists({ code: { $in: loose.map(item => item.enteredUnit) }, isCarton: true }).session(session)) {
+    throw validationError(LOOSE_BASE_UNIT_ERROR);
+  }
+}
+
 export async function prepare(po, input, actor, session, arrival, inspection) {
   const arrivalItems = [];
   const inspectionItems = [];
@@ -66,6 +77,9 @@ export async function prepare(po, input, actor, session, arrival, inspection) {
     const carton = enteredUnit !== product?.baseUnit;
     if (!product || (carton && !(await Uom.exists({ code: enteredUnit, isCarton: true }).session(session)))) {
       throw validationError('Kiểm hàng đếm theo thùng hoặc đơn vị gốc');
+    }
+    if (carton && row.packagingCondition === 'LOOSE') {
+      throw validationError(LOOSE_BASE_UNIT_ERROR);
     }
     if (carton && !exact(row.enteredQty).isInteger()) {
       throw validationError('Số thùng phải là số nguyên; phần lẻ nhập ở dòng riêng theo đơn vị gốc');
@@ -110,6 +124,7 @@ export async function prepare(po, input, actor, session, arrival, inspection) {
       }),
     );
   }
+  await assertLooseBaseUnits(inspectionItems, session);
   arrival.items = arrivalItems;
   inspection.items = inspectionItems;
 }
@@ -203,6 +218,7 @@ export function confirmInspection(user, id, input) {
       if (inspection.items.some(row => row.details.qualityCode !== 'GOOD' && row.details.ownershipDecision !== 'CUSTODY')) {
         throw validationError('Hàng chưa đạt phải tạm giữ chờ trả nhà cung cấp');
       }
+      await assertLooseBaseUnits(inspection.items, session);
       const po = await activePo(actor, arrival.header.purchaseOrderId, input.expectedPoVersion, session);
       const quantities = await purchaseOrderQuantities(po, session);
       const free = new Map(quantities.map(row => [row.lineId, exact(row.acceptanceHeadroomQtyBase)]));

@@ -34,7 +34,7 @@ import {
   hash,
 } from "../../shared/utils/document-command.js";
 import { makeItem } from "../../shared/utils/document-items.js";
-import { evaluateLines, reviewRequired } from "./replenishment.evaluation.js";
+import { evaluateLines, reviewRequired, suggestLines } from "./replenishment.evaluation.js";
 import { transaction } from "../../shared/utils/persistence.js";
 import { idString } from "./replenishment.access.js";
 
@@ -224,6 +224,22 @@ export async function evaluateReplenishment(user, input) {
   return transaction(async (session) => {
     if (input.requestId) await readRequest(input.requestId, user, session);
     return evaluateLines(user, input, session, {
+      permission: input.requestId
+        ? "replenishment_request:read"
+        : "replenishment_request:create",
+    });
+  });
+}
+export async function suggestReplenishment(user, input) {
+  requirePermission(
+    user,
+    input.requestId
+      ? "replenishment_request:read"
+      : "replenishment_request:create",
+  );
+  return transaction(async (session) => {
+    if (input.requestId) await readRequest(input.requestId, user, session);
+    return suggestLines(user, input, session, {
       permission: input.requestId
         ? "replenishment_request:read"
         : "replenishment_request:create",

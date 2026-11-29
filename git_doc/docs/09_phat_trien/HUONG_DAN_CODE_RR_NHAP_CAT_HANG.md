@@ -3,6 +3,8 @@
 > RR duyệt theo đơn vị gốc. PO đối chiếu lượng duyệt theo đơn vị gốc và chỉ áp dụng ngoại lệ vượt trần cho thùng. Phiếu nhập mua ghi tồn vào bãi tiếp nhận. Kho dùng Chuyển vị trí BF03 để đưa hàng lên kệ lưu trữ.
 >
 > Bản hướng dẫn bám mã nguồn BE ở commit `c8474b7`. [Phần 2](#phần-2--giải-phẫu-chi-tiết-từng-hàm-theo-thứ-tự-thực-thi) mô tả luồng chính theo thứ tự gọi. [Phần 2B](#phần-2b--luồng-phụ-và-luồng-liên-quan) tra cứu sửa, hủy, chốt thiếu, mở lại PO, giữ hộ, đảo phiếu, bằng chứng và các module liên quan. [Phần 4](#phần-4--kiểm-thử-đã-chạy) ghi kết quả theo từng lượt chạy.
+>
+> [Sản phẩm và lô](#2b12-sản-phẩm-và-lô), [Nhà cung cấp](#2b13-nhà-cung-cấp), [Đơn vị tính](#2b14-đơn-vị-tính) và [Quy đổi, làm tròn số lượng](#2b15-quy-đổi-và-làm-tròn-số-lượng) đối chiếu theo BE ở commit `4c359a4`.
 
 ## 1. Thông tin quy trình nghiệp vụ
 
@@ -74,7 +76,7 @@ Vai trò thực hiện theo seed quyền ([permissions.data.js](../../../src/see
 4. **Owner duyệt RR.** Người duyệt phải khác người lập. Với `APPROVE`, xét mọi dòng và gửi lượng gốc `approvedQtyBase` cho từng dòng. Giảm lượng cần lý do riêng trên dòng. Dòng thùng chỉ duyệt lượng tương ứng số thùng nguyên. Quyết định được ghi vào `approval_history`. Owner chỉ chọn duyệt (`APPROVE`) hoặc từ chối có lý do (`REJECT`); RR chuyển sang `APPROVED` hoặc `REJECTED`. Từ 22/11/2026 không còn quyết định `REVISE` / trạng thái `REVISION_REQUIRED`.
 5. **Lập PO từ RR đã duyệt.** Mỗi dòng PO trỏ về một dòng RR và quyết định duyệt còn hiệu lực. Kế toán có thể đổi đơn vị bằng `uomCode`. Chỉ đơn vị thùng được vượt lượng duyệt với số thùng nguyên nhỏ nhất đủ phủ lượng duyệt. Chỉ mục duy nhất giữ một PO còn hiệu lực cho mỗi RR. PO lưu `DRAFT`.
 6. **Phát hành PO.** Kiểm lại RR vẫn `APPROVED` cùng revision, sản phẩm/NCC/kho còn hoạt động. PO → `OPEN`.
-7. **Hàng đến – lập phiếu kiểm nhận.** Thủ kho ghi thời điểm đến, người giao, rồi từng dòng: dòng PO, **lô thực nhận**, số đếm (theo thùng nguyên hoặc đơn vị gốc), chất lượng (`GOOD/DAMAGED/PENDING/BLOCKED`), quyết định sở hữu (`ACCEPT/CUSTODY/REJECT`), tình trạng bao bì. Server "chạm" `updatedAt` của PO (không đổi `version`) để lệnh hủy PO chạy song song phải xung đột, rồi tạo cùng lúc `GoodsArrival` + `GoodsInspection` ở `DRAFT`. Chưa có tồn kho.
+7. **Hàng đến – lập phiếu kiểm nhận.** Thủ kho ghi thời điểm đến, người giao, dòng PO, **lô thực nhận**, số đếm, chất lượng, quyết định và tình trạng bao bì. [Form Kiểm hàng](../08_api/GOODS_RECEIPTS.md#lựa-chọn-trên-form-kiểm-hàng) dùng bộ lựa chọn tinh gọn và giữ giá trị đã lưu của phiếu cũ khi mở lại. Server "chạm" `updatedAt` của PO (không đổi `version`) để lệnh hủy PO chạy song song phải xung đột, rồi tạo cùng lúc `GoodsArrival` + `GoodsInspection` ở `DRAFT`. Chưa có tồn kho.
 8. **Xác nhận kiểm nhận.** Server kiểm tổng lượng `ACCEPT` không vượt phần PO còn được nhận; bắt buộc chọn **vị trí RECEIVING** cho mỗi dòng `ACCEPT`. Sinh **Phiếu nhập mua `DRAFT`** cho phần `ACCEPT`, sinh **Phiếu giữ hộ** cho phần `CUSTODY`. Kiểm nhận → `CONFIRMED`, Hàng đến → `RECORDED`.
 9. **Ghi tồn phiếu nhập mua.** Server khóa kho và các vị trí, đối chiếu lại nguồn kiểm nhận, tìm/tạo `stock_holding_points` + `inventory_balances` (chủ hàng `STORE`, chất lượng `GOOD`), cộng tồn, tách **kiện** (`packagingPortions`: thùng nguyên `SEALED` / hàng lẻ `LOOSE`/`OPEN`), ghi `stock_transactions` (`PURCHASE_RECEIPT`), kiểm sức chứa. Phiếu → `POSTED`. PO → `PARTIAL` nếu còn lượng phải giao; hết lượng phải giao thì `COMPLETED`, hoặc `CLOSED` (kèm `closedAt`) nếu có dòng đã chốt thiếu (quyết định 23/11/2026).
 10. **Lập lệnh chuyển vị trí (BF03).** Chi tiết phiếu nhập đã ghi trả `receivingBalanceId` cho từng dòng và `capabilities.relocate`. Nút **Chuyển vị trí** mở form BF03 với kho và số dư ở bãi tiếp nhận. Thủ kho chọn số dư nguồn (kèm `sourceBalanceVersion`), vị trí đích, đơn vị và **số nguyên** thùng/viên, ghi lý do. Chế độ "Thùng nguyên + viên rời" tách một hàng trên form thành tối đa hai dòng `packagingState: 'SEALED'` và `'LOOSE'` cùng nguồn, đích. Số dư tại vị trí đang có khóa kiểm kê `LOCKED` không được đưa làm nguồn (mọi vai trò; kiểm kê mù đã bỏ từ 22/11/2026). Server tạo `TransferOrder` `taskKind: 'RELOCATE'` ở `OPEN`. Chưa di chuyển tồn; lượng trên lệnh mở được tính là "đang chờ" nên lệnh khác không lấy chồng được. Người lập có thể sửa hoặc hủy lệnh.
@@ -756,8 +758,8 @@ Chưa kiểm: không thấy test HTTP gọi `POST /evaluate` hoặc `POST /:id/c
   }
   ```
 
-  *Tại sao:* số viên/thùng khác nhau theo lô, nên đơn vị **thùng** bắt buộc phải có quy đổi theo lô; đơn vị diện tích (m²) thì dùng chung theo sản phẩm.
-- `toBaseQuantity` nhân hệ số. Với đơn vị diện tích khác đơn vị gốc của sản phẩm nguyên viên, hàm làm tròn tích đến 6 chữ số rồi lấy `ceil`. `normalizedEnteredQty` chia lượng gốc cho hệ số, làm tròn 6 chữ số và kiểm tra quy đổi lại. `makeItem` lưu lượng diện tích đã chuẩn hóa. Ví dụ 10 m² gạch 600×600 được lưu thành 10,08 m² và 28 viên.
+  Số viên/thùng có thể khác theo lô. Khi đã chọn lô, đơn vị thùng khác đơn vị gốc cần có hệ số của chính lô đó. Với đơn vị diện tích, backend có thể dùng hệ số cấp sản phẩm nếu lô chưa khai riêng.
+- `toBaseQuantity` tính lượng gốc và `normalizedEnteredQty` chuẩn hóa lượng diện tích trước khi lưu. Xem công thức, điều kiện làm tròn và ví dụ ở [2B.15](#2b15-quy-đổi-và-làm-tròn-số-lượng).
 
 ### Hàm: `evaluateLines(user, input, session, options)`
 
@@ -2849,6 +2851,138 @@ Khi bàn giao trả NCC, lệnh ghi lượng thực xuất bằng `SupplierRetur
 
 **Frontend** (checkout `fe` cạnh `be`, không liên kết vì nằm ngoài repo này): `fe/src/features/replenishments`, `purchase-orders`, `receiving` (tách ngày 25/11/2026: `receivingApi.ts`, `receivingMappers.ts`, `PurchaseEvidenceField.tsx`), `inspections`, `receipts`, `custody`, `location-moves`, `supplier-returns`.
 
+## 2B.12. Sản phẩm và lô
+
+Sản phẩm giữ đơn vị gốc, kích thước một viên và định mức theo kho. Lô thuộc một sản phẩm và giữ số viên/thùng, kích thước ngoài của thùng, `tone` và `calibre`. RR đọc danh mục để tính nhu cầu, PO dùng hệ số đặt hàng và kho kiểm nhận theo lô thực nhận. [Product](../../../src/models/product.model.js), [ProductBatch](../../../src/models/product-batch.model.js).
+
+| API | Quyền | Xử lý chính |
+|---|---|---|
+| `GET /api/products` | `product:read` | Lọc trạng thái, ngành hàng hoặc tìm theo SKU, tên, hãng. |
+| `GET /api/products/options` | `product:read` | Lấy ngành hàng, kho và UOM đang hoạt động cho form. |
+| `GET /api/products/:id` | `product:read` | Đọc sản phẩm và `currentConversions`. Chi tiết không nhận `batchId`. |
+| `POST /api/products` | `product:create` | Tạo một sản phẩm, có thể kèm quy đổi cấp sản phẩm, định mức theo kho và ảnh. |
+| `PUT /api/products/:id` | `product:update` | Sửa thông tin danh mục theo `expectedUpdatedAt`. |
+| `PATCH /api/products/:id/status` | `product:update` | Đổi `isActive`, yêu cầu lý do và `expectedUpdatedAt`. |
+| `GET /api/products/:id/warehouse-policies`, `PUT /api/products/:id/warehouse-policies/:warehouseId` | `product:update` | Đọc định mức và lưu mức tối thiểu, mức mục tiêu theo đơn vị gốc. Khi lưu, kiểm kho đang hoạt động và quyền truy cập kho. |
+| `POST /api/products/import/preview`, `POST /api/products/import` | `product:create`, thêm `product_lot:create` khi có dòng lô | Xem trước và tạo hàng loạt sản phẩm, lô và quy đổi mới. Chi tiết ở 2B.11. |
+| `GET /api/products/:id/conversions`, `POST /api/products/:id/conversions` | Đọc bằng `product:read`, thêm phiên bản bằng `product:update` | Xem lịch sử và thêm hệ số có hiệu lực theo sản phẩm hoặc lô. Xem 2B.15. |
+
+Các thao tác sản phẩm đi từ route qua controller đến service. Quyền mặc định cho Owner tạo và cập nhật sản phẩm. [Route](../../../src/modules/products/product.routes.js), [service](../../../src/modules/products/product.service.js), [quyền mặc định](../../../src/seeds/data/permissions.data.js).
+
+1. **Tạo sản phẩm.** `createProduct` kiểm ngành hàng và đơn vị gốc đang hoạt động, rồi lưu `Product` với `isActive: true`. Khóa định danh là **hãng + SKU + màu**. Mỗi quy đổi khai tay và định mức gửi kèm được xử lý trong transaction tạo sản phẩm. `syncAreaConversions` bổ sung hệ số diện tích đủ điều kiện. [Tạo sản phẩm](../../../src/modules/products/product.service.js#L220).
+2. **Sửa hoặc ngừng sử dụng.** API giữ cố định SKU, hãng, màu, `baseUnit` và `wholeBaseUnits`. Đổi chiều dài hoặc chiều rộng có thể sinh phiên bản quy đổi diện tích mới nếu bản mới nhất do hệ thống tự sinh và hệ số thay đổi. `updateCatalogue` so `expectedUpdatedAt` với bản hiện tại và trả 409 nếu lệch. Lệnh đổi trạng thái ghi lý do vào audit. PO kiểm sản phẩm đang hoạt động khi lập hoặc sửa nháp và khi phát hành. [Sửa và đổi trạng thái](../../../src/modules/products/product.service.js#L329), [kiểm khi phát hành PO](../../../src/modules/purchase-orders/purchase-order.commands.js#L230).
+3. **Tạo và xác minh lô.** `POST /api/lots` cần `product_lot:create`. `PUT /api/lots/:id` cần `product_lot:update` và `expectedUpdatedAt`. Service kiểm khóa duy nhất `productId + manufacturerLot`. Khi lô `VERIFIED`, `syncLotConversions` đồng bộ hệ số cho các UOM đánh dấu `isCarton`. Lô đã có tham chiếu chứng từ hoặc tồn bị khóa các trường nhận diện và quy cách, gồm mã lô, tone, calibre, số viên/thùng và kích thước thùng. Route đọc gồm `GET /api/lots`, `GET /api/lots/:id` và `GET /api/lots/:id/movements`. Route movement cần thêm `stock_movement:read`. [Route lô](../../../src/modules/lots/lot.routes.js), [tạo và sửa lô](../../../src/modules/lots/lot.service.js#L175).
+
+## 2B.13. Nhà cung cấp
+
+Nhà cung cấp (NCC) có mã định danh, thông tin liên hệ và trạng thái `ACTIVE`, `SUSPENDED` hoặc `TERMINATED`. Kế toán có quyền mặc định tạo và sửa NCC. Owner có quyền mặc định đổi trạng thái. Cả hai vai trò có quyền đọc theo seed. [Schema](../../../src/models/supplier.model.js), [quyền mặc định](../../../src/seeds/data/permissions.data.js).
+
+| API | Quyền | Xử lý chính |
+|---|---|---|
+| `GET /api/suppliers`, `GET /api/suppliers/:id` | `supplier:read` | Danh sách lọc theo trạng thái hoặc tìm theo mã, tên. Chi tiết đọc theo ID. |
+| `GET /api/suppliers/names` | `supplier:read` | Lấy ID và tên của NCC `ACTIVE`. |
+| `POST /api/suppliers` | `supplier:create` | Chuẩn hóa mã bằng cách cắt khoảng trắng và viết hoa, lưu trạng thái `ACTIVE` và audit. Mã trùng trả 409 với lỗi ở `body.code`. |
+| `PUT /api/suppliers/:id` | `supplier:update` | Sửa tên, liên hệ, điện thoại, email, địa chỉ, mã số thuế và ghi chú. Yêu cầu `expectedUpdatedAt`. Mã NCC cố định. |
+| `PATCH /api/suppliers/:id/status` | `supplier:activate` | Lưu trạng thái, lý do và audit theo `expectedUpdatedAt`. |
+| `GET /api/suppliers/:id/history` | `supplier:read` | Đọc audit theo NCC. |
+| `GET /api/suppliers/:id/documents?kind=…` | `supplier:read` cùng quyền đọc loại phiếu | Hỗ trợ `PO`, `GR_PURCHASE` và `SUPPLIER_RETURN`. Trả thông tin tóm tắt của phiếu. Service giới hạn kho với vai trò ngoài Owner và Kế toán. |
+
+Khi lập hoặc sửa PO nháp, `draftItems` chỉ nhận NCC `ACTIVE`. PO lưu `header.supplierId` cùng bản chụp mã, tên và số điện thoại trong `header.supplierSnapshot`. Phát hành PO kiểm lại NCC hiện còn `ACTIVE`. Khi hàng đến, backend lấy NCC từ PO để tạo hồ sơ hàng đến. Nhánh trả NCC kiểm phiếu nhập thuộc PO của đúng NCC hoặc phiếu giữ hộ thuộc đúng chủ hàng. Xem 2B.8 và 2B.11. [Route NCC](../../../src/modules/suppliers/supplier.routes.js), [service NCC](../../../src/modules/suppliers/supplier.service.js), [lệnh PO](../../../src/modules/purchase-orders/purchase-order.commands.js), [tạo kiểm nhận](../../../src/modules/goods-inspections/goods-inspection.service.js#L132).
+
+## 2B.14. Đơn vị tính
+
+`Uom` định nghĩa mã, tên, trạng thái và loại đơn vị. `Product.baseUnit` lưu **mã** UOM. Bản ghi `Conversion` dùng `uomId` để gắn hệ số cho một sản phẩm hoặc lô. `areaMm2` là số mm² trên một đơn vị diện tích. Ví dụ `1000000` cho m². `isCarton` phân biệt đơn vị thùng. [Schema UOM](../../../src/models/uom.model.js), [schema quy đổi](../../../src/models/conversion.model.js).
+
+| API | Quyền | Xử lý chính |
+|---|---|---|
+| `GET /api/uoms` | `uom:read` | Phân trang, lọc tùy chọn theo `isActive`. |
+| `GET /api/uoms/:id` | `uom:read` | Đọc đơn vị theo ID. |
+| `POST /api/uoms` | `uom:create` | Nhận `code`, `name` và `areaMm2` dương dạng chuỗi nếu có. Mã chuẩn hóa viết hoa. Mã trùng trả 409. |
+| `PUT /api/uoms/:id` | `uom:update` | Chỉ sửa tên, theo `expectedUpdatedAt`. |
+| `PATCH /api/uoms/:id/status` | `uom:activate` | Cập nhật `isActive` với lý do và `expectedUpdatedAt`. |
+
+Các route UOM kiểm quyền trong handler sau Zod. Quyền tạo, sửa và đổi trạng thái mặc định thuộc Owner. Mã và `areaMm2` cố định sau khi tạo. API CRUD hiện không có trường thiết lập `isCarton`. Đơn vị tạo qua API lấy mặc định `false`. Danh mục seed có đơn vị thùng với cờ này. Thêm UOM diện tích chỉ tạo bản ghi UOM và audit. Sản phẩm cũ lấy hệ số khi được cấu hình riêng hoặc khi chạy cơ chế đồng bộ của sản phẩm. [Route UOM](../../../src/modules/uoms/uom.routes.js), [seed đơn vị](../../../src/seeds/rebuild/data.js), [đồng bộ hệ số](../../../src/shared/utils/conversions.js).
+
+## 2B.15. Quy đổi và làm tròn số lượng
+
+`basePerUnit` là số **đơn vị gốc trên một đơn vị nhập**. Ví dụ `4` có nghĩa 1 thùng = 4 viên. Backend dùng số thập phân chính xác qua `ExactDecimal` và lưu `qtyBase` để tính tồn, hạn mức duyệt, lượng còn phải giao và bút toán. Dòng chứng từ lưu `enteredUnit`, `enteredQty`, `baseUnitSnapshot`, `baseUnitsPerUnit`, `qtyBase` và ảnh đóng gói khi có lô. [Kiểu số](../../../src/models/model-utils.js), [schema dòng](../../../src/models/document-item.schema.js).
+
+### Hệ số có hiệu lực và lịch sử
+
+- **Thêm phiên bản.** `POST /api/products/:id/conversions` nhận `uomId`, `basePerUnit` dạng chuỗi với tối đa 12 chữ số thập phân, `validFrom` và tùy chọn `productBatchId`, `verificationReference`. Service kiểm UOM và sản phẩm đang hoạt động, từ chối tạo hệ số cho chính đơn vị gốc. Mốc mới phải sau mốc mới nhất trong cùng bộ `productId + productBatchId + uomId`. Kho lưu phiên bản cũ để đọc lịch sử. Nếu cấu hình thùng cho lô, lô phải `VERIFIED`, hệ số khớp `piecesPerCarton` và mốc hiệu lực không ở tương lai. [Validation](../../../src/modules/products/product.validation.js), [ghi hệ số](../../../src/shared/utils/conversions.js).
+- **Đọc để lập phiếu.** `resolveConversion` kiểm UOM theo mã rồi dùng hệ số `1` cho đơn vị gốc. Với đơn vị khác, lấy bản theo lô có `validFrom` mới nhất đã đến hiệu lực. Nếu thiếu hệ số lô, đơn vị thường có thể dùng bản cấp sản phẩm. Khi đã chọn lô và nhập theo thùng, thiếu hệ số lô thì báo lỗi. [Tra hệ số](../../../src/shared/utils/conversions.js#L8).
+- **Đọc để hiển thị.** `GET /api/products/:id` trả `currentConversions` từ lô `VERIFIED` mới nhất. Nếu lô đó chưa có hệ số hiện hành của UOM đang hoạt động, API chuyển cả kết quả sang cấp sản phẩm. `GET /api/products/:id/conversions` đọc lịch sử, có thể lọc bằng `uomId` và `productBatchId`. Dùng `productBatchId=null` để lấy cấp sản phẩm. [Đọc danh mục](../../../src/modules/products/product.service.js#L186), [đọc lịch sử](../../../src/modules/products/product.service.js#L520).
+
+### Ba phép tính cần phân biệt
+
+| Bước | Công thức và điều kiện | Ví dụ |
+|---|---|---|
+| Tự sinh hệ số diện tích | `basePerUnit = roundHalfUp(areaMm2 ÷ (lengthMm × widthMm), 12)`. Áp dụng cho UOM diện tích đang hoạt động khi đơn vị gốc tồn tại và thuộc loại thường. | Gạch `600 × 600 mm`, `1 m² = 1.000.000 mm²` → `2.777777777778` viên/m². |
+| Quy đổi lượng nhập sang lượng gốc | Tính `enteredQty × factor`. Chỉ áp dụng `ceil(roundHalfUp(tích, 6))` nếu đơn vị nhập là diện tích, khác đơn vị gốc và sản phẩm có `wholeBaseUnits = true`. Các trường hợp còn lại giữ tích để kiểm theo quy tắc của chứng từ. | `10 m² × 2.777777777778` → `27,777778` sau làm tròn 6 chữ số → **28 viên**. `0,36 m²` ra **1 viên** vì tích rất gần `1` được làm tròn về `1` trước khi lấy `ceil`. |
+| Chuẩn hóa lượng diện tích lưu trên phiếu | Khi áp dụng quy tắc nguyên viên của diện tích, lấy `roundHalfUp(qtyBase ÷ factor, 6)`. Tính lại chiều xuôi và kiểm kết quả bằng đúng `qtyBase`. Nếu lệch, BE trả lỗi xác thực. | Nhập `10 m²` theo ví dụ trên thì lưu `enteredQty = "10.08"` và `qtyBase = "28"`. |
+
+Phần thập phân trong JSON dùng dấu chấm. `makeItem` yêu cầu lượng gốc dương, nhỏ hơn `10^14`, tối đa 6 chữ số thập phân và nguyên nếu sản phẩm đặt `wholeBaseUnits = true`. Trường hợp quy đổi đơn vị thường ra lượng gốc lẻ của sản phẩm nguyên viên bị từ chối. [Công thức](../../../src/shared/utils/conversions.js#L28), [kiểm lượng và lưu dòng](../../../src/shared/utils/document-items.js#L8).
+
+### Quy đổi qua từng chứng từ
+
+| Chặng | Hệ số và lượng được dùng |
+|---|---|
+| **RR lập hoặc sửa nháp** | `makeItem` tra hệ số. Khi sửa cùng sản phẩm, UOM và lô, dùng snapshot của dòng cũ. Nhập theo thùng phải là số thùng nguyên. Lượng diện tích lưu theo phép chuẩn hóa ở trên. |
+| **RR duyệt** | Owner gửi `approvedQtyBase`. Lượng duyệt tối đa bằng lượng đề nghị. Với dòng thùng, lượng duyệt phải chia hết cho hệ số trên RR. Với dòng diện tích thuộc quy tắc nguyên viên, backend kiểm lượng duyệt có thể biểu diễn bằng lượng diện tích 6 chữ số và quy đổi lại chính xác. |
+| **PO lập hoặc sửa nháp** | Dùng snapshot của RR nếu chọn cùng UOM với RR. Nếu chọn UOM khác RR, dùng hệ số cấp sản phẩm hiện hành. Khi sửa bỏ `uomCode`, giữ UOM đã lưu trên PO rồi vẫn chọn hệ số theo hai quy tắc vừa nêu. `withinApproved` kiểm trần theo lượng gốc. Ngoại lệ thùng ở ví dụ dưới. PO lưu lượng diện tích đã chuẩn hóa, rồi tính `lineAmount = roundHalfUp(unitPurchasePrice × enteredQty đã chuẩn hóa, 6)`. |
+| **PO phát hành** | Kiểm lại lượng trên snapshot của PO với quyết định duyệt RR. |
+| **Kiểm nhận** | Chọn lô thật. Kho đếm theo thùng hoặc theo đơn vị gốc. Với **Hàng lẻ**, nhập theo đơn vị gốc, ví dụ **Viên**. Đơn vị m² trên PO vẫn có thể dùng để đặt hàng. Kiểm nhận dùng hệ số theo lô và có thể đọc UOM đã ngừng khi lập dòng thực nhận. Với `SEALED`, lượng gốc phải là bội số của `piecesPerCarton`. [Quy tắc trên form Kiểm hàng](../08_api/GOODS_RECEIPTS.md#lựa-chọn-trên-form-kiểm-hàng). |
+| **Ghi phiếu nhập và BF03** | Phiếu nhập lấy lượng gốc từ kết quả kiểm. BF03 đọc lượng và kiện ở số dư đã ghi, xác nhận lượng thực chuyển bằng số nguyên theo đơn vị gốc. Phần chuyển theo thùng nguyên tuân theo số viên/thùng của kiện. |
+| **Tồn đầu** | Chọn đơn vị gốc hoặc thùng. Lượng nhập dạng thùng lẻ có thể tách thành thùng nguyên và phần rời theo đơn vị gốc khi lượng gốc hợp lệ. Xem hợp đồng tồn đầu ở 2B.11. |
+
+**Ví dụ trần thùng.** RR duyệt **10 viên** trên dòng tính theo viên. Đổi sang thùng **4 viên/thùng**, PO **3 thùng = 12 viên** được phép vì 2 thùng chỉ phủ 8 viên. PO **4 thùng** bị từ chối vì 3 thùng đã phủ đủ. PO **2,5 thùng** bị từ chối vì số thùng phải nguyên. Nếu chọn lô thực nhận **3 viên/thùng**, kiểm nhận **3 thùng** ghi **9 viên**. Với PO đặt 12 viên và chưa chốt thiếu, ghi nhập 9 viên để lại **3 viên** phải giao. [Lệnh RR](../../../src/modules/replenishments/replenishment.commands.js), [lệnh PO](../../../src/modules/purchase-orders/purchase-order.commands.js), [kiểm trần thùng](../../../src/shared/utils/conversions.js#L65), [kiểm nhận](../../../src/modules/goods-inspections/goods-inspection.service.js#L48).
+
+**Ví dụ trần diện tích.** RR duyệt **278 viên** gạch 600 × 600 mm. Đặt **100,08 m²** quy đổi ra 278 viên và nằm trong hạn mức. Đặt **100,09 m²** quy đổi ra 279 viên và bị từ chối. Đơn giá PO áp dụng trên lượng diện tích đã chuẩn hóa. [Lập dòng PO](../../../src/modules/purchase-orders/purchase-order.commands.js#L93).
+
+### Ví dụ xuyên suốt từ RR theo m² đến nhập theo lô
+
+Gạch 600 × 600 mm có đơn vị gốc là viên và `wholeBaseUnits = true`. Hệ số diện tích là **2,777777777778 viên/m²**. Quy đổi thùng cấp sản phẩm là **8 viên/thùng**. Lô thực nhận đã xác minh có **6 viên/thùng**. PO có một dòng và chưa chốt thiếu.
+
+| Bước | Người dùng nhập hoặc chọn | Lượng lưu và tác động |
+|---|---|---|
+| 1. Lập RR | Nhân viên nhập **10 m²**. | BE quy đổi lên **28 viên**, rồi chuẩn hóa diện tích. Dòng RR lưu `enteredUnit` là đơn vị m², `enteredQty = "10.08"`, `baseUnitsPerUnit = "2.777777777778"` và `qtyBase = "28"`. |
+| 2. Duyệt RR | Owner duyệt **27 viên** và nhập lý do giảm trên dòng. | RR lưu thêm `items[].approvedQtyBase = "27"`. Lịch sử duyệt lưu `itemDecisions[].approvedQtyBase = "27"`. Dòng đề nghị vẫn có `enteredQty = "10.08"` và `qtyBase = "28"`. |
+| 3. Lập và phát hành PO | Kế toán đổi đơn vị sang thùng và đặt **4 thùng**. | Dòng PO lưu `enteredUnit` là đơn vị thùng, `enteredQty = "4"`, `baseUnitsPerUnit = "8"` và `qtyBase = "32"`. Mức 32 viên hợp lệ vì **3 thùng chỉ có 24 viên**, chưa đủ 27 viên đã duyệt. Sau phát hành, PO ở `OPEN` và còn phải giao 32 viên. |
+| 4. Lập phiếu kiểm nhận | Kho chọn lô thực nhận **6 viên/thùng** và đếm **4 thùng nguyên**. | Dòng hàng đến và dòng kiểm nhận lưu `enteredQty = "4"`, `baseUnitsPerUnit = "6"`, `qtyBase = "24"` và `packagingSnapshot.baseUnitsPerPackage = "6"`. Phiếu kiểm nháp chưa giữ hạn mức PO và chưa cộng tồn. |
+| 5. Xác nhận kiểm nhận | Kho xác nhận cả **24 viên** là `GOOD/ACCEPT` và chọn bãi tiếp nhận. | Phiếu nhập mua `DRAFT` lưu `enteredQty = "4"`, `baseUnitsPerUnit = "6"` và `qtyBase = "24"`. Khi đọc PO, backend tính đã ghi nhập **0**, cam kết nháp **24**, còn phải giao **32** và còn được phép nhận thêm **8 viên**. |
+| 6. Ghi phiếu nhập mua | Kho ghi nhập phiếu nháp. | Phiếu sang `POSTED`. Bút toán ghi **24 viên** vào bãi tiếp nhận. Khi đọc PO, backend tính đã ghi nhập **24**, cam kết nháp **0** và còn phải giao **8 viên**. PO sang `PARTIAL`. |
+
+Cùng đếm **4 thùng**, lượng đặt là **32 viên** theo hệ số cấp sản phẩm, còn lượng ghi nhập là **24 viên** theo quy cách lô. Phần phải giao còn lại tính theo `outstandingQtyBase = 32 − 24 − 0 = 8` viên. [Duyệt RR](../../../src/modules/replenishments/replenishment.commands.js#L505), [lập PO](../../../src/modules/purchase-orders/purchase-order.commands.js#L93), [kiểm nhận](../../../src/modules/goods-inspections/goods-inspection.service.js#L75), [ghi nhập](../../../src/modules/goods-receipts/purchase-receipt.service.js#L79), [tính lượng PO](../../../src/modules/purchase-orders/purchase-order.service.js#L11).
+
+#### Nhánh A. NCC giao bổ sung đủ 8 viên
+
+Kho lập lượt hàng đến và phiếu kiểm nhận mới trên **cùng dòng PO**. Giả sử NCC giao đúng **1 thùng nguyên và 2 viên rời** thuộc cùng lô 6 viên/thùng. Kho ghi hai dòng theo bao bì thực tế và chọn `GOOD/ACCEPT` cho cả hai.
+
+| Dòng kiểm | Đơn vị và lượng nhập | Số lượng lưu trên dòng |
+|---|---|---|
+| Thùng nguyên (`SEALED`) | **1 thùng** | `enteredQty = "1"`, `baseUnitsPerUnit = "6"`, `qtyBase = "6"`. |
+| Viên rời (`LOOSE`) | **2 viên** | `enteredQty = "2"`, `baseUnitsPerUnit = "1"`, `qtyBase = "2"`. |
+
+| Bước | Trạng thái chứng từ | Lượng PO sau thao tác, tính theo viên |
+|---|---|---|
+| 7A. Lưu lượt giao bổ sung | Hàng đến và kiểm nhận đều `DRAFT`. PO vẫn `PARTIAL`. | Đã ghi nhập **24**, cam kết trên phiếu nhập nháp **0**, còn phải giao **8**, còn được phép nhận thêm **8**. |
+| 8A. Xác nhận kiểm nhận | Chọn bãi tiếp nhận cho cả hai dòng. Hàng đến sang `RECORDED`, kiểm nhận sang `CONFIRMED`, phiếu nhập mua mới ở `DRAFT`. Phiếu nhập giữ hai dòng **6 + 2 viên**. PO vẫn `PARTIAL`. | Đã ghi nhập **24**, cam kết nháp **8**, còn phải giao **8**, còn được phép nhận thêm **0**. |
+| 9A. Ghi phiếu nhập bổ sung | Phiếu nhập sang `POSTED` và cộng **8 viên** vào bãi tiếp nhận. PO sang `COMPLETED`. | Đã ghi nhập **32**, cam kết nháp **0**, chốt thiếu **0**, còn phải giao **0**. |
+
+Nếu NCC mang **2 thùng nguyên** của lô này, lượng đếm là **12 viên**. Lệnh xác nhận chặn nhận sở hữu cả 12 viên vì PO chỉ còn hạn mức 8 viên. Kho ghi thùng nguyên và viên rời theo đúng bao bì thực tế của lượng được nhận. [Đếm và quy đổi theo lô](../../../src/modules/goods-inspections/goods-inspection.service.js#L75), [kiểm hạn mức khi xác nhận](../../../src/modules/goods-inspections/goods-inspection.service.js#L224), [cập nhật trạng thái khi ghi nhập](../../../src/modules/goods-receipts/purchase-receipt.service.js#L89).
+
+#### Nhánh B. NCC ngừng giao 8 viên còn lại
+
+Kế toán chốt đủ **8 viên** trên dòng PO đang `PARTIAL`. Lệnh yêu cầu xử lý hết phiếu kiểm nhận nháp trước. Lượng được chốt tối đa bằng lượng còn phải giao trừ lượng cam kết trên phiếu nhập nháp. Trong ví dụ này, cả hai loại nháp đều đã được xử lý và lượng cam kết còn **0**.
+
+| Bước | Thao tác và trạng thái | Lượng PO sau thao tác, tính theo viên |
+|---|---|---|
+| 7B. Kiểm trước khi chốt | Đọc phiên bản hiện tại của PO `PARTIAL` và xác nhận 8 viên chưa được cam kết. | Đã đặt **32**, đã ghi nhập **24**, cam kết nháp **0**, chốt thiếu **0**, còn phải giao **8**. |
+| 8B. Chốt thiếu | Gọi `POST /api/purchase-orders/:id/close-remainder` với `expectedVersion`, `operationKey`, lý do và `lines: [{ poLineId, qtyBase: "8" }]`. Bằng chứng là tùy chọn. | BE lưu `items[].cancelledRemainderQtyBase = "8"`. Đã đặt **32**, đã ghi nhập **24**, chốt thiếu **8**, còn phải giao **0** theo phép tính `32 − 24 − 8`. |
+| 9B. Kết quả | PO sang `CLOSED` và lưu thời điểm đóng, lý do cùng audit. Phiếu nhập đợt đầu vẫn ở `POSTED`. | Tồn ghi từ PO vẫn là **24 viên**. |
+
+[Điều kiện và lệnh chốt thiếu](../../../src/modules/purchase-orders/purchase-order.commands.js#L339), [tính số lượng theo dòng PO](../../../src/modules/purchase-orders/purchase-order.service.js#L11).
+
 ---
 
 
@@ -2917,6 +3051,21 @@ Ghi ngày 25/11/2026, chưa sửa. Giải thích đầy đủ ở [2.0, mục Ki
 ---
 
 # Phần 4 — Kiểm thử đã chạy
+
+### Kiểm chứng danh mục và quy đổi tại `4c359a4`
+
+**59/59 ca đạt** trên backend local, gồm kiểm tra quyền và hợp đồng HTTP của danh mục, tạo NCC, import sản phẩm và lô, lịch sử hệ số, quy đổi diện tích, và nhận hàng theo hệ số lô thực tế. Các ca tích hợp dùng MongoDB local `127.0.0.1:27017`, replica set `rs0`. Các ví dụ diện tích và trần thùng ở 2B.15 được kiểm trực tiếp bằng hàm quy đổi của backend.
+
+```powershell
+$env:RUN_NATIVE_API_TESTS='1'
+$env:RUN_OPENING_TESTS='1'
+$env:MONGODB_TEST_PORT='27017'
+$env:MONGODB_TEST_REPLICA_SET='rs0'
+node --test --test-concurrency=1 `
+  test/product-create-extended.test.js test/product-conversion-validation.test.js `
+  test/supplier-create.test.js test/product-lookup.test.js `
+  test/product-import.test.js test/native-api.integration.test.js
+```
 
 ### Kiểm chứng backend tại `c8474b7` ngày 28/11/2026
 

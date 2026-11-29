@@ -1,3 +1,36 @@
+## 29/11/2026 - Bắt buộc dùng đơn vị gốc khi kiểm nhận hàng lẻ
+
+Theo yêu cầu ngày 29/11/2026, form Kiểm hàng báo lỗi trực tiếp tại cột **Đơn vị** (`status="error"`, `role="alert"`) khi dòng **Hàng lẻ** (`LOOSE`) dùng đơn vị thùng (`isCarton: true`) hoặc khác đơn vị gốc, kể cả khi chưa nhập số lượng hoặc thiếu `baseUnit` trong ngữ cảnh, và tự xóa lỗi ngay khi đổi sang đơn vị/bao bì hợp lệ. API kiểm quy tắc khi tạo, sửa nháp, tạo bản kiểm thay thế và chốt kiểm; với dòng `LOOSE` gửi số thùng thập phân, BE ưu tiên trả đúng thông báo đơn vị hàng lẻ trước kiểm số thùng nguyên. Bản nháp cũ có dòng sai đơn vị cần được sửa trước khi chốt. Cập nhật [hợp đồng Kiểm hàng](docs/08_api/GOODS_RECEIPTS.md#lựa-chọn-trên-form-kiểm-hàng), [hướng dẫn RR–PO–Kiểm nhận](docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md), [sơ đồ BF01](docs/04_so_do/WMSD_BF01_Diagrams_Review.md), [BE AI Log](../docs/ai-log.md) và [BE RTM](../docs/rtm.md). Không cần migration.
+
+Kiểm thử sau đợt hoàn thiện: 33/33 ca form và quy đổi trên FE (`inspectionQuantities.test.ts` 5/5, `InspectionFormPage.test.tsx` 28/28, gồm tạo mới chốt thành công sau khi đổi sang **Viên**, chặn chốt bản nháp cũ và chặn sửa kết quả kiểm), ESLint các file sửa và `pnpm typecheck` đạt, `impeccable detect` 0 cảnh báo; 4/4 ca tích hợp Kiểm hàng BE trên MongoDB cục bộ `rs0` đạt (gồm tạo/sửa, số thùng thập phân + `LOOSE`, chặn chốt bản nháp cũ, `baseUnit` gắn `isCarton`, chốt thành công sau khi đổi sang `PIECE`, và chặn trên `POST /corrections`); `npm run docs:check` đạt. Lượt tinh chỉnh này không chạy lại full suite, không chạy kiểm thử trình duyệt thực tế (`scripts/ui-check.sh` và skill `ui-visual-test` không tồn tại trong repo FE).
+
+## 29/11/2026 - Tinh gọn lựa chọn trên form Kiểm hàng
+
+Form tạo phiếu, sửa nháp và sửa kết quả kiểm dùng hai mức chất lượng, ba tình trạng bao bì và hai quyết định theo [hợp đồng Kiểm hàng](docs/08_api/GOODS_RECEIPTS.md#lựa-chọn-trên-form-kiểm-hàng). Chọn **Cần xử lý** tự đặt **Tạm giữ** và bỏ bãi tiếp nhận. Phiếu cũ giữ giá trị đã lưu. Dòng **Từ chối** cần được xử lý trước khi tách, chốt hoặc gửi bản sửa. Cập nhật [hướng dẫn RR–PO–Kiểm nhận](docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md). Giữ hợp đồng API hiện hành và không cần migration dữ liệu.
+
+Kiểm chứng đạt 28 ca Kiểm hàng trên FE, 6 ca quy tắc giữ hộ và 5 ca tích hợp trên MongoDB cục bộ. Các ca tích hợp xác nhận phiếu kiểm có hai quyết định sinh riêng phiếu nhập mua và phiếu giữ hộ, đồng thời kiểm quy tắc đóng gói và thể tích. Kiểm tra Chromium ở 1440 px và 390 px với API giả lập đạt thao tác chọn, lưu nháp và chặn truy cập khi thiếu quyền.
+
+Đã ghi nhận thay đổi và bằng chứng UC-37 trong AI Log và RTM của từng repo. Lần kiểm tra lại trên workspace FE hiện tại đạt 31/31 ca. [BE AI Log](../docs/ai-log.md) · [BE RTM](../docs/rtm.md)
+
+## 29/11/2026 - Gợi ý số lượng lazy trên màn hình đề nghị nhập hàng (BE + FE)
+
+Theo kế hoạch `PLAN_nhap_tu_chung_tu_de_nghi_nhap_hang.md`, bổ sung cơ chế quét gợi ý số lượng chỉ đọc (lazy) theo từng dòng trên màn hình tạo và sửa đề nghị nhập hàng (RR), không lưu xuống cơ sở dữ liệu và giữ nguyên hợp đồng `POST /api/replenishments/evaluate` khi bấm Lưu nháp / Lưu / Gửi duyệt.
+
+- **Backend**:
+  - Thêm endpoint `POST /api/replenishments/suggestions` (`replenishment.routes.js`, `replenishment.validation.js`, `replenishment.controller.js`, `replenishment.commands.js`, `replenishment.evaluation.js`).
+  - Quyền: `replenishment_request:create` khi tạo mới, `replenishment_request:read` + kiểm phạm vi phiếu khi sửa (`requestId`); kho nhận phải hoạt động và thuộc phạm vi `requireWarehouseAccess`.
+  - Hàm `suggestLines` gom truy vấn `Product`, tái sử dụng `availableStocks` (đã hỗ trợ truyền `session`) cho dòng không gắn đơn bán (`MIN_STOCK`: `max(0, minimumQty - availableQty)`) và cache `lineProgress(so, null)` theo từng `so._id` cho dòng gắn đơn bán (`SALES_SHORTAGE`, bỏ qua `DeliverySchedule`). Lỗi từng dòng (`PRODUCT_INACTIVE`, `SOURCE_UNAVAILABLE`, `NO_THRESHOLD`) trả `suggestedQtyBase: null` riêng dòng đó, không làm hỏng các dòng hợp lệ khác.
+  - Không thay đổi schema `replenishment-details.schema.js`, không có migration hay ghi dữ liệu remote.
+- **Frontend**:
+  - Thêm kiểu DTO (`replenishmentTypes.ts`) và mutation `useSuggestReplenishmentMutation` (`replenishmentsApi.ts`).
+  - `ReplenishmentDraftEditor.tsx`: tách state gợi ý độc lập khỏi `evaluate`, theo dõi chữ ký `(warehouseId, productId, source)` với debounce ~200 ms, gắn kết quả theo khóa dòng ổn định + chữ ký dòng + số thứ tự request để tránh lệch dòng khi xóa hoặc phản hồi về muộn; sửa lỗi `Form.useWatch('lines', form)` thiếu trường `source` chưa đăng ký `Form.Item` bằng cách hợp nhất với `form.getFieldValue('lines')`.
+  - `ReplenishmentProductTable.tsx`: hiển thị trạng thái gợi ý dưới ô Số lượng (`tabular-nums`, `--font-size-sm` 12 px) và nút **Áp dụng** điền `suggestedQtyBase` kèm chuyển đơn vị nhập về `product.baseUnit`.
+  - `ReplenishmentSidebarInfo.tsx`: khóa ô chọn kho khi `isInitialData === true` và đổi nhãn chờ đánh giá sang `"Đang kiểm tra tồn kho và cảnh báo..."`.
+- **Tài liệu cập nhật**: [REPLENISHMENT_COVERAGE.md](docs/08_api/REPLENISHMENT_COVERAGE.md), `git_doc/change_logs.md`.
+- **Kiểm chứng**:
+  - BE: `RUN_NATIVE_API_TESTS=1 node --test test/replenishment-evaluation.integration.test.js` trên MongoDB local replica set `rs0` đạt 17/17 ca (gồm schema validation, `MIN_STOCK`, `NO_THRESHOLD`, `SALES_SHORTAGE` một/nhiều dòng SO, cô lập lỗi sản phẩm ngừng hoạt động/nguồn hết hiệu lực và quyền kho/quyền đọc SO); `npm run docs:check` đạt.
+  - FE: `ReplenishmentProductTable.test.tsx` (6/6) và `ReplenishmentCreatePage.test.tsx` (11/11) đạt; ESLint trên các file sửa và `pnpm typecheck` đạt; quét `impeccable detect` không phát sinh cảnh báo mới trên phần code bổ sung. Chưa mở trình duyệt trực tiếp để chụp kiểm tra 1440 px / 390 px.
+
 ## 28/11/2026 - Unit Test Round 1 của BachHM
 
 Người thực hiện: BachHM. Chia lại 38 UC của BachHM trong Project_Tracking thành Iteration 1/2/3 (13/13/12), Iteration 1 ưu tiên View và Create: UC-129, 130, 131, 141, 142, 143, 153, 154, 155, 158, 159, 167, 168. Thêm `test/bachhm-iter1-round1.test.js` gồm 41 ca Normal/Abnormal/Boundary (UTC-BH-001 đến UTC-BH-041) cho danh sách, chi tiết, tạo đợt kiểm kê và kế hoạch kiểm kê, tài khoản, vai trò và nhật ký kiểm toán. Dữ liệu MongoDB được giả lập, không cần database. Kết quả 41/41 đạt. Không sửa code nghiệp vụ. Trước đó không có test riêng của BachHM để xoá.
