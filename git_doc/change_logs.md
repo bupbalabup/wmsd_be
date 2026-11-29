@@ -2890,6 +2890,13 @@ Theo yêu cầu người dùng, gỡ Dockerfile của BE và cập nhật hướ
 - FE hiển thị form Sale, quy đổi lượng nhập → lượng gốc, snapshot khách, source reference/lot/remaining quantity và giữ ẩn Sales Order nội bộ.
 - Backend direct-sales 1/1 và return-workflows 22/22 đã đạt; FE typecheck/build và docs check đạt. Focused UI tests 27/32, còn 5 lỗi jsdom/Ant Design interaction; chưa browser visual run.
 
+## 29/11/2026 — Standalone return inspection list
+
+- Added `GET /return-workflows/inspections` and the matching frontend queue for customer returns, store stock returns to suppliers and custody returns to suppliers. Search and filter before pagination and enforce the existing return permissions and warehouse scope.
+- Open waiting records and active drafts in their existing editors. Open saved confirmations, dispatched inspections and available cancelled revisions as read-only snapshots. Supplier inspections can attach evidence in the editor.
+- No collection, migration, seed or stock movement is introduced. See [Return workflows](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-inspection-list).
+- Verification: 31 backend return checks on an isolated MongoDB replica set, 57 frontend checks, frontend type checking and lint on affected source files passed. The Atlas browser preview opened a waiting customer inspection and the exact saved result. At 1440 px the table fit the page, and at 390 px only the table scrolled horizontally. The Atlas API denied the Sales role. The repository's shell-based UI check could not run on this Windows setup.
+
 ## 26/11/2026 — FE giữ định danh dòng nguồn và làm mới danh sách sản phẩm khi đổi kho
 
 - **Lý do:** chạy lại bộ kiểm tra luồng bán → khách trả cho thấy form trả hàng hiển thị đúng nguồn nhưng dòng thêm vào `Form.List` không luôn mang `salesIssueLineId`/`originLineId`; màn tạo phiếu xuất cũng đọc snapshot dòng cũ khi kho vừa đổi.

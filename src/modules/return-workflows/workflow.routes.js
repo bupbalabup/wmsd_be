@@ -11,6 +11,7 @@ const uploadSingleImage = multer({ storage: multer.memoryStorage(), limits: { fi
 const router=Router();
 const multipart=(req,_res,next)=>{try{if(typeof req.body.payload==='string')req.body=JSON.parse(req.body.payload);next();}catch{next(validationError('Biá»ƒu máº«u khÃ´ng há»£p lá»‡'));}};
 router.get('/return-workflows/options',authenticate,validate(v.optionsSchema),controller.options);
+router.get('/return-workflows/inspections', authenticate, validate(v.returnInspectionListSchema), controller.returnInspections);
 router.get('/return-workflows/lookup',authenticate,validate(v.lookupSchema),controller.lookupRecords);
 router.get('/return-workflows/:id/context',authenticate,checkPermission('external_reference:create'),validate(v.idSchema),controller.context);
 for(const [resource,[,permission]] of Object.entries(resources)){

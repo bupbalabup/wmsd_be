@@ -15,6 +15,14 @@ export const params=z.object({id:documentIdentifier});
 export const listSchema=z.object({query:z.object({page:z.coerce.number().int().min(1).default(1),limit:z.coerce.number().int().min(1).max(100).default(25),search:z.string().trim().max(100).optional(),status:z.string().max(180).regex(/^[A-Z_]+(?:,[A-Z_]+)*$/).transform(value=>value.split(',')).optional(),receivable:z.enum(['true','false']).optional(),supplierId:id.optional(),warehouseId:id.optional(),lotId:id.optional(),locationId:id.optional(),ownerPartyId:id.optional(),hasEvidence:z.enum(['yes','no']).optional(),unresolvedOnly:z.enum(['yes','no']).optional(),disposition:z.enum(['RELEASE','REGRADE','SCRAP','RETURN_SUPPLIER']).optional(),sourceKind:z.string().max(30).optional()}).strict()});
 export const idSchema=z.object({params});
 export const optionsSchema=z.object({query:z.object({compact:z.enum(['true','false']).optional()}).strict()});
+export const returnInspectionListSchema = z.object({ query: z.object({
+ page: z.coerce.number().int().min(1).max(10000).default(1),
+ limit: z.coerce.number().int().min(1).max(50).default(10),
+ search: z.string().trim().max(100).optional(),
+ warehouseId: id.optional(),
+ flow: z.enum(['CUSTOMER', 'STORE', 'CUSTODY', 'MIXED']).optional(),
+ status: z.enum(['WAITING', 'DRAFT', 'CONFIRMED', 'DISPATCHED', 'CANCELLED']).optional(),
+}).strict() });
 export const traceRecordsSchema=z.object({params,query:z.object({section:z.enum(['documents','movements','reservations','evidence','history']),page:z.coerce.number().int().min(1).max(10000).default(1),limit:z.coerce.number().int().min(1).max(25).default(10)}).strict()});
 export const lookupSchema=z.object({query:z.object({
  kind:z.enum(['customers','suppliers','parties','lots','locations','balances','sources','documents','document-lines','evidence','stocktakes','holds','return-orders']),

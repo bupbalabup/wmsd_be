@@ -1,6 +1,16 @@
 Backend sequence diagrams: the workflow router applies authentication, permissions and validation before calling the [return workflow controller](../../../src/modules/return-workflows/workflow.controller.js). The controller calls the existing read or write service and formats the HTTP response. Customer and supplier return commands, evidence handling, stock effects and response contracts are unchanged.
 
 
+### Return inspection list
+
+Warehouse Staff can open **Hàng lỗi & trả hàng → Phiếu kiểm hàng trả** at `/return-inspections`. The menu opens a shared queue for customer returns, store stock returns to suppliers and supplier-owned custody returns. A supplier request spanning both ownership types appears once and matches either supplier flow filter.
+
+`GET /return-workflows/inspections` accepts `page`, `limit`, `search` (literal return document code), `warehouseId`, `flow` (`CUSTOMER`, `STORE`, `CUSTODY`, `MIXED`) and `status` (`WAITING`, `DRAFT`, `CONFIRMED`, `DISPATCHED`, `CANCELLED`). Filters apply before pagination. It returns summary rows in `data` and `total`, `page`, `limit` in `meta`. Access requires either the customer-return read and inspect pair or the supplier-return read and dispatch pair. Each row is restricted by the permission pair for its flow and the warehouse scope of the parent return.
+
+The queue shows submitted customer requests and inspection-required supplier requests with verified remaining quantities. It lists embedded inspection drafts, confirmed customer batches grouped by parent version, and saved supplier inspections, including dispatched and cancelled revisions. Links open the existing editor for actionable records or the selected saved result in read-only mode. Customers' cancelled drafts are tracked in the return audit history. Legacy supplier returns that do not require an inspection are excluded from the waiting queue.
+
+The list reads existing records and has no schema migration or stock effect. Saving or posting still uses the parent workflow's existing checks and commands.
+
 ### Draft stock documents
 
 Sales acceptance opens a linked DRAFT PNKT for approved quantities still to receive. Confirmation of a supplier inspection opens a linked DRAFT PXNCC for store stock or PXGH for custody. A mixed inspection opens both drafts. Draft creation, edits and cancellation do not post stock, consume claims or change reservations. Posting uses the existing draft document number and rechecks final quantities, permissions, evidence and inventory state. A legacy request with no draft can still post through its existing endpoint.

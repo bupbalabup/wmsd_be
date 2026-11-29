@@ -6,11 +6,17 @@ import * as service from './native.service.js';
 import * as read from './native.read.js';
 import { lookup } from './native.lookup.js';
 import { traceRecords } from './native.trace.js';
+import { listReturnInspections } from './inspection-list.js';
 import { m, serialize, validationError } from './native.shared.js';
 
 const send=fn=>catchAsync(async(req,res)=>{res.set('Cache-Control','no-store');formatApiResponse(res,{data:await fn(req)});});
 export const options = send(req=>read.options(req.user,{compact:req.validated.query.compact==='true'}));
 export const lookupRecords = catchAsync(async(req,res)=>{const result=await lookup(req.user,req.validated.query);res.set('Cache-Control','no-store');formatApiResponse(res,{data:result.items,meta:{total:result.total,page:result.page,limit:result.limit}});});
+export const returnInspections = catchAsync(async (req, res) => {
+ const { items, total, page, limit } = await listReturnInspections(req.user, req.validated.query);
+ res.set('Cache-Control', 'no-store');
+ formatApiResponse(res, { data: items, meta: { total, page, limit } });
+});
 export const context = send(async req=>{const doc=await read.parent(req.user,req.params.id);let canUpload=true;try{await read.parent(req.user,req.params.id,undefined,true);}catch(error){if(error.statusCode!==403)throw error;canUpload=false;}return {id:String(doc._id),version:doc.version,warehouseId:String(doc.header.warehouseId),canUpload};});
 export const list = resource => catchAsync(async(req,res)=>{const result=await read.list(req.user,resource,req.validated.query);formatApiResponse(res,{data:result.items,meta:{total:result.total,page:result.page,limit:result.limit}});});
 export const detail = resource => send(req=>read.detail(req.user,resource,req.params.id));

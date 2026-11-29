@@ -7,6 +7,7 @@ import * as reads from '../src/modules/return-workflows/native.read.js';
 import * as issues from '../src/modules/goods-issues/goods-issue.service.js';
 import * as salesExecution from '../src/modules/sales-orders/sales-execution.service.js';
 import { lookup } from '../src/modules/return-workflows/native.lookup.js';
+import { listReturnInspections } from '../src/modules/return-workflows/inspection-list.js';
 import { processNotificationEvent } from '../src/modules/notifications/worker.js';
 import { buildReviewedDemo } from '../src/seeds/rebuild/data.js';
 import { PERMISSION_CATALOGUE, ROLE_PERMISSIONS } from '../src/seeds/data/permissions.data.js';
@@ -38,6 +39,9 @@ test.before(async()=>{
 });
 test.after(async()=>{if(enabled){if(!/^returns_test_[a-f\d]{24}$/.test(mongoose.connection.name))throw new Error('Unsafe test DB');await mongoose.connection.dropDatabase();await mongoose.disconnect();}});
 const run=(name,fn)=>test(name,{skip:!enabled},fn);
+const inspectionQueue = (doc, flow, status) => listReturnInspections(users.WAREHOUSE, {
+ page: 1, limit: 1, warehouseId: warehouse.id, search: doc.documentNo, flow, status,
+});
 async function returnCommandThroughApi(role, path, body){
  process.env.JWT_SECRET='isolated-returns-http-secret';
  const {default:app}=await import('../src/app.js');
@@ -110,16 +114,24 @@ run('standalone sale 8, customer return 4 and supplier return 4 use separate lot
  await service.changeReturnDraft(m.CustomerReturn,users.SALES,draft.id,{...customerPayload,idempotencyKey:key(),expectedVersion:draft.version},'edit');
  await service.changeReturnDraft(m.CustomerReturn,users.SALES,draft.id,{...customerPayload,idempotencyKey:key(),expectedVersion:draft.version+1},'submit');
  let customerReturn=await m.CustomerReturn.findById(returned.id);const evidence=await attachment(customerReturn,users.WAREHOUSE);
+ assert.equal((await inspectionQueue(customerReturn, 'CUSTOMER', 'WAITING')).items[0]?.editMode, 'inspect');
  const check={evidenceIds:[sid(evidence)],lines:[{returnLineId:sid(customerReturn.items[0]),qtyReceived:'4',packagingCondition:'SEALED',installationStatus:'UNUSED',damageCause:'NONE',deadlineStatus:'WITHIN',deadlineReference:'Demo policy',assessmentReason:'One returned carton'}]};
  await service.inspectCustomerReturn(users.WAREHOUSE,customerReturn.id,{...input(),...check,expectedVersion:customerReturn.version,saveDraft:true});
  customerReturn=await m.CustomerReturn.findById(customerReturn.id);
  assert.equal(customerReturn.workflowStatus,'OPEN');
  assert.equal(customerReturn.inspections.length,0);
  assert.equal(customerReturn.pendingInspection.lines[0].qtyReceived,'4');
+ assert.equal((await inspectionQueue(customerReturn, 'CUSTOMER', 'DRAFT')).items[0]?.status, 'DRAFT');
  await service.inspectCustomerReturn(users.WAREHOUSE,customerReturn.id,{...input(),...check,expectedVersion:customerReturn.version});
  customerReturn=await m.CustomerReturn.findById(customerReturn.id);await service.decideCustomerReturn(users.SALES,customerReturn.id,{...input(),expectedVersion:customerReturn.version,decision:'APPROVE',reason:'Eligible demo return',lines:[{lineId:sid(customerReturn.items[0]),qtyBase:'4'}]});
  customerReturn=await m.CustomerReturn.findById(customerReturn.id);
  const receiptQuery={'header.returnId':customerReturn._id};
+ const confirmed = await returnCommandThroughApi('WAREHOUSE', `return-workflows/inspections?flow=CUSTOMER&status=CONFIRMED&limit=1&search=${encodeURIComponent(customerReturn.documentNo)}`);
+ assert.equal(confirmed[0]?.inspectionId, sid(customerReturn.inspections[0]));
+ await assert.rejects(listReturnInspections(users.SALES, { page: 1, limit: 10 }), { statusCode: 403 });
+ await assert.rejects(listReturnInspections({ ...users.WAREHOUSE.toObject(), warehouseIds: [] }, {
+  page: 1, limit: 10, warehouseId: warehouse.id,
+ }), { statusCode: 403 });
  const receiptDraft=await m.CustomerReturnReceipt.findOne({...receiptQuery,workflowStatus:'DRAFT'});
  assert.ok(receiptDraft);assert.match(receiptDraft.documentNo,/^PNKT-/);
  assert.equal(await stockTotal(saleBatch._id),beforeSale-8);
@@ -154,6 +166,7 @@ run('standalone sale 8, customer return 4 and supplier return 4 use separate lot
  supplierDoc=await m.SupplierReturn.findById(supplierDoc.id);
  const supplierEvidence=await attachment(supplierDoc,users.ACCOUNTANT);
  await service.supplierAgreement(users.ACCOUNTANT,supplierDoc.id,{...input(),expectedVersion:supplierDoc.version,evidenceIds:[sid(supplierEvidence)],reference:'Demo supplier agreement',lines:[{lineId:sid(supplierDoc.items[0]),qtyBase:'5'}]});supplierDoc=await m.SupplierReturn.findById(supplierDoc.id);
+ assert.equal((await inspectionQueue(supplierDoc, 'STORE', 'WAITING')).items[0]?.editMode, 'supplier');
  const storeBefore=Number((await m.InventoryBalance.findById(balance.id)).quantityBase);
  const inspectStore=async()=>{
   await service.recordSupplierInspection(users.WAREHOUSE,supplierDoc.id,{...input(),expectedVersion:supplierDoc.version,evidenceIds:[sid(supplierEvidence)],lines:[{lineId:sid(supplierDoc.items[0]),qtyBase:'4',condition:'One sealed carton'}]});
@@ -164,6 +177,7 @@ run('standalone sale 8, customer return 4 and supplier return 4 use separate lot
   supplierDoc=await m.SupplierReturn.findById(supplierDoc.id);
  };
  await inspectStore();
+ assert.equal((await inspectionQueue(supplierDoc, 'STORE', 'CONFIRMED')).items[0]?.inspectionId, sid(supplierDoc.preDispatchInspections[0]));
  const storeDraft=await m.SupplierReturnIssue.findOne({'header.supplierReturnId':supplierDoc._id,workflowStatus:'DRAFT'});
  assert.ok(storeDraft);assert.match(storeDraft.documentNo,/^PXNCC-/);
  await returnCommandThroughApi('WAREHOUSE',`supplier-returns/${encodeURIComponent(supplierDoc.id)}/posting-draft`,{
@@ -318,7 +332,13 @@ run('supplier-owned custody uses a custody release and embedded acknowledgement'
   doc=await m.SupplierReturn.findById(doc.id);
  };
  await assert.rejects(send(),/phiếu kiểm/);
- await inspect(true);await inspect(false);
+ assert.equal((await inspectionQueue(doc, 'CUSTODY', 'WAITING')).total, 1);
+ await inspect(true);
+ const custodyQueue = await inspectionQueue(doc, 'CUSTODY', 'DRAFT');
+ assert.equal(custodyQueue.items[0]?.editMode, 'supplier');
+ assert.equal(custodyQueue.items[0]?.inspectionId, sid(doc.preDispatchInspections[0]));
+ assert.equal((await inspectionQueue(doc, 'STORE', 'DRAFT')).total, 0);
+ await inspect(false);
  const draftQuery={'sources.documentId':doc._id};
  const cancelledDraft=await m.CustodyRelease.findOne({...draftQuery,workflowStatus:'DRAFT'});
  assert.ok(cancelledDraft);assert.match(cancelledDraft.documentNo,/^PXGH-/);
