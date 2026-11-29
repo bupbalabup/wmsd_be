@@ -16,16 +16,17 @@ const stored={storageKey:'isolated-test/evidence',checksum:'a'.repeat(64),mediaT
 let users,warehouse,location,balance,receipt,batch,supplier,customer,receiving,custody,quarantine;
 const input=()=>({idempotencyKey:key(),note:'Actual test facts'});
 async function attachment(doc,user){return m.Attachment.create({...stored,ownerDocumentType:doc.constructor.collection.name,ownerDocumentId:doc._id,purpose:'RETURN_EVIDENCE',uploadedBy:user._id,uploadedAt:new Date(),accessCategory:'BUSINESS',status:'ATTACHED'});}
-async function legacyHistoricalSource(qtyBase) {
+async function legacyHistoricalSource(qtyBase, customerName) {
  const verifier=users.ACCOUNTANT;
  const external=new m.ExternalReference({
   sourceSystem:'LEGACY-DELIVERY',referenceKind:'HISTORICAL_DELIVERY',referenceNo:key(),referenceDate:new Date(),
-  correlationId:key(),customerId:customer._id,warehouseId:warehouse._id,status:'VERIFIED',verifiedBy:verifier._id,verifiedAt:new Date(),
+  correlationId:key(),customerId:customer._id,customerName,warehouseId:warehouse._id,status:'VERIFIED',verifiedBy:verifier._id,verifiedAt:new Date(),
   items:[{lineKey:'1',productId:batch.productId,lotId:batch._id,eligibleQty:qtyBase,enteredUnit:'PIECE',baseUnitSnapshot:receipt.items[0].baseUnitSnapshot,baseUnitsPerUnit:'1'}],
  });
  await reads.attachStored(external,stored,verifier);
  return external.save();
 }
+
 test.before(async()=>{
  if(!enabled)return;await mongoose.connect(`mongodb://127.0.0.1:${process.env.RUN_HIEUDT_TESTS === '1' ? 27018 : 27017}/returns_test_${id()}?replicaSet=${process.env.RUN_HIEUDT_TESTS === '1' ? 'hieudt-test' : 'rs0'}`,{serverSelectionTimeoutMS:10000});
  const data=await buildReviewedDemo();for(const [name,Model]of m.models){await Model.createCollection();if(data[name]?.length)await Model.collection.insertMany(data[name]);await Model.createIndexes();}
@@ -39,6 +40,77 @@ test.before(async()=>{
 });
 test.after(async()=>{if(enabled){if(!/^returns_test_[a-f\d]{24}$/.test(mongoose.connection.name))throw new Error('Unsafe test DB');await mongoose.connection.dropDatabase();await mongoose.disconnect();}});
 const run=(name,fn)=>test(name,{skip:!enabled},fn);
+for(const ending of ['normal','mixed','close','exception']){
+ const close=ending==='close';
+ run(`customer receives 6 then handles the remaining 4 (${ending})`,async()=>{
+  const external=await legacyHistoricalSource('10','Khách trả nhiều đợt');
+  const created=await service.createCustomerReturn(users.SALES,{...input(),arrivalMode:'MULTIPLE',warehouseId:warehouse.id,
+   lines:[{historicalExternalLineId:sid(external.items[0]),qtyBase:'10',reason:'Trả nhiều đợt'}]});
+  const load=()=>m.CustomerReturn.findById(created.id);
+  let doc=await load();
+  const photo=await attachment(doc,users.WAREHOUSE);
+  const incoming=(line,quantity,damageCause='NONE')=>({returnLineId:sid(line),qtyReceived:quantity,
+   packagingCondition:'LOOSE',installationStatus:'UNUSED',damageCause,deadlineStatus:'WITHIN',
+   deadlineReference:'Xác nhận trong hạn',assessmentReason:'Đã đối chiếu tình trạng'});
+  const inspect=async(lines,saveDraft=false)=>service.inspectCustomerReturn(users.WAREHOUSE,doc.id,
+   {...input(),expectedVersion:doc.version,evidenceIds:[photo.id],lines,...(saveDraft&&{saveDraft:true})});
+  const shortClose=actor=>service.shortCloseCustomerReturn(actor,doc.id,{...input(),expectedVersion:doc.version});
+  const post=async()=>{
+   const view=await reads.detail(users.WAREHOUSE,'customer-returns',doc.id);
+   await service.receiveCustomerReturn(users.WAREHOUSE,doc.id,{...input(),expectedVersion:doc.version,
+    evidenceIds:[photo.id],lines:view.receivableLines.map(line=>({lineId:line.lineId,qtyBase:line.remainingQtyBase,locationId:receiving.id,qualityCode:'GOOD'}))});
+   doc=await load();
+  };
+  await inspect([incoming(doc.items[0],'6')],true);
+  doc=await load();
+  await assert.rejects(shortClose(users.SALES),{statusCode:400});
+  await inspect([incoming(doc.items[0],'6')]);
+  doc=await load();
+  assert.equal(doc.workflowStatus,'ACCEPTED');
+  await assert.rejects(shortClose(users.SALES),{statusCode:400});
+  await post();
+  assert.equal(doc.workflowStatus,'OPEN');
+  const view=await reads.detail(users.WAREHOUSE,'customer-returns',doc.id);
+  const remainder=doc.items.id(view.arrivalLineIds[0]);
+  assert.equal(String(remainder.qtyBase),'4');
+  await assert.rejects(shortClose(users.WAREHOUSE),{statusCode:403});
+  if(close){
+   await shortClose(users.SALES);
+   doc=await load();
+   assert.equal(String(doc.shortClosure.lines[0].qtyBase),'4');
+   const claim=await m.ReturnQuantityClaim.findOne({requestLineId:remainder._id});
+   assert.equal(claim.events.at(-1).kind,'RELEASED');
+  }else{
+   await assert.rejects(inspect([incoming(remainder,'3'),incoming(remainder,'2')]),{statusCode:400});
+   await inspect(ending==='normal'?[incoming(remainder,'4')]:
+    [incoming(remainder,'3'),incoming(remainder,'1',ending==='exception'?'SUPPLIER':'CUSTOMER')]);
+   doc=await load();
+   const draft=await m.CustomerReturnReceipt.findOne({'header.returnId':doc._id,workflowStatus:'DRAFT'});
+   assert.deepEqual(draft.items.map(line=>[String(line.qtyBase),line.qualityCode]),[[ending==='normal'?'4':'3','GOOD']]);
+   if(ending!=='normal')await assert.rejects(service.saveCustomerPostingDraft(users.WAREHOUSE,doc.id,{
+    ...input(),expectedVersion:doc.version,lines:[{lineId:sid(doc.inspections.at(-1).returnLineId),qtyBase:'1',qualityCode:'DAMAGED',locationId:quarantine.id}],
+   }),{statusCode:400});
+   await post();
+   if(ending!=='normal'){
+    const refused=doc.inspections.at(-1);
+    assert.equal(doc.workflowStatus,ending==='exception'?'INSPECTED':'PARTIAL');
+    await assert.rejects(shortClose(users.SALES),{statusCode:400});
+    if(ending==='exception'){
+     const decision={...input(),reason:'Xử lý ngoại lệ',expectedVersion:doc.version,decision:'REJECT',lines:[{lineId:sid(refused.returnLineId),qtyBase:'0'}]};
+     await assert.rejects(service.decideCustomerReturn(users.SALES,doc.id,decision,true),{statusCode:403});
+     await service.decideCustomerReturn(users.OWNER,doc.id,decision,true);
+     doc=await load();
+    }
+    await service.receiveCustomerReturn(users.WAREHOUSE,doc.id,{...input(),expectedVersion:doc.version,
+     evidenceIds:[photo.id],recipientName:'Khách nhận lại',lines:[{lineId:sid(refused.returnLineId),qtyBase:'1'}]},true);
+    doc=await load();
+    assert.equal(String(doc.handbacks[0].quantityBase),'1');
+   }
+  }
+  assert.equal(doc.workflowStatus,'COMPLETED');
+  assert.equal(await m.CustomerReturnReceipt.countDocuments({'header.returnId':doc._id,workflowStatus:'POSTED'}),close?1:2);
+ });
+}
 const inspectionQueue = (doc, flow, status) => listReturnInspections(users.WAREHOUSE, {
  page: 1, limit: 1, warehouseId: warehouse.id, search: doc.documentNo, flow, status,
 });
@@ -63,6 +135,77 @@ async function returnCommandThroughApi(role, path, body){
  }
 }
 
+for(const postFirst of [false,true]){
+ run('customer corrects the same arrival from 5 to 6 ('+(postFirst?'posted':'draft')+')',async()=>{
+  const external=await legacyHistoricalSource('10','Khách sửa kết quả kiểm');
+  const created=await service.createCustomerReturn(users.SALES,{...input(),arrivalMode:'MULTIPLE',warehouseId:warehouse.id,
+   lines:[{historicalExternalLineId:sid(external.items[0]),qtyBase:'10',reason:'Trả hàng'}]});
+  const load=()=>m.CustomerReturn.findById(created.id);
+  let doc=await load();
+  const photo=await attachment(doc,users.WAREHOUSE);
+  const inspect=(line,qtyReceived)=>service.inspectCustomerReturn(users.WAREHOUSE,doc.id,{
+   ...input(),expectedVersion:doc.version,evidenceIds:[photo.id],lines:[{returnLineId:sid(line),qtyReceived,
+    packagingCondition:'LOOSE',installationStatus:'UNUSED',damageCause:'NONE',deadlineStatus:'WITHIN',
+    deadlineReference:'Trong hạn',assessmentReason:'Số lượng thực tế'}]});
+  const post=async()=>{
+   const view=await reads.detail(users.WAREHOUSE,'customer-returns',doc.id);
+   return service.receiveCustomerReturn(users.WAREHOUSE,doc.id,{...input(),expectedVersion:doc.version,evidenceIds:[photo.id],
+    lines:view.receivableLines.map(line=>({lineId:line.lineId,qtyBase:line.remainingQtyBase,locationId:receiving.id,qualityCode:'GOOD'}))});
+  };
+  await inspect(doc.items[0],'5');
+  doc=await load();
+  const receivingBalance = async()=>{
+   const holdingPoint=await m.StockHoldingPoint.findOne({locationId:receiving._id});
+   const balances=await m.InventoryBalance.find({holdingPointId:holdingPoint?._id,batchId:batch._id,ownerType:'STORE',qualityStatus:'GOOD'});
+   return balances.reduce((total,row)=>total+Number(String(row.quantityBase)),0);
+  };
+  const stockBefore=await receivingBalance();
+  const original=doc.inspections.at(-1);
+  const firstReceipt=await m.CustomerReturnReceipt.findOne({'header.returnId':doc._id,workflowStatus:'DRAFT'});
+  const correct=(actor=users.WAREHOUSE)=>service.replaceCustomerInspection(actor,doc.id,{
+   ...input(),expectedVersion:doc.version,inspectionVersion:original.returnVersion});
+  await assert.rejects(correct(),{statusCode:400});
+  if(postFirst){
+   await post();
+   doc=await load();
+   await assert.rejects(correct(),{statusCode:400});
+   await service.reverseCustomerReceipt(users.WAREHOUSE,doc.id,{...input(),expectedVersion:doc.version,documentId:firstReceipt.id,evidenceIds:[photo.id]});
+  }else{
+   await service.cancelReturnPostingDraft(users.WAREHOUSE,doc.id,{...input(),expectedVersion:doc.version,documentId:firstReceipt.id});
+  }
+  doc=await load();
+  await assert.rejects(correct(users.SALES),{statusCode:403});
+  await assert.rejects(service.replaceCustomerInspection(users.WAREHOUSE,doc.id,{
+   ...input(),expectedVersion:doc.version,inspectionVersion:original.returnVersion+1}),{statusCode:400});
+  const replacement={...input(),expectedVersion:doc.version,inspectionVersion:original.returnVersion};
+  const path='customer-returns/'+encodeURIComponent(doc.id)+'/inspection/replace';
+  await returnCommandThroughApi('WAREHOUSE',path,replacement);
+  assert.equal((await returnCommandThroughApi('WAREHOUSE',path,replacement)).replayed,true);
+  doc=await load();
+  assert.equal(doc.workflowStatus,'OPEN');
+  await assert.rejects(service.shortCloseCustomerReturn(users.SALES,doc.id,{...input(),expectedVersion:doc.version}),{statusCode:400});
+  const next=await reads.detail(users.WAREHOUSE,'customer-returns',doc.id);
+  assert.equal(next.arrivalLineIds.length,1);
+  const restored=doc.items.id(next.arrivalLineIds[0]);
+  assert.equal(String(restored.qtyBase),'10');
+  await assert.rejects(inspect(restored,'11'),{statusCode:400});
+  await inspect(restored,'6');
+  doc=await load();
+  assert.equal(doc.inspections.at(-1).replacesReturnVersion,original.returnVersion);
+  const result=await post();
+  doc=await load();
+  assert.equal(doc.workflowStatus,'OPEN');
+  const progress=await reads.detail(users.WAREHOUSE,'customer-returns',doc.id);
+  assert.equal(progress.items.reduce((sum,row)=>sum+Number(row.progress.received),0),6);
+  assert.equal(progress.items.reduce((sum,row)=>sum+Number(row.progress.awaitingArrival),0),4);
+  assert.equal(await m.StockTransaction.countDocuments({sourceId:result.resultRefs[0].documentId}),1);
+  assert.equal(await receivingBalance(),stockBefore+6);
+  const queue=await listReturnInspections(users.WAREHOUSE,{page:1,limit:25,flow:'CUSTOMER',search:doc.documentNo});
+  assert.ok(queue.items.some(row=>row.sequence===1&&row.status==='CANCELLED'));
+  assert.ok(queue.items.some(row=>row.sequence===1&&row.status==='CONFIRMED'));
+  assert.ok(queue.items.some(row=>row.sequence===2&&row.status==='WAITING'));
+ });
+}
 run('defect proposal, independent review, partial execution, replay and scope',async()=>{
  const body={...input(),warehouseId:sid(warehouse),balanceId:sid(balance),quantity:'8',sourceKind:'MANUAL',reason:'Cracked tiles',disposition:{outcome:'SCRAP',quantity:'8',reason:'Unsafe'}};
  const created=await service.createDefect(users.WAREHOUSE,body,stored);assert.equal((await service.createDefect(users.WAREHOUSE,body,stored)).id,created.id);
@@ -76,9 +219,21 @@ run('defect proposal, independent review, partial execution, replay and scope',a
 });
 run('supplier proposal, agreement, dispatch, acknowledgement and close do not double-post',async()=>{
  const body={...input(),warehouseId:sid(warehouse),supplierId:sid(supplier),lines:[{originLineId:sid(receipt.items[0]),balanceId:sid(balance),qtyBase:'4'}]};
+ const draftResult=await service.createSupplierReturn(users.WAREHOUSE,{...body,idempotencyKey:key(),saveDraft:true});
+ const draft=await m.SupplierReturn.findById(draftResult.id);
+ const review=await service.reviewReturnDraft(m.SupplierReturn,users.WAREHOUSE,draft.id);
+ assert.equal(review[0].lineId,sid(draft.items[0]));
+ assert.equal(review[0].physical,'32');
+ await service.changeReturnDraft(m.SupplierReturn,users.WAREHOUSE,draft.id,{...body,idempotencyKey:key(),expectedVersion:draft.version},'submit');
+ const withdrawal={...input(),expectedVersion:draft.version+1};
+ await service.withdrawReturn(m.SupplierReturn,users.WAREHOUSE,draft.id,withdrawal);
+ assert.equal((await service.withdrawReturn(m.SupplierReturn,users.WAREHOUSE,draft.id,withdrawal)).replayed,true);
+ assert.equal((await m.SupplierReturn.findById(draft.id)).workflowStatus,'CANCELLED');
+ assert.equal(String((await m.StockReservation.findOne({'demandRef.documentId':draft.id})).releasedQty),'4');
  const created=await service.createSupplierReturn(users.WAREHOUSE,body);let doc=await m.SupplierReturn.findById(created.id);const ev=await attachment(doc,users.ACCOUNTANT);
  assert.equal((await reads.detail(users.WAREHOUSE,'supplier-returns',doc.id)).counterpartyName,supplier.name);
  await service.supplierAgreement(users.ACCOUNTANT,doc.id,{...input(),expectedVersion:doc.version,evidenceIds:[ev.id],reference:'Supplier confirmed four',lines:[{lineId:sid(doc.items[0]),qtyBase:'4'}]});doc=await m.SupplierReturn.findById(doc.id);
+ await assert.rejects(service.withdrawReturn(m.SupplierReturn,users.WAREHOUSE,doc.id,{...input(),expectedVersion:doc.version}),{statusCode:400});
  const stockBeforeDispatch=Number((await m.InventoryBalance.findById(balance._id)).quantityBase);
  const dispatch={...input(),expectedVersion:doc.version,evidenceIds:[ev.id],recipientName:'Actual carrier',lines:[{lineId:sid(doc.items[0]),qtyBase:'4'}]};await service.dispatchSupplierReturn(users.WAREHOUSE,doc.id,dispatch);await service.dispatchSupplierReturn(users.WAREHOUSE,doc.id,dispatch);
  assert.equal(Number((await m.InventoryBalance.findById(balance._id)).quantityBase),stockBeforeDispatch-4);doc=await m.SupplierReturn.findById(doc.id);const issue=await m.SupplierReturnIssue.findOne({'header.supplierReturnId':doc._id});
@@ -107,9 +262,15 @@ run('standalone sale 8, customer return 4 and supplier return 4 use separate lot
  const source=await lookup(users.SALES,{kind:'sources',purpose:'customer-returns',warehouseId:sid(warehouse),search:'SO-001',page:1,limit:10});
  const sourceRow=source.items.find(row=>row.documentId===sid(sale));assert.equal(sourceRow?.availableQty,'8');assert.equal(sourceRow?.referenceNo,'SO-001');assert.equal(sourceRow?.sourceLots?.[0]?.manufacturerLot,'DEMO-SALE-LOT');
  const customerPayload={warehouseId:sid(warehouse),lines:[{salesIssueLineId:sid(sale.items[0]),qtyBase:'4',reason:'Customer returned one carton'}]};
+ const withdrawn=await service.createCustomerReturn(users.SALES,{...customerPayload,idempotencyKey:key()});
+ const withdrawable=await m.CustomerReturn.findById(withdrawn.id);
+ await service.withdrawReturn(m.CustomerReturn,users.SALES,withdrawn.id,{...input(),expectedVersion:withdrawable.version});
+ assert.equal((await m.CustomerReturn.findById(withdrawn.id)).workflowStatus,'CANCELLED');
+ assert.equal((await m.ReturnQuantityClaim.findOne({requestLineId:withdrawable.items[0]._id})).events[0].kind,'RELEASED');
  const returned=await service.createCustomerReturn(users.SALES,{...customerPayload,idempotencyKey:key(),saveDraft:true});
  const draft=await m.CustomerReturn.findById(returned.id);
  assert.equal(draft.workflowStatus,'DRAFT');
+ assert.equal((await service.reviewReturnDraft(m.CustomerReturn,users.SALES,draft.id))[0].available,'8');
  assert.equal(await m.ReturnQuantityClaim.countDocuments({requestLineId:draft.items[0]._id}),0);
  await service.changeReturnDraft(m.CustomerReturn,users.SALES,draft.id,{...customerPayload,idempotencyKey:key(),expectedVersion:draft.version},'edit');
  await service.changeReturnDraft(m.CustomerReturn,users.SALES,draft.id,{...customerPayload,idempotencyKey:key(),expectedVersion:draft.version+1},'submit');
@@ -179,9 +340,17 @@ run('standalone sale 8, customer return 4 and supplier return 4 use separate lot
  await inspectStore();
  assert.equal((await inspectionQueue(supplierDoc, 'STORE', 'CONFIRMED')).items[0]?.inspectionId, sid(supplierDoc.preDispatchInspections[0]));
  const storeDraft=await m.SupplierReturnIssue.findOne({'header.supplierReturnId':supplierDoc._id,workflowStatus:'DRAFT'});
+ const issuesApi=await import('../src/modules/goods-issues/goods-issue.service.js');
+ const listedDraft=await issuesApi.listIssues(users.WAREHOUSE,{page:1,limit:20,q:storeDraft.documentNo,status:'DRAFT'});
+ assert.equal(listedDraft.total,1);
+ assert.equal(listedDraft.items[0].id,storeDraft.id);
+ const draftDetail=await issuesApi.getIssue(users.WAREHOUSE,storeDraft.id);
+ assert.equal(draftDetail.supplierReturn.id,supplierDoc.id);
+ assert.equal(draftDetail.header.issueKind,'SUPPLIER_RETURN');
+ assert.ok(draftDetail.items[0].sourceLocations.length);
  assert.ok(storeDraft);assert.match(storeDraft.documentNo,/^PXNCC-/);
  await returnCommandThroughApi('WAREHOUSE',`supplier-returns/${encodeURIComponent(supplierDoc.id)}/posting-draft`,{
-  ...input(),expectedVersion:supplierDoc.version,recipientName:'Saved recipient',
+  ...input(),expectedVersion:supplierDoc.version,recipientName:'Saved recipient',postingDraftId:storeDraft.id,
   lines:[{lineId:sid(supplierDoc.items[0]),qtyBase:'4'}],
  });
  supplierDoc=await m.SupplierReturn.findById(supplierDoc.id);
@@ -353,12 +522,17 @@ run('supplier-owned custody uses a custody release and embedded acknowledgement'
  const first=await m.CustodyRelease.findOne({'sources.documentId':doc._id,workflowStatus:'POSTED'});
  assert.equal(first.id,custodyDraft.id);
  assert.equal((await service.returnReversalPreflight(users.WAREHOUSE,doc.id,first.id,true)).eligible,true);
+ await assert.rejects(service.reverseSupplierDispatch(users.WAREHOUSE,doc.id,{...input(),expectedVersion:doc.version,
+  documentId:first.id,evidenceIds:[ev.id],confirmedOnSite:false}),{statusCode:400});
  await service.reverseSupplierDispatch(users.WAREHOUSE,doc.id,{...input(),expectedVersion:doc.version,documentId:first.id,evidenceIds:[ev.id],confirmedOnSite:true});
  assert.equal(String((await m.InventoryBalance.findById(sourceBalance._id)).quantityBase),'4');
  doc=await m.SupplierReturn.findById(doc.id);await inspect(false);await send();
  await assert.rejects(service.supplierAgreement(users.ACCOUNTANT,doc.id,{...input(),expectedVersion:doc.version,evidenceIds:[ev.id],reference:'Below actual dispatch',lines:[{lineId:sid(doc.items[0]),qtyBase:'1'}]}),/thấp hơn/);
  const confirm=async release=>{await service.acknowledgeSupplierReturn(users.ACCOUNTANT,doc.id,{...input(),expectedVersion:doc.version,evidenceIds:[ev.id],lines:[{lineId:sid(release.items[0]),qtyBase:'3',outcome:'ACCEPTED'}]});doc=await m.SupplierReturn.findById(doc.id);};
  let release=await m.CustodyRelease.findOne({'sources.documentId':doc._id,workflowStatus:'POSTED'});await confirm(release);
+ assert.equal((await service.returnReversalPreflight(users.WAREHOUSE,doc.id,release.id,true)).eligible,false);
+ await assert.rejects(service.reverseSupplierDispatch(users.WAREHOUSE,doc.id,{...input(),expectedVersion:doc.version,
+  documentId:release.id,evidenceIds:[ev.id],confirmedOnSite:true}),{statusCode:400});
  assert.equal(doc.workflowStatus,'PARTIAL');
  const close={...input(),expectedVersion:doc.version,shortClose:true};
  await assert.rejects(service.closeSupplierReturn(users.WAREHOUSE,doc.id,close));
@@ -373,18 +547,66 @@ run('supplier-owned custody uses a custody release and embedded acknowledgement'
  const reservation=await m.StockReservation.findOne({'demandRef.documentId':doc._id});
  assert.equal(String(reservation.releasedQty),'1');
 });
+run('stocktake is optional, scoped to the supplier-return warehouse and survives draft submission',async()=>{
+ const stocktakeId='KK - WH01 - 261129 - 910001';
+ const foreignId='KK - WH02 - 261129 - 910002';
+ const cancelledId='KK - WH01 - 261129 - 910003';
+ await m.Stocktake.collection.insertMany([
+  {_id:stocktakeId,documentNo:stocktakeId,header:{warehouseId:warehouse._id},workflowStatus:'COMPLETED'},
+  {_id:foreignId,documentNo:foreignId,header:{warehouseId:id()},workflowStatus:'COMPLETED'},
+  {_id:cancelledId,documentNo:cancelledId,header:{warehouseId:warehouse._id},workflowStatus:'CANCELLED'},
+ ]);
+ const options=await lookup(users.WAREHOUSE,{kind:'stocktakes',purpose:'supplier-returns',warehouseId:warehouse.id,page:1,limit:10,search:'261129 - 91000'});
+ assert.deepEqual(options.items.map(row=>String(row._id)),[stocktakeId]);
+ await assert.rejects(lookup(users.SALES,{kind:'stocktakes',purpose:'supplier-returns',warehouseId:warehouse.id,page:1,limit:10}),{statusCode:403});
+ const create={...input(),warehouseId:warehouse.id,supplierId:supplier.id,inspectionRequired:true,saveDraft:true,
+  lines:[{originLineId:sid(receipt.items[0]),balanceId:balance.id,qtyBase:'1'}]};
+ for(const invalid of [foreignId,cancelledId])await assert.rejects(
+  service.createSupplierReturn(users.WAREHOUSE,{...create,idempotencyKey:key(),relatedStocktakeId:invalid}),{statusCode:400});
+ const result=await service.createSupplierReturn(users.WAREHOUSE,{...create,idempotencyKey:key(),relatedStocktakeId:stocktakeId});
+ let doc=await m.SupplierReturn.findById(result.id);
+ assert.equal(doc.header.relatedStocktakeId,stocktakeId);
+ await service.changeReturnDraft(m.SupplierReturn,users.WAREHOUSE,doc.id,{...create,idempotencyKey:key(),expectedVersion:doc.version},'edit');
+ doc=await m.SupplierReturn.findById(doc.id);
+ assert.equal(doc.header.relatedStocktakeId,undefined);
+ await service.changeReturnDraft(m.SupplierReturn,users.WAREHOUSE,doc.id,{...create,idempotencyKey:key(),expectedVersion:doc.version,relatedStocktakeId:stocktakeId},'submit');
+ const view=await reads.detail(users.WAREHOUSE,'supplier-returns',doc.id);
+ assert.deepEqual(view.relatedStocktake,{id:stocktakeId,documentNo:stocktakeId});
+ assert.equal(view.workflowStatus,'AGREEMENT_PENDING');
+ const evidence=await attachment(doc,users.ACCOUNTANT);
+ await service.supplierAgreement(users.ACCOUNTANT,doc.id,{...input(),expectedVersion:view.version,evidenceIds:[evidence.id],
+  reference:'Từ chối toàn bộ',lines:[{lineId:sid(view.items[0]),qtyBase:'0'}]});
+ const verified=await reads.detail(users.WAREHOUSE,'supplier-returns',doc.id);
+ assert.equal(verified.items[0].progress.agreed,'0');
+ assert.equal(verified.workflowStatus,'AGREEMENT_PENDING');
+ await service.closeSupplierReturn(users.ACCOUNTANT,doc.id,{...input(),expectedVersion:verified.version});
+});
 run('one supplier handover can post store stock and supplier custody without key collisions',async()=>{
  const s=await import('../src/modules/return-workflows/native.shared.js');let custodyReceipt;
  await s.transaction(async session=>{custodyReceipt=await s.envelope(m.CustodyReceipt,users.WAREHOUSE,{warehouseId:warehouse._id,ownerType:'SUPPLIER',ownerId:supplier._id},[s.copy(receipt.items[0],'4')],'DRAFT','Mixed handover source');const posting=s.beginStock(custodyReceipt,users.WAREHOUSE,'TEST_CUSTODY',input());await s.postIn(custodyReceipt,custodyReceipt.items[0],users.WAREHOUSE,session,posting,{locationId:custody._id,qualityCode:'PENDING',ownerType:'SUPPLIER',ownerId:supplier._id});await s.savePosted(custodyReceipt,posting,users.WAREHOUSE,session);});
  const point=await m.StockHoldingPoint.findOne({locationId:custody._id}),supplierBalance=await m.InventoryBalance.findOne({holdingPointId:point._id,ownerType:'SUPPLIER',ownerId:supplier._id,batchId:batch._id});
  const result=await service.createSupplierReturn(users.WAREHOUSE,{...input(),warehouseId:warehouse.id,supplierId:supplier.id,lines:[{originLineId:sid(receipt.items[0]),balanceId:balance.id,qtyBase:'4'},{originLineId:sid(custodyReceipt.items[0]),balanceId:supplierBalance.id,qtyBase:'4'}]});let doc=await m.SupplierReturn.findById(result.id);const ev=await attachment(doc,users.ACCOUNTANT);
  const storeLine=sid(doc.items[0]), custodyLine=sid(doc.items[1]);
- await service.supplierAgreement(users.ACCOUNTANT,doc.id,{...input(),expectedVersion:doc.version,evidenceIds:[ev.id],reference:'First line agreed',lines:[{lineId:storeLine,qtyBase:'2'}]});
+ await service.supplierAgreement(users.ACCOUNTANT,doc.id,{...input(),expectedVersion:doc.version,evidenceIds:[ev.id],reference:'One line agreed',lines:[{lineId:storeLine,qtyBase:'2'}]});
+ doc=await m.SupplierReturn.findById(doc.id);
+ for(const saveDraft of [true,false])await assert.rejects(service.recordSupplierInspection(users.WAREHOUSE,doc.id,{
+  ...input(),expectedVersion:doc.version,evidenceIds:[ev.id],...(saveDraft&&{saveDraft:true}),
+  lines:[{lineId:storeLine,qtyBase:'2',condition:'Ready'}]}),{statusCode:400});
+ await service.supplierAgreement(users.ACCOUNTANT,doc.id,{...input(),expectedVersion:doc.version,evidenceIds:[ev.id],
+  reference:'Custody refused in the first agreement',lines:[{lineId:storeLine,qtyBase:'4'},{lineId:custodyLine,qtyBase:'0'}]});
+ doc=await m.SupplierReturn.findById(doc.id);
+ await service.recordSupplierInspection(users.WAREHOUSE,doc.id,{...input(),expectedVersion:doc.version,
+  evidenceIds:[ev.id],lines:[{lineId:storeLine,qtyBase:'2',condition:'Ready'}]});
  doc=await m.SupplierReturn.findById(doc.id);
  await service.dispatchSupplierReturn(users.WAREHOUSE,doc.id,{...input(),expectedVersion:doc.version,evidenceIds:[ev.id],recipientName:'First carrier',lines:[{lineId:storeLine,qtyBase:'2'}]});
  doc=await m.SupplierReturn.findById(doc.id);
  assert.equal(doc.workflowStatus,'PARTIAL');
  await service.supplierAgreement(users.ACCOUNTANT,doc.id,{...input(),expectedVersion:doc.version,evidenceIds:[ev.id],reference:'Both owners agreed',lines:[{lineId:storeLine,qtyBase:'4'},{lineId:custodyLine,qtyBase:'4'}]});
+ doc=await m.SupplierReturn.findById(doc.id);
+ await service.recordSupplierInspection(users.WAREHOUSE,doc.id,{...input(),expectedVersion:doc.version,evidenceIds:[ev.id],lines:[
+  {lineId:storeLine,qtyBase:'2',condition:'Hàng tốt',parts:[{qtyBase:'1',condition:'Hàng tốt'},{qtyBase:'1',condition:'Trầy'}]},
+  {lineId:custodyLine,qtyBase:'4',condition:'Hàng tốt',parts:[{qtyBase:'3',condition:'Hàng tốt'},{qtyBase:'1',condition:'Hỏng'}]},
+ ]});
  doc=await m.SupplierReturn.findById(doc.id);
  const body={...input(),expectedVersion:doc.version,evidenceIds:[ev.id],recipientName:'Carrier received both',lines:[{lineId:storeLine,qtyBase:'2'},{lineId:custodyLine,qtyBase:'4'}]};
  const sent=await service.dispatchSupplierReturn(users.WAREHOUSE,doc.id,body);
@@ -393,6 +615,23 @@ run('one supplier handover can post store stock and supplier custody without key
  assert.equal(await m.SupplierReturnIssue.countDocuments({_id:{$in:refs}}),1);
  assert.equal(await m.CustodyRelease.countDocuments({_id:{$in:refs}}),1);
  assert.equal(await m.StockTransaction.countDocuments({sourceId:{$in:refs}}),2);
+ const splitStore=await m.SupplierReturnIssue.findOne({_id:{$in:refs}});
+ const splitCustody=await m.CustodyRelease.findOne({_id:{$in:refs}});
+ assert.deepEqual(splitStore.items.map(item=>[String(item.qtyBase),item.note]),[['1','Hàng tốt'],['1','Trầy']]);
+ assert.deepEqual(splitCustody.items.map(item=>[String(item.qtyBase),item.note]),[['3','Hàng tốt'],['1','Hỏng']]);
+ const issuesApi=await import('../src/modules/goods-issues/goods-issue.service.js');
+ const firstPage=await issuesApi.listIssues(users.WAREHOUSE,{page:1,limit:1,sourceRequest:doc.documentNo,status:'POSTED'});
+ const secondPage=await issuesApi.listIssues(users.WAREHOUSE,{page:2,limit:1,sourceRequest:doc.documentNo,status:'POSTED'});
+ assert.equal(firstPage.total,3);
+ assert.notEqual(firstPage.items[0].id,secondPage.items[0].id);
+ const custodyIssue=await m.CustodyRelease.findOne({_id:{$in:refs}});
+ const custodyDetail=await issuesApi.getIssue(users.WAREHOUSE,custodyIssue.id);
+ assert.equal(custodyDetail.header.issueKind,'SUPPLIER_CUSTODY_RELEASE');
+ assert.equal(custodyDetail.supplierReturn.id,doc.id);
+ assert.deepEqual(custodyDetail.items[0].sourceLocations,[custody.code]);
+ assert.equal((await issuesApi.listIssues(users.WAREHOUSE,{page:1,limit:20,q:custodyIssue.documentNo})).items[0].id,custodyIssue.id);
+ assert.equal((await issuesApi.listIssues(users.SALES,{page:1,limit:20,q:custodyIssue.documentNo})).total,0);
+ assert.equal((await issuesApi.listIssues(users.WAREHOUSE,{page:1,limit:20,q:custodyIssue.documentNo,warehouseId:String(id())})).total,0);
 });
 run('supplier agreements and acknowledgements keep whole units and allow closing after a reduction to accepted dispatch',async()=>{
  const testLocation=await m.WarehouseLocation.create({warehouseId:warehouse._id,code:'RET-WHOLE-UNITS',locationType:'STORAGE',usableLengthMm:5000,usableWidthMm:5000});

@@ -5124,6 +5124,14 @@ Model: [customer-return.model.js](../../../../src/models/customer-return.model.j
 | `inspections` | Array | false |  |
 | `inspections[].returnLineId` | ObjectId | true |  |
 | `inspections[].inspectionNo` | Number | true |  |
+| `inspectionCorrections` | Array | false | Superseded arrival history |
+| `inspectionCorrections[].returnVersion` | Number | true | Superseded inspection version |
+| `inspectionCorrections[].retiredLineIds` | Array of ObjectId | false | Historical split lines on the same return |
+| `inspectionCorrections[].reason` | String | true | |
+| `inspectionCorrections[].correctedBy` | ObjectId | true | User |
+| `inspectionCorrections[].correctedAt` | Date | true | |
+| `inspections[].arrivalSourceLineId` | ObjectId | false | Original request line for a split |
+| `inspections[].replacesReturnVersion` | Number | false | Previous result of the same arrival |
 | `inspections[].returnVersion` | Number | true |  |
 | `inspections[].warehouseId` | ObjectId | true | Warehouse |
 | `inspections[].inspectedBy` | ObjectId | true | User |
@@ -5230,6 +5238,7 @@ Model: [supplier-return.model.js](../../../../src/models/supplier-return.model.j
 | `header` | Embedded | true |  |
 | `header.warehouseId` | ObjectId | true | Warehouse |
 | `header.supplierId` | ObjectId | true | Supplier |
+| `header.relatedStocktakeId` | DocumentIdentity | false | Stocktake in the same warehouse |
 | `header.agreementReference` | String | false |  |
 | `header.agreedAt` | Date | false |  |
 | `header.financialFollowupStatus` | String | true |  |

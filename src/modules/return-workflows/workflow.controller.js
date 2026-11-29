@@ -55,6 +55,10 @@ export const recordExternalReference = send(req=>read.recordExternalReference(re
 
 export const changeReturnDraft = (resource, action) => command((user,id,body) =>
  service.changeReturnDraft(resource==='supplier-returns'?m.SupplierReturn:m.CustomerReturn,user,id,body,action));
+export const withdrawReturn = resource => command((user,id,body) =>
+ service.withdrawReturn(resource==='supplier-returns'?m.SupplierReturn:m.CustomerReturn,user,id,body));
+export const reviewReturnDraft = resource => send(req =>
+ service.reviewReturnDraft(resource==='supplier-returns'?m.SupplierReturn:m.CustomerReturn,req.user,req.params.id));
 
 export const recordSupplierInspection=command(service.recordSupplierInspection);
 export const undoSupplierInspection=command((user,id,input)=>service.changeSupplierInspection(user,id,input,true));
@@ -67,6 +71,8 @@ export const reverseSupplierDispatch=command(service.reverseSupplierDispatch);
 export const returnReversalPreflight = supplier => send(req=>service.returnReversalPreflight(req.user,req.params.id,req.validated.query.documentId,supplier));
 
 export const cancelCustomerInspectionDraft=command(service.cancelCustomerInspectionDraft);
+export const replaceCustomerInspection=command(service.replaceCustomerInspection);
+export const shortCloseCustomerReturn=command(service.shortCloseCustomerReturn);
 
 export const saveCustomerPostingDraft=command(service.saveCustomerPostingDraft);
 export const saveSupplierPostingDraft=command(service.saveSupplierPostingDraft);

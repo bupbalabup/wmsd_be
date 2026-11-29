@@ -1,3 +1,11 @@
+## 29/11/2026 - Thay kết quả kiểm khách trả và tham chiếu kiểm kê NCC
+
+`customer_returns` lưu lịch sử thay kết quả và liên kết dòng/phiên kiểm đã thay. `supplier_returns.header.relatedStocktakeId` là tham chiếu tùy chọn cùng kho. Các trường mới đều có thể vắng trên dữ liệu cũ. Không có collection mới hoặc yêu cầu migration.
+
+## 29/11/2026 — Tách dòng kiểm và khách trả nhiều đợt
+
+Thêm chế độ nhận nhiều đợt trên đề nghị khách trả trực tiếp, cờ chờ xử lý ngoại lệ và thông tin chốt thiếu theo dòng. Phiếu kiểm trả NCC lưu các phần số lượng và tình trạng trên cùng dòng nguồn. Các trường đều tùy chọn với dữ liệu cũ.
+
 ## 27/11/2026 — Nhập tồn đầu kỳ từng phần
 
 

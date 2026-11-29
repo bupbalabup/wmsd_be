@@ -14,6 +14,7 @@ import { takeStock } from '../return-workflows/native.shared.js';
 import { stockQuantities } from '../../shared/utils/stock-availability-read.js';
 import { orderSource, redactPrices, effectiveQuantities } from '../sales-orders/sales-read.service.js';
 import { toBaseQuantity } from '../../shared/utils/conversions.js';
+import { findSupplierIssue, presentSupplierIssue, supplierIssueQueries } from './supplier-issue.read.js';
 
 const active = doc => !['CANCELLED', 'CLOSED', 'COMPLETED', 'DELIVERED'].includes(doc.workflowStatus);
 const ref = (doc, item) => ({ documentType: doc.constructor.collection.name, documentId: doc._id, itemId: item._id });
@@ -366,22 +367,56 @@ export async function listIssues(user, query) {
       ...((query.deliveryOrderId || query.salesOrderId || query.issueRequestId) && { _id: { $in: [] } }) };
     const directOrders = await m.SalesOrder.find({ ...(sales(user) && { createdBy: user._id }), ...(query.salesOrderId && { _id: query.salesOrderId }), ...(query.sourceRequest && { documentNo: new RegExp(escapeRegex(query.sourceRequest), 'i') }) }).session(session).distinct('_id');
     const directFilter = { 'header.fulfillmentMode': 'DIRECT', 'header.salesOrderId': { $in: directOrders }, ...(!['OWNER', 'ACCOUNTANT', 'SALES'].includes(currentRole(user)?.code) && { 'header.warehouseId': { $in: user.warehouseIds || [] } }), ...((query.deliveryOrderId || query.issueRequestId) && { _id: { $in: [] } }) };
-    const filter = { $or: [directFilter,{ 'header.deliveryOrderId': { $in: deliveries.map(d => d._id) } },
-      { 'header.deliveryOrderId': { $exists: false }, 'header.referenceNo': { $exists: false }, 'items.details.outboundDeliveryLineId': { $in: deliveries.flatMap(d => d.items.map(i => i._id)) } }, manualFilter],
+    const common = {
       ...(query.warehouseId && { 'header.warehouseId': query.warehouseId }) };
-    if (query.status) filter.workflowStatus = query.status;
-    if (query.q) filter.documentNo = new RegExp(escapeRegex(query.q), 'i');
-    if (query.from || query.to) filter.occurredAt = { ...(query.from && { $gte: new Date(query.from) }), ...(query.to && { $lte: new Date(query.to) }) };
-    const total = await m.SalesGoodsIssue.countDocuments(filter).session(session);
-    const issues = await m.SalesGoodsIssue.find(filter).sort({ createdAt: -1, _id: -1 }).skip((query.page - 1) * query.limit).limit(query.limit).session(session);
+    if (query.status) common.workflowStatus = query.status;
+    if (query.q) common.documentNo = new RegExp(escapeRegex(query.q), 'i');
+    if (query.from || query.to) common.occurredAt = { ...(query.from && { $gte: new Date(query.from) }), ...(query.to && { $lte: new Date(query.to) }) };
+    const filter = { ...common, $or: [directFilter, { 'header.deliveryOrderId': { $in: deliveries.map(d => d._id) } },
+      { 'header.deliveryOrderId': { $exists: false }, 'header.referenceNo': { $exists: false }, 'items.details.outboundDeliveryLineId': { $in: deliveries.flatMap(d => d.items.map(i => i._id)) } }, manualFilter] };
+    const start = (query.page - 1) * query.limit;
+    const stores = await supplierIssueQueries(user, query, common, session);
+    const kind = query.issueKind;
+    const sources = !kind ? [[m.SalesGoodsIssue, filter], ...stores]
+      : kind === 'SUPPLIER_RETURN' ? stores.filter(([model]) => model === m.SupplierReturnIssue)
+      : kind === 'SUPPLIER_CUSTODY_RELEASE' ? stores.filter(([model]) => model === m.CustodyRelease)
+      : [[m.SalesGoodsIssue, { ...filter, 'header.issueKind': kind === 'SALE' ? { $ne: 'OTHER' } : kind }]];
+    const matches = [];
+    let total = 0;
+    for (const [model, criteria] of sources) {
+      const count = await model.countDocuments(criteria).session(session);
+      total += count;
+      if (count) matches.push([model, criteria]);
+    }
+    const candidates = [];
+    for (const [model, criteria] of matches) {
+      const rows = await model.find(criteria).select('_id createdAt').sort({ createdAt: -1, _id: -1 })
+        .skip(matches.length === 1 ? start : 0).limit(matches.length === 1 ? query.limit : start + query.limit).session(session).lean();
+      candidates.push(...rows.map(row => ({ ...row, model })));
+    }
+    // Match MongoDB's descending sort, including historical ObjectId identifiers.
+    candidates.sort((a, b) => Number(b.createdAt ?? 0) - Number(a.createdAt ?? 0) ||
+      Number(typeof a._id === 'string') - Number(typeof b._id === 'string') ||
+      Buffer.compare(Buffer.from(String(b._id)), Buffer.from(String(a._id))));
+    const pageStart = matches.length === 1 ? 0 : start;
     const items = [];
-    for (const issue of issues) items.push(await present(issue, await issueSource(user, issue._id, session), session));
+    for (const { model, _id } of candidates.slice(pageStart, pageStart + query.limit)) {
+      if (model === m.SalesGoodsIssue) {
+        const context = await issueSource(user, _id, session);
+        items.push(await present(context.issue, context, session));
+      } else {
+        items.push(await presentSupplierIssue(await model.findById(_id).session(session), session));
+      }
+    }
     return { items, total, page: query.page, limit: query.limit };
   });
 }
 export async function getIssue(user, id) {
   requirePermission(user, 'goods_issue:read');
   return transaction(async session => {
+    const supplierIssue = /^(PXNCC|PXGH|GI_SUPPLIER_RETURN|CUSTODY_RELEASE)-/i.test(String(id)) || /^[a-f\d]{24}$/i.test(String(id))
+      ? await findSupplierIssue(user, id, session) : null;
+    if (supplierIssue) return supplierIssue;
     const context = await issueSource(user, id, session), { issue } = context;
     const tasks = await tasksFor(id, session);
     const postings = await m.StockTransaction.find({ sourceId: { $in: tasks.map(t => t._id) }, operation: 'SALES_PICK' }).session(session);
