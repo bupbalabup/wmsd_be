@@ -88,6 +88,8 @@ BE điền `measuredVolumeMm3` khi phần `OPEN` hoặc `LOOSE` chưa có giá t
 
 GET receipt/custody bổ sung inspectionResult trên từng item để hiển thị chất lượng và tình trạng bao bì từ kiểm nhận; đây là dữ liệu đọc, không thêm field lưu trên item. GET inspection bổ sung arrival, receipts, custodyReceipts. FE chuyển các DTO này thành dòng bảng hiển thị, không ghi trở lại dạng cũ.
 
+For custody lines with a recorded destination balance, `GET /custody-receipts/:id` includes `custodyBalanceQty` and `custodyStocktakeDeltaQty` as base-unit decimal strings. The first is the current physical balance. The second is the signed net stocktake adjustment for that balance since the receipt was posted. Both are balance-level figures. The original receipt quantity stays in `qtyBase`, and `returnAvailableQty` remains the eligible quantity for the receipt line.
+
 Phiếu nhập mua kết thúc ở `POSTED` và cập nhật lượng đã nhận của PO ngay trong luồng ghi nhập. Kho chuyển hàng từ bãi tiếp nhận lên kệ bằng TransferOrder `RELOCATE`. Xem [DTO số dư và quyền trên phiếu](GOODS_RECEIPTS.md#chi-tiết-phiếu-nhập-mua) và [hợp đồng BF03](location-movements/README.md).
 
 Preflight đảo nhập đối chiếu phần đóng gói của giao dịch gốc và lượng khả dụng cộng dồn trên từng số dư. Warehouse đảo nhập mua trực tiếp, tạo `StockReversal POSTED` và khôi phục hạn mức PO. GR từ giữ hộ đảo `STORE` về số dư `SUPPLIER` gốc. Warehouse có thể hủy phiếu giữ hộ NCC `DRAFT` hoặc đảo phiếu `POSTED` theo quyền tại kho. Sửa kiểm nhận đã xác nhận trả danh sách chứng từ cần xử lý trước. Bằng chứng tùy chọn cho các lệnh đảo nhập mua, nhập khác, giữ hộ NCC và sửa kết quả kiểm. [Điều kiện, quyền và API](GOODS_RECEIPTS.md#hủy-nháp-và-đảo-phiếu).

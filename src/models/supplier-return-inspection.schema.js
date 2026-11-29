@@ -1,3 +1,4 @@
+import { createSupplierInspectionPartSchema } from './supplier-inspection-part.schema.js';
 import { objectId } from './schema-helpers.js';
 import { Schema, embeddedOptions, text, ref, date, decimal, code } from './model-utils.js';
 
@@ -15,6 +16,7 @@ export function createSupplierReturnInspectionSchema() {
       itemId: ref('DocumentLine'),
       qtyBase: decimal(),
       condition: text(2000),
+      parts: { type: [createSupplierInspectionPartSchema()], default: undefined },
     }],
   }, embeddedOptions);
 }

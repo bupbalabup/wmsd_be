@@ -17,6 +17,8 @@ export function createReturnInspectionSchema() {
       returnLineId: id(),
       inspectionNo: integer(1),
       returnVersion: integer(1),
+      arrivalSourceLineId: id(false),
+      replacesReturnVersion: integer(1, { required: false }),
       warehouseId: ref("Warehouse"),
       inspectedBy: ref("User"),
       inspectedAt: date(),
