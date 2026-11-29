@@ -328,12 +328,13 @@ export async function getReplenishmentOptions(user, mode, requestId) {
     {
       $match: {
         productId: { $in: products.map((product) => product._id) },
-        productBatchId: null,
         uomId: { $in: units.map((unit) => unit._id) },
         validFrom: { $lte: new Date() },
       },
     },
-    { $sort: { productId: -1, uomId: -1, validFrom: -1 } },
+    // Product level first, else the newest lot conversion: the same pick as resolveConversion without a lot.
+    { $addFields: { fromLot: { $gt: ["$productBatchId", null] } } },
+    { $sort: { productId: -1, uomId: -1, fromLot: 1, validFrom: -1, _id: -1 } },
     {
       $group: {
         _id: { productId: "$productId", uomId: "$uomId" },

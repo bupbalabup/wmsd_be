@@ -236,7 +236,11 @@ async function resolveRows(input, warehouse, session, { warnings = false } = {})
     let factor = factors.get(factorKey);
     if (!factor) {
       try { factor = await resolveConversion(product, batch, uom.code, session ?? null); factors.set(factorKey, factor); }
-      catch { error('enteredUnit', `Thiếu quy đổi ${uom.code} cho SKU ${product.sku}, lô ${batch.manufacturerLot}`); continue; }
+      catch (err) {
+        const fallback = `Thiếu quy đổi ${uom.code} cho SKU ${product.sku}, lô ${batch.manufacturerLot}`;
+        error('enteredUnit', err?.message && !err.message.startsWith('Thiếu quy đổi') ? err.message : fallback);
+        continue;
+      }
     }
     const qty = toBaseQuantity(row.enteredQty, factor, product, uom);
     if (!qty.gt(0) || qty.decimalPlaces() > 6 || qty.gte(LIMIT)) { error('enteredQty', 'Số lượng quy đổi sang đơn vị gốc không hợp lệ'); continue; }

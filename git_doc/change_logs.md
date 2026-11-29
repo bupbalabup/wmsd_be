@@ -1,3 +1,42 @@
+## 29/11/2026 - Rà soát và hoàn thiện quy đổi hai chiều & bỏ bắt buộc chọn lô thùng RR
+
+Sau lượt rà soát hai thay đổi ngày 29/11/2026:
+
+- **Khóa sắp xếp phụ `_id: -1` khi trùng `validFrom`:** bổ sung `_id: -1` vào `resolveConversion` (`src/shared/utils/conversions.js`) và `getReplenishmentOptions` (`src/modules/replenishments/replenishment.commands.js`) để hai truy vấn luôn chọn cùng một lô khi nhiều lô có chung mốc `validFrom` (ví dụ khi nhập hàng loạt từ `product-import.service.js`).
+- **Giữ thông báo lệch quy cách thùng ở tồn đầu kỳ:** `opening-stock/service.js` không còn nuốt lỗi 400 *“Quy đổi thùng cấp sản phẩm (x) khác quy cách lô L (y)”* thành thông báo chung *“Thiếu quy đổi…”* khi preview/lập phiếu tồn đầu kỳ.
+- **Đồng bộ tài liệu & nhật ký:** cập nhật [CONVERSIONS](docs/08_api/CONVERSIONS.md), [REPLENISHMENT_COVERAGE](docs/08_api/REPLENISHMENT_COVERAGE.md), [HUONG_DAN_CODE_RR_NHAP_CAT_HANG](docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md) (mục `resolveConversion`, `getReplenishmentOptions` và 2B.15), [BE AI Log](../docs/ai-log.md), [BE RTM](../docs/rtm.md), và phía FE (`docs/ai-log.md`, `docs/rtm.md`). Không đổi model, index, API hay quyền và không cần migration.
+
+Kiểm thử thực chạy trên MongoDB cục bộ `rs0`:
+
+- BE `test/jest/Replenishment/replenishment.jest.js` (`RUN_NATIVE_API_TESTS=1`): đạt **35/35**, bổ sung khẳng định trong `UTC-RR-035` cho tie-break cùng `validFrom` giữa `getReplenishmentOptions` và `resolveConversion`, sửa nháp RR xóa `lotId` trên dòng thùng tính lại bằng hệ số dự phòng và xóa `packagingSnapshot`, và tạo PO đổi đơn vị `PIECE → BOX` dùng hệ số dự phòng cấp lô.
+- BE `test/opening-stock.test.js` (`RUN_OPENING_TESTS=1`, `MONGODB_TEST_PORT=27017`, `MONGODB_TEST_REPLICA_SET=rs0`): đạt **2/2**, bổ sung khẳng định `preview` giữ nguyên thông báo `khác quy cách lô`.
+- BE `test/native-api.integration.test.js` (`RUN_NATIVE_API_TESTS=1`): đạt **38/38**.
+- FE: `pnpm typecheck` đạt, ESLint trên `ReplenishmentProductTable.tsx` và `ReplenishmentProductTable.test.tsx` đạt (0 lỗi), `pnpm vitest run src/features/replenishments/components/ReplenishmentProductTable.test.tsx` đạt **7/7**.
+- Không chạy full suite BE/FE và chưa kiểm tra trình duyệt trực tiếp.
+
+## 29/11/2026 - Bỏ bắt buộc chọn lô khi lập RR theo đơn vị thùng (FE)
+
+Theo yêu cầu ngày 29/11/2026, form tạo và sửa nháp RR không còn bắt buộc chọn **Lô / Quy cách** khi đơn vị là thùng (`ReplenishmentProductTable.tsx` trong repo FE bỏ rule `required` của `lotId`). Không chọn lô thì gợi ý quy đổi dùng `basePerUnit` từ `GET /api/replenishments/options`, và server tính bằng `resolveConversion`: cấp sản phẩm trước, nếu không có thì dùng cấp lô mới nhất (xem mục quy đổi hai chiều bên dưới). Trang chi tiết RR chia "thùng + viên" theo `conversionSnapshot` của dòng nên hiển thị đúng khi không có lô. Không đổi API, model hay quyền, và không cần migration. Cập nhật [RR options](docs/08_api/REPLENISHMENT_COVERAGE.md).
+
+Kiểm thử: FE `ReplenishmentProductTable.test.tsx` đạt 7/7, có thêm ca thùng không chọn lô vẫn qua validate và hiện quy đổi 3 thùng = 12 viên. BE `test/jest/Replenishment` trên MongoDB cục bộ `rs0` đạt 35/35, có thêm `UTC-RR-035`: thùng không lô dùng cấp sản phẩm (4 → 12 viên), sản phẩm chỉ có quy đổi cấp lô thì dùng lô có `validFrom` mới nhất (8 → 24 viên). Không chạy full suite và chưa kiểm tra trên trình duyệt.
+
+## 29/11/2026 - Quy đổi dự phòng hai chiều giữa cấp sản phẩm và cấp lô
+
+Theo yêu cầu ngày 29/11/2026: trước đây, sau khi tạo lô (hệ thống đã tự sinh quy đổi thùng của lô), người dùng vẫn phải khai báo thêm quy đổi thùng cấp sản phẩm thì RR/PO mới chọn được **Thùng**. Nay `resolveConversion` (`src/shared/utils/conversions.js`) tra theo hai chiều:
+
+- Đã chọn lô mà lô chưa có hệ số thì dùng cấp sản phẩm, kể cả đơn vị thùng. Hệ số thùng cấp sản phẩm phải bằng `piecesPerCarton` của lô; khác thì trả 400.
+- Chưa chọn lô mà chưa có cấp sản phẩm thì dùng hệ số lô mới nhất.
+
+`getReplenishmentOptions` (`src/modules/replenishments/replenishment.commands.js`) chọn hệ số theo cùng thứ tự. Ảnh hưởng tới RR, PO, `makeItem` (các chứng từ dùng dòng chung) và nhập tồn đầu kỳ. Dòng chứng từ cũ giữ snapshot hệ số.
+
+Không đổi model, index, API hay quyền, và không cần migration. Các danh mục xuất kho, bán hàng, chuyển kho, di chuyển vị trí và kiểm kê vẫn trả cả hai cấp cho frontend tự chọn; thay đổi này chưa áp dụng cho các danh mục đó. Cập nhật [hợp đồng quy đổi](docs/08_api/CONVERSIONS.md).
+
+Kiểm thử trên MongoDB cục bộ `rs0`:
+
+- `native-api.integration.test.js` đạt toàn bộ. Ca quy đổi được bổ sung: RR options hiện `BOX: 4` từ lô khi chưa có cấp sản phẩm; `makeItem` không lô dùng hệ số lô; lô thiếu hệ số dùng cấp sản phẩm; hệ số thùng lệch quy cách lô bị chặn.
+- `replenishment-warnings`, `replenishment-evaluation`, `product-conversion-validation`, `opening-stock` và `product-import` đều đạt, tổng 84 ca.
+- Không chạy full suite và không kiểm tra frontend.
+
 ## 29/11/2026 - Bắt buộc dùng đơn vị gốc khi kiểm nhận hàng lẻ
 
 Theo yêu cầu ngày 29/11/2026, form Kiểm hàng báo lỗi trực tiếp tại cột **Đơn vị** (`status="error"`, `role="alert"`) khi dòng **Hàng lẻ** (`LOOSE`) dùng đơn vị thùng (`isCarton: true`) hoặc khác đơn vị gốc, kể cả khi chưa nhập số lượng hoặc thiếu `baseUnit` trong ngữ cảnh, và tự xóa lỗi ngay khi đổi sang đơn vị/bao bì hợp lệ. API kiểm quy tắc khi tạo, sửa nháp, tạo bản kiểm thay thế và chốt kiểm; với dòng `LOOSE` gửi số thùng thập phân, BE ưu tiên trả đúng thông báo đơn vị hàng lẻ trước kiểm số thùng nguyên. Bản nháp cũ có dòng sai đơn vị cần được sửa trước khi chốt. Cập nhật [hợp đồng Kiểm hàng](docs/08_api/GOODS_RECEIPTS.md#lựa-chọn-trên-form-kiểm-hàng), [hướng dẫn RR–PO–Kiểm nhận](docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md), [sơ đồ BF01](docs/04_so_do/WMSD_BF01_Diagrams_Review.md), [BE AI Log](../docs/ai-log.md) và [BE RTM](../docs/rtm.md). Không cần migration.

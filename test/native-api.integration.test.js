@@ -73,8 +73,13 @@ run('conversion versions use the right scope and preserve document snapshots', a
  const custom = await m.Uom.create({ code: 'PACK', name: 'Pack' });
  const pid = String(product._id);
  const lotId = String(batch._id);
+ const make = (enteredUnit, selectedLot, previous) => transaction(session =>
+   makeItem({ productId: pid, lotId: selectedLot, enteredUnit, enteredQty: '2' }, 1, session, { previous }));
+ // No product-level BOX yet: options and quantities fall back to lot B1's carton factor (4).
  const baseOnly = await rr.getReplenishmentOptions(worker, 'CREATE');
- assert.deepEqual(baseOnly.products.find(row => row.id === pid).units.map(row => row.code).sort(), ['M2', 'PIECE']);
+ assert.deepEqual(Object.fromEntries(baseOnly.products.find(row => row.id === pid).units.map(row => [row.code, row.basePerUnit])),
+   { PIECE: '1', M2: '2.777777777778', BOX: '4' });
+ assert.equal((await make('BOX')).qtyBase, '8');
  const payload = { uomId: String(box._id), basePerUnit: '6', validFrom: '2020-01-01', verificationReference: 'Supplier' };
  await productService.createConversion(owner, pid, payload);
  const withoutRef = await productService.createConversion(owner, pid, { uomId: String(box._id), basePerUnit: '9', validFrom: '2099-01-01' });
@@ -113,15 +118,21 @@ run('conversion versions use the right scope and preserve document snapshots', a
  assert.equal(records.total, 2);
  assert.equal(records.items[0].isCurrent, false);
  assert.equal((await productService.listConversions(owner, pid, { uomId: String(box._id), productBatchId: 'null', page: 2, limit: 1 })).items[0].isCurrent, true);
- const make = (enteredUnit, selectedLot, previous) => transaction(session =>
-   makeItem({ productId: pid, lotId: selectedLot, enteredUnit, enteredQty: '2' }, 1, session, { previous }));
  assert.equal((await make('BOX')).qtyBase, '12');
  assert.equal((await make('BOX', lotId)).qtyBase, '8');
  await assert.rejects(productService.createConversion(owner, pid, { ...payload, productBatchId: key() }), /không thuộc/);
- await m.ProductBatch.create({
+ const noConversion = await m.ProductBatch.create({
    productId: product._id, manufacturerLot: 'DETAIL-NO-CONVERSION', identificationStatus: 'VERIFIED',
    piecesPerCarton: 8, cartonLengthMm: '620', cartonWidthMm: '620', cartonHeightMm: '50',
  });
+ // A lot without its own conversion falls back to the product level; a carton factor must still match the lot's spec.
+ await assert.rejects(make('BOX', String(noConversion._id)), /khác quy cách lô DETAIL-NO-CONVERSION/);
+ assert.equal((await make('PACK', String(noConversion._id))).qtyBase, '6');
+ const sixPerCarton = await m.ProductBatch.create({
+   productId: product._id, manufacturerLot: 'DETAIL-SIX', identificationStatus: 'VERIFIED',
+   piecesPerCarton: 6, cartonLengthMm: '620', cartonWidthMm: '620', cartonHeightMm: '50',
+ });
+ assert.equal((await make('BOX', String(sixPerCarton._id))).qtyBase, '12');
  assert.deepEqual((await productService.getProduct(owner, pid)).currentConversions.map(row => row.basePerUnit).sort(), ['2.777777777778', '3', '6']);
  const concurrent = { ...payload, uomId: String(custom._id), validFrom: '2025-01-01' };
  const writes = await Promise.allSettled([
