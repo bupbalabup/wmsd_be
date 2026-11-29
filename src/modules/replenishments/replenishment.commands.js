@@ -1,4 +1,4 @@
-import { nextDocumentFields } from '../../shared/utils/document-number.js';
+import { nextDocumentFields } from "../../shared/utils/document-number.js";
 import {
   ReplenishmentRequest,
   Warehouse,
@@ -34,7 +34,11 @@ import {
   hash,
 } from "../../shared/utils/document-command.js";
 import { makeItem } from "../../shared/utils/document-items.js";
-import { evaluateLines, reviewRequired, suggestLines } from "./replenishment.evaluation.js";
+import {
+  evaluateLines,
+  reviewRequired,
+  suggestLines,
+} from "./replenishment.evaluation.js";
 import { transaction } from "../../shared/utils/persistence.js";
 import { idString } from "./replenishment.access.js";
 
@@ -58,8 +62,11 @@ async function header(input, user, session, saved) {
   requireWarehouseAccess(user, input.warehouseId);
   // The RR code embeds the warehouse code, so a saved request keeps its warehouse.
   if (saved && !same(saved.warehouseId, input.warehouseId))
-    throw validationError("Không đổi kho sau khi đã cấp mã yêu cầu; hủy và lập yêu cầu mới");
-  const unchanged = saved?.neededOn && saigonDateOnly(saved.neededOn) === input.neededOn;
+    throw validationError(
+      "Không đổi kho sau khi đã cấp mã yêu cầu; hủy và lập yêu cầu mới",
+    );
+  const unchanged =
+    saved?.neededOn && saigonDateOnly(saved.neededOn) === input.neededOn;
   if (!unchanged && input.neededOn < saigonDateOnly())
     throw validationError("Ngày cần hàng không được trước hôm nay");
   const warehouse = await Warehouse.findOne({
@@ -93,19 +100,23 @@ function checkWarnings(lines, evaluated) {
   for (const [index, line] of lines.entries()) {
     if (
       evaluated[index].warningRequired &&
-      (line.independentNeedConfirmed !== true || !line.independentNeedReason?.trim())
+      (line.independentNeedConfirmed !== true ||
+        !line.independentNeedReason?.trim())
     )
       invalidLines.push({
         lineNo: evaluated[index].lineNo,
         message: "Cần xác nhận nhu cầu và giải trình cảnh báo",
       });
   }
-  if (invalidLines.length) throw reviewRequired(evaluated, undefined, invalidLines);
+  if (invalidLines.length)
+    throw reviewRequired(evaluated, undefined, invalidLines);
 }
 async function items(input, actor, session, previous = [], requestId) {
   const staged = [],
     seen = new Set();
-  const previousById = new Map(previous.map((item) => [String(item._id), item]));
+  const previousById = new Map(
+    previous.map((item) => [String(item._id), item]),
+  );
   for (const [index, line] of input.lines.entries()) {
     const lineId = idString(line.id);
     const old = previousById.get(lineId);
@@ -114,30 +125,49 @@ async function items(input, actor, session, previous = [], requestId) {
     if (lineId) seen.add(lineId);
     const oldSource = old?.details?.source;
     // Only a document-backed line is pinned; a manual or threshold line may gain a source.
-    if (oldSource?.documentId && (
-      (oldSource.documentType ?? null) !== (line.source?.documentType ?? null) ||
-      idString(oldSource.documentId) !== idString(line.source?.documentId) ||
-      idString(oldSource.itemId) !== idString(line.source?.itemId)
-    ))
+    if (
+      oldSource?.documentId &&
+      ((oldSource.documentType ?? null) !==
+        (line.source?.documentType ?? null) ||
+        idString(oldSource.documentId) !== idString(line.source?.documentId) ||
+        idString(oldSource.itemId) !== idString(line.source?.itemId))
+    )
       throw validationError(
         "Không đổi nguồn của dòng đã lưu; xóa dòng và chọn nguồn hợp lệ",
       );
-    if (!exact(line.enteredQty).isInteger() &&
-        await Uom.exists({ code: line.enteredUnit, isCarton: true }).session(session))
+    if (
+      !exact(line.enteredQty).isInteger() &&
+      (await Uom.exists({ code: line.enteredUnit, isCarton: true }).session(
+        session,
+      ))
+    )
       throw validationError("Số thùng phải là số nguyên");
     const value = await makeItem(line, index + 1, session, {
       previous: old,
       lineKind: "REPLENISHMENT",
     });
     // Omitted keeps the saved reason; null is an explicit clear from the form.
-    staged.push({ value, reasonNote: line.reasonNote === null ? undefined : line.reasonNote ?? old?.details?.reasonNote });
+    staged.push({
+      value,
+      reasonNote:
+        line.reasonNote === null
+          ? undefined
+          : (line.reasonNote ?? old?.details?.reasonNote),
+    });
   }
 
-  const evaluated = await evaluateLines(actor, { ...input, requestId }, session, {
-    permission: requestId ? "replenishment_request:update" : "replenishment_request:create",
-    items: staged.map(({ value }) => value),
-    strictSourceVersion: input.action === "SUBMIT",
-  });
+  const evaluated = await evaluateLines(
+    actor,
+    { ...input, requestId },
+    session,
+    {
+      permission: requestId
+        ? "replenishment_request:update"
+        : "replenishment_request:create",
+      items: staged.map(({ value }) => value),
+      strictSourceVersion: input.action === "SUBMIT",
+    },
+  );
   checkWarnings(input.lines, evaluated);
   return staged.map(({ value, reasonNote }, index) => {
     const source = evaluated[index].source;
@@ -158,7 +188,10 @@ async function items(input, actor, session, previous = [], requestId) {
     return {
       ...value,
       sources,
-      details: evaluatedDetails({ ...input.lines[index], reasonNote }, evaluated[index]),
+      details: evaluatedDetails(
+        { ...input.lines[index], reasonNote },
+        evaluated[index],
+      ),
     };
   });
 }
@@ -201,7 +234,10 @@ function savedAssessmentInput(document, overrides = []) {
 }
 async function assessSavedRequest(document, actor, session, evaluations) {
   const ids = (evaluations ?? []).map((row) => String(row.lineId));
-  if (new Set(ids).size !== ids.length || ids.some((lineId) => !document.items.id(lineId)))
+  if (
+    new Set(ids).size !== ids.length ||
+    ids.some((lineId) => !document.items.id(lineId))
+  )
     throw validationError("Đánh giá có dòng trùng hoặc không thuộc yêu cầu");
   const input = savedAssessmentInput(document, evaluations);
   const evaluated = await evaluateLines(actor, input, session, {
@@ -322,7 +358,9 @@ export async function getReplenishmentOptions(user, mode, requestId) {
     Product.find({ isActive: true })
       .select("_id sku name baseUnit wholeBaseUnits lengthMm widthMm imageUrls")
       .lean(),
-    Uom.find({ isActive: true }).select("_id code name isCarton areaMm2").lean(),
+    Uom.find({ isActive: true })
+      .select("_id code name isCarton areaMm2")
+      .lean(),
   ]);
   const conversions = await Conversion.aggregate([
     {
@@ -343,11 +381,15 @@ export async function getReplenishmentOptions(user, mode, requestId) {
     },
   ]);
   const unitById = new Map(units.map((unit) => [String(unit._id), dto(unit)]));
-  const unitByCode = new Map([...unitById.values()].map((unit) => [unit.code, unit]));
-  const unitsByProduct = new Map(products.map((product) => {
-    const base = unitByCode.get(product.baseUnit);
-    return [String(product._id), base ? [{ ...base, basePerUnit: "1" }] : []];
-  }));
+  const unitByCode = new Map(
+    [...unitById.values()].map((unit) => [unit.code, unit]),
+  );
+  const unitsByProduct = new Map(
+    products.map((product) => {
+      const base = unitByCode.get(product.baseUnit);
+      return [String(product._id), base ? [{ ...base, basePerUnit: "1" }] : []];
+    }),
+  );
   for (const { _id, basePerUnit } of conversions) {
     const productUnits = unitsByProduct.get(String(_id.productId));
     const unit = unitById.get(String(_id.uomId));
@@ -403,7 +445,12 @@ export function createReplenishment(user, input) {
     replay,
     async (session, actor) => {
       const document = new ReplenishmentRequest({
-        ...await nextDocumentFields(ReplenishmentRequest,'RR',input.warehouseId,session),
+        ...(await nextDocumentFields(
+          ReplenishmentRequest,
+          "RR",
+          input.warehouseId,
+          session,
+        )),
         workflowStatus: "DRAFT",
         version: 1,
         createdBy: actor._id,
@@ -531,7 +578,11 @@ export function reviewReplenishment(user, id, input) {
           throw validationError("Số thùng duyệt phải là số nguyên");
         normalizedEnteredQty(quantity, factor, product, uom);
         // H01: a reduced approval needs its own line explanation, not the general decision note.
-        if (input.decision === "APPROVE" && quantity.lt(String(item.qtyBase)) && !decision?.reason?.trim())
+        if (
+          input.decision === "APPROVE" &&
+          quantity.lt(String(item.qtyBase)) &&
+          !decision?.reason?.trim()
+        )
           throw validationError("Cần lý do cho dòng duyệt giảm số lượng");
         if (quantity.gt(0)) positive = true;
         item.approvedQtyBase = quantity.toFixed();
@@ -605,9 +656,7 @@ export function cancelReplenishment(user, id, input) {
       if (document.workflowStatus === "APPROVED") {
         if (!isOwner(actor)) throw forbiddenError("Owner xử lý phần đã duyệt");
       } else if (
-        !["DRAFT", "SUBMITTED"].includes(
-          document.workflowStatus,
-        ) ||
+        !["DRAFT", "SUBMITTED"].includes(document.workflowStatus) ||
         !same(document.createdBy, actor._id)
       )
         throw forbiddenError("Chỉ người lập được rút yêu cầu chưa duyệt");

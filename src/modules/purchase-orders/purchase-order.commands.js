@@ -8,8 +8,17 @@ import {
   ApprovalHistory,
 } from "../../models/runtime.js";
 import { exact } from "../../models/model-utils.js";
-import { isWholeUnit, normalizedEnteredQty, resolveConversion, toBaseQuantity, withinApproved } from "../../shared/utils/conversions.js";
-import { notBeforeSaigonToday, saigonDateOnly } from "../../shared/utils/domain.js";
+import {
+  isWholeUnit,
+  normalizedEnteredQty,
+  resolveConversion,
+  toBaseQuantity,
+  withinApproved,
+} from "../../shared/utils/conversions.js";
+import {
+  notBeforeSaigonToday,
+  saigonDateOnly,
+} from "../../shared/utils/domain.js";
 import { requireWarehouseAccess } from "../../shared/utils/access.js";
 import { validationError } from "../../shared/utils/ApiError.js";
 import {
@@ -26,13 +35,20 @@ import {
   newDocument,
   evidenceFor,
 } from "../../shared/utils/purchase-core.js";
-import { purchaseOrderQuantities, cancelBlocker, receivingStatus, reopenable, hasDraftInspection } from "./purchase-order.service.js";
+import {
+  purchaseOrderQuantities,
+  cancelBlocker,
+  receivingStatus,
+  reopenable,
+  hasDraftInspection,
+} from "./purchase-order.service.js";
 
 // A changed or new expected date may not be in the past; an unchanged saved date stays editable.
 function checkExpectedOn(next, saved) {
   if (!next) return;
   if (saved && saigonDateOnly(new Date(next)) === saigonDateOnly(saved)) return;
-  if (!notBeforeSaigonToday(next)) throw validationError("Ngày dự kiến giao không được trước hôm nay");
+  if (!notBeforeSaigonToday(next))
+    throw validationError("Ngày dự kiến giao không được trước hôm nay");
 }
 async function draftItems(actor, input, session, previous = []) {
   requireWarehouseAccess(actor, input.warehouseId);
@@ -94,7 +110,11 @@ async function draftItems(actor, input, session, previous = []) {
     const enteredUom = await Uom.findOne({ code: uomCode }).session(session);
     if (!enteredUom) throw validationError(`Đơn vị ${uomCode} không tồn tại`);
     if (isWholeUnit(product, enteredUom) && !exact(line.enteredQty).isInteger())
-      throw validationError(enteredUom.isCarton ? "Số thùng phải là số nguyên" : "Số lượng theo đơn vị gốc phải là số nguyên");
+      throw validationError(
+        enteredUom.isCarton
+          ? "Số thùng phải là số nguyên"
+          : "Số lượng theo đơn vị gốc phải là số nguyên",
+      );
     // Same unit as the RR keeps its snapshot factor (a lot carton may differ from the product default).
     const changedUnit = uomCode !== source.enteredUnit;
     const factor = changedUnit
@@ -102,16 +122,32 @@ async function draftItems(actor, input, session, previous = []) {
       : String(source.baseUnitsPerUnit);
     const amount = toBaseQuantity(line.enteredQty, factor, product, enteredUom);
     if (product.wholeBaseUnits && !amount.isInteger())
-      throw validationError("Số lượng sau quy đổi sang đơn vị gốc phải là số nguyên");
+      throw validationError(
+        "Số lượng sau quy đổi sang đơn vị gốc phải là số nguyên",
+      );
     if (
-      !withinApproved(amount, line.enteredQty, factor, decision.approvedQtyBase, enteredUom.isCarton) ||
+      !withinApproved(
+        amount,
+        line.enteredQty,
+        factor,
+        decision.approvedQtyBase,
+        enteredUom.isCarton,
+      ) ||
       amount.lte(0) ||
       amount.decimalPlaces() > 6
     )
       throw validationError("Sản phẩm hoặc lượng PO vượt nguồn được duyệt");
-    const enteredQty = normalizedEnteredQty(amount, factor, product, enteredUom, line.enteredQty);
+    const enteredQty = normalizedEnteredQty(
+      amount,
+      factor,
+      product,
+      enteredUom,
+      line.enteredQty,
+    );
     // Model amounts keep 6 decimals; round half up instead of failing on long products.
-    const value = exact(line.unitPurchasePrice).mul(enteredQty).toDecimalPlaces(6);
+    const value = exact(line.unitPurchasePrice)
+      .mul(enteredQty)
+      .toDecimalPlaces(6);
     items.push(
       copyItem(source, amount.toFixed(), {
         _id: old?._id ?? newId(),
@@ -155,7 +191,9 @@ export function createPurchaseOrder(user, input) {
       const request = prepared.request;
       // One PO per RR (unique index); answer 400 instead of a duplicate-key 500.
       if (
-        await PurchaseOrder.exists({ replenishmentRequestId: request._id }).session(session)
+        await PurchaseOrder.exists({
+          replenishmentRequestId: request._id,
+        }).session(session)
       )
         throw validationError("Yêu cầu bổ sung đã có đơn mua");
       const updatedAt = new Date(
@@ -255,10 +293,12 @@ export function confirmPurchaseOrder(user, id, input) {
         subjectRevision: rr.header.approvedRevision,
         decision: "APPROVE",
       }).session(session);
-      const cartonUnits = new Set(await Uom.distinct("code", {
-        code: { $in: po.items.map((item) => item.enteredUnit) },
-        isCarton: true,
-      }).session(session));
+      const cartonUnits = new Set(
+        await Uom.distinct("code", {
+          code: { $in: po.items.map((item) => item.enteredUnit) },
+          isCarton: true,
+        }).session(session),
+      );
       const seen = new Set();
       for (const item of po.items) {
         const sourceId = String(item.requestItemId);
@@ -272,7 +312,10 @@ export function confirmPurchaseOrder(user, id, input) {
           seen.has(sourceId) ||
           !same(source.productId, item.productId) ||
           !withinApproved(
-            item.qtyBase, item.enteredQty, item.baseUnitsPerUnit, decision.approvedQtyBase,
+            item.qtyBase,
+            item.enteredQty,
+            item.baseUnitsPerUnit,
+            decision.approvedQtyBase,
             cartonUnits.has(item.enteredUnit),
           )
         )
@@ -293,7 +336,12 @@ export function confirmPurchaseOrder(user, id, input) {
         }).session(session))
       )
         throw validationError("NCC đã ngừng hoạt động");
-      if (!(await Warehouse.exists({ _id: po.header.warehouseId, isActive: true }).session(session)))
+      if (
+        !(await Warehouse.exists({
+          _id: po.header.warehouseId,
+          isActive: true,
+        }).session(session))
+      )
         throw validationError("Kho đã ngừng hoạt động");
       po.workflowStatus = "OPEN";
       po.header.issuedAt = new Date();
@@ -341,9 +389,12 @@ async function validateClose(po, lines, session) {
     seen = new Set();
   for (const row of lines) {
     const item = po.items.id(row.poLineId);
-    const product = item && await Product.findById(item.productId).session(session);
+    const product =
+      item && (await Product.findById(item.productId).session(session));
     if (product?.wholeBaseUnits && !exact(row.qtyBase).isInteger())
-      throw validationError("Lượng chốt thiếu phải đúng đơn vị gốc của sản phẩm");
+      throw validationError(
+        "Lượng chốt thiếu phải đúng đơn vị gốc của sản phẩm",
+      );
     const available = quantities.find(
       (item) => item.lineId === String(row.poLineId),
     );
@@ -378,12 +429,16 @@ export function closeRemainder(user, id, input) {
         throw validationError("PO không còn mở");
       // Closing first would strand the counted goods: the draft could no longer be confirmed (user decision 27/11/2026).
       if (await hasDraftInspection(po, session))
-        throw validationError("PO còn phiếu kiểm nhận nháp. Xác nhận hoặc hủy phiếu kiểm trước khi chốt thiếu");
+        throw validationError(
+          "PO còn phiếu kiểm nhận nháp. Xác nhận hoặc hủy phiếu kiểm trước khi chốt thiếu",
+        );
       await evidenceFor(actor, po, input.evidenceIds, session);
       await validateClose(po, input.lines, session);
       for (const row of input.lines) {
         const item = po.items.id(row.poLineId);
-        item.cancelledRemainderQtyBase = exact(item.cancelledRemainderQtyBase ?? "0")
+        item.cancelledRemainderQtyBase = exact(
+          item.cancelledRemainderQtyBase ?? "0",
+        )
           .plus(row.qtyBase)
           .toFixed();
       }
@@ -432,7 +487,13 @@ export function reopenPurchaseOrder(user, id, input) {
         document: await saveVersion(po, input.expectedVersion, session),
         versionBefore: input.expectedVersion,
         reason: input.reason,
-        auditChanges: [{ field: "workflowStatus", before: "CLOSED", after: po.workflowStatus }],
+        auditChanges: [
+          {
+            field: "workflowStatus",
+            before: "CLOSED",
+            after: po.workflowStatus,
+          },
+        ],
       };
     },
   );
@@ -471,7 +532,11 @@ export function cancelPurchaseOrder(user, id, input) {
         { $unset: { replenishmentRequestId: 1 } },
         { session },
       );
-      return { document: saved, versionBefore: input.expectedVersion, reason: input.reason };
+      return {
+        document: saved,
+        versionBefore: input.expectedVersion,
+        reason: input.reason,
+      };
     },
   );
 }

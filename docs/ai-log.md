@@ -53,6 +53,22 @@ Validation performed / not performed:
   - `npm run docs:check` passed.
   - Not run: full BE/FE test suites and live browser visual run.
 
+### 2026-11-29 - Optional lot on carton RR lines: BE test and contract update (UC-03, UC-04)
+
+- **Tool and model:** Claude Code, Claude Opus 5.5.
+- **Prompt summary:** Assess and plan removing the mandatory lot on carton lines of the RR form, defaulting to the product-level or newest lot-level conversion; then implement the FE change, tests and the detail-page check.
+- **Result used:**
+  - Analysis found no BE change was needed: `resolveConversion` and `getReplenishmentOptions` already fall back product level → newest lot conversion, and `lotId` is optional in the RR schema. The mandatory rule existed only in the FE form.
+  - Added `UTC-RR-035` to `replenishment.jest.js`: a carton line without a lot saves `baseUnitsPerUnit = 4`, `qtyBase = 12` from the product level; a lot-only product uses the lot with the newest `validFrom` (`8` → `24`). The later review extended this test.
+  - Updated the RR options contract: lot selection is optional for carton units, and `units[].basePerUnit` comes from the product level, else the newest lot conversion.
+- **Intervention:** Edited.
+- **Human changes:** The user dropped the proposed hint showing the default pieces per carton in the lot select. The detail-page fallback was dropped after the AI found the line breakdown already uses `conversionSnapshot`.
+- **Files affected:** [replenishment.jest.js](../test/jest/Replenishment/replenishment.jest.js), [REPLENISHMENT_COVERAGE.md](../git_doc/docs/08_api/REPLENISHMENT_COVERAGE.md), [change_logs.md](../git_doc/change_logs.md). FE work is in `fe/docs/ai-log.md`.
+- **Validation:**
+  - Local MongoDB `rs0`: `test/jest/Replenishment` passed 35/35 (`RUN_NATIVE_API_TESTS=1`).
+  - `npm run docs:check` passed.
+  - Not run: the full BE suite.
+
 ### 2026-11-29 - Two-way fallback between product-level and lot-level conversions (UC-03, UC-09, UC-22)
 
 - **Tool and model:** Claude Code, Claude Opus 5.5.

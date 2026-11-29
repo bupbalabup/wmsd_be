@@ -15,20 +15,44 @@ export const create = respondWithData((req) =>
   commands.createPurchaseOrder(req.user, req.validated.body),
 );
 export const update = respondWithData((req) =>
-  commands.updatePurchaseOrder(req.user, req.validated.params.id, req.validated.body),
+  commands.updatePurchaseOrder(
+    req.user,
+    req.validated.params.id,
+    req.validated.body,
+  ),
 );
 export const confirm = respondWithData((req) =>
-  commands.confirmPurchaseOrder(req.user, req.validated.params.id, req.validated.body),
+  commands.confirmPurchaseOrder(
+    req.user,
+    req.validated.params.id,
+    req.validated.body,
+  ),
 );
 export const rescheduleExpectedOn = respondWithData((req) =>
-  commands.rescheduleExpectedOn(req.user, req.validated.params.id, req.validated.body),
+  commands.rescheduleExpectedOn(
+    req.user,
+    req.validated.params.id,
+    req.validated.body,
+  ),
 );
 export const closeRemainder = respondWithData((req) =>
-  commands.closeRemainder(req.user, req.validated.params.id, req.validated.body),
+  commands.closeRemainder(
+    req.user,
+    req.validated.params.id,
+    req.validated.body,
+  ),
 );
 export const reopen = respondWithData((req) =>
-  commands.reopenPurchaseOrder(req.user, req.validated.params.id, req.validated.body),
+  commands.reopenPurchaseOrder(
+    req.user,
+    req.validated.params.id,
+    req.validated.body,
+  ),
 );
 export const cancel = respondWithData((req) =>
-  commands.cancelPurchaseOrder(req.user, req.validated.params.id, req.validated.body),
+  commands.cancelPurchaseOrder(
+    req.user,
+    req.validated.params.id,
+    req.validated.body,
+  ),
 );
