@@ -18,6 +18,8 @@ test('customer returns can select a purchase request and scope the source lookup
  const query={kind:'sources',purpose:'customer-returns',warehouseId:id,salesOrderId};
  assert.ok(v.lookupSchema.safeParse({query}).success);
  assert.ok(v.lookupSchema.safeParse({query:{kind:'return-orders',warehouseId:id}}).success);
+ assert.ok(v.lookupSchema.safeParse({query:{kind:'return-orders',salesOrderId,documentId:'PXB-K-GACH-01-261126-000001'}}).success);
+ assert.equal(v.lookupSchema.safeParse({query:{kind:'return-orders'}}).success,false);
  const independent={kind:'sources',purpose:'customer-returns',warehouseId:id,withoutSalesOrder:'true'};
  assert.ok(v.lookupSchema.safeParse({query:independent}).success);
  assert.equal(v.lookupSchema.safeParse({query:{...independent,salesOrderId}}).success,false);

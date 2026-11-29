@@ -1,4 +1,24 @@
+## 29/11/2026 - Thay kết quả kiểm khách trả và tham chiếu kiểm kê NCC
+
+`customer_returns` lưu lịch sử thay kết quả và liên kết dòng/phiên kiểm đã thay. `supplier_returns.header.relatedStocktakeId` là tham chiếu tùy chọn cùng kho. Các trường mới đều có thể vắng trên dữ liệu cũ. Không có collection mới hoặc yêu cầu migration.
+
+## 29/11/2026 — Tách dòng kiểm và khách trả nhiều đợt
+
+Thêm chế độ nhận nhiều đợt trên đề nghị khách trả trực tiếp, cờ chờ xử lý ngoại lệ và thông tin chốt thiếu theo dòng. Phiếu kiểm trả NCC lưu các phần số lượng và tình trạng trên cùng dòng nguồn. Các trường đều tùy chọn với dữ liệu cũ.
+
 ## 27/11/2026 — Nhập tồn đầu kỳ từng phần
+
+
+### 28 November 2026 — Customer-return receipt draft fields
+
+Customer return receipt lines now accept the existing optional destination and quality fields. No new collection, persisted field, or migration.
+
+
+
+### 28 November 2026 — Return workflow additions
+
+Add optional pending inspection snapshot to customer returns. Add optional supplier inspection requirement, embedded inspection batches and short-closed quantity to supplier returns. Add optional dispatch packaging and reservation snapshots to stock movements. Customer return claims recognize a linked `RECEIPT_REVERSED` event. Existing records remain readable with no migration.
+
 
 Theo plan `PLAN_import_san_pham_va_ton_dau_ky.md` đã chốt với người dùng:
 

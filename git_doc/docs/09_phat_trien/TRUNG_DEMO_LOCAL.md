@@ -1,5 +1,16 @@
 # Trungph — usable local demo data, 12 November 2026
 
+## Atlas customer return rehearsal, 29 November 2026
+
+The following synthetic requests use SKU `AP6601`, lot `AP6601-261001-A`, and source bin `STORAGE-02` in `K-GACH-01`.
+
+| Case | Purchase request | Posted sales issue | Ordered | Received and initially returnable |
+|---|---|---|---:|---:|
+| Full delivery | `ĐBH-KD-261129-000001` | `PXB-K-GACH-01-261129-000001` | 8 viên | 8 viên |
+| Partial delivery | `ĐBH-KD-261129-000002` | `PXB-K-GACH-01-261129-000002` | 12 viên | 4 viên |
+
+Sales can open either purchase request, click **Tạo đề nghị khách trả hàng**, and choose its posted shipment. The full delivery case has 8 viên received. The partial delivery case has 4 viên received and 8 viên still due. At setup, the existing request `ĐBH-KD-261126-000001` also had 20 viên returnable on `PXB-K-GACH-01-261126-000001`.
+
 ## Nghiệm thu kế hoạch xuất bán và trả hàng — 25/11/2026
 
 Ma trận này là tiêu chí và kết quả kiểm chứng tự động của implementation. Bài backend dùng fixture cô lập; không sửa chứng từ demo gốc hoặc ghi DB dùng chung.
@@ -84,6 +95,32 @@ These are synthetic local accounts, created separately from immutable baseline u
 Search **DEMO Trung** to distinguish new workflow cases from the older baseline examples. Record IDs use the current immutable document numbering contract. The final sequence digits below identify the prepared case; the full prefix includes warehouse and date.
 
 ## Start at the stage you want to demonstrate
+
+On **Hàng khách trả**, search by return request code or note and use the tabs above the table to filter by status. **Xóa bộ lọc** appears when the search or a status filter is active. It clears the search and returns the list to **Tất cả** on page one.
+
+On the purchase request detail, click **Tạo đề nghị khách trả hàng**. The form fills the purchase request and its recorded customer name and phone. You can enter any missing contact details. If its posted shipments are all from one warehouse you can access, the form selects it. If more than one warehouse matches, choose one. From a goods issue, follow **Yêu cầu mua hàng của khách** back to the purchase request.
+
+Choose the source document in **Danh sách sản phẩm** to populate the product and show the shipment allowance. Select an issued lot to see its issued, claimed and remaining quantities. **Còn đề nghị** shows the lower of the shipment and lot allowances. Add a row for each shipment or lot you want to return from. Use a separate return request for each warehouse.
+
+Enter one quantity per row and select **Đơn vị nhập**. The shipment and lot breakdowns and **Còn đề nghị** follow that unit. If you select **Thùng**, the breakdowns include loose pieces, and **Còn đề nghị** counts whole cartons. Select **Thùng** when the source has a carton conversion, or **m²** when the original issue records that conversion. Use **Chia thêm phần** to enter cartons and loose pieces on separate rows for the same source and lot.
+
+For a supplier return from store stock, select the supplier and the balance by lot and location in **Nguồn hàng**. In **Danh sách sản phẩm**, choose a matching receipt line and link a defect hold if needed. For the carton example, select **Thùng** under **Đơn vị nhập** and enter **1**. The row shows the conversion to **4 Viên**.
+
+For a supplier return from custody, open the posted receipt in **Hàng tạm giữ** and choose **Trả NCC** on the item. Both screens show the original quantity received, any net stocktake adjustment since posting, the current balance, and the quantity eligible to return from that receipt line. For the loose-piece example, select **Viên** under **Đơn vị nhập** and enter **3**.
+
+From **Tạo phiếu xuất kho**, choose **Trả nhà cung cấp** and select the request in **Nguồn xuất**. The section shows the source warehouse and supplier. If the request still needs inspection, open **Mở phiếu kiểm** and confirm it. After confirmation, **Danh sách sản phẩm** shows the locked quantity, lot and source bin. Enter the recipient and evidence in **Thông tin giao hàng và chứng cứ**, then save the draft or use **Xuất kho** to review and confirm the posting.
+
+In **Phiếu kiểm hàng trả**, use **Bắt đầu kiểm** or **Mở bản nháp** for either return flow. The editor shows the source request, counterparty and warehouse under **Thông tin chung**, with inspection status and the number of lines with an entered quantity under **Theo dõi tình trạng**. Enter the actual quantity in **Chi tiết kiểm hàng**. Each line offers its base unit and **Thùng** if the lot has a carton conversion. For a mixed carton and loose-piece count on one line, enter the total in the base unit. Complete the condition fields, attach proof and a note, then select **Lưu nháp phiếu kiểm** or **Chốt kiểm** at the bottom of the page.
+
+Open the PXNCC or PXGH from **Chứng từ liên quan** on the supplier return, or search its number in **Phiếu xuất kho**. Both links open the same issue and show its status and source request. **Mở phiếu xuất nháp** on the request also opens the issue directly. A mixed inspection creates two separately viewable drafts. Use **Mở các phiếu để xuất cùng nhau** on either draft to post both in the shared dispatch.
+
+In the return request, **Gửi đề nghị** opens a review of the source and quantity. If you start from a saved draft, the dialog refreshes each source before submission. **Thu hồi đề nghị** appears for the creator while customer inspection or supplier agreement has yet to start. Withdraw with a reason to release the claim or reserved stock.
+
+For a new direct customer return of 10 pieces, Warehouse can inspect and receive 6 first. The same request then shows 4 pieces under **Chưa mang đến**. Open a new inspection on that request for the next delivery. Use **Tách dòng** to record 3 good pieces and 1 damaged piece separately. The normal eligible portion produces a PNKT draft. Follow the exception decision or handback action for the other portion. When the customer confirms they will stop before the remaining pieces arrive, Sales uses **Chốt thiếu** and enters the reason after all arrived goods have been resolved.
+
+In a supplier inspection, enter the quantity and condition for the first part. Use **Tách dòng** to enter another quantity and condition for the same lot and source bin. PXNCC and PXGH preserve the individual quantities and condition notes.
+
+For customer returns, **Chốt kiểm** opens the saved result. Sales uses **Chấp nhận** or **Từ chối** on the request. If accepted, Warehouse opens the numbered PNKT on the request or finds it in **Phiếu nhập kho**. For supplier returns, **Chốt kiểm** opens the single PXNCC or PXGH draft directly. If the inspection created both, choose one from the inspection result. Warehouse can cancel drafts and open reversal checks from the individual stock document. In **Phiếu xuất kho**, filter by **Loại phiếu** to distinguish the two supplier return types.
 
 | Screen / prefix | Suffix | Case / next action | Sign in as |
 |---|---|---|---|

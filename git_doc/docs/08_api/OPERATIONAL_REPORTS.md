@@ -62,6 +62,8 @@ Thứ tự kiểm tra: quyền, nhóm, kho, rồi mới đọc dữ liệu.
 
 Chỉ đại lượng vận hành, số lượng dạng chuỗi thập phân chính xác kèm đơn vị gốc: tồn vật lý, khả dụng, đã giữ, giữ hộ, đang chuyển (tách riêng khỏi tồn trên kệ), lượng còn chờ nhận/xuất, lượng khách thực nhận, đơn đã giao/hoàn tất/hủy, kết quả hàng lỗi, điều chuyển, trả hàng, kiểm kê. **Không có doanh thu, giá vốn, giá hay lợi nhuận** trong bất kỳ dòng nào; dòng được dựng từ danh sách trường cố định nên trường giá của chứng từ gốc không lọt ra. Test kiểm tra điều này cho cả 11 nhóm.
 
+Nhóm `adjustments` dùng chứng từ kiểm kê đã ghi sổ (`POSTED`). Mỗi dòng có `stocktakeId` (chuỗi ID, hoặc `null` nếu không có tham chiếu); mỗi mục bổ sung `quantityDeltaBase` (dấu âm/dương, dạng chuỗi), `beforeQty`, `afterQty` và `reason` (giá trị được lưu, hoặc `null`). `qtyBase` hiện có vẫn là độ lớn của điều chỉnh; dùng `quantityDeltaBase` để xem chiều thay đổi. Không chuyển số lượng sang JavaScript `Number` trong API.
+
 Nhóm `purchases` (từ 23/11/2026): mỗi dòng PO có `receivedQtyBase` (lượng phiếu nhập `POSTED` còn hiệu lực) và `outstandingQtyBase` = lượng đặt − đã nhận − đã chốt thiếu (`cancelledRemainderQtyBase`), không âm; PO `CANCELLED` luôn 0. PO `CLOSED` có thể có `outstandingQtyBase` dương sau khi đảo phiếu nhập; kho chỉ nhận tiếp được sau khi Kế toán mở lại PO (`POST /api/purchase-orders/:id/reopen`, xem [NATIVE_MODEL_RUNTIME](NATIVE_MODEL_RUNTIME.md)).
 
 Phản hồi: `{ group, capturedAt, rows }` (`inventory` thêm `basis: "CURRENT_TRANSACTION_SNAPSHOT"`). File CSV xuất từ màn hình chỉ chứa đúng các dòng và cột đang hiển thị, tạo ở trình duyệt, không gọi thêm API ghi.

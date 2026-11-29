@@ -1,5 +1,11 @@
 ## Stocktake plan and simplified reconciliation — 22 November 2026
 
+
+### Return workflow additions (28 November 2026)
+
+Customer returns carry a pending warehouse inspection snapshot validated by the inspection command. Supplier returns embed identified pre-dispatch inspection batches and optional per-line `shortClosedQty`. Stock movements for supplier dispatch carry optional exact portion and reservation debit snapshots for reversal. The collection count is unchanged.
+
+
 User decision 22 Nov 2026 following lecturer feedback (separate plan/slip, remove blind count, simplified reconciliation, drop closing reason). New collection `stocktake_plans` (model `StocktakePlan`, nested `stocktake-plan-header.schema.js`, reusing `stocktake-header-scope.schema.js`) initially raised the registry to 59 collections. `stocktakes.header` adds optional `planId` (document identity of `StocktakePlan`), `planPeriodNo`, `planPeriodDueAt`, `settledLines[]` (`stocktake-settled-line.schema.js`) and `recountLines[]` (`stocktake-recount-line.schema.js`); unique partial index `stocktake_plan_period_once` on `stocktakes` `{header.planId, header.planPeriodNo}` (partial on non-cancelled `workflowStatus`, so a cancelled slip frees its period; amended 22 Nov 2026). The embedded `resolutionPlans` and their schemas stay for historical sessions only (no new writes). `src/shared/utils/blind-count.js` is deleted. Contracts: [STOCKTAKE_PLANS.md](docs/08_api/STOCKTAKE_PLANS.md), [STOCKTAKE_LIFECYCLE.md](docs/08_api/STOCKTAKE_LIFECYCLE.md#redesign--22-november-2026-current-contract). Index and collection are definitions in code only; nothing was built on a shared database.
 
 ## BF03 mixed packaging — 18 November 2026
@@ -116,8 +122,8 @@ receipts without an ITR use the explicit legacy open-task command. See [BF04 API
 | `stock_adjustments` | Phiếu điều chỉnh số lượng theo phần thiếu/thừa được duyệt khi chốt kiểm kê. | [stock-adjustment.model.js](../src/models/stock-adjustment.model.js) |
 | `failed_deliveries` | Phần hàng đã xuất nhưng khách không nhận, gồm lý do, lượng và người đang giữ. | [failed-delivery.model.js](../src/models/failed-delivery.model.js) |
 | `stock_quality_changes` | Phiếu chuyển lượng giữa trạng thái chất lượng; tổng lượng và vị trí không tự thay đổi. | [stock-quality-change.model.js](../src/models/stock-quality-change.model.js) |
-| `customer_returns` | Yêu cầu trả sau khi khách đã nhận; có kết quả kiểm và quyết định theo từng phần. Optional `header.salesOrderReference` is plain text, not a relationship. New DIRECT inspection portions retain optional packaging state, measured volume and a verified carton snapshot. Existing records do not need backfill. | [customer-return.model.js](../src/models/customer-return.model.js), [return-inspection-portions.schema.js](../src/models/return-inspection-portions.schema.js) |
-| `supplier_returns` | Đề nghị trả NCC và thỏa thuận được Accountant xác minh theo dòng. | [supplier-return.model.js](../src/models/supplier-return.model.js) |
+| `customer_returns` | Yêu cầu trả sau khi khách đã nhận. `header.arrivalMode` bật xử lý nhiều đợt cho đề nghị trả trực tiếp. Dòng kiểm và phần chưa đến giữ các hạn mức liên kết với nguồn. `shortClosure` lưu người chốt, thời điểm, lý do và số lượng theo dòng. `inspectionCorrections` liên kết kết quả kiểm đã thay và giữ dấu vết những dòng tách đã hoàn trả hạn mức. | [customer-return.model.js](../src/models/customer-return.model.js), [return-inspection-portions.schema.js](../src/models/return-inspection-portions.schema.js) |
+| `supplier_returns` | Đề nghị trả NCC và thỏa thuận được Accountant xác minh theo dòng. Các phần kiểm trong một dòng nguồn lưu số lượng và tình trạng riêng để chuyển sang phiếu xuất. `header.relatedStocktakeId` lưu chứng từ kiểm kê cùng kho khi có liên kết. | [supplier-return.model.js](../src/models/supplier-return.model.js), [supplier-return-inspection.schema.js](../src/models/supplier-return-inspection.schema.js) |
 | `supplier_return_issues` | Phiếu thực xuất trả phần thuộc cửa hàng theo lượng đã thống nhất với NCC. | [supplier-return-issue.model.js](../src/models/supplier-return-issue.model.js) |
 | `stock_discrepancies` | Hồ sơ thiếu/thừa/sai/hỏng và chứng từ giải quyết; không tự xóa lượng chưa rõ. | [stock-discrepancy.model.js](../src/models/stock-discrepancy.model.js) |
 | `custody_receipts` | Nhận vật lý hàng thuộc khách/NCC; chiếm chỗ nhưng chưa thuộc cửa hàng. | [custody-receipt.model.js](../src/models/custody-receipt.model.js) |

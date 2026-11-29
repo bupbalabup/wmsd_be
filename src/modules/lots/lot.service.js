@@ -65,7 +65,10 @@ async function scopedPoints(user, warehouseId) {
     locationId: { $in: locations.map((row) => row._id) },
   }).distinct("_id");
 }
-export async function listLots(user, query) {
+// `scopeFilter` lets server-side callers (e.g. a stocktake's product/lot filter) narrow the list
+// beyond what the public query accepts; it is never read from the request and is ANDed with the
+// query filter, so a query key can only narrow it further.
+export async function listLots(user, query, scopeFilter) {
   requirePermission(user, "product_lot:read");
   const filter = {};
   if (query.productId) filter.productId = query.productId;
@@ -85,7 +88,7 @@ export async function listLots(user, query) {
         holdingPointId: { $in: await scopedPoints(user, query.warehouseId) },
       }).distinct("batchId"),
     };
-  const result = await page(ProductBatch, filter, query);
+  const result = await page(ProductBatch, scopeFilter ? { $and: [scopeFilter, filter] } : filter, query);
   const ids = result.items.map((row) => row.id);
   const scopedPointIds = await scopedPoints(user);
   const [products, balances] = await Promise.all([

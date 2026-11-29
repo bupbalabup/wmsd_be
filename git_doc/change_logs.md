@@ -2,7 +2,145 @@
 
 Thêm `GET /warehouse-catalogue/:id/products` (inventory:read, theo phạm vi kho; Nhân viên bán hàng chỉ thấy hàng cửa hàng chất lượng tốt, lô đã xác minh) trả sản phẩm và lô đang có tại các vị trí của kho, số thùng nguyên lấy từ `sealedPackCount` của bao bì SEALED, phần lẻ theo đơn vị gốc. Không đổi model hay dữ liệu. Trang /warehouses/:id được bố trí lại thành tiêu đề phẳng, một dải số liệu và hai tab Hàng trong kho, Vị trí lưu trữ, đã xem ở 1440px và 390px với dữ liệu demo local; bảng cho chọn 5/10/20/50 bản ghi. Hợp đồng ở [HIEUDT_WAREHOUSE_SCOPE](docs/08_api/HIEUDT_WAREHOUSE_SCOPE.md). Đã chạy test tích hợp HieuDT scope (9 ca đạt, MongoDB local) và test trang kho phía FE.
 
+## 29/11/2026 - Bố cục kiểm và ghi sổ cho hai luồng trả hàng
+
+Theo yêu cầu người dùng, bố cục kiểm hàng khách trả, trả nhà cung cấp từ tồn cửa hàng và trả hàng giữ hộ dùng mẫu mua nhập. Phần đánh giá khách trả mở dưới dòng và tự mở khi thiếu dữ liệu. Phiếu kho nháp đặt thao tác ghi sổ sau hàng hóa và chứng cứ. Chi tiết đề nghị hiển thị trạng thái, liên kết nháp, tiến độ và phiếu kiểm theo đợt. Các màn tiếp tục dùng API, quyền và quy tắc ghi tồn hiện hành.
+
+Chromium với API và MongoDB cục bộ đã ghi sổ hai đợt khách trả 6 + 4 trên cùng đề nghị, kiểm và xuất hai dòng khác chủ sở hữu cùng đợt, rồi ghi biên nhận cho cả hai dòng. Kiểm tra màn hình ở 1440 px và 390 px, cùng phép chặn mở màn kiểm bằng Sales và Kế toán. Typecheck, 95 ca frontend liên quan và docs:check đạt. Lint toàn repo còn ba lỗi ngoài phạm vi ở hook cấu hình và test điều hướng. Checkout không có script UI được package khai báo. Xem [luồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-inspection-and-stock-screens).
+
+## 29/11/2026 - Giữ kết quả kiểm khách trả khi tải chứng cứ
+
+Biểu mẫu kiểm hàng khách trả giữ số lượng, đánh giá và ghi chú đang nhập khi tải ảnh và làm mới phiên bản đề nghị. Khi lưu hoặc hủy phiếu kiểm nháp, biểu mẫu cập nhật theo bản nháp đã lưu. Kiểm chứng trên Chromium với API và MongoDB cục bộ: nhập 1 viên và ghi chú trước khi tải ảnh, giữ nguyên dữ liệu sau khi tải và làm mới đề nghị, rồi chốt kiểm thành công và mở phiếu nhập nháp. 64 ca frontend luồng trả, typecheck và docs:check đều đạt. Xem [hợp đồng luồng trả](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
+
+## 29/11/2026 - Sửa kết quả kiểm khách trả theo luồng mua nhập
+
+Theo yêu cầu người dùng, Warehouse mở phiếu kiểm thay thế cho đợt khách trả gần nhất sau khi hủy phiếu nhập nháp hoặc đảo phiếu đã ghi sổ. Kết quả cũ và chứng từ liên quan giữ trong lịch sử. Kiểm lại sử dụng cùng hạn mức nguồn và cùng số đợt. Sales chỉ chốt phần chưa đến khi mọi đợt đã xử lý và không có phiếu kiểm thay thế đang chờ.
+
+Supplier Return từ tồn cửa hàng hỗ trợ tham chiếu phiếu kiểm kê cùng kho. Warehouse chỉ lập hoặc xác nhận phiếu kiểm khi Accountant đã xác minh tất cả dòng, kể cả dòng bị NCC từ chối với lượng 0. Các mục tham chiếu và thay kết quả dùng trường tùy chọn, không yêu cầu migration. Các đợt cũ hơn hoặc đã bàn giao hàng lại cho khách cần đối chiếu riêng.
+
+Kiểm chứng trên MongoDB cục bộ và database thử riêng. Bộ backend chạy 367 ca đạt, 173 ca bỏ qua theo cờ cấu hình. Hai bộ opt-in bổ sung về API phiếu nhập và nguồn khách trả từ hai đợt xuất đều đạt. Frontend build và 93 ca kiểm thử theo phạm vi đều đạt. Toàn bộ frontend đạt 622 ca và giữ nguyên 10 ca lỗi đã tái hiện trước thay đổi. Chưa kiểm qua trình duyệt thật. Xem [hợp đồng luồng trả](docs/08_api/RETURN_WORKFLOWS_NATIVE.md), [quy trình dự án](PROJECT_GUIDE.md) và [bản đồ model](MODEL_MAP.md).
+
+## 29/11/2026 - Split inspection quantities and process customer returns in multiple arrivals
+
+New direct customer returns support multiple warehouse inspections and receipts on one request. Inspection splits transfer the source claim to each inspected part, preserving its attributes and the unarrived allowance. Ordinary eligible goods generate a receipt draft, while eligible exception parts follow the existing authorized decision. Rejected parts remain open until handback is recorded. Sales can short-close unarrived quantities with an audit reason once all arrived goods are processed.
+
+Supplier inspections retain separate quantities and condition notes for parts of the same source line. Posting carries them into separate PXNCC or PXGH lines while consuming the original reservation and checking the aggregate limit.
+
+Verified ordinary 6 + 4, 6 + short-close 4, mixed conditions, exception approval permissions, blocked closure, and split store and custody posting using isolated MongoDB. See the [API reference](docs/08_api/RETURN_WORKFLOWS_NATIVE.md) and [demo guide](docs/09_phat_trien/TRUNG_DEMO_LOCAL.md).
+
+## 29/11/2026 - Apply purchase receiving handoffs to return workflows
+
+Customer inspection opens its saved result and Sales uses separate acceptance and rejection actions. Supplier inspection opens the new PXNCC or PXGH directly, or lists both in the result when the dispatch is mixed. Both editors show entered and allowed quantities in the selected unit. Supplier inspection also checks the physical stock at the source. Goods issues can be filtered by return type.
+
+Return requests review source quantities before submission. A submitted request can be withdrawn by its creator before the next stage starts, with its claim or reservation released atomically. Stock documents expose draft cancellation and reversal preflight. A pending customer reinspection pauses stock processing and confirming it returns the request to a new Sales decision.
+
+Verified 96 frontend tests and 33 backend tests on isolated MongoDB. A saved inspection still records one condition per source row for supplier returns. See the [return workflow reference](docs/08_api/RETURN_WORKFLOWS_NATIVE.md) and [demo guide](docs/09_phat_trien/TRUNG_DEMO_LOCAL.md).
+
+## 29/11/2026 - Align customer and supplier return inspection editors with purchase receiving
+
+Both inspection editors show the source and warehouse beside inspection status, followed by a compact item table, evidence and notes, and footer actions. The unit picker converts cartons into exact base quantities before save. Each flow uses its existing inspection data and validation. For counts that mix cartons and loose pieces, enter the total in the base unit.
+
+Verified 53 focused frontend tests and a supplier inspection draft check for the 1 carton to 4 pieces conversion. Checked both editors in Chrome at desktop and mobile widths, using read-only Atlas data for customer returns and a browser fixture for an eligible supplier return. See the [demo guide](docs/09_phat_trien/TRUNG_DEMO_LOCAL.md).
+
+## 29/11/2026 - List supplier return issues in the goods issue register
+
+The goods issue register includes PXNCC and supplier-owned PXGH with their source references and status. The return request and register link to the same issue detail, where warehouse staff can edit and post an eligible single draft. Mixed inspections keep their shared dispatch.
+
+Verified 25 backend tests against isolated MongoDB and 31 targeted frontend tests. Read-only Atlas checks with the warehouse demo role matched all eight PXNCC records and one PXGH record to their source requests. The existing manual issue warehouse-switch frontend test still fails on the unchanged revision. See the [return workflow reference](docs/08_api/RETURN_WORKFLOWS_NATIVE.md) and [demo guide](docs/09_phat_trien/TRUNG_DEMO_LOCAL.md).
+
+## 29/11/2026 - Align supplier return goods issue creation with the posting editor
+
+The supplier-return reason in **Tạo phiếu xuất kho** groups the reason, request and source details together and uses the supplier return posting editor. The editor separates its product table from recipient and evidence fields. Requests requiring a confirmed inspection link to the inspection before exposing posting controls. The source determines the warehouse, lot and bin. The confirmed inspection determines the quantity.
+
+Verified 54 frontend tests covering supplier posting, permissions and related workflows. Browser checks used fixture data on desktop and mobile and verified that the supplier dispatch option is absent without its permission. Atlas stock was not posted. See the [demo guide](docs/09_phat_trien/TRUNG_DEMO_LOCAL.md) for both store stock and custody.
+
+## 29/11/2026 - Start linked customer returns from the purchase request
+
+Removed the customer return shortcut from goods issue detail and kept its link to the purchase request. Opening the form from a purchase request fills the recorded customer contact and selects the warehouse when exactly one visible warehouse matches. Sales chooses the shipment and lot for each row.
+
+Verified both navigation screens and the single- and multiple-warehouse form paths with frontend tests. Checked the Atlas demo order lookup read-only and ran 17 backend tests against isolated MongoDB. The existing warehouse-switch test in goods issue creation also fails on the unchanged frontend revision. See the [return workflow reference](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#purchase-request-and-goods-issue-links) and [demo guide](docs/09_phat_trien/TRUNG_DEMO_LOCAL.md).
+
+## 29/11/2026 - Complete both Atlas demo deliveries for customer returns
+
+Posted the two labeled demo sales issues through the normal warehouse service and completed delivery. Purchase request `ĐBH-KD-261129-000001` has 8 of 8 pieces received. Request `ĐBH-KD-261129-000002` has 4 of 12 pieces received. See the [Atlas rehearsal guide](docs/09_phat_trien/TRUNG_DEMO_LOCAL.md#atlas-customer-return-rehearsal-29-november-2026).
+
+Verified the recorded receipts, return-source allowance and lot for both cases. The physical balance in `STORAGE-02` went from 42 to 30 pieces. No customer-return request or posting was performed.
+
+## 29/11/2026 - Show shipment and lot quantities in the selected entry unit
+
+On customer return creation, the **Dòng chứng từ nguồn** and **Lô hàng** breakdowns follow **Đơn vị nhập** for each row. Carton display includes loose pieces to preserve the full quantity. Eligibility continues to use base units. See the [rehearsal guide](docs/09_phat_trien/TRUNG_DEMO_LOCAL.md#start-at-the-stage-you-want-to-demonstrate).
+
+All 55 return workflow tests, typecheck and targeted ESLint passed. The frontend served the updated component. The signed-in Atlas form was outside these checks.
+
+## 29/11/2026 - Show the custody receipt quantity breakdown
+
+Posted custody receipt lines and the **Trả NCC** dialog show the quantity received, net stocktake adjustment since posting, current physical balance, and remaining eligible return quantity. The stocktake adjustment describes the destination balance. See the [receipt lookup contract](docs/08_api/NATIVE_MODEL_RUNTIME.md) and [rehearsal guide](docs/09_phat_trien/TRUNG_DEMO_LOCAL.md#start-at-the-stage-you-want-to-demonstrate).
+
+All 63 targeted frontend tests, typecheck and targeted ESLint passed. A read-only Atlas lookup on `PNGH-K-GACH-01-261113-000001` verified 6 received, a stocktake adjustment of -3, 3 on hand and 3 returnable. No stock movements were posted.
+
+## 29/11/2026 - Prepare two Atlas customer return rehearsal sources
+
+Created two synthetic customer purchase requests and matching draft sales issues using the standard create services. The [Atlas rehearsal section](docs/09_phat_trien/TRUNG_DEMO_LOCAL.md#atlas-customer-return-rehearsal-29-november-2026) lists the document codes and quantities.
+
+Verified both source links, lot, warehouse and draft status. The source balance stayed at 42 physical and 42 available pieces. The drafts still need posting and recorded receipt before they qualify for customer returns.
+
+## 29/11/2026 - Show the return limit in the selected entry unit
+
+The shared return quantity field shows **Còn đề nghị** in the selected **Đơn vị nhập**. Carton limits count whole cartons, and converted limits round down. The form still validates and submits quantities in base units. See the [rehearsal guide](docs/09_phat_trien/TRUNG_DEMO_LOCAL.md#start-at-the-stage-you-want-to-demonstrate).
+
+All 68 targeted frontend tests, typecheck and targeted ESLint passed. A read-only Atlas check for `ĐBH-KD-261127-000001` confirmed 200 pieces ordered, 80 issued, 60 recorded as received and 20 posted back as undelivered.
+
+## 29/11/2026 - Autofill customer details from the purchase request
+
+Selecting the original purchase request fills the customer name and phone from its saved snapshot. The form preserves those values when Sales selects a shipment and allows entry for missing fields. See the [lookup contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#purchase-request-and-goods-issue-links) and [rehearsal guide](docs/09_phat_trien/TRUNG_DEMO_LOCAL.md#start-at-the-stage-you-want-to-demonstrate).
+
+All 63 targeted frontend and 17 backend tests passed. Typecheck and targeted ESLint passed. A read-only Atlas lookup confirmed both contact fields on the rehearsal purchase request.
+
+## 29/11/2026 - Add a quantity unit selector to both supplier return forms
+
+Store-stock and custody requests use one quantity field and the shared **Đơn vị nhập** dropdown. The selected receipt line supplies the conversion, and the request still sends base-unit quantity with the same source line and inventory balance. See the [rehearsal guide](docs/09_phat_trien/TRUNG_DEMO_LOCAL.md#start-at-the-stage-you-want-to-demonstrate).
+
+All 68 targeted frontend tests, typecheck and targeted ESLint passed. The tests check that one carton sends four pieces for store stock and a three-piece custody draft sends three. No Atlas request was created.
+
+## 29/11/2026 - Show customer return limits and add a quantity unit selector
+
+The creation form shows recorded customer receipts, used allowance and remaining allowance on the shipment line. The lot shows issued quantity, used allowance and remaining allowance. **Còn đề nghị** uses the lower cap. Each row accepts one quantity with **Đơn vị nhập** and converts it to base units before saving. See the [lookup fields](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#posted-goods-issue-source-lots--25-november-2026) and [rehearsal steps](docs/09_phat_trien/TRUNG_DEMO_LOCAL.md#start-at-the-stage-you-want-to-demonstrate).
+
+All 68 targeted frontend tests and 19 backend tests passed, including lookup and claims tests on an isolated replica set. Chromium checked the populated row at 1440 px and 390 px with sample data. A read-only Atlas lookup confirmed 20 pieces received and 22 issued on the rehearsal lot. No Atlas return was created or posted.
+
+## 29/11/2026 - Align both supplier return request layouts with replenishment
+
+The store-stock request and custody return dialog use the same product cell and top-aligned columns as customer return creation. Store-stock requests still use a selected inventory balance and a matching receipt line. Custody requests retain the original receipt line and custody balance. Both forms keep their Thùng and Viên entry rules. See the [rehearsal guide](docs/09_phat_trien/TRUNG_DEMO_LOCAL.md#start-at-the-stage-you-want-to-demonstrate).
+
+All 62 frontend return and custody tests passed, including the three-piece custody draft with Thùng blank. Chromium checks used fixtures at 1440 px and 390 px and verified table alignment and horizontal scrolling. Atlas was outside the test run.
+
+## 29/11/2026 - Align customer return creation with replenishment
+
+The Sales creation form uses the replenishment product table as its layout reference. Product identity, source document, lot, quantity, and reason have separate columns with top-aligned controls. Customer returns still derive product eligibility from the selected source document and lot. The [rehearsal guide](docs/09_phat_trien/TRUNG_DEMO_LOCAL.md#start-at-the-stage-you-want-to-demonstrate) describes the row controls.
+
+All 54 return workflow tests and targeted ESLint passed. Chromium checks at 1440 px and 390 px used mocked lookup data and covered row alignment and table scrolling. No Atlas records were changed.
+
+## 29/11/2026 - Show the return workflow filter reset only when active
+
+The shared workflow list shows **Xóa bộ lọc** when the search, a status tab, or a form filter is active. Reset clears those criteria and returns the list to page one. The [rehearsal guide](docs/09_phat_trien/TRUNG_DEMO_LOCAL.md#start-at-the-stage-you-want-to-demonstrate) describes the Sales controls.
+
+All 54 frontend return workflow tests and targeted ESLint passed. Vite served the updated component. The authenticated Atlas browser flow was outside these checks.
+
 ## 28/11/2026 - Unit Test Round 1 của BachHM
+
+
+### 28 November 2026 — Draft return stock postings
+
+Sales acceptance or confirmed supplier inspection now creates linked PNKT, PXNCC or PXGH drafts. Warehouse can edit and cancel the drafts before posting. The existing posting commands preserve the draft document identity and retain final stock validations. Customer return receipt item fields now accept optional destination and quality. Historical documents need no migration.
+
+
+
+### 28 November 2026 — Return workflows
+
+Rehearsal implements customer and supplier drafts, warehouse inspection drafts, supplier pre-dispatch inspection for new returns, Kế toán short closure, and source-linked stock reversals. The short-closure authority was approved explicitly for both supplier source types. Existing records require no migration. The current API contract records the fields, state gates, stock effects and compatibility restrictions.
+
+
+28 November 2026 — Return detail lines expose optional current catalog productSku and productImageUrl alongside the historical product name. The detail query reuses its product lookup. No migration is required.
 
 Người thực hiện: BachHM. Chia lại 38 UC của BachHM trong Project_Tracking thành Iteration 1/2/3 (13/13/12), Iteration 1 ưu tiên View và Create: UC-129, 130, 131, 141, 142, 143, 153, 154, 155, 158, 159, 167, 168. Thêm `test/bachhm-iter1-round1.test.js` gồm 41 ca Normal/Abnormal/Boundary (UTC-BH-001 đến UTC-BH-041) cho danh sách, chi tiết, tạo đợt kiểm kê và kế hoạch kiểm kê, tài khoản, vai trò và nhật ký kiểm toán. Dữ liệu MongoDB được giả lập, không cần database. Kết quả 41/41 đạt. Không sửa code nghiệp vụ. Trước đó không có test riêng của BachHM để xoá.
 
@@ -2880,6 +3018,13 @@ Theo yêu cầu người dùng, gỡ Dockerfile của BE và cập nhật hướ
 - FE hiển thị form Sale, quy đổi lượng nhập → lượng gốc, snapshot khách, source reference/lot/remaining quantity và giữ ẩn Sales Order nội bộ.
 - Backend direct-sales 1/1 và return-workflows 22/22 đã đạt; FE typecheck/build và docs check đạt. Focused UI tests 27/32, còn 5 lỗi jsdom/Ant Design interaction; chưa browser visual run.
 
+## 29/11/2026 — Standalone return inspection list
+
+- Added `GET /return-workflows/inspections` and the matching frontend queue for customer returns, store stock returns to suppliers and custody returns to suppliers. Search and filter before pagination and enforce the existing return permissions and warehouse scope.
+- Open waiting records and active drafts in their existing editors. Open saved confirmations, dispatched inspections and available cancelled revisions as read-only snapshots. Supplier inspections can attach evidence in the editor.
+- No collection, migration, seed or stock movement is introduced. See [Return workflows](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-inspection-list).
+- Verification: 31 backend return checks on an isolated MongoDB replica set, 57 frontend checks, frontend type checking and lint on affected source files passed. The Atlas browser preview opened a waiting customer inspection and the exact saved result. At 1440 px the table fit the page, and at 390 px only the table scrolled horizontally. The Atlas API denied the Sales role. The repository's shell-based UI check could not run on this Windows setup.
+
 ## 26/11/2026 — FE giữ định danh dòng nguồn và làm mới danh sách sản phẩm khi đổi kho
 
 - **Lý do:** chạy lại bộ kiểm tra luồng bán → khách trả cho thấy form trả hàng hiển thị đúng nguồn nhưng dòng thêm vào `Form.List` không luôn mang `salesIssueLineId`/`originLineId`; màn tạo phiếu xuất cũng đọc snapshot dòng cũ khi kho vừa đổi.
@@ -2898,4 +3043,3 @@ Theo yêu cầu người dùng, gỡ Dockerfile của BE và cập nhật hướ
 - **Pull request:** BE #40–#44 và FE #36–#39 được merge riêng từng file. Không có thay đổi dữ liệu hoặc triển khai production.
 - **Kiểm chứng:** BE `npm run docs:check` đạt với 1.235 liên kết nội bộ; `git diff --check` đạt. Không chạy FE tests hoặc kiểm tra trình duyệt cho các thay đổi tài liệu. Kết quả demo FE ngày 25/11 vẫn là 27/32, còn 5 lỗi tương tác jsdom/Ant Design; không có visual review cho acceptance run đó.
 - **Giới hạn CI:** Backend CI trên các PR tài liệu báo lỗi ở test/fixture hiện có (thiếu export `evidenceStorage` và kỳ vọng cũ rằng SALE phải có Sales Order). Các thay đổi ở đây chỉ là tài liệu; không sửa code hoặc test để che các lỗi đó.
-

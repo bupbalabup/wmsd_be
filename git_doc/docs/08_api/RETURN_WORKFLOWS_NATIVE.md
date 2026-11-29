@@ -1,10 +1,79 @@
 Backend sequence diagrams: the workflow router applies authentication, permissions and validation before calling the [return workflow controller](../../../src/modules/return-workflows/workflow.controller.js). The controller calls the existing read or write service and formats the HTTP response. Customer and supplier return commands, evidence handling, stock effects and response contracts are unchanged.
 
+
+### Return inspection list
+
+Warehouse Staff can open **Hàng lỗi & trả hàng → Phiếu kiểm hàng trả** at `/return-inspections`. The menu opens a shared queue for customer returns, store stock returns to suppliers and supplier-owned custody returns. A supplier request spanning both ownership types appears once and matches either supplier flow filter.
+
+`GET /return-workflows/inspections` accepts `page`, `limit`, `search` (literal return document code), `warehouseId`, `flow` (`CUSTOMER`, `STORE`, `CUSTODY`, `MIXED`) and `status` (`WAITING`, `DRAFT`, `CONFIRMED`, `DISPATCHED`, `CANCELLED`). Filters apply before pagination. It returns summary rows in `data` and `total`, `page`, `limit` in `meta`. Access requires either the customer-return read and inspect pair or the supplier-return read and dispatch pair. Each row is restricted by the permission pair for its flow and the warehouse scope of the parent return.
+
+The queue shows submitted customer requests and inspection-required supplier requests with verified remaining quantities. It lists embedded inspection drafts, confirmed customer batches grouped by parent version, and saved supplier inspections, including dispatched and cancelled revisions. Links open the existing editor for actionable records or the selected saved result in read-only mode. Customers' cancelled drafts are tracked in the return audit history. Legacy supplier returns that do not require an inspection are excluded from the waiting queue.
+
+The list reads existing records and has no schema migration or stock effect. Saving or posting still uses the parent workflow's existing checks and commands.
+
+### Return inspection and stock screens
+
+The customer and supplier return screens follow the purchase receiving layout. The inspection opens with source information and status, followed by the inspection table and the draft and confirmation controls. Customer return assessments expand below the corresponding item. Missing assessment fields open that row on validation. Supplier inspections show the source position and the remaining agreement quantity, with split quantities available per line.
+
+Draft return receipts and dispatches place the stock action below the lines and evidence. Supplier dispatch shows the handover recipient and the source positions. Mixed store-owned and supplier-owned stock can be posted together from the shared dispatch screen. Return details show the active draft links beside the status, with quantity progress, linked stock documents and saved inspection results available in tabs. These screens use the existing permissions and posting commands.
+
+### Draft stock documents
+
+Sales acceptance opens a linked DRAFT PNKT for approved quantities still to receive. Confirmation of a supplier inspection opens a linked DRAFT PXNCC for store stock or PXGH for custody. A mixed inspection opens both drafts. Draft creation, edits and cancellation do not post stock, consume claims or change reservations. Posting uses the existing draft document number and rechecks final quantities, permissions, evidence and inventory state. A legacy request with no draft can still post through its existing endpoint.
+
+Warehouse can save details at `POST /{customer-returns|supplier-returns}/:id/posting-draft` and cancel the active draft or batch at `POST /{resource}/:id/posting-draft/cancel`. Both commands require the parent expected version and an idempotency key. PNKT can store quantity, quality, destination, note and evidence. Supplier draft quantities follow the confirmed inspection. Warehouse can edit recipient, note and evidence. Cancel requires a reason. Reopening a confirmed supplier inspection cancels its unposted draft batch in the same transaction. The eventual posted document is the stock ledger source.
+
+
+
+### Return drafts, inspections, short closure and reversals (28 November 2026)
+
+Customer returns created with `arrivalMode: "MULTIPLE"` use repeated inspections when the source supports direct intake. Existing requests retain their original workflow. Each inspection may include several rows with the same `returnLineId`. Their combined arrival quantity cannot exceed the unarrived balance. The service allocates independent checked lines and transfers matching portions of the existing source claim atomically. Ordinary eligible quantities receive a PNKT draft when the inspection is confirmed. The existing exception decision applies to eligible damaged portions. Refused goods remain pending until their handback is recorded.
+
+Only one arrival can be processed at a time. After its receipt and handback are complete the request returns to `OPEN` if more goods are due, or becomes `COMPLETED`. Sales can call `POST /customer-returns/:id/short-close` with the expected version, idempotency key and reason in `note` after all arrivals are processed. It releases the remaining unarrived claims, stores the closure attribution and quantities, and creates no stock transaction. It rejects open inspection drafts or stock posting drafts. The receipt and handback permissions remain assigned to Warehouse. Reversal of the most recently checked arrival is supported through the existing preflight. Earlier arrivals require reconciliation.
+
+Warehouse can attach evidence while editing a customer-return inspection. The refreshed attachment list and document version preserve the quantities, assessments and notes currently entered in that form. Saving or cancelling an inspection draft refreshes the editor from the persisted draft state.
+
+### Replace the latest customer-return inspection
+
+The Warehouse inspection action follows the purchase receiving correction sequence. Cancel the active draft receipt or reverse all posted receipts for the latest inspected arrival. Then use **Sửa kết quả kiểm** on the return or its latest inspection to open the replacement editor. The confirmed replacement keeps the same arrival sequence, links to the superseded result, and creates a receipt draft for the newly checked eligible quantity. The old inspection and posting references remain readable. Opening a replacement does not move stock.
+
+| Field | Wire type | Required | Meaning |
+|---|---|---|---|
+| `expectedVersion` | Positive integer | Yes | Current version of the return, including any draft cancellation or receipt reversal. |
+| `inspectionVersion` | Positive integer | Yes | `returnVersion` of the confirmed arrival to replace. |
+| `idempotencyKey` | String, 16 to 120 characters | Yes | Replay key for the same operation and payload. |
+| `note` | String, 1 to 2000 characters after trimming | Yes | Reason for opening the replacement. |
+
+`POST /api/customer-returns/:id/inspection/replace` accepts the fields above under `customer_return:inspect` and the return's warehouse scope. Detail gives eligible warehouse users `inspectionCorrection.inspectionVersion` and `blockers[]` (receipt `id`, `documentNo` and `status`), plus a reason when completed handback requires reconciliation. An open draft receipt, a posted receipt for the same arrival, a later inspection, a completed handback for that arrival or a short-closed request prevents replacement. A stale parent version returns 409. An identical retry returns the existing result. Sales cannot short-close while a replacement is pending. Reversal of the latest eligible receipt also works when its partial return is already back in `OPEN` awaiting another arrival.
+
+New inspection parts record their originating request line. During replacement, their allowance returns to that line in the same transaction and the superseded parts remain available in inspection history. Older parts without that link remain editable as independent rows in the replacement. Earlier arrivals keep their existing reconciliation path.
+
+Supplier inspection rows may carry a `parts` array of positive quantities and condition notes. The parts must sum to the reported `qtyBase`, and the total is bounded by the agreement and current source stock. Each part becomes a separate draft and posted issue line linked to the original request line. This applies to store-owned stock and supplier-owned stock in custody.
+
+Create a customer or supplier request with `saveDraft: true` to save a versioned draft. The creator can edit, submit or cancel at `POST /{return-resource}/:id/draft/{edit|submit|cancel}`. Edits and submission use the creation body plus `expectedVersion`. Cancellation takes `expectedVersion`, `idempotencyKey` and `note`. Draft saves create no claims or reservations. Submission revalidates source, warehouse, quantity and stock in the same transaction that creates claims or reservations.
+
+`GET /{return-resource}/:id/draft/review` gives the draft creator a fresh per-line view of the source allowance or physical stock, existing claims or reservations and available quantity. Defect-linked rows rely on the hold-specific validation at submission. `POST /{return-resource}/:id/withdraw` takes `expectedVersion`, `idempotencyKey` and a reason in `note`. Only the creator can withdraw. Customer returns must be open without an inspection or saved inspection draft. Supplier returns must await the first agreement and have no inspection. The transaction releases outstanding claims or reservations and records cancellation. Neither withdrawal moves stock.
+
+Customer inspection and reassessment accept `saveDraft: true`, with a warehouse-only pending snapshot and a separate `inspection/cancel` action. Confirming continues the current inspection and commercial approval boundaries. New supplier requests require an embedded, independently identified pre-dispatch inspection for store stock or custody. The `inspection` command saves or confirms an inspection batch, and `inspection/undo` creates a new draft from the superseded confirmation. Unposted drafts can be cancelled. Dispatch must match the confirmed lines exactly. Old supplier records remain usable with their earlier dispatch contract.
+
+For returns with an inspection requirement, the first agreement leaves the request waiting until all rows have been verified. A verified quantity of zero is a refusal. Both saving a draft inspection and confirming one require a verified result on every row. The inspection queue shows requests ready for inspection once all rows have a result and an agreed quantity remains.
+
+An optional `relatedStocktakeId` (document identity string) is accepted on supplier creation and draft edit or submission. Selecting a reference requires `stocktake:read`. The stocktake must be non-cancelled and in the request warehouse, and the request must include store-owned stock. Omitting the field on a draft update clears it. The warehouse and supplier scopes, mandatory reason, original receipt line, and defect hold checks still apply. This reference does not reserve or move stock. `GET /api/return-workflows/lookup?kind=stocktakes&purpose=supplier-returns&warehouseId=…` provides the picker under `supplier_return:create` and `stocktake:read`. Authorized detail readers receive `relatedStocktake: { id, documentNo }` for navigation. The defect workflow's stocktake lookup still selects locked sessions.
+
+A supplier inspection caps quantities at the agreed remainder and the current physical stock at the source, summed per balance. On confirmation, the UI opens a single returned PXNCC or PXGH reference directly. It shows separate links when there are two references. The single-arrival customer flow opens the saved inspection and presents separate Sales acceptance and rejection actions. A pending reassessment pauses decisions, receipt drafting, receipt posting and handback. Confirming the reassessment cancels the existing PNKT draft and returns the request to Sales for a decision.
+
+For Kế toán, `POST /supplier-returns/:id/close` with `shortClose: true` and a reason closes a verified shortfall after all quantities actually shipped have accepted acknowledgements. Original agreements stay intact, each line records `shortClosedQty`, and unused reservations and source availability are released without a stock movement.
+
+For both resources, `GET /:id/reversal-preflight?documentId=...` reports posting eligibility. `reverse-receipt` (direct customer return) or `reverse-dispatch` (supplier return) rechecks it and posts a linked reversal with reason and evidence. Supplier reversals require explicit confirmation that goods are still onsite and no acknowledgement exists. They restore the recorded stock portions and exact reservation debits to the source. Defect-linked dispatches, legacy dispatches without snapshots and customer receipts that used the legacy custody ledger require separate reconciliation. There is no migration or historical backfill.
+
+
+28 November 2026 — Return detail lines expose optional current catalog productSku and productImageUrl alongside the historical product name. The detail query reuses its product lookup. No migration is required.
+
 ## Purchase request and goods issue links
 
-Sales can choose the purchase request first or start with a posted goods issue. An order-linked return can combine issue lines from the same purchase request, handling warehouse and intake mode. Standalone and verified historical returns each use one source document. Each line retains the issue, issue line, actual lot and quantity claimed.
+Sales starts a linked return from **Tạo đề nghị khách trả hàng** on the purchase request. The goods issue detail links back to its purchase request. An order-linked return can combine issue lines from the same purchase request, handling warehouse and intake mode. Standalone and verified historical returns each use one source document. Each line retains the issue, issue line, actual lot and quantity claimed.
 
-- `GET /return-workflows/lookup?kind=return-orders&warehouseId=…` searches purchase requests with posted sales issues visible in that warehouse. It uses the existing return-source permissions and pagination. Fulfilled requests remain searchable.
+- `GET /return-workflows/lookup?kind=return-orders&warehouseId=…` searches purchase requests with posted sales issues visible in that warehouse. The form can also look up one exact `salesOrderId` without specifying a warehouse. Both lookups use the existing return-source permissions and pagination. Fulfilled requests remain searchable. Each option includes the purchase request's recorded `customerName` and `customerPhone` and the matching posted issues' visible `warehouseIds`. When opened from a purchase request, the form fills the recorded contact and selects the warehouse if only one matches. When multiple warehouses match, Sales chooses one per return.
 - `kind=sources&purpose=customer-returns` accepts an optional `salesOrderId` and returns that identity on linked lines. `documentId` can narrow the result to one issue. Available quantities use recorded customer receipts and outstanding claims. A warehouse completion can create a receipt for the open balance.
 - The Customer Return form sends `withoutSalesOrder=true` on `kind=sources&purpose=customer-returns` until Sales chooses a purchase request. This filter shows eligible standalone sales issues and verified historical delivery sources. The lookup rejects combining it with `salesOrderId`. With a purchase request selected, the form uses `salesOrderId` to show that request's shipments. Clearing or changing the request clears the entered source lines.
 - `POST /customer-returns` accepts optional `salesOrderId` as a document identifier. When supplied, every line must resolve to that request. Mismatches fail validation and the transaction rolls back. When omitted, the server derives the grouping from the source lines. The optional `salesOrderReference` remains a manual text field.
@@ -123,6 +192,10 @@ For a direct or legacy standalone SALE Goods Issue, `lookup?kind=sources&purpose
 
 This does not add a receipt-confirmation field to Goods Issue. SO-linked returns remain capped by the quantity Sales confirmed as received. Standalone SALE issues created with an external reference remain capped by their posted issue quantity and existing customer-return claims. New standalone manual SALE creation is supported through the Goods Issue form; Supplier receipt/acceptance remains a separate `ACK_SR` event on the Supplier Return, not a Goods Issue field.
 
+The customer-return source lookup also returns `returnAllowance` with `basis`, `basisQty` and `claimedQty`. Quantities are decimal strings in base units. `RECEIVED` uses recorded customer receipts on the shipment line. `ISSUE` uses the standalone issue allowance after failed-delivery deductions. `HISTORICAL` uses the verified eligible quantity and includes prior historical returns in `claimedQty`. Claims include submitted returns and quantities already returned, with released portions deducted. Each `sourceLots` entry also exposes `claimedQty` for that lot. Its `quantityBase` is issued quantity. For a selected lot, the form uses the lower of the line and lot `availableQty` values.
+
+The customer-return creation form converts the chosen entry unit to base units before sending `qtyBase`. The source supplies the carton conversion and the square-metre conversion when recorded. The request payload and server-side eligibility checks are unchanged.
+
 ## Standalone sale snapshot and source search — 25 November 2026
 
 Standalone SALE headers may retain optional plain-text `customerName` and
@@ -199,6 +272,12 @@ Historical creation is multipart with `file` and JSON `payload`: key/sourceSyste
 Ordinary external references remain linked to an authorized WMS parent/version and attachment; matched quantities are capped by source item and reference kind. Unique source identity/correlation indexes prevent duplicates. Invoice/Credit Note/refund/reconciliation references never execute money transfers, post stock or complete an SO.
 
 Evidence accepts real bounded JPEG/PNG/PDF content through the existing file inspector, stores authenticated Cloudinary files by default, and retains owner/revision, checksum, actor and access category. Isolated local demos may explicitly set `EVIDENCE_STORAGE_PROVIDER=local`; files stay under `.local/evidence-storage` (or `EVIDENCE_LOCAL_DIR`) and retrieval rechecks current parent/warehouse access before returning the file for preview. Do not enable local storage in a deployed environment. Price-restricted evidence and internal storage keys are excluded from these DTOs. Synthetic seed metadata is not proof of a real inspection or delivery; acceptance uses real uploads.
+
+## Supplier return issues in the goods issue register
+
+`GET /api/goods-issues` includes store-owned supplier return issues (PXNCC) and supplier-owned custody releases linked to a supplier return (PXGH). It applies the same document number, source reference, warehouse, status and issue date filters across the register, then sorts and paginates the combined results. Use `issueKind=SUPPLIER_RETURN` or `issueKind=SUPPLIER_CUSTODY_RELEASE` for the individual types. Sales-order, delivery-order and warehouse-issue-request filters scope the list to their sales issue records.
+
+Both the list and the supplier return reference link open `/goods-issues/:id`, using the actual issue identifier. `GET /api/goods-issues/:id` returns the issue status, source request, warehouse, recipient and stock lines. Reading a supplier return issue requires both `goods_issue:read` and `supplier_return:read`, with the supplier return warehouse scope. Supplier dispatch permissions and checks apply to save and post. For a single active draft, those commands accept `postingDraftId` and validate that it identifies the active draft and its stock ownership. A mixed inspection with two active drafts still posts both through one dispatch using the shared inspection.
 
 ## Compatibility and rollout
 

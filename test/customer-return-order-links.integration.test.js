@@ -33,7 +33,7 @@ test('two shipments of one purchase request supply one return with independent r
   const point = await m.StockHoldingPoint.create({ type: 'LOCATION', locationId: bin._id });
   const balance = await m.InventoryBalance.create({ holdingPointId: point._id, batchId: batch._id, ownerType: 'STORE', qualityStatus: 'GOOD', quantityBase: '16', version: 1,
    packagingPortions: [{ packagingState: 'SEALED', sealedPackCount: 4, quantityBase: '16', packagingSnapshot: { packageUnit: 'BOX', baseUnitsPerPackage: '4', outerLengthMm: '620', outerWidthMm: '620', outerHeightMm: '50' }, createdBy: worker._id }] });
-  const makeOrder = () => createSalesOrder(sales, { idempotencyKey: key(), customerName: 'A', currencyCode: 'VND', lines: [{ productId: product.id, lotId: batch.id, quantity: '8', unitSellingPrice: '1' }] });
+  const makeOrder = () => createSalesOrder(sales, { idempotencyKey: key(), customerName: 'A', customerPhone: '0901234567', currencyCode: 'VND', lines: [{ productId: product.id, lotId: batch.id, quantity: '8', unitSellingPrice: '1' }] });
   const order = await makeOrder(), other = await makeOrder();
   async function ship(orderId) {
    const doc = await m.SalesOrder.findById(orderId);
@@ -53,6 +53,12 @@ test('two shipments of one purchase request supply one return with independent r
   const filters = { warehouseId: warehouse.id, page: 1, limit: 10 };
   const orders = await lookup(sales, { ...filters, kind: 'return-orders' });
   assert.equal(orders.total, 2);
+  const orderOption = orders.items.find(row => row._id === order.id);
+  assert.equal(orderOption?.customerName, 'A');
+  assert.equal(orderOption?.customerPhone, '0901234567');
+  const linked = await lookup(sales, { page: 1, limit: 10, kind: 'return-orders', salesOrderId: order.id, documentId: first.id });
+  assert.deepEqual(linked.items.map(row => [row._id, row.warehouseIds]), [[order.id, [warehouse.id]]]);
+  assert.equal((await lookup(sales, { page: 1, limit: 10, kind: 'return-orders', salesOrderId: order.id, documentId: unrelated.id })).total, 0);
   const otherSeller = await m.User.create({ username: 'sales2', fullName: 'Other', passwordHash: 'test', roleId: sales.roleId._id, warehouseIds: [warehouse._id] });
   await otherSeller.populate({ path: 'roleId', populate: { path: 'permissionIds' } });
   assert.equal((await lookup(otherSeller, { ...filters, kind: 'return-orders' })).total, 0);
@@ -74,6 +80,12 @@ test('two shipments of one purchase request supply one return with independent r
   assert.deepEqual(result.sourceOrders.map(o => o.id), [order.id]);
   assert.deepEqual(result.sourceIssues.map(i => i.id).sort(), [first.id, second.id].sort());
   assert.equal(await m.ReturnQuantityClaim.countDocuments(), 2);
+  const claimedSources = await lookup(sales, { ...filters, kind: 'sources', purpose: 'customer-returns', salesOrderId: order.id });
+  for (const source of claimedSources.items) {
+   assert.deepEqual(source.returnAllowance, { basis: 'RECEIVED', basisQty: '3', claimedQty: '2' });
+   assert.equal(source.availableQty, '1');
+   assert.deepEqual(source.sourceLots.map(lot => [lot.quantityBase, lot.claimedQty, lot.availableQty]), [['4', '2', '2']]);
+  }
   const lastUnit = { ...input, lines: [{ ...line(first), qtyBase: '1' }, { ...line(second), qtyBase: '1' }] };
   const attempts = await Promise.allSettled([key(),key()].map(idempotencyKey => createCustomerReturn(sales, { ...lastUnit, idempotencyKey })));
   assert.equal(attempts.filter(result => result.status === 'fulfilled').length, 1);

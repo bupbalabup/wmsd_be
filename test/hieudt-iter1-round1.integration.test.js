@@ -254,7 +254,7 @@ import jwt from 'jsonwebtoken';
 let server;
 async function readApi(path) {
   if (!server) {
-    process.env.JWT_SECRET = 'isolated-round1-test-secret';
+    process.env.JWT_SECRET = 'isolated-round1-test-secret'; // gitleaks:allow (test fixture, not a real secret)
     const { default: app } = await import('../src/app.js');
     server = app.listen(0, '127.0.0.1');
     await new Promise(resolve => server.once('listening', resolve));

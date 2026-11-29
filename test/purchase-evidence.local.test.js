@@ -13,7 +13,7 @@ test.after(async () => { await rm(root, { recursive: true, force: true }); });
 
 test('local evidence stays private, can be previewed, rejects duplicate keys and cleans up', async () => {
   const bytes = PNG.sync.write(new PNG({ width: 1, height: 1 }));
-  const key = 'sep490/returns/rehearsal';
+  const key = 'sep490/returns/rehearsal'; // gitleaks:allow (test fixture, not a real secret)
   const options = { public_id: key, resource_type: 'image', type: 'authenticated', overwrite: false };
   const uploaded = await evidenceStorage.upload(bytes, options);
   assert.deepEqual(uploaded, { public_id: key, type: 'authenticated' });

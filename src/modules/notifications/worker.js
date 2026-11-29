@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { Notification, OperationRecord, SystemEvent, User } from '../../models/runtime.js';
 import { canAccessWarehouse, hasPermission } from '../../shared/utils/access.js';
 import { same } from '../../shared/utils/document-command.js';
+import { recordError } from '../../shared/utils/errorLog.js';
 import { rules, resolveSource } from './rules.js';
 import { canReadSource } from './sources.js';
 import { initialEmailDelivery } from './email.js';
@@ -60,6 +61,7 @@ export async function processNotificationEvent(cutoff) {
     await SystemEvent.updateOne(claimed, { $set: { status: 'COMPLETED', completedAt: new Date() }, $unset: release });
   } catch (error) {
     console.error('Notification delivery failed', String(event._id), error);
+    void recordError({ source: 'WORKER', error, path: 'job:notification-delivery' }); // never delays the retry schedule below
     await SystemEvent.updateOne(claimed, event.attempts >= 5
       ? { $set: { status: 'FAILED', lastErrorCode: 'DELIVERY_FAILED' }, $unset: release }
       : { $set: { status: 'PENDING', nextAttemptAt: new Date(Date.now() + 5000 * 2 ** event.attempts) },
@@ -76,6 +78,7 @@ export function startNotificationWorker(cutoff) {
       }
     } catch (error) {
       console.error('Notification worker could not process events', error);
+      await recordError({ source: 'WORKER', error, path: 'job:notification-worker' });
     } finally {
       setTimeout(run, 2000).unref();
     }

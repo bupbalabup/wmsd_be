@@ -827,6 +827,8 @@ Indexes:
 
 ## return_quantity_claims
 
+The append-only `RECEIPT_REVERSED` event restores the quantity available for a replacement customer receipt while preserving the original source claim.
+
 Model: [return-quantity-claim.model.js](../../../../src/models/return-quantity-claim.model.js).
 
 | Trường | Kiểu | Bắt buộc | Liên kết |
@@ -5012,6 +5014,8 @@ Indexes:
 
 ## customer_returns
 
+The optional `pendingInspection` object stores the validated inspection form and the warehouse actor and timestamp until confirmation or cancellation.
+
 Model: [customer-return.model.js](../../../../src/models/customer-return.model.js).
 
 | Trường | Kiểu | Bắt buộc | Liên kết |
@@ -5120,6 +5124,14 @@ Model: [customer-return.model.js](../../../../src/models/customer-return.model.j
 | `inspections` | Array | false |  |
 | `inspections[].returnLineId` | ObjectId | true |  |
 | `inspections[].inspectionNo` | Number | true |  |
+| `inspectionCorrections` | Array | false | Superseded arrival history |
+| `inspectionCorrections[].returnVersion` | Number | true | Superseded inspection version |
+| `inspectionCorrections[].retiredLineIds` | Array of ObjectId | false | Historical split lines on the same return |
+| `inspectionCorrections[].reason` | String | true | |
+| `inspectionCorrections[].correctedBy` | ObjectId | true | User |
+| `inspectionCorrections[].correctedAt` | Date | true | |
+| `inspections[].arrivalSourceLineId` | ObjectId | false | Original request line for a split |
+| `inspections[].replacesReturnVersion` | Number | false | Previous result of the same arrival |
 | `inspections[].returnVersion` | Number | true |  |
 | `inspections[].warehouseId` | ObjectId | true | Warehouse |
 | `inspections[].inspectedBy` | ObjectId | true | User |
@@ -5199,6 +5211,8 @@ Indexes:
 
 ## supplier_returns
 
+New requests set `header.inspectionRequired`. Optional `preDispatchInspections` store independent IDs, status, quantities, condition, evidence and linked dispatch IDs. Optional line `details.shortClosedQty` stores the portion closed by Kế toán. Supplier dispatch stock movements retain optional `dispatchPortions` and `dispatchReservations` for exact reversal.
+
 Model: [supplier-return.model.js](../../../../src/models/supplier-return.model.js).
 
 | Trường | Kiểu | Bắt buộc | Liên kết |
@@ -5224,6 +5238,7 @@ Model: [supplier-return.model.js](../../../../src/models/supplier-return.model.j
 | `header` | Embedded | true |  |
 | `header.warehouseId` | ObjectId | true | Warehouse |
 | `header.supplierId` | ObjectId | true | Supplier |
+| `header.relatedStocktakeId` | DocumentIdentity | false | Stocktake in the same warehouse |
 | `header.agreementReference` | String | false |  |
 | `header.agreedAt` | Date | false |  |
 | `header.financialFollowupStatus` | String | true |  |
