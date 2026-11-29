@@ -5,6 +5,8 @@ import * as m from '../src/models/runtime.js';
 import { evaluateLines, suggestLines } from '../src/modules/replenishments/replenishment.evaluation.js';
 import { suggestReplenishmentSchema } from '../src/modules/replenishments/replenishment.validation.js';
 import { PERMISSION_CATALOGUE } from '../src/seeds/data/permissions.data.js';
+import { suggestReplenishment } from '../src/modules/replenishments/replenishment.commands.js';
+import { suggestions as suggestionsController } from '../src/modules/replenishments/replenishment.controller.js';
 
 const enabled = process.env.RUN_NATIVE_API_TESTS === '1';
 const id = () => new mongoose.Types.ObjectId();
@@ -550,4 +552,59 @@ run('suggestLines enforces warehouse access and sales order read scope', async (
   assert.equal(rows[1].suggestedQtyBase, null);
   assert.equal(rows[2].status, 'OK');
   assert.equal(rows[2].suggestedQtyBase, '18');
+});
+
+run('suggestReplenishment command and controller return suggestions, with and without an edited request', async () => {
+  await stock('18');
+  const body = { warehouseId: String(warehouse._id), lines: [manual()] };
+  const [fresh] = await suggestReplenishment(user, body);
+  assert.equal(fresh.suggestedQtyBase, '32');
+
+  const rr = await request('10');
+  const [edited] = await suggestReplenishment(user, { ...body, requestId: String(rr._id) });
+  assert.equal(edited.status, 'OK');
+
+  const response = await new Promise((resolve, reject) => {
+    const res = { status() { return res; }, json: resolve };
+    suggestionsController({ user, validated: { body } }, res, reject);
+  });
+  assert.equal(response.data[0].suggestedQtyBase, '32');
+});
+
+run('suggestLines rejects an edited request that does not exist', async () => {
+  await assert.rejects(
+    suggest([manual()], { requestId: String(id()) }),
+    (error) => error.statusCode === 400,
+  );
+});
+
+run('suggestLines resolves SALES_SHORTAGE through a warehouse issue request and flags broken sources', async () => {
+  await stock('4');
+  const so = await order('10');
+  const wir = await m.WarehouseIssueRequest.create({
+    documentNo: 'WIR-' + id(), workflowStatus: 'OPEN', version: 1, createdBy: user._id,
+    header: { salesOrderId: so._id, requestedWarehouseId: warehouse._id, neededOn: new Date(date) },
+    items: [item('10', { lineKind: 'ISSUE_REQUEST', details: { salesOrderLineId: so.items[0]._id, releaseKey: 'R1' } })],
+  });
+  const cancelled = await m.WarehouseIssueRequest.create({
+    documentNo: 'WIR-' + id(), workflowStatus: 'CANCELLED', version: 1, createdBy: user._id,
+    header: { salesOrderId: so._id, requestedWarehouseId: warehouse._id, neededOn: new Date(date) },
+    items: [item('10', { lineKind: 'ISSUE_REQUEST', details: { salesOrderLineId: so.items[0]._id, releaseKey: 'R1' } })],
+  });
+  const wirLine = (doc, itemId = doc.items[0]._id) => ({
+    productId: String(product._id),
+    source: { triggerType: 'SALES_SHORTAGE', documentType: 'warehouse_issue_requests', documentId: String(doc._id), itemId: String(itemId), version: doc.version },
+  });
+
+  const rows = await suggest([
+    wirLine(wir),
+    sourceLine(so),
+    wirLine(cancelled),
+    wirLine(wir, id()),
+    { productId: String(product._id), source: { triggerType: 'SALES_SHORTAGE', documentType: 'other_documents', documentId: String(id()), itemId: String(id()) } },
+  ]);
+  assert.equal(rows[0].status, 'OK');
+  // Through the WIR the shortage is the linked SO line's shortage.
+  assert.equal(rows[0].suggestedQtyBase, rows[1].suggestedQtyBase);
+  assert.deepEqual(rows.slice(2).map((row) => row.status), Array(3).fill('SOURCE_UNAVAILABLE'));
 });
