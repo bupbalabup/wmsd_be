@@ -5,6 +5,18 @@ import { eligibility } from '../src/modules/return-workflows/native.service.js';
 import { heldOnBalance } from '../src/shared/utils/stock.js';
 import { createCustomerReturnHeaderSchema } from '../src/models/customer-return-header.schema.js';
 const id='a'.repeat(24),base={expectedVersion:1,idempotencyKey:'operation-test-000001',note:'Verified actual facts'};
+test('return requests accept optional calendar dates and reject invalid dates',()=>{
+ const customer={idempotencyKey:base.idempotencyKey,warehouseId:id,lines:[{salesIssueLineId:id,qtyBase:'2',reason:base.note}]};
+ const supplier={idempotencyKey:base.idempotencyKey,warehouseId:id,supplierId:id,note:base.note,lines:[{originLineId:id,balanceId:id,qtyBase:'2'}]};
+ for(const [schema,body] of [[v.customerCreateSchema,customer],[v.supplierCreateSchema,supplier]]){
+  assert.equal(schema.parse({body}).body.plannedDate,undefined);
+  assert.equal(schema.parse({body:{...body,plannedDate:'2028-02-29'}}).body.plannedDate,'2028-02-29');
+  assert.equal(schema.parse({body:{...body,plannedDate:null}}).body.plannedDate,null);
+  for(const plannedDate of ['2027-02-29','2028-2-29','2028-02-29T00:00:00Z']){
+   assert.equal(schema.safeParse({body:{...body,plannedDate}}).success,false);
+  }
+ }
+});
 test('a customer return accepts an optional plain-text order reference without replacing its stock source',()=>{
  const body={idempotencyKey:base.idempotencyKey,warehouseId:id,lines:[{salesIssueLineId:id,qtyBase:'2',reason:base.note}]};
  assert.equal(v.customerCreateSchema.parse({body}).body.salesOrderReference,undefined);

@@ -67,7 +67,7 @@ export async function reopenArrival(doc, state, actor, session, reason) {
     returnVersion: state.inspectionVersion, retiredLineIds, reason,
     correctedBy: actor._id, correctedAt: new Date(),
   });
-  doc.arrivalExceptionPending = undefined;
+  if (doc.arrivalExceptionPending) doc.arrivalExceptionPending = false;
   doc.workflowStatus = 'OPEN';
 }
 
@@ -127,10 +127,6 @@ export async function settleArrival(doc, approval, session) {
     const claim = claims.find(candidate => s.same(candidate.requestLineId, row._id));
     return s.exact(row.approvedQtyBase).gt(claim ? s.receivedClaim(claim) : 0);
   });
-  if (doc.arrivalExceptionPending) {
-    doc.workflowStatus = unposted ? 'PARTIAL' : 'INSPECTED';
-    return;
-  }
   if (unposted || unreturned) {
     doc.workflowStatus = decisions.some(row => s.exact(row.approvedQtyBase).gt(0)) ? 'PARTIAL' : 'REJECTED';
     return;

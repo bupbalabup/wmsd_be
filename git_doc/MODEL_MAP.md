@@ -1,6 +1,10 @@
 ## Stocktake plan and simplified reconciliation — 22 November 2026
 
 
+### Return planned dates and inspection links (29 November 2026)
+
+Customer and supplier return headers accept nullable `plannedDate` strings. Supplier inspection subdocuments store optional `draftDispatchIds` alongside `dispatchIds`. Customer receipt drafts populate the existing line `inspectionId` when the source line has been inspected.
+
 ### Return workflow additions (28 November 2026)
 
 Customer returns carry a pending warehouse inspection snapshot validated by the inspection command. Supplier returns embed identified pre-dispatch inspection batches and optional per-line `shortClosedQty`. Stock movements for supplier dispatch carry optional exact portion and reservation debit snapshots for reversal. The collection count is unchanged.

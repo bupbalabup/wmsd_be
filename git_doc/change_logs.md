@@ -1,3 +1,15 @@
+## 29/11/2026 - Return planned dates and batch document tables
+
+Customer and supplier return requests can carry an optional planned date for customer arrival or supplier handover. Draft owners can set or clear the date and see the saved value on the request. Return details show inspection batches with their own receipt and dispatch links, plus an expandable related documents table modeled on purchasing. Existing historical links are shown when their source identifies the batch. See [the native return contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#planned-dates-and-batch-traceability) and [the model map](MODEL_MAP.md#return-planned-dates-and-inspection-links-29-november-2026).
+
+Chromium with the local API and isolated MongoDB posted two customer receipts (6 + 4 tiles) and two supplier dispatches (4 + 2 tiles), followed both batch links for each request, and expanded related document lines. The two create forms displayed a blank optional date. Draft dates were saved, reloaded and cleared in both workflows. The fixture used local isolated stock.
+
+## 29/11/2026 - Customer handback and supplier inspection agreement
+
+Under the confirmed return policy, Warehouse inspection generates a draft PNKT for eligible undamaged customer returns. Warehouse records damaged goods handed back on the original request. Sales can short-close the unarrived quantity. Old pending exception records can proceed through handback and historic decisions remain readable. Supplier inspection places agreed quantity, remaining quantity and return reason next to the batch quantity. Saved inspection pages use the same overview and status layout as the editors. No database migration is required. See [return workflows](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-inspection-and-stock-screens).
+
+Verified with 41 backend tests on isolated local MongoDB, 65 frontend return tests, TypeScript checks and lint on the modified frontend files. Chromium used the local API to confirm and hand back six damaged tiles, post the receipt for four undamaged tiles on the next arrival, and inspect, dispatch and acknowledge four damaged tiles against a supplier agreement for six.
+
 ## 29/11/2026 - Rà soát và hoàn thiện quy đổi hai chiều & bỏ bắt buộc chọn lô thùng RR
 
 Sau lượt rà soát hai thay đổi ngày 29/11/2026:

@@ -12,6 +12,7 @@ export function createSupplierReturnHeaderSchema() {
       agreementReference: text(300, { required: false }),
       agreedAt: date(false),
       inspectionRequired: Boolean,
+      plannedDate: { type: String, match: /^\d{4}-\d{2}-\d{2}$/ },
       financialFollowupStatus: financialStatus(),
     },
     embeddedOptions,

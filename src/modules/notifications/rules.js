@@ -11,12 +11,8 @@ const direct = title => async ({ doc }) => {
   const order = await m.SalesOrder.findById(doc.header.salesOrderId).select('createdBy');
   return order ? [send(title, null, order.createdBy, doc.header.warehouseId)] : [];
 };
-const customerInspection = ({ doc, op }) => doc.workflowStatus !== 'INSPECTED' ? [] : [
-  send('Phiếu trả hàng đã kiểm tra, chờ quyết định', 'customer_return:accept', doc.createdBy),
-  send('Phiếu trả hàng ngoại lệ cần xem xét', 'customer_return:approve_exception'),
-].filter(notice => notice.permission === (doc.inspections?.some(row =>
-  row.returnVersion === op.versionAfter && row.portions.some(part => part.eligibilityStatus === 'CASE_REVIEW' && part.damageCause !== 'NONE'))
-  ? 'customer_return:approve_exception' : 'customer_return:accept'));
+const customerInspection = ({ doc }) => doc.workflowStatus === 'INSPECTED' && doc.header?.arrivalMode !== 'MULTIPLE'
+  ? [send('Phiếu trả hàng đã kiểm tra, chờ quyết định', 'customer_return:accept', doc.createdBy)] : [];
 const customerDecision = ({ op }) => ['ACCEPTED', 'REJECTED'].includes(op.resultCode)
   ? [send(op.resultCode === 'ACCEPTED' ? 'Phiếu trả hàng đã duyệt, chờ nhập' : 'Phiếu trả hàng đã từ chối, kiểm tra bàn giao', 'customer_return:post')] : [];
 
