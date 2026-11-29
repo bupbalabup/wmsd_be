@@ -117,3 +117,12 @@ Xem [hướng dẫn kiểm thử local](../09_phat_trien/HIEUDT_LOCAL_TESTS.md).
 
 ## UI kho và vị trí theo từng kho — 12/11/2026
 Danh sách /warehouses chỉ liệt kê kho, không tải toàn bộ vị trí. /warehouses/:id dùng warehouse-catalogue/:id để đọc kho và warehouse-locations?warehouseId=:id để đọc vị trí phân trang theo kho đang xem. Các bộ lọc tìm kiếm/loại/trạng thái giữ warehouseId từ URL. Thêm vị trí chọn sẵn kho theo query warehouseId; BE vẫn kiểm quyền/phạm vi khi lưu. Không đổi API hoặc dữ liệu.
+
+## Hàng trong kho theo sản phẩm — 29/11/2026
+Yêu cầu của người dùng: trang /warehouses/:id hiển thị cả các sản phẩm đang có trong kho, số lượng theo thùng. API mới `GET /warehouse-catalogue/:id/products?page&limit≤100&q` (inventory:read, kiểm phạm vi kho như GET /warehouse-catalogue/:id). Theo yêu cầu cùng ngày của người dùng, Nhân viên bán hàng cũng xem được, nhưng chỉ phần hàng bán được: chủ hàng cửa hàng, chất lượng GOOD, lô VERIFIED, sản phẩm đang hoạt động (cùng điều kiện với bộ lọc bán hàng của /inventory). Đọc số dư > 0 tại các vị trí của kho, không tính hàng đang chuyển; gộp theo sản phẩm và từng lô.
+
+- `cartons` là tổng `sealedPackCount` của các phần đóng gói SEALED trên số dư; `looseQtyBase` là phần còn lại (thùng đã mở hoặc hàng rời) theo đơn vị gốc. Không quy đổi lại bằng hệ số nên không làm tròn hay suy ra thùng.
+- Mỗi dòng: productId, sku, product, unit (đơn vị gốc), packageUnit (đơn vị thùng ghi trên bao bì), cartons, looseQtyBase, quantityBase, custodyQtyBase (phần của chủ hàng không phải cửa hàng), locationCount, lots[{batchId, batch, cartons, looseQtyBase, quantityBase, locations[mã vị trí]}].
+- Trả thêm total (sau lọc q theo SKU/tên/lô), productCount và totalCartons (toàn kho, không theo q).
+
+FE /warehouses/:id được bố trí lại: tiêu đề phẳng với mã, địa chỉ, trạng thái; một dải bốn số liệu (thùng nguyên, sản phẩm, vị trí hoạt động, kích thước); mỗi sản phẩm một ô số lượng gồm thùng nguyên, phần lẻ và phần giữ hộ; hai tab Hàng trong kho và Vị trí lưu trữ (giữ `?tab=locations` trên URL). Hai bảng cho chọn 5/10/20/50 bản ghi mỗi trang. Bảng ô bản nháp chưa gán được thay bằng thông báo số ô chưa gán và nút mở bản vẽ. Kiểm thử: `test/hieudt-scope.integration.test.js` (MongoDB local 27018) thêm ca số thùng, lọc, phạm vi kho và phạm vi xem của vai trò bán hàng.

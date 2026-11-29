@@ -1,3 +1,7 @@
+## 29/11/2026 - Hàng trong kho theo thùng ở trang chi tiết kho
+
+Thêm `GET /warehouse-catalogue/:id/products` (inventory:read, theo phạm vi kho; Nhân viên bán hàng chỉ thấy hàng cửa hàng chất lượng tốt, lô đã xác minh) trả sản phẩm và lô đang có tại các vị trí của kho, số thùng nguyên lấy từ `sealedPackCount` của bao bì SEALED, phần lẻ theo đơn vị gốc. Không đổi model hay dữ liệu. Trang /warehouses/:id được bố trí lại thành tiêu đề phẳng, một dải số liệu và hai tab Hàng trong kho, Vị trí lưu trữ, đã xem ở 1440px và 390px với dữ liệu demo local; bảng cho chọn 5/10/20/50 bản ghi. Hợp đồng ở [HIEUDT_WAREHOUSE_SCOPE](docs/08_api/HIEUDT_WAREHOUSE_SCOPE.md). Đã chạy test tích hợp HieuDT scope (9 ca đạt, MongoDB local) và test trang kho phía FE.
+
 ## 28/11/2026 - Unit Test Round 1 của BachHM
 
 Người thực hiện: BachHM. Chia lại 38 UC của BachHM trong Project_Tracking thành Iteration 1/2/3 (13/13/12), Iteration 1 ưu tiên View và Create: UC-129, 130, 131, 141, 142, 143, 153, 154, 155, 158, 159, 167, 168. Thêm `test/bachhm-iter1-round1.test.js` gồm 41 ca Normal/Abnormal/Boundary (UTC-BH-001 đến UTC-BH-041) cho danh sách, chi tiết, tạo đợt kiểm kê và kế hoạch kiểm kê, tài khoản, vai trò và nhật ký kiểm toán. Dữ liệu MongoDB được giả lập, không cần database. Kết quả 41/41 đạt. Không sửa code nghiệp vụ. Trước đó không có test riêng của BachHM để xoá.
