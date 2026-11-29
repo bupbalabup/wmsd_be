@@ -1,3 +1,9 @@
+## 29/11/2026 - Exact permission confirmation and authorized audit actors
+
+Addressed the independent review findings for the pending administrator use cases. The role-permission confirmation lists each added/removed permission name and code. Audit snapshots use immutable actor identity captured during authentication; document commands establish a nested actor scope after transactional permission checks on every attempt, covering nested audit writes. Scoped identity mismatches fail instead of recording a later role. Legacy calls outside these scopes retain the write-time lookup. Existing bulk writers remain outside snapshot coverage. No collection, index, migration, seed or database mutation is introduced.
+
+Affected code: frontend role-permission editor; backend authentication, audit writer, new audit actor context and document-command wrapper. Current contracts: [user access](docs/08_api/USER_ACCESS_STATUS.md) and [system administration](docs/08_api/SYSTEM_ADMIN.md). Validation of this correction: frontend typecheck, production build and scoped ESLint passed; backend syntax checks and docs:check passed. Full frontend lint still fails at the unchanged roleNavigation.test.ts baseline; ui:check still reports unchanged sales-delivery imports and the warehouse-stock comment match. Automated tests have not been run. Authenticated browser checks remain blocked by the remote-backed login write requirement. The same independent reviewer accepted the corrections after rechecking the permission details, authorization-time actor scopes and preserved omitted/null SYSTEM-event behavior. These source-review findings do not replace the outstanding authenticated visual and runtime checks.
+
 ## 29/11/2026 - Hàng trong kho theo thùng ở trang chi tiết kho
 
 Thêm `GET /warehouse-catalogue/:id/products` (inventory:read, theo phạm vi kho; Nhân viên bán hàng chỉ thấy hàng cửa hàng chất lượng tốt, lô đã xác minh) trả sản phẩm và lô đang có tại các vị trí của kho, số thùng nguyên lấy từ `sealedPackCount` của bao bì SEALED, phần lẻ theo đơn vị gốc. Không đổi model hay dữ liệu. Trang /warehouses/:id được bố trí lại thành tiêu đề phẳng, một dải số liệu và hai tab Hàng trong kho, Vị trí lưu trữ, đã xem ở 1440px và 390px với dữ liệu demo local; bảng cho chọn 5/10/20/50 bản ghi. Hợp đồng ở [HIEUDT_WAREHOUSE_SCOPE](docs/08_api/HIEUDT_WAREHOUSE_SCOPE.md). Đã chạy test tích hợp HieuDT scope (9 ca đạt, MongoDB local) và test trang kho phía FE.
@@ -128,6 +134,10 @@ All 54 frontend return workflow tests and targeted ESLint passed. Vite served th
 
 ## 28/11/2026 - Unit Test Round 1 của BachHM
 
+
+### 29 November 2026 — Audit actor snapshot and system-admin screens
+
+`appendAudit` now stores `actorSnapshot` (username, role code) for events with an actor, preferring the authorized request/transaction actor and retaining a same-session lookup for legacy callers. `GET /api/system/audit-logs` returns it as `actorSnapshot`. Older events keep `null`. Frontend: role screen shows role code and active state, disables Save until changed, asks for confirmation and warns before tab close/reload with unsaved changes; the monitor screen shows hostname and load average. No index or migration change. Historical validation reported by the previous session: `node --test test/system-admin.test.js` and the frontend system-admin and role-permission suites; those automated tests were not rerun for this delivery. Current validation and limitations are recorded in the correction entry above. Bulk writers using `auditEvent` + `insertMany` (product/batch import) do not store it yet. In-app route changes do not warn about unsaved role edits (only tab close/reload). Not done: `result` REJECTED/FAILED events, request metadata, price masking.
 
 ### 28 November 2026 — Draft return stock postings
 

@@ -9,6 +9,8 @@ FE có button Xem, Khoá/Mở khoá tại bảng tài khoản; sửa thông tin 
 ## UI bảng phân quyền — cập nhật 12/11/2026
 Trang phân quyền mở trực tiếp bảng tick của vai trò đầu tiên. Người dùng bấm một vai trò để xem/sửa quyền của vai trò đó. Mỗi hàng là chức năng; cột gồm Chọn cả nhóm, Xem, Tạo mới, Chỉnh sửa và Quyền khác (từng thao tác có nhãn riêng). Ô không có quyền tương ứng hiện dấu gạch, không tạo quyền giả. Lưu gửi đúng mã quyền đã chọn, giữ quyền ngoài bộ lọc. Bản sửa chưa lưu được giữ riêng khi chuyển vai trò. Gán nhiều tài khoản mở bằng nút riêng trong hộp thoại, không chiếm màn chỉnh quyền. Bảng có tiêu đề cố định và cuộn ngang trong vùng bảng ở màn nhỏ.
 
+Role permission confirmation — 29 November 2026: Save is disabled when the selection is unchanged. Before submission, the existing confirmation dialog lists each added and removed permission by name and code, with counts and the number of affected accounts. Close/reload warns while a role draft differs from saved permissions. In-app route navigation is not yet guarded. Failed saves preserve the draft.
+
 ## Mật khẩu qua email — 22/11/2026
 
 **Nguyên tắc.** Không ai (kể cả quản trị viên) đặt hay đổi mật khẩu của tài khoản khác. Mật khẩu chỉ được hệ thống sinh ngẫu nhiên (12 ký tự gồm chữ hoa, chữ thường và số, bỏ các ký tự dễ nhầm như 0/O, 1/l/I) và gửi về email của tài khoản.
