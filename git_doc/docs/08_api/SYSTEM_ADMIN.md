@@ -83,8 +83,7 @@ Chỉ đọc, quyền `audit_log:read`.
 
 - `GET /api/system/audit-logs?page&limit(≤100)&search&action&subjectType&actorId&result&from&to` → `{ items, total, page, limit }`, mới nhất trước. `search` khớp lý do/thao tác/loại đối tượng hoặc đúng mã đối tượng. Mỗi dòng có `actionLabel`, `subjectLabel` tiếng Việt khi biết, `changeCount`.
 - `GET /api/system/audit-logs/options` → danh sách thao tác, loại đối tượng, người thực hiện đã xuất hiện.
-- `GET /api/system/audit-logs/:id` → chi tiết gồm `changes[]` (trường, trước, sau).
-- FE từ 25/11/2026: nút "Xuất Excel" tải mọi bản ghi khớp bộ lọc hiện tại (gọi lần lượt các trang `limit=100`, dừng và yêu cầu thu hẹp bộ lọc nếu quá 20.000 bản ghi); chế độ "Gộp theo đối tượng" gom các thao tác của trang đang xem theo `subjectType + subjectId`; "Xem mọi thao tác" lọc `search=<subjectId>`. Không thêm API mới.
+- `GET /api/system/audit-logs/:id` → chi tiết gồm `changes[]` (trường, trước, sau). Từ 29/11/2026 giá trị của trường có một từ (tách theo camelCase/snake_case) là `password`, `passwd`, `pass`, `hash`, `token`, `tokens`, `otp`, `secret` hoặc `salt` (kể cả khoá lồng trong object; `passed`, `bypass` không bị che) được trả là `[ĐÃ ẨN]`, áp dụng cả bản ghi cũ vì che khi đọc. Giá mua/bán và dữ liệu liên hệ chưa bị che; chờ quyết định nghiệp vụ.
 - Từ 24/11/2026 thao tác vai trò cũng ghi audit (đối tượng `roles`): `CREATE_ROLE` ("Tạo vai trò", `changes` = mã và danh sách quyền) và `UPDATE_ROLE_PERMISSIONS` ("Cập nhật quyền vai trò", `changes` = quyền trước/sau). Bản ghi viết sau khi lưu vai trò; nếu ghi audit lỗi thì API trả lỗi dù vai trò đã lưu, giống khoá/mở khoá tài khoản.
 
 ## Danh mục API
@@ -102,8 +101,8 @@ Bảng `api_endpoints`. `src/shared/utils/routeRegistry.js` (nạp trước mọ
 
 Quyền `system_monitor:read`.
 
-- `GET /api/system/monitor`: trạng thái (OK khi DB kết nối), thời gian chạy (tính từ lúc tiến trình/isolate nạp module), bộ nhớ (`memory = null` khi nền tảng không đo được, ví dụ Cloudflare Workers trả 0 — FE hiện "Không đo được trên nền tảng này"), Node, nền tảng; số yêu cầu, lỗi 4xx/5xx, p50/p95 trên 500 yêu cầu gần nhất (đo trong bộ nhớ từng tiến trình, đặt lại khi khởi động lại, không gộp giữa nhiều instance); ping DB, số collection, dung lượng; số lỗi chưa xử lý và trong 24 giờ; trạng thái email, sự kiện thông báo chờ/lỗi, lần quét tồn cuối.
-- `GET /api/system/error-logs?page&limit&status=open|resolved|all&source&search` và `POST /api/system/error-logs/:id/resolve` (audit `RESOLVE_ERROR_LOG`).
+- `GET /api/system/monitor`: trạng thái (OK khi DB kết nối), thời gian chạy, bộ nhớ, Node, nền tảng; số yêu cầu, lỗi 4xx/5xx, p50/p95 trên 500 yêu cầu gần nhất (đo trong bộ nhớ từng tiến trình, đặt lại khi khởi động lại, không gộp giữa nhiều instance); ping DB, số collection, dung lượng; số lỗi chưa xử lý và trong 24 giờ; trạng thái email, sự kiện thông báo chờ/lỗi, lần quét tồn cuối.
+- `GET /api/system/error-logs?page&limit&status=open|resolved|all&source&search` và `POST /api/system/error-logs/:id/resolve` (audit `RESOLVE_ERROR_LOG`). Từ 29/11/2026 resolve là idempotent: lỗi đã xử lý trả lại `resolvedAt` ban đầu, không ghi đè người xử lý và không tạo thêm audit. Lỗi giao hàng thông báo và vòng lặp worker nay cũng ghi `error_logs` (`source=WORKER`, `path=job:notification-delivery|job:notification-worker`); `uncaughtException` ghi `source=PROCESS` rồi thoát tiến trình (tối đa chờ 2 giây). `GET /api/system/monitor` trả `state: 0`, `stateLabel` "Không phản hồi" và `status: DEGRADED` khi lệnh ping DB lỗi thay vì trả 500. Chưa có retention/TTL cho `error_logs` và chưa có permission riêng cho resolve (cả hai cần quyết định vì đổi index/permission catalogue).
 - Ghi lỗi: mọi phản hồi ≥ 500 (bộ xử lý lỗi Express), lỗi tác vụ nền, `unhandledRejection` của tiến trình Node. Gộp theo dấu vân tay (nguồn, phương thức, đường dẫn đã bỏ mã định danh, tên lỗi, nội dung đã bỏ số); lỗi đã xử lý xuất hiện lại sẽ mở lại. Không lưu body, query, cookie, token.
 
 ## Tìm kiếm nhanh

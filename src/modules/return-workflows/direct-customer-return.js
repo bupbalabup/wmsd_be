@@ -1,5 +1,6 @@
 import * as s from './native.shared.js';
 import { assertBatchPackaging } from '../../models/capacity.js';
+import { multiArrival, settleArrival } from './customer-arrivals.js';
 const { m, exact, same, sum, validationError } = s;
 
 const stateFor = condition => condition === 'SEALED' ? 'SEALED' : condition === 'LOOSE' ? 'LOOSE' : 'OPEN';
@@ -116,6 +117,7 @@ export async function receiveDirect(doc, actor, input, session, operationId, app
       if (exact(row.qtyBase).plus(back).gt(sum(inspection.portions, 'quantityBase').minus(accepted.approvedQtyBase))) throw validationError('Vượt lượng hàng bị từ chối còn được trả lại');
       doc.handbacks ??= [];
       doc.handbacks.push({ returnLineId: item._id, quantityBase: row.qtyBase, recipientName: input.recipientName, recordedBy: actor._id, recordedAt: new Date(), evidenceIds: input.evidenceIds });
+      if (multiArrival(doc)) await s.resolveClaim(item._id, row.qtyBase, 'RELEASED', doc, actor, session);
       continue;
     }
     const prior = sum(old.flatMap(r => r.items).filter(i => i.sources.some(src => same(src.itemId, item._id))));
@@ -127,10 +129,16 @@ export async function receiveDirect(doc, actor, input, session, operationId, app
     await s.resolveClaim(item._id, row.qtyBase, 'RECEIVED', receipt, actor, session);
   }
   doc.evidenceIds.addToSet(...input.evidenceIds);
-  if (handback) return {};
+  if (handback) {
+    if (multiArrival(doc)) await settleArrival(doc, approval, session);
+    return {};
+  }
   receipt.evidenceIds = input.evidenceIds;
   await s.savePosted(receipt, posting, actor, session);
-  const claims = await m.ReturnQuantityClaim.find({ requestLineId: { $in: doc.items.map(i => i._id) } }).session(session);
-  doc.workflowStatus = claims.every(c => s.remainingClaim(c).isZero()) ? 'COMPLETED' : 'PARTIAL';
+  if (multiArrival(doc)) await settleArrival(doc, approval, session);
+  else {
+    const claims = await m.ReturnQuantityClaim.find({ requestLineId: { $in: doc.items.map(i => i._id) } }).session(session);
+    doc.workflowStatus = claims.every(c => s.remainingClaim(c).isZero()) ? 'COMPLETED' : 'PARTIAL';
+  }
   return { stockTransactionId: posting._id, resultRefs: [s.ref(receipt)] };
 }

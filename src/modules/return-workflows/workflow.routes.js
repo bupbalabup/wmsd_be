@@ -55,6 +55,8 @@ for(const [resource,permission,schema] of [
   router.post(`/${resource}/:id/draft/${action}`,authenticate,checkPermission(permission),
    validate(action==='cancel'?v.closeSchema:schema),controller.changeReturnDraft(resource,action));
  }
+ router.post(`/${resource}/:id/withdraw`,authenticate,checkPermission(permission),validate(v.closeSchema),controller.withdrawReturn(resource));
+ router.get(`/${resource}/:id/draft/review`,authenticate,checkPermission(permission),validate(v.idSchema),controller.reviewReturnDraft(resource));
 }
 
 router.post('/supplier-returns/:id/inspection',authenticate,checkPermission('supplier_return:dispatch'),validate(v.supplierInspectionSchema),controller.recordSupplierInspection);
@@ -69,8 +71,10 @@ router.get('/customer-returns/:id/reversal-preflight',authenticate,checkPermissi
 router.get('/supplier-returns/:id/reversal-preflight',authenticate,checkPermission('supplier_return:dispatch'),validate(v.reversalPreflightSchema),controller.returnReversalPreflight(true));
 
 router.post('/customer-returns/:id/inspection/cancel',authenticate,checkPermission('customer_return:inspect'),validate(v.closeSchema),controller.cancelCustomerInspectionDraft);
+router.post('/customer-returns/:id/inspection/replace',authenticate,checkPermission('customer_return:inspect'),validate(v.replaceCustomerInspectionSchema),controller.replaceCustomerInspection);
+router.post('/customer-returns/:id/short-close',authenticate,checkPermission('customer_return:accept'),validate(v.closeSchema),controller.shortCloseCustomerReturn);
 
 router.post('/customer-returns/:id/posting-draft',authenticate,checkPermission('customer_return:post'),validate(v.customerPostingDraftSchema),controller.saveCustomerPostingDraft);
 router.post('/supplier-returns/:id/posting-draft',authenticate,checkPermission('supplier_return:dispatch'),validate(v.supplierPostingDraftSchema),controller.saveSupplierPostingDraft);
-router.post('/customer-returns/:id/posting-draft/cancel',authenticate,checkPermission('customer_return:post'),validate(v.closeSchema),controller.cancelReturnPostingDraft(false));
-router.post('/supplier-returns/:id/posting-draft/cancel',authenticate,checkPermission('supplier_return:dispatch'),validate(v.closeSchema),controller.cancelReturnPostingDraft(true));
+router.post('/customer-returns/:id/posting-draft/cancel',authenticate,checkPermission('customer_return:post'),validate(v.cancelPostingDraftSchema),controller.cancelReturnPostingDraft(false));
+router.post('/supplier-returns/:id/posting-draft/cancel',authenticate,checkPermission('supplier_return:dispatch'),validate(v.cancelPostingDraftSchema),controller.cancelReturnPostingDraft(true));

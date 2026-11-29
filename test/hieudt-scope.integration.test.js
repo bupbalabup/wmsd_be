@@ -31,6 +31,19 @@ test.before(async()=>{
  const point=await m.StockHoldingPoint.create({type:'LOCATION',locationId:source._id});balance=await m.InventoryBalance.create({holdingPointId:point._id,batchId:batch._id,qualityStatus:'GOOD',ownerType:'STORE',quantityBase:'40',version:0,packagingPortions:[{packagingState:'SEALED',sealedPackCount:10,quantityBase:'40',createdBy:a._id,packagingSnapshot:{packageUnit:'BOX',baseUnitsPerPackage:'4',outerLengthMm:'620',outerWidthMm:'620',outerHeightMm:'50'}}]});
 });
 test.after(async()=>{if(enabled){assert.match(mongoose.connection.name,/^wmsd_hieudt_scope_test_/);await mongoose.connection.dropDatabase();await mongoose.disconnect();}});
+run('warehouse products count sealed cartons per product, stay in warehouse scope and show Sales only sellable stock',async()=>{
+ const result=await stock.warehouseProducts(owner,wa._id,{page:1,limit:10});
+ assert.equal(result.total,1);assert.equal(result.productCount,1);assert.equal(result.totalCartons,10);
+ assert.deepEqual(result.items[0],{productId:String(product._id),sku:'TILE',product:'Gạch thử',unit:'PIECE',packageUnit:'BOX',cartons:10,looseQtyBase:'0',quantityBase:'40',custodyQtyBase:'0',locationCount:1,
+  lots:[{batchId:String(batch._id),batch:'LOT',cartons:10,looseQtyBase:'0',quantityBase:'40',locations:['SRC']}]});
+ assert.equal((await stock.warehouseProducts(a,wa._id,{page:1,limit:10,q:'khong-co'})).total,0);
+ await assert.rejects(stock.warehouseProducts(b,wa._id,{page:1,limit:10}));
+ assert.equal((await stock.warehouseProducts(sales,wa._id,{page:1,limit:10})).items[0].cartons,10);
+ await m.ProductBatch.updateOne({_id:batch._id},{identificationStatus:'UNKNOWN'});
+ assert.equal((await stock.warehouseProducts(sales,wa._id,{page:1,limit:10})).total,0);
+ assert.equal((await stock.warehouseProducts(a,wa._id,{page:1,limit:10})).total,1);
+ await m.ProductBatch.updateOne({_id:batch._id},{identificationStatus:'VERIFIED'});
+});
 run('Owner without any warehouse assignments manages 3D functions in every warehouse',async()=>{
  const actor={...owner.toObject(),warehouseIds:[]};
  assert.deepEqual(new Set((await stock.warehouseList(actor)).items.map(item=>item.id)),new Set([String(wa._id),String(wb._id)]));

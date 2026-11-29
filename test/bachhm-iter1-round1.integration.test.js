@@ -43,7 +43,7 @@ const op = async (id, extra = {}) => ({ idempotencyKey: key(), expectedVersion: 
 
 test.before(async () => {
   if (!enabled) return;
-  process.env.JWT_SECRET = 'bachhm-it-round1-isolated-secret';
+  process.env.JWT_SECRET = 'bachhm-it-round1-isolated-secret'; // gitleaks:allow (test fixture, not a real secret)
   process.env.MAIL_TRANSPORT = 'console';
   process.env.NOTIFICATION_EMAIL = 'off';
   const info = console.info;

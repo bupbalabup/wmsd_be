@@ -1,6 +1,7 @@
 import { forbiddenError } from '../../shared/utils/ApiError.js';
 import { currentRole } from '../../shared/utils/userRole.js';
 import { exact, hasPermission, m, requireWarehouseAccess } from './native.shared.js';
+import { unarrivedLines } from './customer-arrivals.js';
 import { quantityProgress } from './quantity-progress.js';
 
 const supplierStates = ['READY', 'PARTIAL', 'ACKNOWLEDGED'];
@@ -16,24 +17,31 @@ function supplierFlow(doc) {
 
 function customerRows(doc) {
   const batches = new Map();
+  const replaced = new Set((doc.inspectionCorrections ?? []).map(row => row.returnVersion));
   for (const record of doc.inspections ?? []) {
     // A confirmation writes one record per line at the same parent version.
     const key = record.returnVersion ?? String(record._id);
     if (!batches.has(key)) batches.set(key, { record, lineCount: 0 });
     batches.get(key).lineCount += 1;
   }
-  const rows = [...batches.values()].map(({ record, lineCount }, index) => ({
-    inspectionId: String(record._id), sequence: index + 1, status: 'CONFIRMED',
-    recordedAt: record.inspectedAt, lineCount,
-  }));
+  const sequences = new Map();
+  let sequence = 0;
+  const rows = [...batches.values()].map(({ record, lineCount }) => {
+    const number = sequences.get(record.replacesReturnVersion) ?? ++sequence;
+    if (record.returnVersion != null) sequences.set(record.returnVersion, number);
+    return { inspectionId: String(record._id), sequence: number, status: replaced.has(record.returnVersion) ? 'CANCELLED' : 'CONFIRMED',
+      recordedAt: record.inspectedAt, lineCount };
+  });
   const pending = doc.pendingInspection;
+  const lastInspection = doc.inspections?.at(-1)?.returnVersion;
+  const nextSequence = replaced.has(lastInspection) ? sequences.get(lastInspection) : sequence + 1;
   if (pending && ['OPEN', 'INSPECTED'].includes(doc.workflowStatus)) {
     rows.push({
-      status: 'DRAFT', sequence: rows.length + 1, recordedAt: pending.savedAt,
+      status: 'DRAFT', sequence: nextSequence, recordedAt: pending.savedAt,
       editMode: pending.reassess ? 'reassess' : 'inspect', lineCount: pending.lines?.length ?? 0,
     });
   } else if (!pending && doc.workflowStatus === 'OPEN') {
-    rows.push({ status: 'WAITING', editMode: 'inspect', lineCount: doc.items?.length ?? 0 });
+    rows.push({ status: 'WAITING', sequence: nextSequence, editMode: 'inspect', lineCount: doc.header.arrivalMode === 'MULTIPLE' ? unarrivedLines(doc).length : doc.items?.length ?? 0 });
   }
   return rows;
 }
@@ -81,7 +89,7 @@ export async function listReturnInspections(user, query) {
   const [customers, suppliers] = await Promise.all([
     inspectCustomer && (!query.flow || query.flow === 'CUSTOMER')
       ? m.CustomerReturn.find({ ...scope, $or: [customerHistory, customerDraft, ...(includeWaiting ? [{ workflowStatus: 'OPEN' }] : [])] })
-        .select('documentNo workflowStatus header.warehouseId updatedAt createdAt items._id inspections._id inspections.returnVersion inspections.inspectedAt pendingInspection.savedAt pendingInspection.reassess pendingInspection.lines.returnLineId').lean()
+        .select('documentNo workflowStatus header.warehouseId header.arrivalMode updatedAt createdAt items._id inspections._id inspections.returnLineId inspections.returnVersion inspections.replacesReturnVersion inspections.inspectedAt inspectionCorrections.returnVersion inspectionCorrections.retiredLineIds pendingInspection.savedAt pendingInspection.reassess pendingInspection.lines.returnLineId').lean()
       : [],
     inspectSupplier && query.flow !== 'CUSTOMER'
       ? m.SupplierReturn.find({ ...scope, $or: [supplierHistory, ...(includeWaiting ? [supplierWaiting] : [])] })
@@ -103,6 +111,7 @@ export async function listReturnInspections(user, query) {
   for (const doc of customers) append(doc, 'CUSTOMER', customerRows(doc));
   const waiting = includeWaiting ? suppliers.filter(doc =>
     doc.header.inspectionRequired && supplierStates.includes(doc.workflowStatus) &&
+    doc.items.every(item => item.details?.agreedQty != null) &&
     !doc.preDispatchInspections?.some(record => activeStatuses.includes(record.status))) : [];
   const dispatches = await supplierDispatches(waiting);
   const awaiting = new Set(waiting.filter(doc =>

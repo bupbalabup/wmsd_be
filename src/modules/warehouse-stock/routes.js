@@ -13,6 +13,7 @@ get('/warehouse-overview',user=>service.overview(user));
 get('/warehouses',user=>service.options(user,'warehouse_location:read'));
 get('/warehouse-catalogue',(user)=>service.warehouseList(user));
 get('/warehouse-catalogue/:id',(user,q,params)=>service.warehouseDetail(user,parse(v.oid,params.id)));
+get('/warehouse-catalogue/:id/products',(user,query,params)=>service.warehouseProducts(user,parse(v.oid,params.id),query));
 router.put('/warehouse-catalogue/:id/layout',authenticate,catchAsync(async(req,res)=>{
   const body=saveLayoutSchema.safeParse(req.body);
   if(!body.success)throw validationError(body.error.issues[0]?.message||'Thiết kế không hợp lệ');

@@ -61,7 +61,7 @@ async function custodyMetadata(document, value) {
     Warehouse.findById(warehouseId).select("name").lean(),
     document.stockTransactionId &&
       StockTransaction.findById(document.stockTransactionId)
-        .select("movements")
+        .select("movements occurredAt")
         .lean(),
   ]);
   const arrival =
@@ -92,17 +92,49 @@ async function custodyMetadata(document, value) {
       documentNo: inspection.documentNo,
     };
   if (!posting) return;
-  const balances = await InventoryBalance.find({
-    _id: {
-      $in: posting.movements.map((row) => row.toBalanceId).filter(Boolean),
-    },
-  }).lean();
-  const returns = await SupplierReturn.find({
-    "items.details.originLineId": {
-      $in: document.items.map((item) => item._id),
-    },
-    workflowStatus: { $nin: ["CANCELLED", "REJECTED", "DRAFT"] },
-  }).lean();
+  const balanceIds = posting.movements
+    .map((row) => row.toBalanceId)
+    .filter(Boolean);
+  const [balances, returns, stocktakes] = await Promise.all([
+    InventoryBalance.find({ _id: { $in: balanceIds } }).lean(),
+    SupplierReturn.find({
+      "items.details.originLineId": {
+        $in: document.items.map((item) => item._id),
+      },
+      workflowStatus: { $nin: ["CANCELLED", "REJECTED", "DRAFT"] },
+    }).lean(),
+    StockTransaction.find({
+      operation: "STOCKTAKE_CLOSE",
+      occurredAt: { $gte: posting.occurredAt },
+      $or: [
+        { "movements.fromBalanceId": { $in: balanceIds } },
+        { "movements.toBalanceId": { $in: balanceIds } },
+      ],
+    })
+      .select(
+        "movements.fromBalanceId movements.toBalanceId movements.quantityBase",
+      )
+      .lean(),
+  ]);
+  const stocktakeDeltas = new Map(
+    balances.map((balance) => [String(balance._id), exact("0")]),
+  );
+  for (const { movements } of stocktakes) {
+    for (const move of movements) {
+      const from = String(move.fromBalanceId),
+        to = String(move.toBalanceId);
+      if (stocktakeDeltas.has(from))
+        stocktakeDeltas.set(
+          from,
+          stocktakeDeltas.get(from).minus(String(move.quantityBase)),
+        );
+      if (stocktakeDeltas.has(to))
+        stocktakeDeltas.set(
+          to,
+          stocktakeDeltas.get(to).plus(String(move.quantityBase)),
+        );
+    }
+  }
   const points = await StockHoldingPoint.find({
     _id: { $in: balances.map((row) => row.holdingPointId) },
   })
@@ -135,6 +167,10 @@ async function custodyMetadata(document, value) {
     );
     if (balance) {
       item.custodyBalanceId = String(balance._id);
+      item.custodyBalanceQty = String(balance.quantityBase);
+      item.custodyStocktakeDeltaQty = stocktakeDeltas
+        .get(item.custodyBalanceId)
+        .toFixed();
       const committed = returns.reduce(
         (total, request) =>
           request.items

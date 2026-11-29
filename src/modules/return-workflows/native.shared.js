@@ -66,6 +66,15 @@ export const receivedClaim = claim => sum(claim.events.filter(event=>event.kind=
 export const remainingClaim = claim => exact(claim.claimedQtyBase)
   .minus(receivedClaim(claim)).minus(sum(claim.events.filter(e => e.kind === 'RELEASED'), 'quantityBase'))
   .plus(sum(claim.events.filter(e => e.kind === 'REACQUIRED'), 'quantityBase'));
+
+export function canWithdrawReturn(doc, user) {
+  const supplier = doc.documentKind === 'SUPPLIER_RETURN';
+  return same(doc.createdBy, user._id) &&
+    hasPermission(user, supplier ? 'supplier_return:create' : 'customer_return:create') &&
+    (supplier
+      ? doc.workflowStatus === 'AGREEMENT_PENDING' && !doc.agreements?.length && !doc.preDispatchInspections?.length
+      : doc.documentKind === 'CUSTOMER_RETURN' && doc.workflowStatus === 'OPEN' && !doc.inspections?.length && !doc.pendingInspection);
+}
 export async function claimTotal(sourceId,kind,session) {
  const claims=await m.ReturnQuantityClaim.find({sourceLineId:sourceId,claimKind:kind}).session(session);
   // Received claims remain charged to the original source; released portions can only be used again after reacquisition.

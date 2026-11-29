@@ -407,3 +407,59 @@ export async function movements(user,query,id) {
 export async function overview(user){requirePermission(user,'inventory:read');const ctx=await scopeContext(user);const ids=ctx.warehouses.map(w=>w._id);const openTasks=(taskKind)=>m.TransferOrder.countDocuments({'header.warehouseId':{$in:ids},'header.taskKind':taskKind,workflowStatus:{$in:['OPEN','PARTIAL']}});
   // To-do counts for the warehouse overview (25/11/2026): open putaway/pick tasks and goods issues still in draft.
   const [balanceCount,openRelocations,pendingTransfers,openPutaways,openPicks,draftIssues]=await Promise.all([m.InventoryBalance.countDocuments({holdingPointId:{$in:ctx.points.map(p=>p._id)},quantityBase:{$gt:0}}),m.TransferOrder.countDocuments({'header.warehouseId':{$in:ctx.warehouses.map(w=>w._id)},'header.taskKind':'RELOCATE',workflowStatus:{$in:['OPEN','PARTIAL']}}),m.WarehouseTransferRequest.countDocuments({workflowStatus:{$nin:['COMPLETED','REJECTED','CANCELLED']},$or:[{'header.sourceWarehouseId':{$in:ctx.warehouses.map(w=>w._id)}},{'header.destinationWarehouseId':{$in:ctx.warehouses.map(w=>w._id)}}]}),openTasks('PUTAWAY'),openTasks('PICK'),m.SalesGoodsIssue.countDocuments({'header.warehouseId':{$in:ids},workflowStatus:'DRAFT'})]);return {warehouseCount:ctx.warehouses.length,locationCount:ctx.locations.length,balanceCount,openRelocations,pendingTransfers,openPutaways,openPicks,draftIssues};}
+
+/**
+ * Products on hand in one warehouse (bins only, not stock in transit), one row per product with its lots.
+ * Cartons are the sealed pack counts recorded on each balance; opened and loose stock stays in the base unit.
+ * Sales Staff see only stock they could sell: store-owned, good quality, verified lots of active products (29/11/2026).
+ */
+export async function warehouseProducts(user, id, query) {
+  requirePermission(user, 'inventory:read');
+  const sales = currentRole(user)?.code === 'SALES';
+  const warehouse = await warehouseReplay(id, user);
+  const locations = await m.WarehouseLocation.find({ warehouseId: warehouse._id }).select('_id code').lean();
+  const points = await m.StockHoldingPoint.find({ locationId: { $in: locations.map(row => row._id) } }).select('_id locationId').lean();
+  const balances = await m.InventoryBalance.find({ holdingPointId: { $in: points.map(row => row._id) }, quantityBase: { $gt: 0 }, ...(sales && { ownerType: 'STORE', qualityStatus: 'GOOD' }) })
+    .select('_id holdingPointId batchId quantityBase ownerType packagingPortions.packagingState packagingPortions.sealedPackCount packagingPortions.quantityBase packagingPortions.packagingSnapshot.packageUnit').lean();
+  const batches = new Map((await m.ProductBatch.find({ _id: { $in: balances.map(row => row.batchId) } }).select('_id productId manufacturerLot identificationStatus').lean()).filter(row => !sales || row.identificationStatus === 'VERIFIED').map(row => [String(row._id), row]));
+  const products = new Map((await m.Product.find({ _id: { $in: [...batches.values()].map(row => row.productId) }, ...(sales && { isActive: true }) }).select('_id sku name baseUnit').lean()).map(row => [String(row._id), row]));
+  const locationOfPoint = new Map(points.map(row => [String(row._id), String(row.locationId)]));
+  const locationCode = new Map(locations.map(row => [String(row._id), row.code]));
+  const rows = new Map();
+  for (const balance of balances) {
+    const batch = batches.get(String(balance.batchId)), product = batch && products.get(String(batch.productId));
+    if (!product) continue;
+    const quantity = exact(String(balance.quantityBase));
+    let cartons = 0, sealed = exact('0'), packageUnit = null;
+    for (const portion of balance.packagingPortions ?? []) {
+      if (portion.packagingState !== 'SEALED' || portion.sealedPackCount == null) continue;
+      cartons += portion.sealedPackCount;
+      sealed = sealed.plus(String(portion.quantityBase));
+      packageUnit ??= portion.packagingSnapshot?.packageUnit ?? null;
+    }
+    const key = String(product._id);
+    const row = rows.get(key) ?? { productId: key, sku: product.sku, product: product.name, unit: product.baseUnit, packageUnit: null, cartons: 0, looseQty: exact('0'), qty: exact('0'), custodyQty: exact('0'), lots: new Map(), locations: new Set() };
+    const location = locationCode.get(locationOfPoint.get(String(balance.holdingPointId)));
+    const lotKey = String(batch._id);
+    const lot = row.lots.get(lotKey) ?? { batchId: lotKey, batch: batch.manufacturerLot, cartons: 0, looseQty: exact('0'), qty: exact('0'), locations: new Set() };
+    const loose = ExactDecimal.max(0, quantity.minus(sealed));
+    row.packageUnit ??= packageUnit;
+    row.cartons += cartons; lot.cartons += cartons;
+    row.looseQty = row.looseQty.plus(loose); lot.looseQty = lot.looseQty.plus(loose);
+    row.qty = row.qty.plus(quantity); lot.qty = lot.qty.plus(quantity);
+    if (balance.ownerType !== 'STORE') row.custodyQty = row.custodyQty.plus(quantity);
+    if (location) { row.locations.add(location); lot.locations.add(location); }
+    row.lots.set(lotKey, lot);
+    rows.set(key, row);
+  }
+  const pattern = query.q ? new RegExp(escape(query.q), 'i') : null;
+  const all = [...rows.values()].filter(row => !pattern || pattern.test(row.sku) || pattern.test(row.product) || [...row.lots.values()].some(lot => pattern.test(lot.batch)))
+    .sort((a, b) => a.product.localeCompare(b.product, 'vi') || a.sku.localeCompare(b.sku));
+  const items = all.slice((query.page - 1) * query.limit, query.page * query.limit).map(row => ({
+    productId: row.productId, sku: row.sku, product: row.product, unit: row.unit, packageUnit: row.packageUnit,
+    cartons: row.cartons, looseQtyBase: row.looseQty.toFixed(), quantityBase: row.qty.toFixed(), custodyQtyBase: row.custodyQty.toFixed(),
+    locationCount: row.locations.size,
+    lots: [...row.lots.values()].sort((a, b) => a.batch.localeCompare(b.batch)).map(lot => ({ batchId: lot.batchId, batch: lot.batch, cartons: lot.cartons, looseQtyBase: lot.looseQty.toFixed(), quantityBase: lot.qty.toFixed(), locations: [...lot.locations].sort() })),
+  }));
+  return { items, total: all.length, page: query.page, limit: query.limit, productCount: rows.size, totalCartons: [...rows.values()].reduce((sum, row) => sum + row.cartons, 0), capturedAt: new Date().toISOString() };
+}

@@ -9,6 +9,16 @@ export async function supplierPostingDrafts(parent, session) {
   return [store, custody];
 }
 
+export function requireSelectedSupplierDraft(parent, input, drafts) {
+  if (!input.postingDraftId) return;
+  const [store, custody] = drafts;
+  const selected = drafts.find(draft => draft && same(draft._id, input.postingDraftId));
+  const ownerType = selected === store ? 'STORE' : 'SUPPLIER';
+  if (!selected || (store && custody) || input.lines.some(row => parent.items.id(row.lineId)?.details.ownerType !== ownerType)) {
+    throw validationError('Phiếu xuất nháp hoặc nhóm hàng đã thay đổi. Tải lại chứng từ.');
+  }
+}
+
 export async function prepareCustomerPosting(parent, actor, session, rows, input = {}) {
   const prior = await customerPostingDraft(parent, session);
   if (prior && !input.replaceDraft) return prior;
@@ -43,9 +53,10 @@ export async function prepareSupplierPostings(parent, actor, session, rows, inpu
       ownerType === 'STORE' ? { warehouseId, supplierReturnId: parent._id }
         : { warehouseId, ownerType, ownerId: parent.header.supplierId }, [], 'DRAFT');
     draft.sources = [source(parent, null, 'SUPPLIER_RETURN')];
-    draft.items = lines.map((row, index) => {
+    const checked = parent.preDispatchInspections?.findLast(record => record.status === 'CONFIRMED');
+    draft.items = supplierDispatchParts(lines, checked).map((row, index) => {
       const item = parent.items.id(row.lineId);
-      return copy(item, row.qtyBase, index + 1, { sources: [source(parent, item, 'SUPPLIER_DISPATCH', row.qtyBase)] });
+      return copy(item, row.qtyBase, index + 1, { ...(row.condition && { note: row.condition }), sources: [source(parent, item, 'SUPPLIER_DISPATCH', row.qtyBase)] });
     });
     if (input.replaceDraft) {
       draft.note = input.note || '';
@@ -56,6 +67,15 @@ export async function prepareSupplierPostings(parent, actor, session, rows, inpu
     result.push(prior ? await saveVersion(draft, draft.version, session) : await draft.save({ session }));
   }
   return result;
+}
+
+export function supplierDispatchParts(lines, inspection) {
+  return lines.flatMap(row => {
+    const checked = inspection?.lines.find(line => same(line.itemId, row.lineId));
+    return checked?.parts?.length
+      ? checked.parts.map(part => ({ lineId: row.lineId, qtyBase: String(part.qtyBase), condition: part.condition }))
+      : [{ ...row, condition: checked?.condition }];
+  });
 }
 
 export async function cancelPostingDrafts(drafts, actor, note, session) {

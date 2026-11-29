@@ -11,6 +11,7 @@ export function createCustomerReturnHeaderSchema() {
       customerPhone: opt(30),
       salesOrderReference: opt(100),
       intakeMode: code(['DIRECT'], { required: false }),
+      arrivalMode: code(['MULTIPLE'], { required: false }),
       financialFollowupStatus: financialStatus(),
     },
     embeddedOptions,
