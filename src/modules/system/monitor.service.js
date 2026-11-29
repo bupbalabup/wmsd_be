@@ -41,7 +41,8 @@ async function database() {
   const state = mongoose.connection.readyState;
   if (state !== 1) return { state, stateLabel: DB_STATES[state] ?? String(state), pingMs: null };
   const started = Date.now();
-  await mongoose.connection.db.admin().command({ ping: 1 });
+  // A failed ping reports DEGRADED instead of failing the whole monitor request.
+  try { await mongoose.connection.db.admin().command({ ping: 1 }); } catch { return { state: 0, stateLabel: "Không phản hồi", pingMs: null, name: mongoose.connection.name }; }
   const pingMs = Date.now() - started;
   const stats = await mongoose.connection.db.stats().catch(() => null);
   return {
@@ -128,8 +129,10 @@ export async function listErrorLogs(user, query) {
 export async function resolveErrorLog(user, id) {
   requirePermission(user, "system_monitor:read");
   if (!/^[a-f\d]{24}$/i.test(id)) throw notFoundError("Không tìm thấy lỗi");
-  const row = await ErrorLog.findOneAndUpdate({ _id: id }, { $set: { resolvedAt: new Date(), resolvedBy: user._id } }, { new: true }).lean();
+  // Only an open error is resolved; resolving again returns the first resolution untouched and writes no second audit event.
+  const resolved = await ErrorLog.findOneAndUpdate({ _id: id, resolvedAt: null }, { $set: { resolvedAt: new Date(), resolvedBy: user._id } }, { new: true }).lean();
+  const row = resolved ?? await ErrorLog.findById(id).lean();
   if (!row) throw notFoundError("Không tìm thấy lỗi");
-  await appendAudit({ actorId: user._id, action: "RESOLVE_ERROR_LOG", entityType: "error_logs", entityId: row._id, details: { reason: row.message.slice(0, 200) } }).catch(() => undefined);
-  return { id: String(row._id), resolvedAt: row.resolvedAt };
+  if (resolved) await appendAudit({ actorId: user._id, action: "RESOLVE_ERROR_LOG", entityType: "error_logs", entityId: row._id, details: { reason: row.message.slice(0, 200) } }).catch(() => undefined);
+  return { id: String(row._id), resolvedAt: row.resolvedAt ?? null };
 }

@@ -182,7 +182,7 @@ export const PERMISSION_CATALOGUE = [
   { code: 'user:create', description: 'Tạo tài khoản nhân viên', uc: ['UC-97'], roles: [ADMIN] },
   { code: 'user:update', description: 'Cập nhật/khóa tài khoản nhân viên', uc: ['UC-97'], roles: [ADMIN] },
   { code: 'access_control:read', description: 'Xem vai trò và quyền', uc: ['UC-98'], roles: [ADMIN] },
-  { code: 'access_control:create', description: 'Gán vai trò/kho cho tài khoản', uc: ['UC-98'], roles: [ADMIN] },
+  { code: 'access_control:create', description: 'Tạo vai trò mới', uc: ['UC-98'], roles: [ADMIN] },
   { code: 'access_control:update', description: 'Cập nhật quyền của vai trò', uc: ['UC-98'], roles: [ADMIN] },
   { code: 'warehouse_layout_function:update', description: 'Thêm/sửa/xóa chức năng khu vực Kho 3D', uc: [], roles: [ADMIN] },
   // System administration and owner overview (user decision 23/11/2026).

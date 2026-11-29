@@ -2,6 +2,9 @@ import { Role, Permission, User } from '../../models/runtime.js';
 import { ApiError, duplicateError } from '../../shared/utils/ApiError.js';
 import { appendAudit } from '../../shared/utils/audit.js';
 
+// Permissions the ADMIN role must always keep so an Administrator can still repair role grants.
+const PROTECTED_ADMIN_PERMISSIONS = ['access_control:read', 'access_control:update'];
+
 export const listRoles = async () => {
   const roles = await Role.find().populate('permissionIds').lean();
 
@@ -26,16 +29,18 @@ export const updateRolePermissions = async (roleCode, permissionCodes = [], acto
     throw new ApiError(404, `Không tìm thấy vai trò ${roleCode}`);
   }
 
-  // Ensure permissions exist in database
-  const permissionDocs = await Promise.all(
-    permissionCodes.map(async (code) => {
-      const p = await Permission.findOne({ code, isActive: { $ne: false } });
-      if (!p) {
-        throw new ApiError(400, `Quyền không thuộc danh mục: ${code}`);
-      }
-      return p;
-    })
-  );
+  const codes = [...new Set(permissionCodes)];
+  // Locking the Administrator out of access control would make roles unrecoverable from the UI.
+  if (role.code === 'ADMIN') {
+    const missing = PROTECTED_ADMIN_PERMISSIONS.filter((code) => !codes.includes(code));
+    if (missing.length) throw new ApiError(400, `Không thể gỡ quyền quản trị phân quyền khỏi vai trò ADMIN: ${missing.join(', ')}`);
+  }
+
+  // Ensure every permission exists and is active in one query.
+  const permissionDocs = await Permission.find({ code: { $in: codes }, isActive: { $ne: false } });
+  const found = new Set(permissionDocs.map((p) => p.code));
+  const unknown = codes.filter((code) => !found.has(code));
+  if (unknown.length) throw new ApiError(400, `Quyền không thuộc danh mục: ${unknown.join(', ')}`);
 
   const before = (await Permission.find({ _id: { $in: role.permissionIds } }).select('code').lean()).map((p) => p.code).sort();
   role.permissionIds = permissionDocs.map((p) => p._id);
@@ -51,13 +56,13 @@ export const updateRolePermissions = async (roleCode, permissionCodes = [], acto
   }
   await role.save();
   // Access changes are audited like account lock/unlock so the Administrator screen shows who changed which rights.
-  await appendAudit({ actorId, action: 'UPDATE_ROLE_PERMISSIONS', entityType: 'roles', entityId: role._id, changes: [{ field: 'permissions', before, after: [...new Set(permissionCodes)].sort() }] });
+  await appendAudit({ actorId, action: 'UPDATE_ROLE_PERMISSIONS', entityType: 'roles', entityId: role._id, changes: [{ field: 'permissions', before, after: [...codes].sort() }] });
 
   return {
     id: role._id.toString(),
     code: role.code,
     roleKey: role.code.toLowerCase(),
-    permissions: permissionCodes,
+    permissions: codes,
   };
 };
 

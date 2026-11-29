@@ -1,9 +1,32 @@
+## 29 November 2026 — Error log resolve idempotent and wider capture
+
+- **Request/source**: review of tracking task UC-169 (View and Resolve Error Logs) and UC-171 (System Monitor).
+- **Backend**: `resolveErrorLog` only updates rows with `resolvedAt: null`; a repeat resolve returns the stored resolution and writes no second audit event. Notification delivery and worker-loop failures call `recordError` (`source=WORKER`). `process.on('uncaughtException')` records `PROCESS` then exits with code 1 (2 s cap). `monitorOverview` no longer returns 500 when the database ping fails.
+- **Docs**: `docs/08_api/SYSTEM_ADMIN.md`.
+- **Data impact**: none; no schema, index, permission or seed change.
+- **Not done (needs decision/approval)**: retention/TTL index for `error_logs`; a dedicated `system_monitor:resolve` permission (would require a catalogue/seed change and re-granting roles in existing databases).
+
+## 29 November 2026 — Role-permission ADMIN guard and audit-log credential masking
+
+- **Request/source**: review of tracking tasks UC-160 (Update Role Permissions) and UC-168 (Audit Log Details) found that ADMIN could lose `access_control:*` and that audit details returned raw before/after values.
+- **Backend**: `updateRolePermissions` dedupes codes, validates them with one `$in` query, reports every unknown code, and rejects (400, nothing saved) any change that removes `access_control:read`/`access_control:update` from `ADMIN`. `updateRolePermissionsSchema` is `.strict()` with trimmed, bounded codes (max 300). `getAuditLog` redacts values of credential-like fields (whole words `password|passwd|pass|hash|token|tokens|otp|secret|salt` in camelCase/snake_case keys, nested keys included; `passed`/`bypass` are kept) as `[ĐÃ ẨN]`, also for historical events. Seed description of `access_control:create` corrected to "Tạo vai trò mới".
+- **Docs**: `docs/08_api/SYSTEM_ADMIN.md`, `docs/08_api/NATIVE_MODEL_RUNTIME.md`.
+- **Data impact**: none; no schema, index or migration. Re-running the seed would update one permission description.
+- **Limitations**: purchase/sale prices and contact data are not masked in audit details; no frontend confirm step added; no integration or HTTP test run.
+
+## 29 November 2026 — Stocktake adjustment reports include signed quantities and references
+
+- **API**: `adjustments` rows expose `stocktakeId`; item rows include signed `quantityDeltaBase`, `beforeQty`, `afterQty` and `reason` as stored strings/nulls. Existing warehouse, date, role and read-only behavior is unchanged.
+- **Validation**: `node --test test/operational-reports.test.js` passed (23/23); `node --check src/modules/operational-reports/operational-reports.service.js`, `npm run docs:check` and `git diff --check` passed. Tests remain model-mocked and do not prove HTTP or persisted MongoDB filtering.
+- **Data impact**: none; no schema, index, seed or database change.
+
 ## 26 November 2026 — Found-stock lot picker limited to the stocktake filter
 
 - **Request/source**: the user reported that on stocktake detail the found-stock form offered any verified lot, and picking one outside the session's product filter only failed on submit with "Sản phẩm nằm ngoài bộ lọc của đợt". The user asked to show only lots inside the session scope.
-- **Backend**: new read-only `GET /api/stocktakes/:id/lots` (`stocktake:read` + `product_lot:read`, warehouse access). It returns verified lots restricted to `header.scope.batchIds` / `header.scope.productIds` when set, the same filter `recordCount` enforces. `listLots` accepts an internal `scopeFilter` argument that is never read from the request. The `discoverSnapshot` guard is unchanged.
+- **Backend**: new read-only `GET /api/stocktakes/:id/lots` (`stocktake:read` + `product_lot:read`, warehouse access). It returns verified lots of active products restricted to `header.scope.batchIds` / `header.scope.productIds` when set, matching the lot/product checks of the discovery guard in `recordCount`. `listLots` accepts an internal `scopeFilter` argument, never read from the request and ANDed with the query filter. The `discoverSnapshot` guard is unchanged.
 - **Frontend**: `DiscoveredInlineForm` uses the new endpoint (`useStocktakeScopeLotsQuery`) and shows a hint when the session has a product/lot filter. The adjustment filter still uses `GET /api/lots`.
-- **Docs**: `docs/08_api/STOCKTAKE_LIFECYCLE.md` endpoint table.
+- **Docs**: `docs/08_api/STOCKTAKE_LIFECYCLE.md` endpoint table and frontend contract note.
+- **Validation**: backend routes import; `node --test test/stocktake-detail.test.js` passed (lots integration suite is opt-in and was skipped); read-only call on local `KK-K-GACH-01-261126-000003` (filter GACH0-HE12, KT-TT223) returned only those products' lots and none for the out-of-scope Catalan lot; frontend typecheck, lint and `lifecycle-count`/`LiveAdjustmentsPage` tests passed; agent-browser check on desktop/mobile. One independent review: no critical/high findings; its inactive-product, `$and` merge and stale-doc notes were applied.
 - **Data impact**: none; no schema, index or seed change.
 
 ## 26 November 2026 — Main entities ERD rebuilt as a draw.io file

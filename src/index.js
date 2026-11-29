@@ -12,6 +12,14 @@ process.on('unhandledRejection', (reason) => {
   void recordError({ source: 'PROCESS', error: reason instanceof Error ? reason : new Error(String(reason)) });
 });
 
+// Keep Node's default behaviour (exit) after leaving a trace; never hang if the database is unreachable.
+process.on('uncaughtException', (error) => {
+  console.error('Uncaught exception', error);
+  const exit = () => process.exit(1);
+  setTimeout(exit, 2000).unref();
+  recordError({ source: 'PROCESS', error }).finally(exit);
+});
+
 async function startServer() {
   await connectDatabase();
 

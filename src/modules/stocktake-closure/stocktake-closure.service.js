@@ -8,15 +8,15 @@ import { listLots } from '../lots/lot.service.js';
 async function scoped(user, id, session) { const document = await m.Stocktake.findById(id).session(session); if (!document)
     throw notFoundError(); requireWarehouseAccess(user, document.header.warehouseId); return document; }
 
-// Verified lots a counter may record as found stock: only lots inside the session's optional
-// product/lot filter (the same guard recordCount applies), so the picker never offers a lot the
-// command would reject. With no filter every verified lot is allowed.
+// Verified lots of active products a counter may record as found stock, limited to the session's
+// optional product/lot filter: the lot/product checks of the discovery guard in recordCount, so the
+// picker does not offer a lot that guard would reject. With no filter every such lot is allowed.
 export async function listStocktakeLots(user, id, query) {
     requirePermission(user, 'stocktake:read');
     const { header } = await scoped(user, id);
-    const scopeFilter = {};
+    const scopeFilter = { productId: { $nin: await m.Product.find({ isActive: false }).distinct('_id') } };
     if (header.scope?.batchIds?.length) scopeFilter._id = { $in: header.scope.batchIds };
-    if (header.scope?.productIds?.length) scopeFilter.productId = { $in: header.scope.productIds };
+    if (header.scope?.productIds?.length) scopeFilter.productId.$in = header.scope.productIds;
     return listLots(user, { ...query, identificationStatus: 'VERIFIED' }, scopeFilter);
 }
 

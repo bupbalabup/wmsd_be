@@ -34,6 +34,18 @@ export const listQuery = z.object({
   to: z.coerce.date().optional(),
 });
 
+// Credentials must never be readable from the audit screen, including events written before this rule existed.
+// Match whole words of a camelCase/snake_case key so `passwordHash` is hidden but `passed` or `tokenCount` are not.
+const SENSITIVE_WORDS = new Set(["password", "passwd", "pass", "hash", "token", "tokens", "otp", "secret", "salt"]);
+const isSensitiveKey = (key) => String(key).replace(/([a-z\d])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z\d]+/).some((word) => SENSITIVE_WORDS.has(word));
+export const REDACTED = "[ĐÃ ẨN]";
+export function redact(value, key = "") {
+  if (isSensitiveKey(key)) return value == null ? value : REDACTED;
+  if (Array.isArray(value)) return value.map((item) => redact(item, key));
+  if (value && typeof value === "object" && !(value instanceof Date)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redact(v, k)]));
+  return value;
+}
+
 const actorMap = async (ids) => {
   const users = await User.find({ _id: { $in: [...new Set(ids.filter(Boolean).map(String))] } }).select("username fullName").lean();
   return new Map(users.map((u) => [String(u._id), u]));
@@ -98,5 +110,5 @@ export async function getAuditLog(user, id) {
   const event = await AuditLog.findById(id).lean();
   if (!event) throw notFoundError("Không tìm thấy bản ghi nhật ký");
   const actors = await actorMap([event.actorId]);
-  return { ...dto(event, actors), changes: (event.changes ?? []).map((c) => ({ field: c.field, before: c.before ?? null, after: c.after ?? null })) };
+  return { ...dto(event, actors), changes: (event.changes ?? []).map((c) => ({ field: c.field, before: redact(c.before ?? null, c.field), after: redact(c.after ?? null, c.field) })) };
 }

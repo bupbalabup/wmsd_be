@@ -108,15 +108,16 @@ export async function operationalReport(user, query) {
         const Model = models[query.group];
         if (!Model)
             throw validationError('Nhóm báo cáo không hợp lệ');
-        const filter = query.group === 'transfers' ? { $or: [{ 'header.sourceWarehouseId': { $in: ids } }, { 'header.destinationWarehouseId': { $in: ids } }], ...((query.from || query.to) && { createdAt: dateFilter }) } : scope;
+        const filter = query.group === 'transfers' ? { $or: [{ 'header.sourceWarehouseId': { $in: ids } }, { 'header.destinationWarehouseId': { $in: ids } }], ...((query.from || query.to) && { createdAt: dateFilter }) } : query.group === 'adjustments' ? { ...scope, workflowStatus: 'POSTED' } : scope;
         const documents = await Model.find(filter).session(session).lean();
         const receipts = query.group === 'purchases' ? await m.PurchaseReceipt.find({ 'header.purchaseOrderId': { $in: documents.map(d => d._id) }, workflowStatus: 'POSTED' }).session(session).lean() : [];
         const issues=query.group==='issues'?await m.SalesGoodsIssue.find({'header.deliveryOrderId':{$in:documents.map(d=>d._id)},workflowStatus:'POSTED'}).session(session).lean():[];
         const failed=query.group==='issues'?await m.FailedDeliveryReceipt.find({'items.details.salesIssueLineId':{$in:issues.flatMap(d=>d.items.map(i=>i._id))},workflowStatus:'POSTED'}).session(session).lean():[];
         const postedReceipts = await effectiveQuantities(receipts, session);
         const postedIssues=await effectiveQuantities(issues,session),postedReturns=await effectiveQuantities(failed,session);
-        return { group: query.group, capturedAt: new Date().toISOString(), rows: documents.map(d => ({ id: String(d._id), documentNo: d.documentNo, kind: d.documentKind, status: d.workflowStatus, warehouseId: String(d.header?.warehouseId || d.header?.sourceWarehouseId || ''), createdAt: d.createdAt, items: d.items.map(i => {
+        return { group: query.group, capturedAt: new Date().toISOString(), rows: documents.map(d => ({ id: String(d._id), documentNo: d.documentNo, kind: d.documentKind, status: d.workflowStatus, warehouseId: String(d.header?.warehouseId || d.header?.sourceWarehouseId || ''), createdAt: d.createdAt, ...(query.group === 'adjustments' && { stocktakeId: d.header?.stocktakeId ? String(d.header.stocktakeId) : null }), items: d.items.map(i => {
             const result={product:i.productNameSnapshot,qtyBase:String(i.qtyBase),unit:i.baseUnitSnapshot};
+            if(query.group==='adjustments') Object.assign(result,{quantityDeltaBase:i.quantityDeltaBase==null?null:String(i.quantityDeltaBase),beforeQty:i.beforeQty==null?null:String(i.beforeQty),afterQty:i.afterQty==null?null:String(i.afterQty),reason:i.reason??null});
             if(query.group==='purchases'){
                 const received=receipts.flatMap(r=>r.items).filter(x=>same(x.purchaseOrderItemId,i._id)).reduce((n,x)=>n.plus(postedReceipts.get(String(x._id)) || '0'),exact('0'));
                 Object.assign(result,{receivedQtyBase:received.toFixed(),outstandingQtyBase:d.workflowStatus==='CANCELLED'?'0':ExactDecimal.max(0,exact(i.qtyBase).minus(received).minus(String(i.cancelledRemainderQtyBase??'0'))).toFixed()});
