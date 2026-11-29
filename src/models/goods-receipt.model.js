@@ -63,8 +63,8 @@ export function createGoodsReceiptSchema() {
     for (const item of this.items) {
       if (this.documentKind !== 'PURCHASE' && purchaseOnly.some(field => item[field] != null)) this.invalidate('items', 'Purchase line fields belong only to purchase receipts');
       if (!['PURCHASE', 'CUSTOMER_RETURN'].includes(this.documentKind) && (item.inspectionId != null || item.custodyBalanceId != null)) this.invalidate('items', 'Inspection and custody fields do not match receipt kind');
-      if (!['PURCHASE', 'OTHER'].includes(this.documentKind) && item.destinationLocationId != null) this.invalidate('items', 'Destination field does not match receipt kind');
-      if (this.documentKind !== 'OTHER' && item.qualityCode != null) this.invalidate('items', 'Manual quality belongs only to OTHER');
+      if (!['PURCHASE', 'OTHER', 'CUSTOMER_RETURN'].includes(this.documentKind) && item.destinationLocationId != null) this.invalidate('items', 'Destination field does not match receipt kind');
+      if (!['OTHER', 'CUSTOMER_RETURN'].includes(this.documentKind) && item.qualityCode != null) this.invalidate('items', 'Manual quality is not supported for this receipt kind');
       if (this.documentKind === 'OTHER' && (!item.lotId || !item.destinationLocationId || !item.qualityCode)) this.invalidate('items', 'OTHER requires lot, destination and quality');
     }
     if (this.documentKind !== 'FAILED_DELIVERY' && (this.demandReopenings?.length || this.commitmentTransfers?.length)) this.invalidate('documentKind', 'Failed delivery records belong only to failed delivery receipts');

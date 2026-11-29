@@ -23,6 +23,7 @@ function authorize(user, query) {
     : query.kind === 'holds' ? ['supplier_return:create']
     : ['defect:read', 'customer_return:read', 'failed_delivery:read', 'failed_delivery:inspect', 'supplier_return:read', 'external_reference:create'];
   if (!permissions.some(permission => hasPermission(user, permission))) requirePermission(user, permissions[0]);
+  if (query.kind === 'return-orders') requirePermission(user, 'customer_return:create');
   if (query.kind === 'sources') requirePermission(user, query.purpose === 'customer-returns' ? 'customer_return:create' : query.purpose === 'failed-deliveries' ? 'failed_delivery:inspect' : query.purpose === 'supplier-returns' ? 'supplier_return:create' : 'defect:create');
 }
 async function page(Model, stages, query, searchFields = ['code', 'name']) {
@@ -33,10 +34,10 @@ async function page(Model, stages, query, searchFields = ['code', 'name']) {
   return { items: result?.items || [], total: result?.count[0]?.total || 0, page: query.page, limit: query.limit };
 }
 const productContext = [join(m.ProductBatch, 'lotId', 'batch'), { $set: { manufacturerLot: first('batch.manufacturerLot') } }, join(m.Product, 'productId', 'product'), { $set: { productName: first('product.name'), productCode: first('product.sku'), unit: first('product.baseUnit'), wholeBaseUnits: first('product.wholeBaseUnits') } }];
-const sourceProjection = { _id: '$items._id', documentId: '$_id', documentNo: 1, documentKind: 1, warehouseId: '$header.warehouseId', customerId: 1, supplierId: 1, lotId: '$items.lotId', productId: '$items.productId', name: '$items.productNameSnapshot', qtyBase: '$items.qtyBase', unit: '$items.baseUnitSnapshot', version: 1, sourceKind: 1, baseUnitsPerPackage: '$items.packagingSnapshot.baseUnitsPerPackage', enteredUnit: '$items.enteredUnit', baseUnitsPerUnit: '$items.baseUnitsPerUnit', baseUnitSnapshot: '$items.baseUnitSnapshot' };
+const sourceProjection = { _id: '$items._id', documentId: '$_id', documentNo: 1, documentKind: 1, warehouseId: '$header.warehouseId', referenceNo: '$header.referenceNo', salesOrderId: 1, customerId: 1, customerName: { $ifNull: ['$header.customerName', '$customerName'] }, customerPhone: { $ifNull: ['$header.customerPhone', '$customerPhone'] }, supplierId: 1, lotId: '$items.lotId', productId: '$items.productId', name: '$items.productNameSnapshot', qtyBase: '$items.qtyBase', unit: '$items.baseUnitSnapshot', version: 1, sourceKind: 1, baseUnitsPerPackage: '$items.packagingSnapshot.baseUnitsPerPackage', enteredUnit: '$items.enteredUnit', baseUnitsPerUnit: '$items.baseUnitsPerUnit', baseUnitSnapshot: '$items.baseUnitSnapshot' };
 async function sourceLookup(user, query) {
   const purpose = query.purpose;
-  const stages = [{ $match: { ...scope(user, query), workflowStatus: 'POSTED', ...(query.documentId && { _id: oid(query.documentId) }) } }, { $unwind: '$items' }];
+  const stages = [{ $match: { ...scope(user, query), workflowStatus: 'POSTED', ...(purpose === 'customer-returns' && { documentKind: 'GI_SALE' }), ...(query.documentId && { _id: oid(query.documentId) }) } }, { $unwind: '$items' }];
   let Model = m.SalesGoodsIssue;
   if (purpose === 'supplier-returns' || query.sourceKind === 'RECEIPT') {
     Model = m.PurchaseReceipt;
@@ -56,9 +57,19 @@ async function sourceLookup(user, query) {
     stages.push(join(m.DeliveryOrder, 'items.details.outboundDeliveryLineId', 'delivery', 'items._id'),
       join(m.WarehouseIssueRequest, 'delivery.header.issueRequestId', 'request'), join(m.SalesOrder, 'request.header.salesOrderId', 'sale'),
       join(m.SalesOrder, 'header.salesOrderId', 'directSale'),
-      { $set: { customerId: { $ifNull: ['$header.customerId', first('sale.header.customerId')] }, salesCreatedBy: { $ifNull: [first('directSale.createdBy'), first('sale.createdBy')] } } });
-    if (hasPermission(user, 'customer_return:create') && !hasPermission(user, 'customer_return:inspect')) stages.push({ $match: { salesCreatedBy: oid(user._id) } });
-    if (purpose === 'customer-returns') stages.push({ $unionWith: { coll: m.ExternalReference.collection.name, pipeline: [
+      { $set: { salesOrderId: { $ifNull: [first('directSale._id'), first('sale._id')] }, orderNo: { $ifNull: [first('directSale.documentNo'), first('sale.documentNo')] }, customerId: { $ifNull: ['$header.customerId', first('sale.header.customerId')] }, customerName: { $ifNull: ['$header.customerName', first('directSale.header.customerName'), first('sale.header.customerName')] }, customerPhone: { $ifNull: ['$header.customerPhone', first('directSale.header.customerPhone'), first('sale.header.customerPhone')] }, salesCreatedBy: { $ifNull: [first('directSale.createdBy'), first('sale.createdBy'), '$createdBy'] } } });
+    if (hasPermission(user, 'customer_return:create') && !hasPermission(user, 'customer_return:inspect')) stages.push({ $match: { $or: [
+      { salesCreatedBy: oid(user._id) },
+      { documentKind: 'GI_SALE', 'header.issueKind': 'SALE', 'header.referenceNo': { $exists: true, $ne: '' }, 'header.salesOrderId': null, 'header.fulfillmentMode': null },
+    ] } });
+    if (query.kind === 'return-orders') {
+      stages.push({ $match: { salesOrderId: { $ne: null } } },
+        { $group: { _id: '$salesOrderId', documentNo: { $first: '$orderNo' }, name: { $first: '$customerName' } } });
+      return page(Model, stages, query, ['documentNo', 'name']);
+    }
+    if (query.salesOrderId) stages.push({ $match: { salesOrderId: oid(query.salesOrderId) } });
+    if (query.withoutSalesOrder) stages.push({ $match: { salesOrderId: null, 'header.issueKind': 'SALE', 'header.referenceNo': { $exists: true, $ne: '' }, 'header.salesOrderId': null, 'header.fulfillmentMode': null } });
+    if (purpose === 'customer-returns' && !query.salesOrderId) stages.push({ $unionWith: { coll: m.ExternalReference.collection.name, pipeline: [
       { $match: { ...scope(user, query, 'warehouseId'), referenceKind: 'HISTORICAL_DELIVERY', status: 'VERIFIED', 'evidenceIds.0': { $exists: true }, ...(query.documentId && { _id: oid(query.documentId) }) } },
       { $unwind: '$items' }, { $set: { documentNo: '$referenceNo', documentKind: 'HISTORICAL_DELIVERY', header: { warehouseId: '$warehouseId' }, 'items.qtyBase': '$items.eligibleQty', 'items.baseUnitSnapshot': '$items.baseUnitSnapshot', sourceKind: 'HISTORICAL' } },
     ] } });
@@ -67,7 +78,7 @@ async function sourceLookup(user, query) {
   if (query.supplierId) stages.push({ $match: { supplierId: oid(query.supplierId) } });
   if (query.lotId) stages.push({ $match: { 'items.lotId': oid(query.lotId) } });
   stages.push({ $project: sourceProjection }, ...productContext);
-  const result = await page(Model, stages, query, ['documentNo', 'name', 'productName', 'productCode', 'manufacturerLot']);
+  const result = await page(Model, stages, query, ['documentNo', 'referenceNo', 'name', 'productName', 'productCode', 'manufacturerLot']);
   const models = new Map([m.SalesGoodsIssue, m.PurchaseReceipt, m.CustodyReceipt, m.TransferReceipt, m.CustomerReturnReceipt].map(model => [model.schema.path('documentKind').defaultValue, model]));
   for (const row of result.items) {
     let available = exact('0');
@@ -77,18 +88,32 @@ async function sourceLookup(user, query) {
     } else {
       const Source = models.get(row.documentKind) || Model, doc = await Source.findById(row.documentId);
       available = await s.effectivePosted(doc, row._id);
-      if (purpose === 'customer-returns' || purpose === 'failed-deliveries') {
+      const standaloneSale = purpose === 'customer-returns' && row.documentKind === 'GI_SALE' && doc.header.issueKind === 'SALE' && doc.header.referenceNo && !doc.header.salesOrderId && !doc.header.fulfillmentMode;
+      if (standaloneSale) {
+        available = s.standaloneSaleReturnAllowance(available, await s.undeliveredReturnedQuantity(row._id), await s.claimTotal(row._id, 'FD')).minus(await s.claimTotal(row._id, 'CR'));
+      } else if (purpose === 'customer-returns' || purpose === 'failed-deliveries') {
         const deliveries = await m.DeliveryOrder.find({ 'items._id': doc.items.id(row._id).details.outboundDeliveryLineId });
         const requests = await m.WarehouseIssueRequest.find({ _id: { $in: deliveries.map(d => d.header.issueRequestId) } });
         const orders = await m.SalesOrder.find({ _id: { $in: requests.map(r => r.header.salesOrderId) } });
         const delivered = doc.header.fulfillmentMode === 'DIRECT' ? s.sum((doc.customerReceipts || []).filter(r => same(r.issueLineId, row._id)), 'quantityBase') : s.sum(orders.flatMap(order => order.deliveryConfirmations.filter(c => c.workflowStatus === 'CONFIRMED').flatMap(c => c.items)).filter(i => same(i.details.salesIssueLineId, row._id)));
         available = purpose === 'customer-returns' ? delivered.minus(await s.claimTotal(row._id, 'CR')) : available.minus(delivered).minus(await s.claimTotal(row._id, 'FD'));
       } else if (purpose === 'supplier-returns') {
-        const returns = await m.SupplierReturn.find({ 'items.details.originLineId': row._id, workflowStatus: { $nin: ['CANCELLED', 'REJECTED'] } });
-        available = available.minus(s.sum(returns.flatMap(d => d.items.filter(i => same(i.details.originLineId, row._id)).map(i => ({ qtyBase: d.workflowStatus === 'COMPLETED' ? i.details.agreedQty || '0' : i.qtyBase })))));
+        const returns = await m.SupplierReturn.find({ 'items.details.originLineId': row._id, workflowStatus: { $nin: ['CANCELLED', 'REJECTED', 'DRAFT'] } });
+        available = available.minus(s.sum(returns.flatMap(d => d.items.filter(i => same(i.details.originLineId, row._id)).map(i => ({ qtyBase: d.workflowStatus === 'COMPLETED' ? exact(i.details.agreedQty || '0').minus(String(i.details.shortClosedQty ?? '0')).toFixed() : i.qtyBase })))));
       }
     }
     row.availableQty = available.gt(0) ? available.toFixed() : '0';
+    if (purpose === 'customer-returns' && row.documentKind === 'GI_SALE') {
+      const issue = await m.SalesGoodsIssue.findById(row.documentId);
+      const standaloneSale = issue?.header.issueKind === 'SALE' && issue.header.referenceNo && !issue.header.salesOrderId && !issue.header.fulfillmentMode;
+      if (issue?.header.fulfillmentMode === 'DIRECT' || standaloneSale) {
+        row.sourceLots = await Promise.all((await s.postedIssueLots(issue, row._id)).map(async lot => {
+          const committed = await s.committedCustomerReturnLot(row._id, lot.lotId);
+          const remaining = exact(lot.quantityBase).minus(committed);
+          return { ...lot, availableQty: remaining.gt(0) ? remaining.toFixed() : '0' };
+        }));
+      }
+    }
     row.name = row.name || row.productName;
     delete row.batch; delete row.product;
   }
@@ -97,6 +122,7 @@ async function sourceLookup(user, query) {
 export async function lookup(user, query) {
   authorize(user, query);
   if (query.warehouseId) requireWarehouseAccess(user, query.warehouseId);
+  if (query.kind === 'return-orders') return serialize(await sourceLookup(user, { ...query, purpose: 'customer-returns', sourceKind: undefined }));
   if (query.kind === 'sources') return serialize(await sourceLookup(user, query));
   if (query.kind === 'document-lines') {
     if (!query.documentId) throw s.validationError('Chọn chứng từ nguồn trước');

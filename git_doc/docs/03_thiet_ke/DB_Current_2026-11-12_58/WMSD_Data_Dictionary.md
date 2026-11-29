@@ -1,6 +1,6 @@
 # Từ điển dữ liệu hiện hành — 12/11/2026
 
-61 collection. Dòng nhúng có ID ổn định; không phải collection độc lập. Mongoose ref là liên kết ứng dụng, không phải foreign key do MongoDB kiểm. Native return workflow additions and compatibility are documented in [RETURN_WORKFLOWS_NATIVE](../../08_api/RETURN_WORKFLOWS_NATIVE.md). DocumentIdentity = String mã phiếu mới hoặc ObjectId lịch sử; xem [quy tắc ID](../../08_api/DOCUMENT_IDENTITIES.md).
+62 collection. Dòng nhúng có ID ổn định; không phải collection độc lập. Mongoose ref là liên kết ứng dụng, không phải foreign key do MongoDB kiểm. Native return workflow additions and compatibility are documented in [RETURN_WORKFLOWS_NATIVE](../../08_api/RETURN_WORKFLOWS_NATIVE.md). DocumentIdentity = String mã phiếu mới hoặc ObjectId lịch sử; xem [quy tắc ID](../../08_api/DOCUMENT_IDENTITIES.md).
 
 ## uoms
 
@@ -225,6 +225,9 @@ Model: [warehouse.model.js](../../../../src/models/warehouse.model.js).
 | `clearHeightMm` | Number | false |  |
 | `isActive` | Boolean | true |  |
 | `stockOperationVersion` | Number | true |  |
+| `openingCutoffAt` | Date | false | Mốc tồn đầu của kho (27/11/2026) |
+| `openingClosedAt` | Date | false | Thời điểm chốt tồn đầu |
+| `openingClosedBy` | ObjectId | false | User |
 | `layout3d` | Mixed | false |  |
 | `layout3dApplied` | Mixed | false |  |
 | `layout3dAppliedAt` | Date | false |  |
@@ -823,6 +826,8 @@ Indexes:
 ```
 
 ## return_quantity_claims
+
+The append-only `RECEIPT_REVERSED` event restores the quantity available for a replacement customer receipt while preserving the original source claim.
 
 Model: [return-quantity-claim.model.js](../../../../src/models/return-quantity-claim.model.js).
 
@@ -1473,11 +1478,6 @@ Model: [replenishment-request.model.js](../../../../src/models/replenishment-req
 | `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `tenLoaiPhieu` | String | false |  |
-| `maDonVi` | String | false |  |
-| `kyDanhSo` | String | false |  |
-| `soThuTu` | Number | false |  |
-| `trangThaiTiengViet` | String | false |  |
 | `submissions` | Array | false |  |
 | `submissions[].documentVersion` | Number | true |  |
 | `submissions[].submittedBy` | ObjectId | true | User |
@@ -1697,11 +1697,6 @@ Model: [purchase-order.model.js](../../../../src/models/purchase-order.model.js)
 | `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `tenLoaiPhieu` | String | false |  |
-| `maDonVi` | String | false |  |
-| `kyDanhSo` | String | false |  |
-| `soThuTu` | Number | false |  |
-| `trangThaiTiengViet` | String | false |  |
 | `totalAmount` | Decimal128 | true |  |
 | `currency` | String | true |  |
 | `_id` | DocumentIdentity | false |  |
@@ -1860,11 +1855,6 @@ Model: [goods-arrival.model.js](../../../../src/models/goods-arrival.model.js).
 | `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `tenLoaiPhieu` | String | false |  |
-| `maDonVi` | String | false |  |
-| `kyDanhSo` | String | false |  |
-| `soThuTu` | Number | false |  |
-| `trangThaiTiengViet` | String | false |  |
 | `_id` | DocumentIdentity | false |  |
 
 Indexes:
@@ -1998,11 +1988,6 @@ Model: [goods-inspection.model.js](../../../../src/models/goods-inspection.model
 | `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `tenLoaiPhieu` | String | false |  |
-| `maDonVi` | String | false |  |
-| `kyDanhSo` | String | false |  |
-| `soThuTu` | Number | false |  |
-| `trangThaiTiengViet` | String | false |  |
 | `_id` | DocumentIdentity | false |  |
 
 Indexes:
@@ -2145,11 +2130,6 @@ Model: [goods-receipt.model.js](../../../../src/models/goods-receipt.model.js).
 | `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `tenLoaiPhieu` | String | false |  |
-| `maDonVi` | String | false |  |
-| `kyDanhSo` | String | false |  |
-| `soThuTu` | Number | false |  |
-| `trangThaiTiengViet` | String | false |  |
 | `_id` | DocumentIdentity | false |  |
 | `{PurchaseReceipt}.header` | Embedded | true |  |
 | `{CustomerReturnReceipt}.header` | Embedded | true |  |
@@ -2257,6 +2237,7 @@ Model: [transfer-order.model.js](../../../../src/models/transfer-order.model.js)
 | `header.taskKind` | String | true |  |
 | `header.assignedTo` | ObjectId | true | User |
 | `header.reason` | String | false |  |
+| `header.pickerName` | String | false |  |
 | `header.confirmedBy` | ObjectId | false | User |
 | `header.confirmedAt` | Date | false |  |
 | `header.requirementId` | DocumentIdentity | false | InternalTransferRequirement |
@@ -2321,11 +2302,6 @@ Model: [transfer-order.model.js](../../../../src/models/transfer-order.model.js)
 | `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `tenLoaiPhieu` | String | false |  |
-| `maDonVi` | String | false |  |
-| `kyDanhSo` | String | false |  |
-| `soThuTu` | Number | false |  |
-| `trangThaiTiengViet` | String | false |  |
 | `_id` | DocumentIdentity | false |  |
 
 Indexes:
@@ -2491,11 +2467,6 @@ Model: [warehouse-transfer-request.model.js](../../../../src/models/warehouse-tr
 | `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `tenLoaiPhieu` | String | false |  |
-| `maDonVi` | String | false |  |
-| `kyDanhSo` | String | false |  |
-| `soThuTu` | Number | false |  |
-| `trangThaiTiengViet` | String | false |  |
 | `_id` | DocumentIdentity | false |  |
 
 Indexes:
@@ -2626,11 +2597,6 @@ Model: [internal-transfer-requirement.model.js](../../../../src/models/internal-
 | `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `tenLoaiPhieu` | String | false |  |
-| `maDonVi` | String | false |  |
-| `kyDanhSo` | String | false |  |
-| `soThuTu` | Number | false |  |
-| `trangThaiTiengViet` | String | false |  |
 | `_id` | DocumentIdentity | false |  |
 
 Indexes:
@@ -2785,11 +2751,6 @@ Model: [transfer-dispatch.model.js](../../../../src/models/transfer-dispatch.mod
 | `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `tenLoaiPhieu` | String | false |  |
-| `maDonVi` | String | false |  |
-| `kyDanhSo` | String | false |  |
-| `soThuTu` | Number | false |  |
-| `trangThaiTiengViet` | String | false |  |
 | `handovers` | Array | false |  |
 | `handovers[].documentNo` | String | true |  |
 | `handovers[].documentKind` | String | true |  |
@@ -2869,11 +2830,6 @@ Model: [transfer-dispatch.model.js](../../../../src/models/transfer-dispatch.mod
 | `handovers[].items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `handovers[].items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `handovers[].items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `handovers[].tenLoaiPhieu` | String | false |  |
-| `handovers[].maDonVi` | String | false |  |
-| `handovers[].kyDanhSo` | String | false |  |
-| `handovers[].soThuTu` | Number | false |  |
-| `handovers[].trangThaiTiengViet` | String | false |  |
 | `handovers[]._id` | DocumentIdentity | false |  |
 | `_id` | DocumentIdentity | false |  |
 
@@ -2948,7 +2904,7 @@ Model: [sales-order.model.js](../../../../src/models/sales-order.model.js).
 | `header.customerName` | String | false |  |
 | `header.customerPhone` | String | false |  |
 | `header.neededOn` | Date | true |  |
-| `header.deliveryAddressSnapshot` | String | true |  |
+| `header.deliveryAddressSnapshot` | String | false | Tùy chọn từ 26/11/2026 (yêu cầu mua hàng của khách không bắt buộc địa chỉ). |
 | `header.recipientName` | String | false |  |
 | `header.recipientPhone` | String | false |  |
 | `updatedBy` | ObjectId | false | User |
@@ -3012,11 +2968,6 @@ Model: [sales-order.model.js](../../../../src/models/sales-order.model.js).
 | `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `tenLoaiPhieu` | String | false |  |
-| `maDonVi` | String | false |  |
-| `kyDanhSo` | String | false |  |
-| `soThuTu` | Number | false |  |
-| `trangThaiTiengViet` | String | false |  |
 | `orderAmount` | Decimal128 | true |  |
 | `currencyCode` | String | true |  |
 | `paymentConfirmations` | Array | false |  |
@@ -3110,11 +3061,6 @@ Model: [sales-order.model.js](../../../../src/models/sales-order.model.js).
 | `paymentConfirmations[].items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `paymentConfirmations[].items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `paymentConfirmations[].items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `paymentConfirmations[].tenLoaiPhieu` | String | false |  |
-| `paymentConfirmations[].maDonVi` | String | false |  |
-| `paymentConfirmations[].kyDanhSo` | String | false |  |
-| `paymentConfirmations[].soThuTu` | Number | false |  |
-| `paymentConfirmations[].trangThaiTiengViet` | String | false |  |
 | `paymentConfirmations[]._id` | DocumentIdentity | false |  |
 | `cancellations` | Array | false |  |
 | `cancellations[].salesOrderLineId` | ObjectId | true |  |
@@ -3217,11 +3163,6 @@ Model: [sales-order.model.js](../../../../src/models/sales-order.model.js).
 | `deliveryConfirmations[].items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `deliveryConfirmations[].items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `deliveryConfirmations[].items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `deliveryConfirmations[].tenLoaiPhieu` | String | false |  |
-| `deliveryConfirmations[].maDonVi` | String | false |  |
-| `deliveryConfirmations[].kyDanhSo` | String | false |  |
-| `deliveryConfirmations[].soThuTu` | Number | false |  |
-| `deliveryConfirmations[].trangThaiTiengViet` | String | false |  |
 | `deliveryConfirmations[]._id` | DocumentIdentity | false |  |
 | `_id` | DocumentIdentity | false |  |
 
@@ -3328,7 +3269,7 @@ Model: [warehouse-issue-request.model.js](../../../../src/models/warehouse-issue
 | `header` | Embedded | true |  |
 | `header.requestedWarehouseId` | ObjectId | true | Warehouse |
 | `header.neededOn` | Date | true |  |
-| `header.deliveryAddressSnapshot` | String | true |  |
+| `header.deliveryAddressSnapshot` | String | false | Tùy chọn từ 26/11/2026, theo yêu cầu mua hàng của khách. |
 | `header.salesOrderVersion` | Number | false |  |
 | `header.requestedBy` | ObjectId | false | User |
 | `header.requestedAt` | Date | false |  |
@@ -3391,11 +3332,6 @@ Model: [warehouse-issue-request.model.js](../../../../src/models/warehouse-issue
 | `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `tenLoaiPhieu` | String | false |  |
-| `maDonVi` | String | false |  |
-| `kyDanhSo` | String | false |  |
-| `soThuTu` | Number | false |  |
-| `trangThaiTiengViet` | String | false |  |
 | `_id` | DocumentIdentity | false |  |
 
 Indexes:
@@ -3465,6 +3401,7 @@ Model: [delivery-order.model.js](../../../../src/models/delivery-order.model.js)
 | `sources[].documentId` | DocumentIdentity | true |  |
 | `header` | Embedded | true |  |
 | `header.warehouseId` | ObjectId | true | Warehouse |
+| `header.deliveryId` | ObjectId | false |  |
 | `header.plannedOn` | Date | true |  |
 | `header.recipientName` | String | false |  |
 | `header.recipientPhone` | String | false |  |
@@ -3472,9 +3409,40 @@ Model: [delivery-order.model.js](../../../../src/models/delivery-order.model.js)
 | `header.deliveryInstructions` | String | false |  |
 | `header.releasedBy` | ObjectId | false | User |
 | `header.releasedAt` | Date | false |  |
-| `header.issueRequestId` | DocumentIdentity | true |  |
+| `header.issuedBy` | ObjectId | false | User |
+| `header.issuedAt` | Date | false |  |
+| `header.handedOverBy` | ObjectId | false | User |
+| `header.handedOverAt` | Date | false |  |
+| `header.issueRequestId` | DocumentIdentity | false |  |
+| `header.salesOrderId` | DocumentIdentity | false | SalesOrder |
+| `header.scheduleId` | DocumentIdentity | false | DeliverySchedule |
 | `header.replacesDeliveryOrderId` | DocumentIdentity | false | DeliveryOrder |
+| `issueReports` | Array | false |  |
+| `issueReports[].lineId` | ObjectId | true |  |
+| `issueReports[].soLineId` | ObjectId | false |  |
+| `issueReports[].lotId` | ObjectId | false | ProductBatch |
+| `issueReports[].locationId` | ObjectId | false | WarehouseLocation |
+| `issueReports[].balanceId` | ObjectId | false | InventoryBalance |
+| `issueReports[].kind` | String | true |  |
+| `issueReports[].shortQtyBase` | Decimal128 | true |  |
+| `issueReports[].reason` | String | true |  |
+| `issueReports[].picks` | Array | false |  |
+| `issueReports[].picks[].balanceId` | ObjectId | true | InventoryBalance |
+| `issueReports[].picks[].locationId` | ObjectId | true | WarehouseLocation |
+| `issueReports[].picks[].qtyBase` | Decimal128 | true |  |
+| `issueReports[].picks[].reservationId` | ObjectId | false | StockReservation |
+| `issueReports[].picks[]._id` | ObjectId | false |  |
+| `issueReports[].shortfallQtyBase` | Decimal128 | true |  |
+| `issueReports[].status` | String | true |  |
+| `issueReports[].reportedBy` | ObjectId | true | User |
+| `issueReports[].reportedAt` | Date | true |  |
+| `issueReports[].closedBy` | ObjectId | false | User |
+| `issueReports[].closedAt` | Date | false |  |
+| `issueReports[].stockTransactionId` | ObjectId | false | StockTransaction |
+| `issueReports[]._id` | ObjectId | false |  |
+| `issueReports[].adjustmentId` | DocumentIdentity | false | StockAdjustment |
 | `updatedBy` | ObjectId | false | User |
+| `stockTransactionId` | ObjectId | false | StockTransaction |
 | `evidenceIds` | Array | false |  |
 | `cancelledBy` | ObjectId | false | User |
 | `cancelledAt` | Date | false |  |
@@ -3532,11 +3500,6 @@ Model: [delivery-order.model.js](../../../../src/models/delivery-order.model.js)
 | `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `tenLoaiPhieu` | String | false |  |
-| `maDonVi` | String | false |  |
-| `kyDanhSo` | String | false |  |
-| `soThuTu` | Number | false |  |
-| `trangThaiTiengViet` | String | false |  |
 | `_id` | DocumentIdentity | false |  |
 
 Indexes:
@@ -3580,6 +3543,72 @@ Indexes:
 ]
 ```
 
+## delivery_schedules
+
+Model: [delivery-schedule.model.js](../../../../src/models/delivery-schedule.model.js).
+
+| Trường | Kiểu | Bắt buộc | Liên kết |
+|---|---|---|---|
+| `documentNo` | String | true |  |
+| `documentKind` | String | true |  |
+| `version` | Number | true |  |
+| `createdBy` | ObjectId | true | User |
+| `updatedBy` | ObjectId | false | User |
+| `deliveries` | Array | false |  |
+| `deliveries[].seq` | Number | true |  |
+| `deliveries[].plannedOn` | Date | true |  |
+| `deliveries[].warehouseId` | ObjectId | true | Warehouse |
+| `deliveries[].status` | String | true |  |
+| `deliveries[].lines` | Array | false |  |
+| `deliveries[].lines[].soLineId` | ObjectId | true |  |
+| `deliveries[].lines[].lotId` | ObjectId | true | ProductBatch |
+| `deliveries[].lines[].qtyBase` | Decimal128 | true |  |
+| `deliveries[].lines[].allocations` | Array | false |  |
+| `deliveries[].lines[].allocations[].balanceId` | ObjectId | true | InventoryBalance |
+| `deliveries[].lines[].allocations[].locationId` | ObjectId | true | WarehouseLocation |
+| `deliveries[].lines[].allocations[].qtyBase` | Decimal128 | true |  |
+| `deliveries[].lines[].allocations[].reservationId` | ObjectId | false | StockReservation |
+| `deliveries[].lines[].allocations[]._id` | ObjectId | false |  |
+| `deliveries[].lines[]._id` | ObjectId | false |  |
+| `deliveries[]._id` | ObjectId | false |  |
+| `deliveries[].doId` | DocumentIdentity | false | DeliveryOrder |
+| `createdAt` | Date | false |  |
+| `updatedAt` | Date | false |  |
+| `_id` | DocumentIdentity | false |  |
+| `salesOrderId` | DocumentIdentity | true | SalesOrder |
+
+Indexes:
+
+```json
+[
+  [
+    {
+      "documentNo": 1
+    },
+    {
+      "unique": true,
+      "_autoIndex": false
+    }
+  ],
+  [
+    {
+      "salesOrderId": 1
+    },
+    {
+      "unique": true
+    }
+  ],
+  [
+    {
+      "deliveries.warehouseId": 1,
+      "deliveries.plannedOn": 1,
+      "deliveries.status": 1
+    },
+    {}
+  ]
+]
+```
+
 ## sales_goods_issues
 
 Model: [sales-goods-issue.model.js](../../../../src/models/sales-goods-issue.model.js).
@@ -3609,11 +3638,15 @@ Model: [sales-goods-issue.model.js](../../../../src/models/sales-goods-issue.mod
 | `header.issueKind` | String | true |  |
 | `header.fulfillmentMode` | String | false |  |
 | `header.customerId` | ObjectId | false | Customer |
+| `header.customerName` | String | false | Snapshot khách trên SALE độc lập |
+| `header.customerPhone` | String | false | Snapshot liên hệ khách trên SALE độc lập |
 | `header.referenceNo` | String | false |  |
 | `header.reasonText` | String | false |  |
 | `header.issuedToName` | String | false |  |
 | `header.issuedAt` | Date | false |  |
 | `header.issuedBy` | ObjectId | false | User |
+| `header.completedAt` | Date | false |  |
+| `header.completedBy` | ObjectId | false | User |
 | `header.salesOrderId` | DocumentIdentity | false | SalesOrder |
 | `header.deliveryOrderId` | DocumentIdentity | false | DeliveryOrder |
 | `updatedBy` | ObjectId | false | User |
@@ -3671,6 +3704,7 @@ Model: [sales-goods-issue.model.js](../../../../src/models/sales-goods-issue.mod
 | `items[].evidenceIds` | Array | false |  |
 | `items[].salesOrderItemId` | ObjectId | false |  |
 | `items[].sourceBalanceId` | ObjectId | false | InventoryBalance |
+| `items[].deliveredQtyBase` | Decimal128 | false |  |
 | `items[].salePriceSnapshot` | Embedded | false |  |
 | `items[].salePriceSnapshot.saleUnit` | String | true |  |
 | `items[].salePriceSnapshot.baseUnitsPerSaleUnit` | Decimal128 | true |  |
@@ -3695,11 +3729,6 @@ Model: [sales-goods-issue.model.js](../../../../src/models/sales-goods-issue.mod
 | `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `tenLoaiPhieu` | String | false |  |
-| `maDonVi` | String | false |  |
-| `kyDanhSo` | String | false |  |
-| `soThuTu` | Number | false |  |
-| `trangThaiTiengViet` | String | false |  |
 | `handovers` | Array | false |  |
 | `handovers[].documentNo` | String | true |  |
 | `handovers[].documentKind` | String | true |  |
@@ -3779,11 +3808,6 @@ Model: [sales-goods-issue.model.js](../../../../src/models/sales-goods-issue.mod
 | `handovers[].items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `handovers[].items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `handovers[].items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `handovers[].tenLoaiPhieu` | String | false |  |
-| `handovers[].maDonVi` | String | false |  |
-| `handovers[].kyDanhSo` | String | false |  |
-| `handovers[].soThuTu` | Number | false |  |
-| `handovers[].trangThaiTiengViet` | String | false |  |
 | `handovers[]._id` | DocumentIdentity | false |  |
 | `_id` | DocumentIdentity | false |  |
 
@@ -3930,11 +3954,6 @@ Model: [defect-report.model.js](../../../../src/models/defect-report.model.js).
 | `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `tenLoaiPhieu` | String | false |  |
-| `maDonVi` | String | false |  |
-| `kyDanhSo` | String | false |  |
-| `soThuTu` | Number | false |  |
-| `trangThaiTiengViet` | String | false |  |
 | `inspections` | Array | false |  |
 | `inspections[].itemId` | ObjectId | true |  |
 | `inspections[].performedBy` | ObjectId | true | User |
@@ -4052,11 +4071,6 @@ Model: [defect-report.model.js](../../../../src/models/defect-report.model.js).
 | `resolutionPlans[].items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `resolutionPlans[].items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `resolutionPlans[].items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `resolutionPlans[].tenLoaiPhieu` | String | false |  |
-| `resolutionPlans[].maDonVi` | String | false |  |
-| `resolutionPlans[].kyDanhSo` | String | false |  |
-| `resolutionPlans[].soThuTu` | Number | false |  |
-| `resolutionPlans[].trangThaiTiengViet` | String | false |  |
 | `resolutionPlans[].reviewDecisions` | Array | false |  |
 | `resolutionPlans[].reviewDecisions[].decisionId` | ObjectId | true | ApprovalHistory |
 | `resolutionPlans[].reviewDecisions[].revision` | Number | true |  |
@@ -4224,11 +4238,6 @@ Model: [stock-scrap-record.model.js](../../../../src/models/stock-scrap-record.m
 | `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `tenLoaiPhieu` | String | false |  |
-| `maDonVi` | String | false |  |
-| `kyDanhSo` | String | false |  |
-| `soThuTu` | Number | false |  |
-| `trangThaiTiengViet` | String | false |  |
 | `_id` | DocumentIdentity | false |  |
 
 Indexes:
@@ -4405,11 +4414,6 @@ Model: [stocktake.model.js](../../../../src/models/stocktake.model.js).
 | `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `tenLoaiPhieu` | String | false |  |
-| `maDonVi` | String | false |  |
-| `kyDanhSo` | String | false |  |
-| `soThuTu` | Number | false |  |
-| `trangThaiTiengViet` | String | false |  |
 | `resolutionPlans` | Array | false |  |
 | `resolutionPlans[].documentNo` | String | true |  |
 | `resolutionPlans[].documentKind` | String | true |  |
@@ -4499,11 +4503,6 @@ Model: [stocktake.model.js](../../../../src/models/stocktake.model.js).
 | `resolutionPlans[].items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `resolutionPlans[].items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `resolutionPlans[].items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `resolutionPlans[].tenLoaiPhieu` | String | false |  |
-| `resolutionPlans[].maDonVi` | String | false |  |
-| `resolutionPlans[].kyDanhSo` | String | false |  |
-| `resolutionPlans[].soThuTu` | Number | false |  |
-| `resolutionPlans[].trangThaiTiengViet` | String | false |  |
 | `resolutionPlans[].selectedCounts` | Array | false |  |
 | `resolutionPlans[].selectedCounts[].snapshotId` | ObjectId | true | StocktakeSnapshot |
 | `resolutionPlans[].selectedCounts[].countId` | ObjectId | true | StocktakeCount |
@@ -4631,6 +4630,7 @@ Model: [stock-adjustment.model.js](../../../../src/models/stock-adjustment.model
 | `header.warehouseId` | ObjectId | false | Warehouse |
 | `header.stocktakeId` | DocumentIdentity | false | Stocktake |
 | `header.resolutionPlanId` | DocumentIdentity | false |  |
+| `header.deliveryOrderId` | DocumentIdentity | false | DeliveryOrder |
 | `updatedBy` | ObjectId | false | User |
 | `evidenceIds` | Array | false |  |
 | `cancelledBy` | ObjectId | false | User |
@@ -4700,11 +4700,6 @@ Model: [stock-adjustment.model.js](../../../../src/models/stock-adjustment.model
 | `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `tenLoaiPhieu` | String | false |  |
-| `maDonVi` | String | false |  |
-| `kyDanhSo` | String | false |  |
-| `soThuTu` | Number | false |  |
-| `trangThaiTiengViet` | String | false |  |
 | `_id` | DocumentIdentity | false |  |
 
 Indexes:
@@ -4838,11 +4833,6 @@ Model: [failed-delivery.model.js](../../../../src/models/failed-delivery.model.j
 | `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `tenLoaiPhieu` | String | false |  |
-| `maDonVi` | String | false |  |
-| `kyDanhSo` | String | false |  |
-| `soThuTu` | Number | false |  |
-| `trangThaiTiengViet` | String | false |  |
 | `_id` | DocumentIdentity | false |  |
 
 Indexes:
@@ -4979,11 +4969,6 @@ Model: [stock-quality-change.model.js](../../../../src/models/stock-quality-chan
 | `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `tenLoaiPhieu` | String | false |  |
-| `maDonVi` | String | false |  |
-| `kyDanhSo` | String | false |  |
-| `soThuTu` | Number | false |  |
-| `trangThaiTiengViet` | String | false |  |
 | `_id` | DocumentIdentity | false |  |
 
 Indexes:
@@ -5029,6 +5014,8 @@ Indexes:
 
 ## customer_returns
 
+The optional `pendingInspection` object stores the validated inspection form and the warehouse actor and timestamp until confirmation or cancellation.
+
 Model: [customer-return.model.js](../../../../src/models/customer-return.model.js).
 
 | Trường | Kiểu | Bắt buộc | Liên kết |
@@ -5057,6 +5044,7 @@ Model: [customer-return.model.js](../../../../src/models/customer-return.model.j
 | `header.customerName` | String | false |  |
 | `header.customerPhone` | String | false |  |
 | `header.intakeMode` | String | false |  |
+| `header.salesOrderReference` | String | false | Plain-text reference only, max 100 characters |
 | `header.financialFollowupStatus` | String | true |  |
 | `header.openedBy` | ObjectId | false | User |
 | `header.openedAt` | Date | false |  |
@@ -5118,11 +5106,6 @@ Model: [customer-return.model.js](../../../../src/models/customer-return.model.j
 | `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `tenLoaiPhieu` | String | false |  |
-| `maDonVi` | String | false |  |
-| `kyDanhSo` | String | false |  |
-| `soThuTu` | Number | false |  |
-| `trangThaiTiengViet` | String | false |  |
 | `decisions` | Array | false |  |
 | `decisions[].decisionId` | ObjectId | true | ApprovalHistory |
 | `decisions[].revision` | Number | true |  |
@@ -5220,6 +5203,8 @@ Indexes:
 
 ## supplier_returns
 
+New requests set `header.inspectionRequired`. Optional `preDispatchInspections` store independent IDs, status, quantities, condition, evidence and linked dispatch IDs. Optional line `details.shortClosedQty` stores the portion closed by Kế toán. Supplier dispatch stock movements retain optional `dispatchPortions` and `dispatchReservations` for exact reversal.
+
 Model: [supplier-return.model.js](../../../../src/models/supplier-return.model.js).
 
 | Trường | Kiểu | Bắt buộc | Liên kết |
@@ -5306,11 +5291,6 @@ Model: [supplier-return.model.js](../../../../src/models/supplier-return.model.j
 | `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `tenLoaiPhieu` | String | false |  |
-| `maDonVi` | String | false |  |
-| `kyDanhSo` | String | false |  |
-| `soThuTu` | Number | false |  |
-| `trangThaiTiengViet` | String | false |  |
 | `agreements` | Array | false |  |
 | `agreements[].itemId` | ObjectId | true |  |
 | `agreements[].agreedQtyBase` | Decimal128 | true |  |
@@ -5458,11 +5438,6 @@ Model: [supplier-return-issue.model.js](../../../../src/models/supplier-return-i
 | `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `tenLoaiPhieu` | String | false |  |
-| `maDonVi` | String | false |  |
-| `kyDanhSo` | String | false |  |
-| `soThuTu` | Number | false |  |
-| `trangThaiTiengViet` | String | false |  |
 | `acknowledgements` | Array | false |  |
 | `acknowledgements[].documentNo` | String | true |  |
 | `acknowledgements[].documentKind` | String | true |  |
@@ -5547,11 +5522,6 @@ Model: [supplier-return-issue.model.js](../../../../src/models/supplier-return-i
 | `acknowledgements[].items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `acknowledgements[].items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `acknowledgements[].items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `acknowledgements[].tenLoaiPhieu` | String | false |  |
-| `acknowledgements[].maDonVi` | String | false |  |
-| `acknowledgements[].kyDanhSo` | String | false |  |
-| `acknowledgements[].soThuTu` | Number | false |  |
-| `acknowledgements[].trangThaiTiengViet` | String | false |  |
 | `acknowledgements[].reconciliations` | Array | false |  |
 | `acknowledgements[].reconciliations[].itemId` | ObjectId | true |  |
 | `acknowledgements[].reconciliations[].performedBy` | ObjectId | true | User |
@@ -5706,11 +5676,6 @@ Model: [stock-discrepancy.model.js](../../../../src/models/stock-discrepancy.mod
 | `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `tenLoaiPhieu` | String | false |  |
-| `maDonVi` | String | false |  |
-| `kyDanhSo` | String | false |  |
-| `soThuTu` | Number | false |  |
-| `trangThaiTiengViet` | String | false |  |
 | `resolutionEvents` | Array | false |  |
 | `resolutionEvents[].itemId` | ObjectId | true |  |
 | `resolutionEvents[].performedBy` | ObjectId | true | User |
@@ -5858,11 +5823,6 @@ Model: [custody-receipt.model.js](../../../../src/models/custody-receipt.model.j
 | `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `tenLoaiPhieu` | String | false |  |
-| `maDonVi` | String | false |  |
-| `kyDanhSo` | String | false |  |
-| `soThuTu` | Number | false |  |
-| `trangThaiTiengViet` | String | false |  |
 | `_id` | DocumentIdentity | false |  |
 
 Indexes:
@@ -6003,11 +5963,6 @@ Model: [custody-release.model.js](../../../../src/models/custody-release.model.j
 | `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `tenLoaiPhieu` | String | false |  |
-| `maDonVi` | String | false |  |
-| `kyDanhSo` | String | false |  |
-| `soThuTu` | Number | false |  |
-| `trangThaiTiengViet` | String | false |  |
 | `acknowledgements` | Array | false |  |
 | `acknowledgements[].documentNo` | String | true |  |
 | `acknowledgements[].documentKind` | String | true |  |
@@ -6092,11 +6047,6 @@ Model: [custody-release.model.js](../../../../src/models/custody-release.model.j
 | `acknowledgements[].items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `acknowledgements[].items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `acknowledgements[].items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `acknowledgements[].tenLoaiPhieu` | String | false |  |
-| `acknowledgements[].maDonVi` | String | false |  |
-| `acknowledgements[].kyDanhSo` | String | false |  |
-| `acknowledgements[].soThuTu` | Number | false |  |
-| `acknowledgements[].trangThaiTiengViet` | String | false |  |
 | `acknowledgements[].reconciliations` | Array | false |  |
 | `acknowledgements[].reconciliations[].itemId` | ObjectId | true |  |
 | `acknowledgements[].reconciliations[].performedBy` | ObjectId | true | User |
@@ -6260,11 +6210,6 @@ Model: [stock-reversal.model.js](../../../../src/models/stock-reversal.model.js)
 | `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `tenLoaiPhieu` | String | false |  |
-| `maDonVi` | String | false |  |
-| `kyDanhSo` | String | false |  |
-| `soThuTu` | Number | false |  |
-| `trangThaiTiengViet` | String | false |  |
 | `approvalDecision` | Embedded | false |  |
 | `approvalDecision.decisionId` | ObjectId | true | ApprovalHistory |
 | `approvalDecision.revision` | Number | true |  |
@@ -6341,7 +6286,7 @@ Model: [opening-stock.model.js](../../../../src/models/opening-stock.model.js).
 | `sources[].documentId` | DocumentIdentity | true |  |
 | `header` | Embedded | true |  |
 | `header.warehouseId` | ObjectId | false | Warehouse |
-| `header.openingImportSource` | String | false |  |
+| `header.openingImportSource` | String | false | FILE hoặc MANUAL (27/11/2026) |
 | `header.cutoverKey` | String | false |  |
 | `header.openingAt` | Date | false |  |
 | `header.coveredLocationIds` | Array | false |  |
@@ -6419,11 +6364,6 @@ Model: [opening-stock.model.js](../../../../src/models/opening-stock.model.js).
 | `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
 | `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
 | `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `tenLoaiPhieu` | String | false |  |
-| `maDonVi` | String | false |  |
-| `kyDanhSo` | String | false |  |
-| `soThuTu` | Number | false |  |
-| `trangThaiTiengViet` | String | false |  |
 | `_id` | DocumentIdentity | false |  |
 
 Indexes:
@@ -6463,19 +6403,6 @@ Indexes:
       "createdAt": -1
     },
     {}
-  ],
-  [
-    {
-      "header.warehouseId": 1
-    },
-    {
-      "name": "opening_stock_file_import_once",
-      "unique": true,
-      "partialFilterExpression": {
-        "workflowStatus": "POSTED",
-        "header.openingImportSource": "FILE"
-      }
-    }
   ]
 ]
 ```
@@ -6583,11 +6510,6 @@ Model: [stocktake-plan.model.js](../../../../src/models/stocktake-plan.model.js)
 | `header.endReason` | String | false |  |
 | `header.lastStocktakeId` | DocumentIdentity | false | Stocktake |
 | `updatedBy` | ObjectId | false | User |
-| `tenLoaiPhieu` | String | false |  |
-| `maDonVi` | String | false |  |
-| `kyDanhSo` | String | false |  |
-| `soThuTu` | Number | false |  |
-| `trangThaiTiengViet` | String | false |  |
 | `createdAt` | Date | false |  |
 | `updatedAt` | Date | false |  |
 | `_id` | DocumentIdentity | false |  |

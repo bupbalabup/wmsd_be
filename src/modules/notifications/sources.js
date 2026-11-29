@@ -3,7 +3,7 @@ import { canAccessWarehouse, hasPermission } from '../../shared/utils/access.js'
 import { getIssue } from '../goods-issues/goods-issue.service.js';
 import { getPurchaseOrder } from '../purchase-orders/purchase-order.service.js';
 import { readRequest } from '../replenishments/replenishment.commands.js';
-import { getTransfer } from '../transfers/transfer-read.service.js';
+import { getTransfer } from '../transfers/transfer.service.js';
 import { getStocktake } from '../stocktake-closure/stocktake-closure.service.js';
 import { getDocument } from '../po-receiving/purchase-read.service.js';
 
@@ -26,6 +26,8 @@ export const sources = {
   supplier_returns: ['/supplier-returns', scoped('supplier_return:read', m.SupplierReturn)],
   defect_reports: ['/defective-goods', scoped('defect:read', m.DefectReport)],
   // Low-stock alerts (23/11/2026): readable by anyone who may read inventory; warehouse scope is checked on the item.
+  // Shortage alerts on customer purchase requests (26/11/2026) for Owner and Accountant.
+  sales_orders: ['/orders', async (user, id) => hasPermission(user, 'sales_order:read') && Boolean(await m.SalesOrder.exists({ _id: id }))],
   products: ['/products', async (user, id) => hasPermission(user, 'inventory:read') && Boolean(await m.Product.exists({ _id: id }))],
 };
 

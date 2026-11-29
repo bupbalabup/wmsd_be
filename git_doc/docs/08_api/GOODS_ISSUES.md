@@ -1,3 +1,7 @@
+Current sales path (26/11/2026): Warehouse issues from the customer purchase request (section below); Sales cannot create goods issues. New Sales Orders use the [delivery schedule and FIFO reservations](SALES_DELIVERY_SCHEDULE.md). Until 26/11/2026 Sales could also create a standalone SALE against an external order reference; a different Store Owner approves the same issue, then Warehouse picks the source lot and posts it. The standalone flow and the earlier SO-linked direct flow are distinguished below. A customer return can draw from multiple posted issues under the same purchase request, warehouse and intake mode. Each return line retains its issue, lot and remaining cap; inspection does not change stock, and Warehouse posts only the quantity Sales accepts. Supplier dispatch, supplier ACK and closure are separate; ACK and closure do not post stock again. See the [return workflow contract](RETURN_WORKFLOWS_NATIVE.md) and [25 November demo acceptance guide](../09_phat_trien/TRUNG_DEMO_LOCAL.md#nghiệm-thu-kế-hoạch-xuất-bán-và-trả-hàng--25112026).
+
+Backend sequence: the Goods Issue routes and shared picking-confirmation route validate and authorize the request, then call the [Goods Issue controller](../../../src/modules/goods-issues/goods-issue.controller.js). The controller calls the existing service and formats the response. URLs, permissions and inventory behavior are unchanged.
+
 ## Customer details on documents — 17 November 2026
 
 User decision: customers are not managed as catalogue records. New sales orders require `customerName` (1–160 characters) and allow `customerPhone` (up to 30 characters); the delivery address remains on the order. Creating an order does not query or create a Customer. Sales options return an empty compatibility `customers` array.
@@ -10,9 +14,33 @@ Validation: focused sales/return contract tests and the local direct-sales trans
 
 Current contract: [customer document snapshots](CUSTOMER_DOCUMENT_SNAPSHOTS.md).
 
-# Goods Issue — current sales flow, 17 November 2026
+# Sales goods issue from a Customer Purchase Request — 26 November 2026
 
-Decision source: the user's latest explicit instruction restores Sales Order and simplifies sales to **Sales Order → Phiếu xuất kho**. New manual-reference SALE creation is rejected by the public API; existing manual-sale records keep their legacy execution. New sales do not require WIR, OD, picking, delivery tracking or customer custody. This section supersedes the 16 November manual-sale decision retained below for compatibility.
+User decision (26/11/2026): on the goods issue screen, "Xuất bán hàng" starts from a customer purchase request. Warehouse picks the request, sees what is still to deliver and issues at most that much now; the rest stays open, so one request is delivered in one or more goods issues (rounds). This reuses the SO-linked DIRECT path below with these changes:
+
+- Requests with a delivery schedule are no longer rejected by `POST /goods-issues` with `salesOrderId` or skipped by `GET /goods-issues/direct-options` (the delivery-order screens are detached). Requests with an active legacy issue request are still excluded.
+- The usable quantity of a source balance is its free stock plus the request's own open reservations on it (delivery-plan holds). Posting calls `takeStock` with the request as `reservationDocumentId`, so those holds are consumed first and stock is not counted twice.
+- `direct-options` order rows add `customerName`; line rows add `lotCode`, `enteredUnit`, `baseUnitsPerUnit`, `orderedQtyBase` and `heldByBalance` (`{balanceId: qtyBase}` held for that line). Stock sources also list balances that only hold stock for a listed request (`availableQtyBase` stays the free quantity and may be 0).
+- The cap per line is unchanged: ordered minus non-cancelled issued, plus quantity received back as undelivered, minus cancellations.
+- Delivery-schedule statuses are not advanced by these issues. Editing the request is locked once an issue references it (see [delivery schedule](SALES_DELIVERY_SCHEDULE.md)).
+- FE: the create form fills one row per open line with the full remainder in cartons and the first usable location; Warehouse lowers the quantity or adds rows from other locations. The detail page opens the DIRECT workspace (post, customer receipt, undelivered receipt), and DIRECT sales issues are visible again in the list.
+
+Sales cannot create goods issues (user decision 26/11/2026): `POST /goods-issues` rejects the SALES role for every kind with 403 "Sales không lập phiếu xuất; Kho lập phiếu xuất từ yêu cầu mua hàng của khách", the seed no longer grants `goods_issue:create` to SALES (existing databases keep the grant until an administrator removes it, but the service check applies), and the FE hides the create action and shows that message to Sales. Standalone external-reference SALE issues created earlier stay readable and keep their approval and posting commands.
+
+On the issue detail the quantity editor works in the request's unit (carton): detail rows of a direct issue add `saleUnit`, `saleUnitName` and `baseUnitsPerSaleUnit` from the request line, the input converts cartons to base units and the commands still receive `qtyBase`.
+
+Lifecycle of a direct sales issue (user decision 26/11/2026): each issue is one round; a request can have several because earlier stock may have been short.
+
+1. `DRAFT`: `PUT /goods-issues/:id` (`goods_issue:update`, not Sales) changes line `qtyBase` within the request remainder and the usable stock of the line's source; the source itself is changed by cancelling and recreating.
+2. `POST /goods-issues/:id/post` is shown as **Bàn giao cho tài xế**; `recipientName` is the driver. Stock leaves the warehouse and the goods count as on the way to the customer.
+3. While `header.completedAt` is empty, `POST /goods-issues/:id/delivered-quantities` (`goods_issue:update`, not Sales) `{expectedVersion, idempotencyKey, lines:[{lineId, qtyBase}]}` records `items[].deliveredQtyBase`, the quantity the customer really takes (0 to the open handed-over quantity). It can be changed any number of times.
+4. `POST /goods-issues/:id/complete` (`goods_issue:post`, not Sales) `{expectedVersion, idempotencyKey, recipientName?}` appears after the handover. For each line the delivered quantity (default: all open quantity) is recorded as a customer receipt (no evidence; recipient defaults to the request's customer name), and the rest is received back as GOOD stock into the line's source location through a posted FAILED_DELIVERY receipt, so the request reopens that quantity for a later issue. Then `header.completedAt/completedBy` are set and the issue is locked: delivered quantities, customer receipt and undelivered receipt are rejected. Detail capabilities add `canSetDelivered` and `canComplete`; `canEdit` is true for a draft the viewer may change.
+
+Open point: returned goods go back to the original pick location as good stock without inspection or evidence; use "Nhận lại hàng chưa giao" before completing when the goods need another location or quality.
+
+# Historical SO-linked direct Goods Issue — 17 November 2026
+
+Decision snapshot from 17 November: Sales Order-linked direct issues replaced the earlier mandatory SO → WIR → OD chain. At that point, new manual-reference SALE creation was rejected. The 25 November release later restored standalone external-reference SALE as a separate path; it is documented below. Keep this dated section for pre-schedule SO-linked records and do not apply it as the sole current sales flow.
 
 ## New sales and responsibilities
 
@@ -45,7 +73,7 @@ GET detail exposes per-item `issuedQtyBase`, `customerReceivedQtyBase`, `undeliv
 
 ## Customer returns without custody
 
-New requests carry `header.intakeMode=DIRECT` regardless of whether their source is a confirmed direct issue, a historical legacy chain, or a verified historical delivery. Sales requests → Warehouse records physical condition, actual quantity and evidence → Sales accepts/rejects → Warehouse posts only the accepted amount as CUSTOMER_RETURN receipt. Inspection changes no balances and asks for no custody location. Rejected handbacks are embedded evidence/recipient/quantity events with no ledger or inventory effect. Reassessment is blocked after any posted receipt or handback. See [return workflow contract](RETURN_WORKFLOWS_NATIVE.md).
+New requests carry `header.intakeMode=DIRECT` and can use any posted SALE Goods Issue, including a standalone issue without a Sales Order, or a verified historical delivery. If the issue has no customer name, the requester enters one on the return. For an SO-linked issue, the cap is confirmed customer-received quantity less CR claims; for a standalone issue, it is posted issue quantity less posted undelivered receipts and outstanding failed-delivery/CR claims. Sales requests → Warehouse records physical condition, actual quantity and evidence → Sales accepts/rejects → Warehouse posts only the accepted amount as CUSTOMER_RETURN receipt. Inspection changes no balances and asks for no custody location. Rejected handbacks are embedded evidence/recipient/quantity events with no ledger or inventory effect. Reassessment is blocked after any posted receipt or handback. See [return workflow contract](RETURN_WORKFLOWS_NATIVE.md).
 
 ## Transfer dispatch creation — 17 November 2026
 
@@ -68,9 +96,9 @@ The [focused current relationship view](../03_thiet_ke/DB_Current_2026-11-12_58/
 
 Run the existing permission synchronization against the intended database to add `delivery_confirmation:confirm` to SALES before exposing this UI. No remote database was changed. See [local verification/setup](../09_phat_trien/SIMPLIFIED_SALES_SETUP.md).
 
-## Dated compatibility contract — 16 November 2026
+## Standalone external-reference issue — current contract restored 25 November 2026
 
-The remaining text describes manual/external and old OD-backed issue records. Its SALE creation/picking requirements do not govern the new DIRECT mode above.
+Standalone SALE was introduced on 16 November, paused for the 17 November SO-linked decision, restored on 25 November as a separate supported path, and closed to new Sales submissions on 26 November (history below). Sales submits the external-reference SALE for approval; a different Store Owner approves the same issue; Warehouse then picks the actual lot and posts it. The SALE details below describe this current standalone path. Older OD-backed records keep their compatibility behavior, and scheduled Sales Orders use the separate flow linked above.
 
 ### Previous Goods Issue — UC-69–72
 
@@ -79,7 +107,7 @@ The remaining text describes manual/external and old OD-backed issue records. It
 - **UC-71:** Create goods issue (`POST /api/goods-issues`)
 - **UC-72:** Update goods issue (`PUT /api/goods-issues/:id`, `POST /api/goods-issues/:id/approve|picking-tasks|cancel|post`)
 
-Decision source: user confirmation on 16/11/2026 & 17/11/2026. UC-71 is Create goods issue and UC-72 is Update goods issue. The latest decision replaces the mandatory SO → WIR → OD prerequisite for new sale issues.
+Decision history: UC-71 is Create goods issue and UC-72 is Update goods issue. The 17 November SO-linked flow replaced the mandatory SO → WIR → OD prerequisite for its records. The 25 November standalone flow is an independent external-reference path and does not create an SO, WIR or OD.
 
 ## One create form, five reasons
 
@@ -106,6 +134,10 @@ key to SalesOrder or a unique import key. The user checks the external order and
 its quantities manually. Repeated shipments may record the same code. Creating
 this issue does not create an SO/WIR/OD, validate a MISA order, require source
 verification/evidence, or call MISA. Product/quantity validity is still checked.
+Sales may include optional `header.customerName` and `header.customerPhone`
+snapshots; customer-return lookup copies these values from the selected posted
+source. The source lookup searches both the PXB number and `header.referenceNo`
+and still requires the posted issue, warehouse scope and source-claim checks.
 Lines accept base quantities or an entered quantity with a current verified
 product conversion (carton/pallet/area). The item retains entered unit, quantity,
 factor and optional carton snapshot. Lots/bins are selected
@@ -170,6 +202,8 @@ Ordinary BF03 relocation and receiving retain their existing packaging rules.
 | Create picking | POST /api/goods-issues/:id/picking-tasks | picking_task:create + warehouse scope |
 | Confirm picking | POST /api/picking-tasks/:id/confirm | picking_task:confirm + assignee/scope |
 | Post | POST /api/goods-issues/:id/post | goods_issue:post + warehouse scope |
+
+For **Xuất khác**, `GET /api/goods-issues/options?warehouseId=<id>` returns `{ lines: [], availableByProduct }`. The map keys are product IDs; values are positive available quantities as base-unit decimal strings. The active warehouse must be in the caller's scope, and Sales cannot use this option. Counts include verified lots of good store-owned stock in active pickable storage, excluding stocktake-locked locations and unavailable quantities. This read helps build a draft; it does not allocate, reserve, or deduct stock. Existing unscoped and delivery-backed option responses remain available.
 
 Manual create body: `{idempotencyKey,expectedVersion:1,issueKind:'SALE'|'OTHER',
 warehouseId,referenceNo,reasonText?,note?,lines:[{productId,quantity,conversionId?,note?}]}`.
@@ -248,6 +282,22 @@ requires no schema migration or data rewrite. Remote rollout needs explicit appr
 All commands retain exact replay payloads/keys, optimistic versions, audit/outbox
 and transaction rollback. The UI preserves uncertain writes, including query
 refresh failures, and confirms approval/picking/posting/cancellation explicitly.
+
+## Standalone sale acceptance evidence — 25 November 2026
+
+`POST /goods-issues` accepts a manual `SALE` with `warehouseId`, external
+`referenceNo`, optional `customerName`/`customerPhone`, and product lines. Sales
+creates `PENDING_APPROVAL`; a different Owner moves the same document to `DRAFT`.
+Neither action changes stock. Warehouse picking selects the source lot and bin,
+then posting is the only outbound stock reduction. The local acceptance scenario,
+including the 8 → 4 → 4 return and supplier-return sequence, is recorded in
+[TRUNG_DEMO_LOCAL](../09_phat_trien/TRUNG_DEMO_LOCAL.md#nghiệm-thu-kế-hoạch-xuất-bán-và-trả-hàng--25112026).
+
+The implementation was verified with an isolated 8-piece fixture: the issue was
+created and approved without reservation or stock movement, picked and posted,
+and then used as a customer-return source. A direct source lookup by external
+reference returned the lot and remaining quantity. The full acceptance scenario
+is recorded in [TRUNG_DEMO_LOCAL](../09_phat_trien/TRUNG_DEMO_LOCAL.md).
 
 ## Validation
 

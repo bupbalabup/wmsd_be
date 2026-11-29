@@ -1,4 +1,4 @@
-import { GoodsArrival, GoodsInspection, PurchaseReceipt, CustodyReceipt, SupplierReturn, AuditLog, StockTransaction, Supplier, User, Warehouse, PurchaseOrder, InventoryBalance, StockHoldingPoint, WarehouseLocation } from '../../models/runtime.js';
+import { GoodsArrival, GoodsInspection, PurchaseReceipt, CustodyReceipt, SupplierReturn, AuditLog, StockTransaction, Supplier, User, Warehouse, PurchaseOrder, InventoryBalance, StockHoldingPoint, WarehouseLocation, OperationRecord } from '../../models/runtime.js';
 import { freeQuantity } from '../../shared/utils/stock.js';
 import { requirePermission, hasPermission, canAccessWarehouse } from '../../shared/utils/access.js';
 import { currentRole } from '../../shared/utils/userRole.js';
@@ -7,7 +7,7 @@ import { escapeRegex } from '../../shared/utils/domain.js';
 import { exact } from '../../models/model-utils.js';
 import { same } from '../../shared/utils/document-command.js';
 import { enrichLineItems } from '../../shared/utils/document-items.js';
-import { findPurchase, purchaseModels, purchaseWarehouseFilter as warehouseFilter } from './purchase-core.js';
+import { findPurchase, purchaseModels, purchaseOrderRef, purchaseWarehouseFilter as warehouseFilter } from '../../shared/utils/purchase-core.js';
 import { getPurchaseOrder } from '../purchase-orders/purchase-order.service.js';
 import { redactPrices } from '../sales-orders/sales-read.service.js';
 const financial=u=>['OWNER','ACCOUNTANT'].includes(currentRole(u)?.code);
@@ -35,7 +35,7 @@ async function custodyMetadata(document, value) {
   if (inspection) value.sourceInspection = { id: String(inspection._id), documentNo: inspection.documentNo };
   if (!posting) return;
   const balances = await InventoryBalance.find({ _id: { $in: posting.movements.map(row => row.toBalanceId).filter(Boolean) } }).lean();
-  const returns = await SupplierReturn.find({ 'items.details.originLineId': { $in: document.items.map(item => item._id) }, workflowStatus: { $nin: ['CANCELLED', 'REJECTED'] } }).lean();
+  const returns = await SupplierReturn.find({ 'items.details.originLineId': { $in: document.items.map(item => item._id) }, workflowStatus: { $nin: ['CANCELLED', 'REJECTED', 'DRAFT'] } }).lean();
   const points = await StockHoldingPoint.find({ _id: { $in: balances.map(row => row.holdingPointId) } }).select('locationId').lean();
   const locationByLine = new Map(posting.movements.map(row => {
     const balance = balances.find(balance => same(balance._id, row.toBalanceId));
@@ -47,7 +47,7 @@ async function custodyMetadata(document, value) {
     const balance = balances.find(row => same(row._id, movement?.toBalanceId));
     if (balance) {
       item.custodyBalanceId = String(balance._id);
-      const committed = returns.reduce((total, request) => request.items.filter(row => same(row.details.originLineId, item._id)).reduce((n, row) => n.plus(String(request.workflowStatus === 'COMPLETED' ? row.details.agreedQty ?? '0' : row.qtyBase)), total), exact('0'));
+      const committed = returns.reduce((total, request) => request.items.filter(row => same(row.details.originLineId, item._id)).reduce((n, row) => n.plus(String(request.workflowStatus === 'COMPLETED' ? exact(row.details.agreedQty ?? '0').minus(String(row.details.shortClosedQty ?? '0')).toFixed() : row.qtyBase)), total), exact('0'));
       const remaining = exact(item.qtyBase).minus(committed);
       const free = document.workflowStatus === 'REVERSED' ? exact('0') : await freeQuantity(balance, null);
       item.returnAvailableQty = remaining.gt(0) && free.gt(0) ? (remaining.lt(free) ? remaining : free).toFixed() : '0';
@@ -193,6 +193,7 @@ export async function listDocuments(user,kind,query){
   if (query.q) filter.documentNo = { $regex: escapeRegex(query.q), $options: 'i' };
   if (kind === 'CUSTODY_RECEIPT') filter['header.ownerType'] = 'SUPPLIER';
   if (query.purchaseOrderId) {
+    query = { ...query, purchaseOrderId: await purchaseOrderRef(query.purchaseOrderId) };
     if (['INSPECTION', 'CUSTODY_RECEIPT'].includes(kind)) {
       const scope = warehouseFilter(user, query.warehouseId);
       const arrivals = await GoodsArrival.find({
@@ -228,10 +229,10 @@ function receivingDocument(kind, document, poLineId) {
 }
 export async function receivingSummary(user, id) {
   const po = await getPurchaseOrder(user, id);
-  const arrivals = await GoodsArrival.find({ 'header.purchaseOrderId': id }).select('items._id items.purchaseOrderItemId');
+  const arrivals = await GoodsArrival.find({ 'header.purchaseOrderId': po.id }).select('items._id items.purchaseOrderItemId');
   const [inspections, receipts] = await Promise.all([
     GoodsInspection.find({ 'header.arrivalId': { $in: arrivals.map(a => a._id) } }),
-    PurchaseReceipt.find({ 'header.purchaseOrderId': id }),
+    PurchaseReceipt.find({ 'header.purchaseOrderId': po.id }),
   ]);
   const arrivalsById = new Map(arrivals.map(arrival => [String(arrival._id), arrival]));
   const custody = await CustodyReceipt.find({ ...fromInspections(inspections.map(d => d._id)), 'header.ownerType': 'SUPPLIER' });
@@ -263,7 +264,7 @@ export async function receivingSummary(user, id) {
   };
   return financial(user) ? summary : redactPrices(summary);
 }
-export async function receivingTrips(user,id,query){await findPurchase(id,user,null,{kind:'PO',readOnly:true});return listDocuments(user,'INSPECTION',{...query,purchaseOrderId:id});}
+export async function receivingTrips(user,id,query){const po=await findPurchase(id,user,null,{kind:'PO',readOnly:true});return listDocuments(user,'INSPECTION',{...query,purchaseOrderId:String(po._id)});}
 export async function receivingQueue(user,query){
   const kind = query.stage === 'AWAITING_POST' ? 'GR_PURCHASE' : 'INSPECTION';
   if (query.stage !== 'CORRECTION') {
@@ -277,5 +278,24 @@ export async function receivingHistory(user,id,query){
   requirePermission(user,'goods_receipt_inspection:read');const d=await findPurchase(id,user,null,{readOnly:true});const filter={subjectId:d._id,subjectType:d.constructor.collection.name};
   const [events,total]=await Promise.all([AuditLog.find(filter).sort({occurredAt:-1,_id:-1}).skip((query.page-1)*query.limit).limit(query.limit).lean(),AuditLog.countDocuments(filter)]);const actors=await User.find({_id:{$in:events.map(e=>e.actorId)}}).select('_id fullName').lean();
   const items=events.map(e=>({...dto(e),actorName:actors.find(u=>same(u._id,e.actorId))?.fullName??null}));return {items:financial(user)?items:redactPrices(items),total,page:query.page,limit:query.limit};
+}
+export async function receivingOperation(user, id, key) {
+  requirePermission(user, 'goods_receipt_inspection:read');
+  const po = await findPurchase(id, user, null, { kind: 'PO', readOnly: true });
+  const operations = await OperationRecord.find({
+    actorId: user._id,
+    requestKey: key,
+  }).lean();
+  for (const operation of operations) {
+    const subject = await findPurchase(operation.subjectId, user, null, { readOnly: true });
+    if (
+      same(subject._id, po._id) ||
+      same(subject.header.purchaseOrderId, po._id) ||
+      subject.sources?.some(link => same(link.documentId, po._id))
+    ) {
+      return serialize(operation);
+    }
+  }
+  return null;
 }
 

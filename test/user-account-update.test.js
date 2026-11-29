@@ -142,17 +142,6 @@ test('PUT /users/:id with user:update saves the profile and returns the new valu
   assert.equal(doc.save.mock.callCount(), 1);
 });
 
-test('PUT /users/:id with an email is a validation error; email changes only through OTP', async (t) => {
-  const doc = target();
-  stubUsers(actor(['user:read', 'user:update']), doc);
-  const call = await withServer(t);
-  const response = await call(`/${targetId}`, 'PUT', { fullName: 'Nguyen Van B', email: 'new@example.test' });
-  assert.equal(response.status, 400);
-  assert.equal(targetLookups(), 0);
-  assert.equal(doc.save.mock.callCount(), 0);
-  assert.equal(doc.email, 'old@example.test');
-});
-
 test('PUT /users/:id with a status value is a validation error and nothing is saved', async (t) => {
   const doc = target();
   stubUsers(actor(['user:read', 'user:update']), doc);

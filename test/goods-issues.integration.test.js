@@ -4,7 +4,6 @@ import mongoose from 'mongoose';
 import jwt from 'jsonwebtoken';
 import * as m from '../src/models/runtime.js';
 import { PERMISSION_CATALOGUE, ROLE_PERMISSIONS } from '../src/seeds/data/permissions.data.js';
-import { createSalesOrder } from '../src/modules/sales-orders/sales-create.service.js';
 import * as sales from '../src/modules/sales-orders/sales-execution.service.js';
 import * as issues from '../src/modules/goods-issues/goods-issue.service.js';
 import { remainingReservation } from '../src/shared/utils/stock.js';
@@ -47,16 +46,20 @@ test('UC69–72: source-backed GI create/update/cancel, picking and once-only po
     const point = await m.StockHoldingPoint.create({ type: 'LOCATION', locationId: storage._id });
     const balance = await m.InventoryBalance.create({ holdingPointId: point._id, batchId: batch._id, ownerType: 'STORE', qualityStatus: 'GOOD', quantityBase: '16', version: 1,
       packagingPortions: [{ packagingState: 'SEALED', sealedPackCount: 4, quantityBase: '16', packagingSnapshot: { packageUnit: 'BOX', baseUnitsPerPackage: '4', outerLengthMm: '620', outerWidthMm: '620', outerHeightMm: '50' }, createdBy: worker._id }] });
-    const customer = await m.Customer.create({ code: 'CUS', name: 'GI customer', phone: '0900000000' });
-    const evidenceReceipt = jwt.sign({ actorId: String(seller._id), storageKey: 'sep490/sales-source/test', checksum: 'a'.repeat(64), mediaType: 'image/png', sizeBytes: 12, originalName: 'source.png' }, process.env.JWT_SECRET, { audience: 'sales-source-evidence', expiresIn: '1h' });
-    const createdOrder = await createSalesOrder(seller, { idempotencyKey: key(), customerId: String(customer._id), neededOn: '2026-12-01T00:00:00Z', deliveryAddress: 'Test address', currencyCode: 'VND', evidenceReceipt,
-      source: { sourceSystem: 'PAPER', referenceNo: 'GI-TEST-SO' }, lines: [{ sourceLineKey: '1', productId: String(product._id), lotId: String(batch._id), enteredUnit: 'PIECE', quantity: '16', unitSellingPrice: '1000' }] });
-    const so = await m.SalesOrder.findById(createdOrder.id);
+    const warehouseOptions = { warehouseId: String(warehouse._id) };
+    assert.deepEqual((await issues.issueOptions(worker, warehouseOptions)).availableByProduct, { [String(product._id)]: '16' });
+    await assert.rejects(issues.issueOptions(outsiderActor, warehouseOptions), { statusCode: 403 });
+    const so = await m.SalesOrder.create({ documentNo: 'ĐBH-KD-LEGACY-' + key(), workflowStatus: 'OPEN', version: 1, createdBy: seller._id,
+      header: { externalReferenceId: new mongoose.Types.ObjectId(), neededOn: new Date('2026-12-01T00:00:00Z'), deliveryAddressSnapshot: 'Test address' },
+      items: [{ _id: new mongoose.Types.ObjectId(), lineNo: 1, lineKind: 'SALES_ORDER', productId: product._id, lotId: batch._id, enteredUnit: 'PIECE', baseUnitSnapshot: 'PIECE', baseUnitsPerUnit: '1',
+        packagingSnapshot: { packageUnit: 'Thùng', baseUnitsPerPackage: '4', outerLengthMm: '620', outerWidthMm: '620', outerHeightMm: '50' }, enteredQty: '16', qtyBase: '16', productNameSnapshot: product.name,
+        unitSellingPrice: '1000', lineAmount: '16000', priceRevision: 1, details: { externalReferenceId: new mongoose.Types.ObjectId(), externalLineId: new mongoose.Types.ObjectId() } }], orderAmount: '16000', currencyCode: 'VND' });
     const request = await sales.createIssueRequest(seller, so._id, { idempotencyKey: key(), expectedVersion: so.version, warehouseId: String(warehouse._id), neededOn: '2026-12-01T00:00:00Z', lines: [{ lineId: String(so.items[0]._id), qtyBase: '16' }] });
     const wir = await m.WarehouseIssueRequest.findById(request.id);
     const madeDelivery = await sales.createDelivery(seller, { idempotencyKey: key(), expectedVersion: wir.version, issueRequestId: String(wir._id), warehouseId: String(warehouse._id), plannedOn: '2026-12-01T00:00:00Z', recipientName: 'Customer', recipientPhone: '0900000000', deliveryAddress: 'Test address',
       lines: [{ lineId: String(wir.items[0]._id), sourceBalanceId: String(balance._id), sourceBalanceVersion: balance.version, qtyBase: '16' }] });
     const delivery = await m.DeliveryOrder.findById(madeDelivery.id), root = await m.StockReservation.findOne({ 'executionRef.documentId': delivery._id });
+    assert.deepEqual((await issues.issueOptions(worker, warehouseOptions)).availableByProduct, {});
     const input = { idempotencyKey: key(), expectedVersion: delivery.version, deliveryOrderId: String(delivery._id), note: 'First shipment', lines: [{ reservationId: String(root._id), qtyBase: '8' }] };
     const created = await issues.createIssue(worker, input);
     assert.equal((await issues.createIssue(worker, input)).replayed, true);
@@ -137,22 +140,26 @@ test('UC69–72: source-backed GI create/update/cancel, picking and once-only po
       assert.equal(remainingReservation(await m.StockReservation.findById(root._id)).toFixed(), '8');
       assert.equal((await m.InventoryBalance.find()).reduce((n, b) => n.plus(String(b.quantityBase)), exact('0')).toFixed(), '8');
     });
-    await t.test('manual MISA reference needs only products; Sales approval changes the same issue status without stock or SO creation', async () => {
+    await t.test('warehouse creates a manual MISA issue; historical pending issues can still be approved', async () => {
       await m.User.updateOne({ _id: seller._id }, { $set: { warehouseIds: [] } });
       const cartonUnit = await m.Uom.create({ code: 'BOX', name: 'Thùng', isCarton: true });
       const cartonConversion = await m.Conversion.create({ productId: product._id, productBatchId: batch._id, uomId: cartonUnit._id, basePerUnit: '4', version: 1, validFrom: new Date('2020-01-01'), verificationReference: 'Synthetic verified carton', createdBy: worker._id });
       const counts = { orders: await m.SalesOrder.countDocuments(), issues: await m.SalesGoodsIssue.countDocuments(), reservations: await m.StockReservation.countDocuments(), transactions: await m.StockTransaction.countDocuments() };
       const body = { idempotencyKey: key(), expectedVersion: 1, warehouseId: String(warehouse._id), issueKind: 'SALE', referenceNo: 'MISA-ORDER-NOT-IN-WMS', note: 'Check order quantities manually', lines: [{ productId: String(product._id), quantity: '1.5', conversionId: String(cartonConversion._id), note: 'Line note' }] };
-      await assert.rejects(issues.createIssue(seller, { ...body, idempotencyKey: key(), lines: [{ ...body.lines[0], quantity: '0.1' }] }));
-      const made = await issues.createIssue(seller, body);
-      assert.equal(made.workflowStatus, 'PENDING_APPROVAL');
-      assert.equal((await issues.createIssue(seller, body)).replayed, true);
+      await assert.rejects(issues.createIssue(seller, body), { statusCode: 403 });
+      await assert.rejects(issues.createIssue(worker, { ...body, idempotencyKey: key(), lines: [{ ...body.lines[0], quantity: '0.1' }] }));
+      const made = await issues.createIssue(worker, body);
+      assert.equal(made.workflowStatus, 'DRAFT');
+      assert.equal((await issues.createIssue(worker, body)).replayed, true);
       assert.equal(await m.SalesOrder.countDocuments(), counts.orders);
       assert.equal(await m.StockReservation.countDocuments(), counts.reservations);
       let gi = await m.SalesGoodsIssue.findById(made.id);
       assert.equal(String(gi.items[0].qtyBase), '6'); assert.equal(String(gi.items[0].enteredQty), '1.5'); assert.equal(gi.items[0].enteredUnit, 'BOX');
       assert.equal(gi.header.deliveryOrderId, undefined); assert.equal(gi.header.referenceNo, body.referenceNo);
       assert.equal(gi.items[0].note, 'Line note');
+      // Model a pre-policy Sales issue to verify existing pending documents remain actionable.
+      await m.SalesGoodsIssue.collection.updateOne({ _id: gi._id }, { $set: { workflowStatus: 'PENDING_APPROVAL', createdBy: seller._id } });
+      gi = await m.SalesGoodsIssue.findById(gi._id);
       const pick = { idempotencyKey: key(), expectedVersion: gi.version, allocations: [{ lineId: String(gi.items[0]._id), sourceBalanceId: String(balance._id), locationId: String(staging._id), qtyBase: '6' }] };
       await assert.rejects(issues.createIssuePicking(worker, gi._id, pick));
       await assert.rejects(issues.approveIssue(seller, gi._id, { idempotencyKey: key(), expectedVersion: gi.version }));

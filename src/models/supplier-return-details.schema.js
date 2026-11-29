@@ -19,6 +19,7 @@ export function createSupplierReturnDetailsSchema() {
       defectHoldId: ref("DefectHold", false),
       ownerPartyId: ref("Party"),
       agreedQty: decimal({ required: false }),
+      shortClosedQty: decimal({ required: false }),
       agreementVersion: integer(1, { required: false }),
       agreementVerifiedBy: ref("User", false),
       agreementVerifiedAt: date(false),

@@ -70,6 +70,44 @@ export async function freeQuantity(balance, session, excludeTaskId) {
   const pending = await unreservedPendingTaskQuantity(balance._id, session, excludeTaskId);
   return exact(balance.quantityBase).minus(reserved).minus(pending).minus(await heldQuantity(balance._id, session));
 }
+/**
+ * Same result as freeQuantity() for many balances at once (Map balanceId -> Decimal) using a constant number of
+ * queries instead of ~6 per balance. Used by read-only listings (low-stock alerts, owner dashboard).
+ */
+export async function freeQuantities(balances, session) {
+  const result = new Map();
+  if (!balances.length) return result;
+  const ids = balances.map(balance => balance._id);
+  const [reservations, tasks, reports] = await Promise.all([
+    StockReservation.find({ balanceId: { $in: ids } }).session(session),
+    TransferOrder.find({ workflowStatus: { $in: ['OPEN','DRAFT','PARTIAL'] }, 'items.details.sourceBalanceId': { $in: ids } }).session(session).lean(),
+    DefectReport.find({ holds: { $elemMatch: { status: 'ACTIVE', 'allocations.balanceId': { $in: ids } } } }).session(session),
+  ]);
+  const transactions = tasks.length
+    ? await StockTransaction.find({ sourceType: 'transfer_orders', sourceId: { $in: tasks.map(task => task._id) } }).session(session).lean()
+    : [];
+  const movementsByTask = new Map();
+  for (const transaction of transactions) {
+    const key = String(transaction.sourceId);
+    movementsByTask.set(key, [...(movementsByTask.get(key) ?? []), ...transaction.movements]);
+  }
+  for (const balance of balances) {
+    const reserved = reservations.filter(row => same(row.balanceId, balance._id))
+      .reduce((total, row) => total.plus(remainingReservation(row)), exact('0'));
+    const own = tasks.filter(task => task.items.some(item => same(item.details?.sourceBalanceId, balance._id)));
+    const pending = own.reduce((total, task) => total.plus(task.items.filter(item => same(item.details?.sourceBalanceId, balance._id)).reduce((n, item) => {
+      const actual = (movementsByTask.get(String(task._id)) ?? []).filter(move => same(move.sourceLineId, item._id) && same(move.fromBalanceId, balance._id))
+        .reduce((v, move) => v.plus(String(move.quantityBase)), exact('0'));
+      return n.plus(exact(item.qtyBase).minus(actual));
+    }, exact('0'))), exact('0'));
+    const taskIds = own.map(task => task._id);
+    const covered = reservations.filter(row => same(row.balanceId, balance._id) && row.executionRef?.documentType === 'transfer_orders' && taskIds.some(id => same(id, row.executionRef.documentId)))
+      .reduce((total, row) => total.plus(remainingReservation(row)), exact('0'));
+    const unreservedPending = pending.gt(covered) ? pending.minus(covered) : exact('0');
+    result.set(String(balance._id), exact(balance.quantityBase).minus(reserved).minus(unreservedPending).minus(heldOnBalance(reports, balance._id)));
+  }
+  return result;
+}
 // Sales picking tasks are backed by execution reservations. Count that stock
 // once; relocation/putaway tasks without reservations still consume headroom.
 export async function unreservedPendingTaskQuantity(balanceId, session, excludeTaskId) {
@@ -281,4 +319,22 @@ export async function receiveStock(balance, item, portions, posting, user, sessi
   await saveBalance(balance, balance.version, session);
   posting.movements.push({ transactionId: posting._id, lineNo: posting.movements.length + 1,
     packagingPortionIds: received.map(row=>row._id), sourceLineId: item._id, toBalanceId: balance._id, quantityBase: amount.toFixed(), toBefore: before.toFixed(), toAfter: balance.quantityBase });
+}
+// Eligible pick locations of one lot in one warehouse, oldest receipt first. `free` is
+// the quantity still available there (other reservations already deducted).
+export async function fifoCandidates(warehouseId, lotId, session) {
+  const frozen = await StocktakeLocationLock.find({ status: 'LOCKED' }).session(session).distinct('locationId');
+  const locations = await WarehouseLocation.find({ warehouseId, _id: { $nin: frozen }, isActive: true, locationType: 'STORAGE', isPickable: true }).session(session).lean();
+  const points = await StockHoldingPoint.find({ type: 'LOCATION', locationId: { $in: locations.map(l => l._id) } }).session(session).lean();
+  const balances = await InventoryBalance.find({ holdingPointId: { $in: points.map(p => p._id) }, batchId: lotId, ownerType: 'STORE', qualityStatus: 'GOOD', quantityBase: { $gt: 0 } }).session(session).lean();
+  const receipts = await StockTransaction.aggregate([{ $unwind: '$movements' }, { $match: { 'movements.toBalanceId': { $in: balances.map(b => b._id) } } }, { $group: { _id: '$movements.toBalanceId', firstReceivedAt: { $min: '$occurredAt' } } }]).session(session);
+  const candidates = [];
+  for (const balance of balances) {
+    const free = await freeQuantity(balance, session);
+    if (!free.gt(0)) continue;
+    const point = points.find(p => same(p._id, balance.holdingPointId));
+    const firstReceivedAt = receipts.find(r => same(r._id, balance._id))?.firstReceivedAt ?? null;
+    candidates.push({ balance, locationId: point.locationId, free, firstReceivedAt });
+  }
+  return candidates.sort((a, b) => (a.firstReceivedAt ? +new Date(a.firstReceivedAt) : Infinity) - (b.firstReceivedAt ? +new Date(b.firstReceivedAt) : Infinity) || String(a.balance._id).localeCompare(String(b.balance._id)));
 }
