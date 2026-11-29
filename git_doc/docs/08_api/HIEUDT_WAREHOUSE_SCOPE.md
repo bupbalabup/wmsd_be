@@ -27,6 +27,8 @@ Tất cả API có tiền tố /api, yêu cầu xác thực và quyền thật t
 
 ## Kho, vị trí và tồn kho
 
+`GET /api/warehouse-overview` (quyền `inventory:read`, theo kho được phân công) trả `warehouseCount`, `locationCount`, `balanceCount`, `openRelocations`, `pendingTransfers` và từ 25/11/2026 thêm `openPutaways`, `openPicks` (nhiệm vụ `transfer_orders` loại PUTAWAY/PICK ở trạng thái OPEN/PARTIAL) và `draftIssues` (phiếu xuất `sales_goods_issues` DRAFT). FE "Tổng quan kho" hiện các số này thành danh sách việc cần làm có liên kết.
+
 Chủ cửa hàng (`OWNER`) có phạm vi toàn bộ kho, kể cả khi `warehouseIds` rỗng hoặc kho vừa được tạo. Đối với [thiết kế Kho 3D](../10_Kho3D/STAGE2_ZONES.md#api-và-quyền), quyền sửa kho của Chủ cửa hàng bao gồm quản lý chức năng khu vực. Các vai trò khác vẫn theo quyền thao tác và phạm vi kho được phân công.
 
 GET /warehouses vẫn trả options theo phạm vi; GET /warehouse-catalogue trả danh sách kho cửa hàng với số vị trí; GET /warehouse-catalogue/:id trả chi tiết. POST/PATCH /warehouse-catalogue dùng warehouse_location:create/update để Owner quản lý kho. Mã kho bất biến sau tạo; tên/địa chỉ/mô tả/kích thước/trạng thái được sửa bằng expectedUpdatedAt + idempotencyKey. Không thể ngừng kho còn tồn, reservation, nhiệm vụ mở; thay đổi kích thước vẫn kiểm tra sức chứa thực. Kho được phân công mới hiển thị cho non-Owner; Owner xem toàn bộ. Danh sách vị trí lọc q literal theo mã/tên/khu vực/mô tả, warehouseId, active=true|false, type, page, limit≤100. Chỉ dùng trường mô hình đã duyệt: areaCode, không tạo aisle/rack giả.
@@ -39,7 +41,7 @@ Lệnh danh mục dùng command/transaction: tải lại actor/quyền, optimist
 
 GET chi tiết trả warehouse, stock theo lô/chất lượng/chủ hàng, locked, openTaskCount, capacity={capacityMm3,occupiedMm3}. Thiếu kích thước trả null; thiếu quy cách thực đo trả occupiedMm3=null, không suy ra số giả.
 
-POST /warehouse-locations và PATCH đầy đủ nhận thêm `layoutBinding: {slotIds: string[], expectedUpdatedAt: string}` khi người dùng sửa liên kết. Danh sách là toàn bộ ô của vị trí trong bản nháp kho đã chọn. Bỏ qua trường này để giữ liên kết hiện tại, gửi mảng rỗng để bỏ gán. Dùng updatedAt của kho từ lúc chọn ô. Cần quyền sửa thiết kế warehouse_location:update. Lưu vị trí và liên kết trong cùng transaction, kiểm phiên bản kho, ô tồn tại và chưa thuộc vị trí khác, vị trí đang hoạt động khi gán mới. Bản đã áp dụng chỉ thay đổi khi áp dụng thiết kế.
+POST /warehouse-locations và PATCH đầy đủ nhận thêm `layoutBinding: {slotIds: string[], expectedUpdatedAt: string}` khi người dùng sửa liên kết. Danh sách là toàn bộ ô của vị trí trong bản nháp kho đã chọn. Bỏ qua trường này để giữ liên kết hiện tại, gửi mảng rỗng để bỏ gán. Dùng updatedAt của kho từ lúc chọn ô. Cần quyền sửa thiết kế warehouse_location:update. Lưu vị trí và liên kết trong cùng transaction, kiểm phiên bản kho, ô tồn tại và chưa thuộc vị trí khác, vị trí đang hoạt động khi gán mới. Bản đã áp dụng chỉ thay đổi khi áp dụng thiết kế. Từ 25/11/2026, khi lệnh có `usableLengthMm/usableWidthMm` và vị trí gắn với đúng một ô trong bản nháp, ô đó nhận kích thước mới nếu vẫn vừa khu vực và pallet trong ô (cập nhật `layout3d` và `updatedAt` của kho trong cùng transaction); không vừa thì giữ nguyên ô. Chiều ngược lại (lưu thiết kế → vị trí) mô tả tại [Kho 3D chặng 2](../10_Kho3D/STAGE2_ZONES.md#api-và-quyền).
 
 
 Chi tiết kho cũng cung cấp vị trí để gán cho ô trên [thiết kế Kho 3D](../10_Kho3D/STAGE2_ZONES.md). Lưu liên kết chỉ ghi ID trong thiết kế; không sửa danh mục vị trí, sức chứa hoặc tồn.

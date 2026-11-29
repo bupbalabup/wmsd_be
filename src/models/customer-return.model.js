@@ -48,7 +48,7 @@ export function createCustomerReturnSchema() {
   attachDocumentItems(schema, item);
   addDocumentIndexesAndRules(schema);
 
-  schema.add({ decisions: [createReviewDecisionSchema()], handbacks: { type: [createReturnHandbackSchema()], default: undefined } });
+  schema.add({ pendingInspection: { type: Schema.Types.Mixed, default: null }, decisions: [createReviewDecisionSchema()], handbacks: { type: [createReturnHandbackSchema()], default: undefined } });
   embedRecordArray(
     schema,
     "return_inspections",

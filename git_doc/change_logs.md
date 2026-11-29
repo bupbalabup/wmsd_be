@@ -1,127 +1,636 @@
-## 29 November 2026 — Error log resolve idempotent and wider capture
+## 28/11/2026 - Unit Test Round 1 của BachHM
 
-- **Request/source**: review of tracking task UC-169 (View and Resolve Error Logs) and UC-171 (System Monitor).
-- **Backend**: `resolveErrorLog` only updates rows with `resolvedAt: null`; a repeat resolve returns the stored resolution and writes no second audit event. Notification delivery and worker-loop failures call `recordError` (`source=WORKER`). `process.on('uncaughtException')` records `PROCESS` then exits with code 1 (2 s cap). `monitorOverview` no longer returns 500 when the database ping fails.
-- **Docs**: `docs/08_api/SYSTEM_ADMIN.md`.
-- **Data impact**: none; no schema, index, permission or seed change.
-- **Not done (needs decision/approval)**: retention/TTL index for `error_logs`; a dedicated `system_monitor:resolve` permission (would require a catalogue/seed change and re-granting roles in existing databases).
 
-## 29 November 2026 — Role-permission ADMIN guard and audit-log credential masking
+### 28 November 2026 — Draft return stock postings
 
-- **Request/source**: review of tracking tasks UC-160 (Update Role Permissions) and UC-168 (Audit Log Details) found that ADMIN could lose `access_control:*` and that audit details returned raw before/after values.
-- **Backend**: `updateRolePermissions` dedupes codes, validates them with one `$in` query, reports every unknown code, and rejects (400, nothing saved) any change that removes `access_control:read`/`access_control:update` from `ADMIN`. `updateRolePermissionsSchema` is `.strict()` with trimmed, bounded codes (max 300). `getAuditLog` redacts values of credential-like fields (whole words `password|passwd|pass|hash|token|tokens|otp|secret|salt` in camelCase/snake_case keys, nested keys included; `passed`/`bypass` are kept) as `[ĐÃ ẨN]`, also for historical events. Seed description of `access_control:create` corrected to "Tạo vai trò mới".
-- **Docs**: `docs/08_api/SYSTEM_ADMIN.md`, `docs/08_api/NATIVE_MODEL_RUNTIME.md`.
-- **Data impact**: none; no schema, index or migration. Re-running the seed would update one permission description.
-- **Limitations**: purchase/sale prices and contact data are not masked in audit details; no frontend confirm step added; no integration or HTTP test run.
+Sales acceptance or confirmed supplier inspection now creates linked PNKT, PXNCC or PXGH drafts. Warehouse can edit and cancel the drafts before posting. The existing posting commands preserve the draft document identity and retain final stock validations. Customer return receipt item fields now accept optional destination and quality. Historical documents need no migration.
 
-## 29 November 2026 — Stocktake adjustment reports include signed quantities and references
 
-- **API**: `adjustments` rows expose `stocktakeId`; item rows include signed `quantityDeltaBase`, `beforeQty`, `afterQty` and `reason` as stored strings/nulls. Existing warehouse, date, role and read-only behavior is unchanged.
-- **Validation**: `node --test test/operational-reports.test.js` passed (23/23); `node --check src/modules/operational-reports/operational-reports.service.js`, `npm run docs:check` and `git diff --check` passed. Tests remain model-mocked and do not prove HTTP or persisted MongoDB filtering.
-- **Data impact**: none; no schema, index, seed or database change.
 
-## 26 November 2026 — Found-stock lot picker limited to the stocktake filter
+### 28 November 2026 — Return workflows
 
-- **Request/source**: the user reported that on stocktake detail the found-stock form offered any verified lot, and picking one outside the session's product filter only failed on submit with "Sản phẩm nằm ngoài bộ lọc của đợt". The user asked to show only lots inside the session scope.
-- **Backend**: new read-only `GET /api/stocktakes/:id/lots` (`stocktake:read` + `product_lot:read`, warehouse access). It returns verified lots of active products restricted to `header.scope.batchIds` / `header.scope.productIds` when set, matching the lot/product checks of the discovery guard in `recordCount`. `listLots` accepts an internal `scopeFilter` argument, never read from the request and ANDed with the query filter. The `discoverSnapshot` guard is unchanged.
-- **Frontend**: `DiscoveredInlineForm` uses the new endpoint (`useStocktakeScopeLotsQuery`) and shows a hint when the session has a product/lot filter. The adjustment filter still uses `GET /api/lots`.
-- **Docs**: `docs/08_api/STOCKTAKE_LIFECYCLE.md` endpoint table and frontend contract note.
-- **Validation**: backend routes import; `node --test test/stocktake-detail.test.js` passed (lots integration suite is opt-in and was skipped); read-only call on local `KK-K-GACH-01-261126-000003` (filter GACH0-HE12, KT-TT223) returned only those products' lots and none for the out-of-scope Catalan lot; frontend typecheck, lint and `lifecycle-count`/`LiveAdjustmentsPage` tests passed; agent-browser check on desktop/mobile. One independent review: no critical/high findings; its inactive-product, `$and` merge and stale-doc notes were applied.
-- **Data impact**: none; no schema, index or seed change.
+Rehearsal implements customer and supplier drafts, warehouse inspection drafts, supplier pre-dispatch inspection for new returns, Kế toán short closure, and source-linked stock reversals. The short-closure authority was approved explicitly for both supplier source types. Existing records require no migration. The current API contract records the fields, state gates, stock effects and compatibility restrictions.
 
-## 26 November 2026 — Main entities ERD rebuilt as a draw.io file
 
-- **Request/source**: the user asked for an investigation of the main entities, an accurate ERD and a file to import into draw.io. This supersedes the 15-collection Mermaid version below. The rules from the earlier ERD requests still apply: main entities only, names with PK/FK markers and no data types, and N:N drawn with many on both ends.
-- **Artifacts**: add `docs/03_thiet_ke/WMSD_Main_Entities_ERD.drawio`; replace `WMSD_Main_Entities_ERD.png`; remove the superseded `WMSD_Main_Entities_ERD.mmd` and `.svg`; update the business-level ERD paragraph in `git_doc/README.md`.
-- **Entity selection**: 24 collections — accounts (users, roles, permissions), master data (warehouses, warehouse_locations, categories, products, product_batches, suppliers), stock ledger (stock_holding_points, inventory_balances, stock_transactions) and the main document of each flow: BF-01 replenishment_requests/purchase_orders/goods_receipts, BF-02 defect_reports, BF-03 warehouse_transfer_requests/transfer_dispatches, BF-04 stocktake_plans/stocktakes, BF-05 sales_orders/sales_goods_issues, BF-06 customer_returns, BF-07 supplier_returns. Arrival/inspection, custody, reservation, task, adjustment and system collections are omitted.
-- **Evidence**: FK paths and targets were read from the registered runtime schemas (`registerModels` on an unconnected Mongoose connection), so ref aliases such as `Party`, `Lot`, `StockAccount`, `PostingBatch` and `StockBalance` resolve to their real collections. Selected links were checked in services:
-  - TD `requestId` is the TR (`transfer-write.service.js`).
-  - The CR receipt `returnId` comes from `direct-customer-return.js`.
-  - CR item sources point to the issue (`native.service.js`).
-  - In-transit holding points key on `dispatchLineId` (`transfer-completion.js`).
-- **Presentation**: native draw.io ER tables; 35 crow's-foot edges from each FK row to its parent, in black and white, with no data types.
-  - Every edge has an explicit exit/entry side and its own vertical lane per parent, so different targets never share a trunk. Crossings use arc jumps.
-  - Where markers differ, edges enter the parent at separate points: `warehouses` takes mandatory links at `_id`, the optional `defect_reports` link lower and the users N:N link at the header; `warehouse_locations` takes the stocktake scope at the header.
-  - The canvas note explains what is not drawn: line-level product/lot references, createdBy/approvedBy references and the polymorphic `stock_transactions.sourceId`. It also states that `defectHoldId`/`dispatchLineId` target embedded rows, that both movement balance ids share one edge, and that customer-return sources may be historical external references. Every lane keeps at least 25 units from table edges so it clears other edges' markers. The PNG (3760 × 3440) is rendered from the `.drawio` file by the diagrams.net viewer in headless Chrome. Crow's-foot notation follows the user's ERD requests rather than the older triangle-relationship convention in DOCUMENTATION_RULES.
-- **Validation**: XML parses with 24 tables and 35 edges; all edge endpoints exist; IDs are unique; the PNG was inspected for overlap and clipping. `npm run docs:check` passed (3 identical instruction files, 61 collections, 1089 local links) and `git diff --check` passed. Documentation only; no code, schema or database change. Opening the file in the draw.io desktop app was not tested. No commit or push.
+28 November 2026 — Return detail lines expose optional current catalog productSku and productImageUrl alongside the historical product name. The detail query reuses its product lookup. No migration is required.
 
-## 26 November 2026 — System architecture redrawn in the reference layout
+Người thực hiện: BachHM. Chia lại 38 UC của BachHM trong Project_Tracking thành Iteration 1/2/3 (13/13/12), Iteration 1 ưu tiên View và Create: UC-129, 130, 131, 141, 142, 143, 153, 154, 155, 158, 159, 167, 168. Thêm `test/bachhm-iter1-round1.test.js` gồm 41 ca Normal/Abnormal/Boundary (UTC-BH-001 đến UTC-BH-041) cho danh sách, chi tiết, tạo đợt kiểm kê và kế hoạch kiểm kê, tài khoản, vai trò và nhật ký kiểm toán. Dữ liệu MongoDB được giả lập, không cần database. Kết quả 41/41 đạt. Không sửa code nghiệp vụ. Trước đó không có test riêng của BachHM để xoá.
 
-- **Request/source**: the user was not satisfied with the six-box compact version below and asked to finish the drawing. This supersedes the compact layout. It keeps the black-and-white, short-label requirement and restores the structure of the user's microservices reference.
-- **Artifacts**: replace `docs/04_so_do/WMSD_System_Architecture.drawio`, `.svg`, `.png` and companion `.md`; update its diagrams README entry.
-- **Scope**: Clients (five roles) → Frontend SPA (React/TypeScript, Ant Design, Redux Toolkit/RTK Query, Three.js) → Backend monolith (API layer; eight business module groups; shared Mongoose layer; background jobs; monitoring) → Email/SMTP, Cloudinary and MongoDB; Docker Compose plus the alternative Cloudflare Workers deployment. There is no gateway, event bus, cache or per-service database, because WMSD has none. MISA is still omitted as a manual-only reference.
-- **Presentation**: one 1600 × 930 Draw.io page with 38 vertices and 8 attached connectors. The dashed frames are Draw.io containers holding their boxes. The 3200 × 1860 PNG is rendered from the generated SVG with headless Chrome. Black and white only.
-- **Validation**: Draw.io and SVG XML parse; all edge endpoints exist; the PNG was inspected visually. `npm run docs:check` passed (3 identical instruction files, 61 collections, 1090 local links) and `git diff --check` passed. One independent fresh-context reviewer approved with no critical/high findings: every box, label and connector matches source, the Draw.io and SVG labels match, and only black/white is used. The reviewer's changelog-accuracy, container-grouping and outbox-condition notes were applied. Documentation only; no code, configuration or database change. Native diagrams.net round-trip editing is not verified. No commit or push.
+## 28/11/2026 - Unit Test Round 1 của HieuDT
 
-## 26 November 2026 — System architecture simplified to black and white
+Đối chiếu 15 UC Iteration 1 với ba loại ca Normal, Abnormal và Boundary. Bổ sung kiểm tra service kho, vị trí, số dư, lệnh chuyển vị trí và yêu cầu chuyển kho bằng dữ liệu giả lập trong `test/hieudt-round1.test.js`. Bộ backend đạt 43/43 ca. Frontend đạt 6/6 ca kiểm tra hàm trình bày danh sách và chi tiết.
 
-- **Request/source**: the user found the original system architecture too long and requested simple wording and black-and-white styling. This supersedes the earlier detailed layout for this artifact.
-- **Artifacts**: replace `docs/04_so_do/WMSD_System_Architecture.drawio`, `.svg`, `.png` and companion `.md`; update its entry in the diagrams README. Keep the same filenames and preserve unrelated changes.
-- **Scope**: six component boxes — browser users, React frontend, one Express backend, shared MongoDB, Cloudinary and SMTP — with short module labels inside the monolith and five attached runtime connectors. Remove the detailed role list, deployment notes, legend and middleware details from the drawing. MISA remains manual-only and is omitted from this runtime view.
-- **Presentation**: one 1360 × 700 editable page, a 2720 × 1400 PNG, 20 text cells instead of 75, white fills and black text/strokes only. All business modules and jobs remain inside the single backend.
-- **Validation**: final SVG rendered with `agent-browser` batch; all 20 text cells fit, no text lies outside the canvas, and drawing styles use only black/white plus `none`. The owned browser session was closed. XML checks passed for 26 vertices, five attached connectors, valid parents/bounds and identical Draw.io/SVG labels. PNG dimensions and all 12 companion links passed. `npm run docs:check` and `git diff --check` passed. Independent recheck by the original reviewer is pending.
-- **Impact/limits**: documentation only; no application code, configuration, dependency or database change. Application builds/tests, live connectivity and native diagrams.net round-trip editing are not verified. No commit or push.
+## 27/11/2026 - Sửa luồng khách trả và trả NCC
 
-## 26 November 2026 — Account entities added to the main ERD
+Bộ chọn khách trả lọc phiếu xuất theo yêu cầu mua hàng. Khi chưa chọn yêu cầu, danh sách chỉ hiện các nguồn độc lập đủ điều kiện. Duyệt lại kiểm tra hạn mức theo lô. Phiếu nhiều dòng xét điều kiện duyệt theo từng dòng, và kiểm số lượng 0 không gửi quy cách bao bì. Lot Trace mở đúng chi tiết phiếu nhập khách trả.
 
-- **Request/source**: the user pointed out that accounts are also entities and should appear in `WMSD_Main_Entities_ERD`. This supersedes the earlier exclusion of access-control collections for this artifact only; audit logs remain omitted as technical history.
-- **Change**: add `users` (`roleId`, `warehouseIds`), `roles` (`permissionIds`) and `permissions`; edges `roles ||..o{ users`, `users }o..o{ warehouses` and `roles }o..o{ permissions`. Both arrays may be empty per `users/user.validation.js` (optional `warehouseIds`) and `roles/role.validation.js` (no minimum on `permissionCodes`). Document `createdBy`/`approvedBy` references to users are not drawn, to keep the overview readable. Totals: 15 collections, 22 relationships, 8 N:N.
-- **Validation**: fields checked against `user.model.js`, `role.model.js` and `permission.model.js`; SVG/PNG re-rendered (2352 × 921) and inspected; `npm run docs:check` and `git diff --check` passed. The same independent reviewer approved; its wording notes were applied (title now "Main Entities ERD", N:N wording covers id arrays, README notes omitted user references). Documentation only; no commit or push.
+Trả NCC kiểm số nguyên theo đơn vị gốc khi sản phẩm yêu cầu. Tiến độ đối chiếu dựa trên số lượng đã thỏa thuận, bàn giao và nhận phản hồi. Phiếu còn dòng chưa thỏa thuận vẫn có thể xử lý tiếp.
 
-## 26 November 2026 — Main business entities ERD reduced to 12 core entities
+Kiểm tra 45 ca frontend, 32 ca backend trả hàng, 2 bài tích hợp xuất bán và 8 ca lookup có MongoDB local. Cả ba luồng chạy đến hoàn tất qua API local. Kiểm tra kiểu và tài liệu đạt.
 
-- **Request/source**: after the 40-collection version below, the user stated that an entity-definition diagram should show only the main entities and asked to shrink it. This supersedes the 40-collection scope for `WMSD_Main_Entities_ERD.mmd`; notation (PK/FK only, hidden types, direct N:N) is unchanged.
-- **Artifacts**: replace `docs/03_thiet_ke/WMSD_Main_Entities_ERD.mmd`, `.svg` and `.png`; update the scope sentence in `README.md`.
-- **Scope**: 12 collections — warehouses, warehouse_locations, products, product_batches, suppliers, inventory_balances, purchase_orders, goods_receipts, sales_orders, sales_goods_issues, warehouse_transfer_requests, stocktakes — and 19 relationships, including 6 N:N (5 product-item projections and stocktake scope locations). Holding points, stock transactions, arrivals/inspections, custody, returns, defects, plans and other support collections are omitted. `warehouse_locations → inventory_balances` is labelled `via_holding_point` because `holdingPointId` targets an omitted holding point and in-transit balances have no location.
-- **Validation**: displayed fields checked against current model/header schemas; rendered with Mermaid CLI 12.2.0 / Mermaid 12.3.0 and local Chrome; PNG (2352 × 1287) inspected: 12 entities, no type column visible. `npm run docs:check` and `git diff --check` passed. One independent fresh-context reviewer found two overstated optional ends; fixed per validation: a transfer request requires at least one item (`transfer-write.validation.js` `lines.min(1)`, reused by update) and a stocktake scope requires at least one location (`stocktake-closure.routes.js` `locationIds.min(1)`). A source comment now records that TRANSFER receipts get their warehouse from the service, not the schema. Previews regenerated; the same reviewer's recheck approved with no remaining findings (hidden-type empty cell left as cosmetic).
-- **Impact/limits**: documentation only; no code, schema, API or database change. No commit or push.
+## 27/11/2026 - Mark all notifications as read
 
-## 26 November 2026 — System architecture adapted to the monolith
+Added **Đánh dấu tất cả đã đọc** to the notification bell at the user's request. The frontend refreshes the inbox and unread badge after the bulk operation. The [notification inbox contract](docs/08_api/NOTIFICATIONS.md) records the endpoint, permissions, and scope. The change uses the existing `readAt` field and requires no migration.
 
-- **Request/source**: the user supplied a microservices reference and requested a system architecture drawing compatible with WMSD's monolithic implementation. Inspect current source and configuration at backend HEAD `efb9819c2d46d0f5d2286c34ca5b3f0e571fc8b4`; preserve pre-existing workspace changes and diagrams.
-- **Artifacts**: add `docs/04_so_do/WMSD_System_Architecture.drawio`, `.svg`, `.png` and companion `.md`; add an entry to the diagrams README. The source has one editable page; the PNG is 4800 × 3080.
-- **Coverage**: browser roles → React SPA / RTK Query → one Express backend with internal feature groups, JWT/access checks, shared domain/persistence and background jobs → shared MongoDB; Cloudinary evidence, SMTP email and manual MISA references. Show Docker and Cloudflare as alternative configured targets, and distinguish Node timer loops from the Cloudflare scheduled handler. Do not assert a live production topology.
-- **Validation**: XML and geometry checks passed for one page, 104 vertices, 8 attached connectors, unique IDs, parent references, endpoints, bounds and all 75 Draw.io/SVG text cells. `agent-browser` batch rendered the local SVG; all 75 text cells were measured without overflow or content outside the canvas. Visual inspection passed; the owned browser session was closed. `npm run docs:check` passed (3 identical instruction files, 61 collections, 1090 principal local links), `git diff --check` passed, and all 24 links in the companion document resolve. One independent fresh-context reviewer on the active session model approved the scoped architecture/documentation and PNG review with no findings; native diagrams.net import/round-trip editing was not verified.
-- **Impact/limits**: documentation only; no application code/configuration/dependency or database change. Application builds/tests and live external connectivity checks are skipped. The SVG is a preview generated from serialized Draw.io cells, not a native diagrams.net export. No commit or push.
+Both notification component tests passed. A local MongoDB integration test covered 16 eligible notifications, a repeated request, an existing read timestamp, and recipient, archive, warehouse, source, and permission exclusions. Browser checks with mocked API responses passed at 1440 px and 390 px, including keyboard operation, failure and retry, and a read-only account. Targeted lint passed. Repository lint and typecheck reported existing failures outside the notification files. The checkout lacks the UI check and cleanup scripts, so the browser and local server were closed directly.
 
-## 26 November 2026 — Frontend UML package diagram
+## 27/11/2026 - Import danh mục sản phẩm + lô và nhập tồn đầu kỳ từng phần (BE)
 
-- **Request/source**: user requested a frontend package diagram. Describe the current frontend working tree, based on HEAD `631bfedded1cea4d7e589269f61c0f1bfd92eb52`, rather than relying on historical folder examples in the README/context.
-- **Artifacts**: add `docs/04_so_do/WMSD_Frontend_Package_Diagram.drawio`, `.svg`, `.png` and companion `.md`; link the set from the diagrams README. Preserve other contributors' changes.
-- **Coverage**: show `main.tsx`, `app/`, six broad feature groups, shared UI, common services, `config/` and the external backend API. Feature and services groupings summarize the existing folders; this intentionally avoids listing every feature directory or source import.
-- **Validation**: Draw.io XML parsed with 16 high-level packages and 7 relationships; connector endpoints and source-level direction checked. Rendered the SVG in an owned local browser session and inspected the 1600 × 940 PNG preview. `npm run docs:check` passes (3 identical instruction files, 61 collections, 1090 local links); `git diff --check` passes. The same fresh-context reviewer rechecked the labeled groups and rerouted connector, approved the diagram with no remaining findings, and confirmed the preview is readable. The Draw.io editor round-trip remains unverified.
-- **Impact/limits**: documentation only; no application code, configuration, dependency, API, database, seed or migration change. Application builds/tests are skipped. The grouped diagram is a reading aid, not an exhaustive source-dependency map or feature acceptance evidence. Draw.io editor has not been opened directly. No commit or push.
+Làm Giai đoạn 1–2 của plan `PLAN_import_san_pham_va_ton_dau_ky.md` (thay `PLAN_ton_dau_khu_tiep_nhan.md`), theo nhận xét của cô: file tồn đầu chỉ tham chiếu mã có sẵn, không đẩy hàng vào vị trí ảo, nhập được nhiều lần.
 
-## 26 November 2026 — Main business entities ERD in Mermaid
+- API mới `POST /api/products/import/preview` và `POST /api/products/import` (`product:create`, thêm `product_lot:create` khi có dòng lô): chỉ tạo mới, dòng khớp danh mục trả `EXISTS`, dòng khác báo lỗi theo cột, ghi hàng loạt trong một transaction. Helper tra sản phẩm theo SKU dùng chung `shared/utils/product-lookup.js`.
+- Tồn đầu: bỏ `TONDAU-NHAN`, `confirmEmpty`, `previewRowErrors` và phần tự tạo sản phẩm/lô. Dòng file có SKU, Hãng, Màu, Số lô, Vị trí (STORAGE của kho đã chọn), Kho (đối chiếu), Số lượng, ĐVT (đơn vị gốc hoặc thùng). Mỗi kho nhiều phiếu cho một mốc `openingCutoffAt`, mốc phải trước nghiệp vụ kho đầu tiên. Thêm `POST /api/opening-stocks/warehouses/:warehouseId/close` để chốt. Preview cảnh báo (không chặn) cặp lô + vị trí trùng; sức chứa tính cả tồn hiện có.
+- Body JSON 8 MB cho 4 route import, route khác giữ 1 MiB; thông báo 413 theo từng loại.
+- Model: `warehouses.openingCutoffAt/openingClosedAt/openingClosedBy`, `openingImportSource` thêm `MANUAL`, bỏ index `opening_stock_file_import_once`. Script setup (Node và mongosh) xóa index đó và backfill mốc; seed `tile-shop.js` đặt mốc và trạng thái đã chốt cho kho demo. Mô tả quyền `opening_stock:post` đổi thành "Chủ cửa hàng xác nhận ghi tồn đầu kỳ và chốt kho".
+- Tài liệu: [hợp đồng API](docs/08_api/EXCEL_AND_OPENING_STOCK.md), [setup](docs/09_phat_trien/EXCEL_OPENING_SETUP.md), MODEL_MAP, Data Dictionary (sửa tay phần `warehouses`, `opening_stocks`), `src/models/CHANGELOG.md`.
 
-- **Request/source**: user confirmed a new Mermaid ERD after clarification: include the important business tables, principal attributes and PK/FK labels, hide data types, and draw N:N relationships directly with many markers at both ends. This decision supersedes the older triangle-relationship drawing convention for this artifact only.
-- **Artifacts**: add `docs/03_thiet_ke/WMSD_Main_Entities_ERD.mmd` and matching SVG/PNG previews; link them from this documentation index. Existing draw.io diagrams and other contributors' changes are preserved.
-- **Scope**: 40 current business collections, 233 displayed attributes and 76 selected relationships, including 12 N:N projections of embedded arrays. Cover catalogue/UOM, warehouses/inventory, procurement/receiving, transfers, direct sales, defects, stocktake plans/slips/counts, returns/custody, opening stock, reversals and historical external sources. Exclude access-control/technical collections and retired customer-catalogue, separate-delivery and invoice views. Embedded items, movements, holds and resolution plans remain in their parent collections.
-- **Notation**: PK is the collection `_id`; FK denotes a logical application reference, including explicit nested paths and polymorphic/source-line references. Dashed edges are non-identifying. `field` is a grammar placeholder, not a declared data type; the source's frontmatter hides that column. Mermaid 12.3.0 was used; renderers that ignore the CSS may display the placeholder. SVG/PNG preserve the checked appearance.
-- **Validation**: every displayed collection and field matched the current in-memory schema definitions, including receipt/header and item discriminator variants; all edge endpoints exist. Rendered with cached Mermaid CLI 12.2.0 / Mermaid 12.3.0 and local Chrome. Browser checks found 40 entity nodes, 76 edges, 12 edges with many markers at both ends, all 233 type labels hidden, and no entity outside the SVG bounds. The 6000 x 4400 PNG was inspected. `npm run docs:check` passed (three identical instruction files, 61 collections, 1090 local links), and `git diff --check` passed. The independent review identified three overstated N:N custody edges; these now follow the creation commands: inspection-to-custody receipt is optional 1:1, and a custody release references at most one custody receipt or supplier return. Regenerated SVG checks confirmed the three corrected endpoint pairs, 12 remaining N:N edges, all 233 type labels hidden and no entity outside the SVG bounds; schema-field validation, `docs:check` and `git diff --check` passed again. Recheck by the same fresh-context reviewer using `code-reviewer` on `xingchi/gpt-6.1-sol` is Approved with no remaining findings. The reviewer directly checked source/callers, Mermaid, SVG markers and PNG; command-based validation was run by the parent because the reviewer's tools did not support command execution.
-- **Impact/limits**: documentation only; no application code, schema, index, API, configuration or database change. No database connection/write, seed, migration, commit or push. Application tests are skipped because runtime behavior is unchanged. This is a selected business ERD, not a complete physical schema or live database inventory.
+Kiểm chứng: `opening-stock`, `product-import`, `product-lookup`, `opening-stock-setup`, `refactor-regression` chạy với `RUN_OPENING_TESTS=1` trên replica set `rs0` localhost, DB tạm `opening_test_*`: 10 đạt, 1 bỏ qua. `npm test`: 473 test, 326 đạt, 0 lỗi, 147 bỏ qua. Chưa chạy setup trên Atlas hay DB ứng dụng nào. FE (Giai đoạn 3–4) chưa làm nên màn tồn đầu hiện tại chưa khớp hợp đồng mới. Nhánh `minhtd` đang chậm 3 commit so với `origin/main`; chưa merge vì `git_doc/change_logs.md` có thay đổi chưa commit.
 
-## 26 November 2026 — Backend UML package diagram
+## 27/11/2026 - Chặn chốt thiếu khi PO còn phiếu kiểm nhận nháp
 
-- **Request/source**: user requested a backend package diagram. Document the current source tree and literal import dependencies; no architecture refactor or business decision is introduced.
-- **Artifacts**: add `docs/04_so_do/WMSD_Backend_Packages_UML.drawio` (two editable pages), its overview/feature PNG and SVG exports, and `WMSD_Backend_Packages_UML.md`; link the set from the diagrams README. Preserve the pre-existing package diagram and unrelated working-tree changes.
-- **Coverage**: all 29 feature directories and 61 collection model files; the overview selects 14 of 18 cross-package dependencies, and the detail selects six of 34 cross-feature dependencies. The companion document lists every edge with source evidence. Dashed open arrows point from importer to imported package; two-way package dependencies do not alone prove individual-file import cycles.
-- **Validation**: resolve extracted relative imports, check XML/edge endpoints/module coverage/local artifact links, and inspect both 3600 x 2560 PNG exports. `npm run docs:check` passes (three identical instruction files, 61 collections, 1087 checked local links). Application tests are skipped for this documentation-only change.
-- **Impact/limits**: no application code, API, model, configuration or database change; no database access, seed or migration. This is static source structure, not runtime acceptance or a live database inventory. No commit or push.
+Theo yêu cầu người dùng, `POST /api/purchase-orders/:id/close-remainder` trả 400 khi PO còn phiếu kiểm nhận `DRAFT`. Trước đây phiếu kiểm nháp không giữ lượng trên PO, nên Kế toán chốt được hết phần chưa nhận rồi không xác nhận được phiếu kiểm đó. `GET /api/purchase-orders/:id` trả thêm `hasDraftInspection`. FE khai báo `hasOpenReceivingWork` và `hasDraftInspection`, còn hộp thoại chốt thiếu báo lỗi và khóa nút khi cờ bật. Không đổi model, không tác động dữ liệu. Sửa `purchase-order.service.js`, `purchase-order.commands.js`, test Jest UTC-PO-024, [hợp đồng API](docs/08_api/NATIVE_MODEL_RUNTIME.md) và `ClosePurchaseOrderRemainderModal.tsx` cùng test của nó.
 
-## 26/11/2026 — Sơ đồ Software Architecture theo runtime hiện tại
+## 27/11/2026 - Cài Jest cho BE và FE
 
-- **Yêu cầu**: vẽ sơ đồ Software Architecture của project theo hai repository FE/BE; không thay code, model, API, dữ liệu hay cấu hình chạy.
-- **Artefacts**: thêm `docs/03_thiet_ke/WMSD_Software_Architecture.mmd`, cấu hình render JSON, bản giải thích Markdown, ảnh SVG và PNG; liên kết từ mục 7 của `WMSD_Thiet_ke_he_thong_chi_tiet.md`.
-- **Nội dung**: layered feature-modular monolith; React SPA/RTK Query → Express API → business modules/shared domain services → MongoDB 61 collections; JWT/RBAC/warehouse scope, atomic stock transaction + outbox, background jobs, Cloudinary/SMTP; MISA chỉ là tham chiếu thủ công.
-- **Kiểm chứng**: đối chiếu trực tiếp package/config/routes/middleware/model registry/stock command/notification worker và workspace Compose; render bằng `@mermaid-js/mermaid-cli@11.12.0` với Chrome local, đã đọc PNG; `npm run docs:check` đạt 3 instruction files, 61 collections, 1087 local links. Mermaid CLI 12.2.0 tạo nested-subgraph layout bất thường nên cấu hình tái tạo ghim bản 11.12.0.
-- **Giới hạn**: đây là sơ đồ tổng quan các nhóm module, không phải ERD hoặc bằng chứng tất cả flow đã nghiệm thu; không DB access/mutation, không test application vì chỉ thay tài liệu. Chưa commit/push.
+Thêm Jest 30.5.2 vào `devDependencies` và cấu hình `test:jest` cho từng repo. BE cập nhật `package-lock.json` và dùng npm. FE cập nhật lockfile npm và pnpm. BE nạp JavaScript ESM, FE nạp TypeScript và JSX trong jsdom. Các lệnh test trong CI tiếp tục chạy bộ kiểm thử hiện có. [Cách chạy Jest](docs/09_phat_trien/GITHUB_ACTIONS_CI.md#chạy-jest-trên-máy-phát-triển).
 
-## 25/11/2026 — Sinh bản ERD hiện hành mới từ 61 collection
-- **Lý do**: người dùng yêu cầu tạo sơ đồ ERD của dự án. Bản `frontend/docs/erd*.drawio` là suy luận từ frontend thời kỳ chưa có backend, không còn là nguồn authority.
-- **File**: `git_doc/docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_ERD_2026-11-25.drawio`, sinh từ `scripts/generate-reviewed-db-erd.mjs` đọc trực tiếp `src/models/index.js` qua `registerReviewedModels` (không kết nối DB, không ghi dữ liệu). Bản cũ `WMSD_ERD_Current.drawio` được giữ nguyên.
-- **Nội dung**: 12 tab (00 toàn bộ + 11 nhóm A–K), 61 collection; quan hệ lấy từ `ref`/`embeddedTarget` trên schema, dùng ký hiệu crow's-foot. Không đổi model, field, index hay API.
-- **Kiểm chứng**: XML parse hợp lệ, đúng 12 diagram; `npm run docs:check` chạy sau khi sinh artifact. Chưa render PNG vì môi trường không có drawio CLI. Không commit/push.
+Hai test Jest mẫu, 3 test Node về tiến độ số lượng và 5 test Vitest về quy đổi số lượng đều đạt. `pnpm typecheck` gặp lỗi thiếu `productId` ở fixture có sẵn trong `src/features/return-workflows/pages.test.tsx` của FE. Phạm vi thay đổi là công cụ kiểm thử, không có thao tác dữ liệu.
+
+## 27/11/2026 — BF-03 and BF-04 diagrams in Report 4
+
+Aligned the two class diagrams and four sequences in Report 4 sections II.3–4 with the current relocation, transfer, variance and completion services. BF-03 now shows per-trip postings and partial cancellation. BF-04 covers request edits and cancellation, draft dispatch cancellation and reservation release, per-receipt put-away, both RESOLVED outcomes, and a source-only transit loss. Updated the four BF-04 pages in the companion project’s WMSD_TOBE_BF03_BF04_UML.drawio. Documentation only. Rendered all six report diagrams and the four edited draw.io pages, checked XML references, and ran the relocation, transfer completion and pick-allocation unit tests (14 passed).
+
+
+## 26/11/2026 — Đồng bộ sơ đồ tổng quan MongoDB với main
+
+Đối chiếu 62 collection đăng ký và luồng khách trả trên `main` tại `aaae98d`. Sơ đồ thể hiện một phiếu khách trả có thể tham chiếu nhiều phiếu xuất của cùng đơn bán, cùng kho xử lý và cùng chế độ tiếp nhận. Thêm quan hệ từ phiếu nhập `FAILED_DELIVERY` đến phiếu xuất qua `header.goodsIssueId`. Bảng đối chiếu ghi ID chứng từ và ID dòng nguồn được lưu trong `items[].sources[]`, cách backend suy ra đơn bán và tham chiếu người hoàn tất phiếu xuất qua `header.completedBy`.
+
+Cập nhật [sơ đồ tổng quan](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_DB_Design_Overview.drawio), ảnh PNG và [bảng quan hệ](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_Overview_Relationships.md) qua `scripts/generate-db-overview.mjs` và draw.io Desktop. Kiểm tra 11 tab, 62 collection, 73 đường nối tổng quan và chạy `node scripts/check-docs.mjs` thành công. Chỉ cập nhật tài liệu, không đổi schema hay dữ liệu.
+
+## 26/11/2026 — Xóa bộ dữ liệu demo Vua Đá Đẹp
+
+Theo yêu cầu người dùng, đã xóa khỏi `wmsd_database` 20 sản phẩm, 20 lô, 20 quy đổi diện tích và các bản ghi thao tác phát sinh riêng trong lượt import. Trước khi xóa đã kiểm tra tham chiếu từ chứng từ và số dư. Cloudinary xác nhận xóa 85 ảnh. Đã dọn ảnh tải về, bản sao tạm và các tệp xem trước trên máy. Kiểm tra sau xóa tìm thấy 0 sản phẩm và 0 lô mang mã của lượt import.
+
+## 26/11/2026 — Áp dụng bộ dữ liệu Vua Đá Đẹp trên Atlas
+
+Theo yêu cầu tạo lô demo, chạy manifest đã duyệt trên `wmsd_database`. Đọc lại xác nhận 20 sản phẩm, 20 lô `UNKNOWN`, 85 ảnh truy cập được và không có số dư cho các lô mới. Dry-run sau nhập trả `SKIP` cho 20 dòng. Xem [hướng dẫn import demo](docs/09_phat_trien/VUADADEP_DEMO_IMPORT.md).
+
+## 26/11/2026 — Import danh mục demo từ Vua Đá Đẹp
+
+Thêm script Python lấy dữ liệu, ảnh và script Node.js import qua dịch vụ sản phẩm/lô. Dry-run chỉ đọc trên `wmsd_database` dự kiến tạo 20 sản phẩm, 20 lô `UNKNOWN` và gắn 85/112 ảnh. Kiểm thử giao dịch MongoDB local với ảnh giả lập đã kiểm tra chạy lại, phục hồi lô còn thiếu và giữ số dư tồn bằng 0. Lệnh ghi Atlas và tải Cloudinary thật chờ duyệt. Xem [hướng dẫn import demo](docs/09_phat_trien/VUADADEP_DEMO_IMPORT.md).
+
+## 26/11/2026 — Folder architecture in agent instructions (BE, FE)
+
+User request (26/11/2026): describe the folder architecture in English in the agent instruction files. BE: new "Folder architecture" section in `AGENTS.md`, copied to `CLAUDE.md` and `GEMINI.md` (entry points, `src/` layers, module file naming, request flow). FE: new "Folder architecture" section in `AGENTS.md` (app shell, feature folder layout, `shared/`, tests). Docs only; no code, contract or data change. Validation: `npm run docs:check` pass. Follow-up the same day: the Vietnamese "Quy tắc định danh chứng từ" section of the BE instruction files was translated to English ("Document identity rule"), with no change in meaning.
+## 26/11/2026 - TrungPH partial returns and workflow review
+
+Documented where goods and outstanding quantities remain after partial customer and supplier returns. Removed failed-delivery scenarios from the current TrungPH demo scope. The [workflow reference](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#partial-returns-and-unresolved-cases) records the supplier acknowledgement dead end, custody agreement revisions, dispute handling, approval defaults, defect status, legacy failed-delivery shortages, direct issue lot tracing and historical evidence checks. This entry records review findings only.
+
+The review compared backend `aaae98d` and frontend `f112bfe`. The focused backend run reported 11 passes, 7 skips and 0 failures. The findings come from tracing command and screen logic. Individual gap scenarios still lack browser or database-backed reproduction in this review.
+
+## 26/11/2026 — Customer returns across goods issues on one purchase request
+
+Sales can select a purchase request and combine its posted goods issue lines in one return within one warehouse and intake mode. Each line retains its original issue and lot. Detail links to the request, the source issues and the filtered shipment list. The backend derives references from existing lines, so deployment requires no data migration. [Return API contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#purchase-request-and-goods-issue-links).
+
+Verification: 12 focused backend tests passed, including an isolated MongoDB replica-set test of partial delivery, two shipments, ownership, warehouse scope, lot validation, rollback, replay and concurrent claims. Frontend typecheck passed. Of 57 focused frontend tests, 56 passed, including the two-shipment form test. The existing goods-issue warehouse-change test still fails. The older direct-sales integration suite is blocked at import by its obsolete evidence-storage module path. A live browser session was not tested.
+
+## 26/11/2026 — Review and plan for customer return purchase-request links
+
+Reviewed sales and goods issue changes at backend `3bcc61c` and frontend `e5f9d87`. The [implementation plan](docs/08_api/CUSTOMER_RETURN_PURCHASE_REQUEST_LINK_PLAN.md) proposes resolving the original request through the saved goods issue source, listing only authorized related issues, and keeping source eligibility tied to the issue-line claims and receipt rules. The [return API reference](docs/08_api/RETURN_WORKFLOWS_NATIVE.md) links to the proposal. This change is documentation only.
+
+Verification on the main baselines: backend 13 of 14 focused tests passed, with one stale manual SALE validation assertion. Frontend 51 of 56 focused tests passed, with one goods-issue warehouse-change failure and four customer-return form failures. MongoDB transaction and browser verification remain pending for implementation.
+
+## 26/11/2026 — Driver handover without a confirmation step (FE)
+
+User decision (26/11/2026): type the driver name and press "Bàn giao"; no extra confirmation. FE `goods-issues/DirectSales.tsx`: the handover form of a direct sales issue sends `POST /goods-issues/:id/post` on submit instead of opening the review dialog; the uncertain-result retry is kept. Other actions (Hoàn tất, cancel, receipts) keep their confirmation. No BE or contract change. Validation: new test in `goods-issues/pages.test.tsx`; folder 24/25 (pre-existing failure "clears selected products when the warehouse changes…"); `tsc --noEmit` and eslint pass.
+
+## 26/11/2026 — Sales-related receipts shown again (FE)
+
+User decision (26/11/2026): receipts tied to sales were hidden ("Phiếu nhập liên quan đến bán hàng đang tạm ẩn"); show them again. FE `config/salesVisibility.ts`: `isDocumentKindVisible` no longer hides `FAILED_DELIVERY`, `HISTORICAL_DELIVERY` or `GI_SALE`, so the receipt list, its kind filter, Excel export and the receipt detail show goods received back as undelivered (`PNGHTB-…`), including those posted when a direct sales issue is completed. Notification and dashboard shortcuts accept `PNGHTB-` receipts and `PXB-` sales issues. The old create flow from a failed-delivery record stays retired: new `isReceiptCreateKindVisible` keeps `FAILED_DELIVERY` out of "Tạo phiếu nhập kho" and its route permission. No BE, contract or data change. Validation: `src/app/salesVisibility.test.ts` updated; `vitest src/app src/features/receipts` 77/78 (the remaining failure "auto-attaches a picked file…" in `ReceiptDetailPage.test.tsx` predates this change); `tsc --noEmit` and eslint pass; not tried in a browser.
+
+## 26/11/2026 — Faster `GET /goods-issues/direct-options`
+
+Reason: on the shared database the request list for "Xuất bán hàng" stayed empty because the call took about 68 seconds (free stock was computed with several queries per source balance, 375 balances). `direct-sales.service.js` now uses the existing batch helper `freeQuantities` (same result as `freeQuantity`); measured about 3 seconds for a Warehouse account with a read-only run. No contract, model or data change. Validation: `node --check`; read-only call of `options()` on the configured database listed `ĐBH-KD-261126-000001`.
+
+## 26/11/2026 — Sales cannot create goods issues; issue quantities edited in cartons
+
+User decision (26/11/2026): Sales cannot create goods issues; the quantity editor on the issue detail uses cartons.
+
+- BE: `createManualIssue` rejects the SALES role for every issue kind (direct issues already did). Seeds: `permissions.data.js` grants `goods_issue:create` to WAREHOUSE only and `seeds/goods-issue-permissions.js` no longer adds it to SALES; existing databases keep the old grant until an administrator removes it, and the service check applies regardless. Direct issue detail rows add `saleUnit`, `saleUnitName`, `baseUnitsPerSaleUnit` from the request line.
+- FE `features/goods-issues`: the create page shows "Sales không lập phiếu xuất…" to Sales; the list hides "Tạo phiếu xuất" for the Sales role; the draft and delivered quantity editor takes cartons and shows the base-unit conversion.
+- Docs: `docs/08_api/GOODS_ISSUES.md`.
+- Data: no schema change or migration; earlier standalone SALE issues stay readable.
+- Validation: FE `vitest src/features/goods-issues` 23/24 (pre-existing failure "clears selected products when the warehouse changes…"), `tsc --noEmit`, eslint pass; BE `node --check` pass. Mongo integration tests not run; not tried in a browser.
+
+## 26/11/2026 — Direct sales issue: driver handover, editable delivered quantity, Complete lock
+
+User decision (26/11/2026): each issue is one goods issue and a request can have several; "Bàn giao cho tài xế" means the goods left the warehouse and are on the way to the customer; the actual quantity can still be edited when the customer does not take everything; a Complete button appears after the handover and locks the issue, and before that the issue can be edited.
+
+- Model: `sales_goods_issues.header.completedAt/completedBy`, `items[].deliveredQtyBase` (optional). Data Dictionary `DB_Current_2026-11-12_58` and `src/models/CHANGELOG.md` updated.
+- BE `goods-issues`: `updateIssue` accepts DIRECT drafts (`direct.updateDraft`); new `POST /goods-issues/:id/delivered-quantities` and `POST /goods-issues/:id/complete`; customer receipt and undelivered receipt are rejected after completion; detail capabilities `canEdit`, `canSetDelivered`, `canComplete`.
+- FE `goods-issues/DirectSales.tsx`: post button renamed "Bàn giao cho tài xế" (driver name), status "Đang giao cho khách" / "Hoàn tất", quantity editor for drafts and for delivered quantities, "Hoàn tất" action with confirmation; `app/salesVisibility.test.ts` now expects SALE issues to be visible.
+- Docs: `docs/08_api/GOODS_ISSUES.md` (lifecycle and open point on returned goods).
+- Validation: FE `vitest src/features/goods-issues` 24/25 (the remaining failure "clears selected products when the warehouse changes…" predates this work), `src/features/sales-execution` 11/11, `src/app/salesVisibility.test.ts` pass; `tsc --noEmit`, eslint pass. BE `node --check`, route/model import and `test/reviewed-model-files.test.js` pass. Mongo integration tests not run; not tried in a browser.
+
+## 26/11/2026 — Sales goods issue picks a Customer Purchase Request and issues in one or more rounds
+
+User decision (26/11/2026): "Xuất bán hàng" on the goods issue screen picks the customer purchase request, shows what is still to deliver and issues at most that much, so a request can be delivered in one round or several. The request detail shows only "Mã đơn yêu cầu của khách" for its source reference (source type and RECORDED status removed from the screen).
+
+- BE `src/modules/goods-issues/direct-sales.service.js`: scheduled requests can be issued directly; usable stock = free stock plus the request's own holds on the balance; posting consumes those holds (`takeStock` with `reservationDocumentId`); `direct-options` returns customer, lot code, carton conversion, ordered quantity and holds per balance.
+- FE `features/goods-issues`: `DirectIssueForm` rewritten (request, warehouse, one row per open line prefilled with the remainder in cartons, location with usable stock, checks against remainder and location stock), wired to the "Xuất bán hàng" reason for Warehouse and Owner (Sales keeps the standalone form); the detail page routes DIRECT issues to `DirectIssueWorkspace`; `config/salesVisibility.ts` shows DIRECT sales issues again. `features/sales-execution`: "Lập phiếu xuất kho" also appears for requests with a delivery plan while something is left to deliver; source line shows only the request code.
+- Docs: `docs/08_api/GOODS_ISSUES.md` (new 26 November section).
+- Data: no schema change or migration. Delivery-schedule statuses are not advanced by direct issues.
+- Validation: FE `vitest src/features/goods-issues src/features/sales-execution src/config`: all pass except the pre-existing failure "clears selected products when the warehouse changes…" in `goods-issues/pages.test.tsx`; `tsc --noEmit` and eslint pass. BE `node --check` and module import pass. `test/direct-sales.integration.test.js` not run (no Mongo test replica set) and still expects the old scheduled-order rejection; not tried in a browser.
+
+## 26/11/2026 — Customer Purchase Request: delivered total from goods issues, shortage alerts, edit lock
+
+User decision (26/11/2026): a request references one or more goods issues so the real delivered total is visible; it records the wanted quantity and the stock still in the warehouse, and a shortage alerts the people who buy stock (Owner and Accountant) with how much of which lot is missing; a request with no referencing document can still be edited, and editing locks once a document references it.
+
+- BE: new `src/modules/sales-orders/sales-progress.service.js` (`orderReferences`, `assertNoReferences`, `lineProgress`, `notifySalesShortage`). `GET /sales-orders/:id` returns `references`, `canEdit` and `lineProgress`. `PUT /sales-orders/:id` and the new `POST /sales-orders/:id/update` reject edits once a goods issue, delivery order or issue request references the request; short stock on update no longer fails (reserve what is free, record the shortage in `note`, clear the note when covered). Create and update send `SALES_SHORTAGE` in-app notifications to active OWNER and ACCOUNTANT users; `notifications/sources.js` adds the `sales_orders` source linking to `/orders/:id`. This supersedes the earlier same-day note that updating a plan still fails when stock is short.
+- FE `features/sales-execution`: the detail page shows a "Tiến độ giao và tồn kho" table (wanted, delivered, still to deliver, held, free stock of the lot, shortage, goods issues, in cartons and base units), a shortage warning, the referencing documents with the lock message, and a "Sửa yêu cầu" form that reuses the create form (customer, lines by lot, delivery plan) and posts to `/sales-orders/:id/update`; a line whose product or lot changes is sent as remove plus new line. `DeliveryPlanFields` keeps the delivery `id` so existing deliveries are updated in place.
+- Docs: `docs/08_api/SALES_DELIVERY_SCHEDULE.md`, `docs/08_api/sales-orders/README.md`.
+- Data: no schema change or migration.
+- Validation: FE `vitest src/features/sales-execution` 11/11, `tsc --noEmit` and eslint for the folder pass; BE `node --check` on the changed modules and `test/sales-validation.test.js` 2/2 pass. Mongo integration tests not run (no test replica set on port 27018); not tried in a browser.
+
+## 26/11/2026 — Customer Purchase Request: address optional, short stock no longer blocks creation
+
+User decision (26/11/2026): the delivery address is optional (`deliveryAddress` optional on `POST /sales-orders`; `deliveryAddressSnapshot` optional on the sales order and warehouse issue request headers; the delivery order header was already optional). Creating a request with a delivery plan no longer fails with "Không đủ hàng khả dụng": `allocateAndReserve` takes an `allowShortfall` option, so the free stock of the lot is reserved FIFO and the remainder stays unreserved. The shortage is written to the request `note` ("Chưa đủ hàng khả dụng khi tạo, cần bổ sung hàng: …") and shown as a warning on the FE detail page. Reason: a shortage is exactly what justifies a replenishment request and purchase order, which can already start from the request's lines (trigger `SALES_SHORTAGE`). Editing the delivery schedule later reserves the missing quantity (existing behaviour). Updating a delivery plan still fails when stock is short. A delivery line with nothing reserved yet has no picking lines until stock is received and the schedule is saved again. No data migration. Validation: `test/sales-validation.test.js` covers a payload without an address; FE `sales-execution` tests cover the optional address and the shortage note; the Mongo integration tests were not run.
+
+## 26/11/2026 — Customer Purchase Request is entered as a copy of the customer's slip
+
+User decision (26/11/2026): Sales creates a request by typing what the customer's slip (paper or MISA eShop receipt) shows: customer name, phone, address and lines of product, quantity and unit price. `POST /sales-orders` now accepts `source`, `evidenceReceipt`, `neededOn`, `currencyCode` (default `VND`), `deliveries`, and per-line `lotId`, `enteredUnit` and `sourceLineKey` as optional. Without `source` the request is its own reference (its document number); without `enteredUnit` the product base unit is used; without `deliveries` no delivery plan or stock reservation is created and Warehouse issues directly from the request (existing DIRECT goods issue path, which picks lot and bin at issue time). Callers that still send the full former payload behave as before. FE (revised the same day after user feedback: lot and delivery schedule stay): the create screen shows an invoice-style line table (STT, product, lot, quantity, unit price, line amount) with total quantity and goods amount (quantity and unit price are per carton, sent as the active carton unit; the lot's carton conversion gives the base pieces), then the delivery schedule (one date and warehouse by default, or several deliveries). The evidence photo, source selector, line number and needed-on date inputs are removed; the form sends lot, auto-numbered line keys and the delivery plan, so stock is reserved at creation as before. Prices stay a typed reference: no VAT, discount, payment or e-invoice. No schema or data migration. Validation: `test/sales-validation.test.js` covers the minimal payload; the Mongo integration tests were not run (no test replica set on port 27018).
+
+## 26/11/2026 — Sales Order renamed to Customer Purchase Request in the UI
+
+User decision (26/11/2026): the document formerly shown as "Đơn bán" / "Đơn bán hàng" (Sales Order) is now called **Yêu cầu mua hàng của khách** (Customer Purchase Request): a request recorded from the customer's order document, not a sales contract or invoice. Only display text changes: FE labels, breadcrumbs, report group names, permission group name, search and audit-log labels, and BE validation messages. Routes (`/orders`), API paths (`/sales-orders`), collection `sales_orders`, permission codes `sales_order:*`, field names (`salesOrderId`) and the document number prefix `ĐBH` are unchanged to keep the contract stable. No data migration.
+
+## 26/11/2026 — Ô gõ tên "Người lấy hàng & bàn giao" (BE + FE)
+
+- **Lý do & nguồn:** Yêu cầu người dùng 26/11/2026: thay ô chọn nhân viên bằng ô gõ tên người lấy hàng.
+- **Hành vi trước / sau:** Trước: FE chọn tài khoản thủ kho (`assigneeId`). Sau: FE gõ tên tự do, gửi `pickerName` khi tạo nhiệm vụ lấy hàng (trên chi tiết đơn chuyển và form tạo phiếu xuất điều chuyển); TO lưu `header.pickerName` và thẻ nhiệm vụ đang mở hiện "Người lấy hàng: …". Người được giao xác nhận (`assignedTo`) vẫn theo mặc định cũ; API vẫn nhận `assigneeId`.
+- **File ảnh hưởng:** BE `transfer-order-header.schema.js`, `transfer.validation.js`, `transfer.service.js`, `movement-read-fields.js`, `test/transfer-pick-allocation.test.js`; FE `PickerNameInput.tsx` (thay `PickAssigneeSelect.tsx`), `TransferFlowPage.tsx`, `NativeIssueForm.tsx`, `api.ts`, `presentation.ts`, `goods-issues/transfer-create.test.tsx`.
+- **Dữ liệu:** Thêm trường tùy chọn, không migration.
+- **Tài liệu:** `BF04_API.md` (mục "Picker name"), Data Dictionary `DB_Current_2026-11-12_58`, `src/models/CHANGELOG.md`.
+- **Kiểm chứng:** BE `node --test test/transfer-pick-allocation.test.js` 6/6, `test/reviewed-model-files.test.js` đạt; FE `transfer-create.test.tsx` và thư mục `transfers/live` đạt trừ 2 test cũ của `TransferFlowPage.test.tsx` không liên quan; `tsc --noEmit`, eslint đạt. Chưa thử trên trình duyệt.
+
+## 26/11/2026 — Điều chỉnh phân bổ theo ô khi xác nhận bốc hàng chuyển kho (BE + FE)
+
+- **Lý do & nguồn:** Yêu cầu người dùng 26/11/2026: thủ kho được đổi phân bổ ô lấy hàng khi bốc thực tế (ví dụ dự kiến Ô1 5 + Ô2 5 thành Ô1 4 + Ô2 6 thùng) miễn mỗi ô còn đủ tồn khả dụng.
+- **Hành vi trước / sau:** Trước: chỉ lấy thiếu theo từng dòng. Sau: `POST /warehouse-transfers/tasks/:id/confirm` nhận thêm `allocations`; dòng TO/yêu cầu nội bộ/phiếu xuất và giữ chỗ tồn đổi theo ô thực tế; tổng thấp hơn lệnh đi theo luồng lấy thiếu (`shortReason`). Chi tiết `GET /warehouse-transfers/:id` thêm `pickPlan` cho TO lấy hàng đang mở.
+- **File ảnh hưởng:** BE `transfer.service.js`, `transfer.validation.js`, `transfer-pick-allocation.js` (mới), `transfer-pick-plan.js` (mới), `test/transfer-pick-allocation.test.js`; FE `TransferPickConfirm.tsx`, `TransferFlowPage.tsx` (truyền `requestLines`), `api.ts`, `presentation.ts`, `TransferPickConfirm.test.tsx`.
+- **Dữ liệu:** Không đổi model/migration. Bản ghi `stock_reservations` có thể được tạo thêm hoặc nhả bớt khi xác nhận.
+- **Tài liệu:** `git_doc/docs/08_api/transfers/BF04_API.md` (mục "Bin (ô) re-allocation at pick").
+- **Kiểm chứng:** BE `node --test test/transfer-pick-allocation.test.js` đạt 5/5; FE `vitest` cho `TransferPickConfirm.test.tsx`, `tsc --noEmit`, eslint các file đổi đạt. Chưa chạy test tích hợp với MongoDB (không có mongod cục bộ) nên đường ghi DB của `reallocatePick` chưa được kiểm chứng end-to-end. `TransferFlowPage.test.tsx` có 2 test đang fail ("labels request and operational quantities…", "allows reporting only from the assigned destination warehouse") ở phần không thuộc thay đổi này.
+
+## 26/11/2026 — Sửa khoảng cách và căn chỉnh các biểu mẫu (FE)
+
+- **Lý do & nguồn:** Theo phản hồi của người dùng về màn tạo phiếu xuất: trường lý do bị lệch hàng và phần ghi chú sát nút gửi; đồng thời rà soát các biểu mẫu khác có cùng cách ghép trường.
+- **Hành vi trước / sau:** Không đổi quy trình, kiểm tra dữ liệu hay quyền. `GoodsIssueCreatePage.tsx` dùng cùng cấu trúc `Form.Item` cho lý do và kho, thêm khoảng cách dọc giữa ô quy đổi/số lượng, và đặt nhóm thông tin phiếu trong vùng có `space-y-4` để tách ghi chú khỏi nút gửi. Thêm khoảng cách hàng cho các dòng soạn hàng và xuất bán; thêm khoảng cách giữa trường và nút trong form thao tác xuất trực tiếp, khôi phục mật khẩu, tạo vai trò, sửa nhà cung cấp và sửa đơn mua nháp. Các form kiểm kê đã được rà soát và giữ nguyên vì quy tắc `.operations-page` hiện cấp `16px` dưới mỗi trường.
+- **File FE ảnh hưởng** (repository `sales-returns-fe`): `src/features/goods-issues/GoodsIssueCreatePage.tsx`, `DirectSales.tsx`, `ManualPickingForm.tsx`; `src/features/auth/ForgotPasswordPage.tsx`; `src/features/accounts/detail/RolePermissionsPage.tsx`, `src/features/accounts/accounts.css`; `src/features/suppliers/components/SupplierEditModal.tsx`; `src/features/purchase-orders/detail/components/EditPurchaseOrderDraftModal.tsx`.
+- **Dữ liệu:** Không đổi API, model, quyền, database hay migration.
+- **Tài liệu:** Nhật ký `git_doc/change_logs.md`.
+- **Kiểm chứng thực tế:** FE `npm run build` đạt (`tsc --noEmit` và Vite build); kiểm tra trình duyệt tại `/goods-issues/create` trên desktop và viewport 390px xác nhận hai trường nguồn thẳng hàng và nút gửi tách khỏi ghi chú. Chưa kiểm tra trực quan các màn còn lại và không chạy test nghiệp vụ.
+
+## 25/11/2026 — Hiển thị lý do hủy, lý do duyệt giảm số lượng và gọn bảng Đề nghị nhập hàng (BE + FE)
+
+- **Lý do & quyết định nguồn:** Theo yêu cầu người dùng ngày 25/11/2026 trên nhánh `minhtd`: bổ sung hiển thị lý do hủy phiếu (kèm tên người hủy và thời điểm hủy), lý do duyệt giảm số lượng từng dòng, bỏ cột "Quyết định mới nhất" không còn dữ liệu trên bảng danh sách (đưa về 7 cột theo `fe/DESIGN.md`) và thêm tab lọc "Đã hủy".
+- **Hành vi trước / sau:**
+  - **BE (`src/modules/replenishments/replenishment.service.js`):** `getReplenishment` và `listReplenishments` tra thêm `cancelledBy` trong `User.find` để trả về `cancelledByUser: { id, fullName }` bên cạnh `cancelReason`, `cancelledBy`, `cancelledAt`. Không thay đổi schema DB hay migration.
+  - **FE (`fe/src/features/replenishments/`):**
+    - `replenishmentTypes.ts` & `api/nativeReplenishmentMapping.ts`: bổ sung kiểu và map `cancelReason`, `cancelledAt`, `cancelledBy` (ưu tiên `cancelledByUser`), và `reason` trong `approvalHistory[].lines[]`.
+    - `detail/ReplenishmentDetailPage.tsx`: thêm banner `<Alert>` hiển thị lý do hủy, tên người hủy và thời điểm hủy khi phiếu ở trạng thái `CANCELLED`.
+    - `detail/components/ReplenishmentLinesTab.tsx`: hiển thị `"Lý do duyệt giảm:"` dưới số lượng duyệt cho các dòng có `approvedQtyBase < qtyBase`.
+    - `detail/components/ReplenishmentHistoryTab.tsx`: bổ sung thẻ sự kiện `"Đã hủy phiếu"` (người hủy, thời điểm, lý do hủy) và hiển thị lý do duyệt giảm từng dòng trong mỗi quyết định duyệt.
+    - `list/ReplenishmentsListPage.tsx`: xóa cột `"Quyết định mới nhất"` và state thừa `decisionFilter`, giữ 7 cột chuẩn `DESIGN.md`, thêm tab `"Đã hủy"` (`status: CANCELLED`).
+- **Tài liệu cập nhật:** `git_doc/docs/08_api/REPLENISHMENT_COVERAGE.md`, `git_doc/change_logs.md`.
+- **Kiểm chứng thực tế:**
+  - BE: `node --check src/modules/replenishments/replenishment.service.js` đạt; `node --test test/replenishment-review-decision.test.js` (1/1 pass); `npm run docs:check` đạt. Chưa chạy integration test BE cần MongoDB local hoặc E2E trình duyệt.
+  - FE: `vitest run` cho `nativeReplenishmentMapping.test.ts`, `ReplenishmentDetailPage.test.tsx`, `ReplenishmentsListPage.test.tsx` (35/35 pass); `tsc --noEmit` đạt (0 lỗi); `eslint` 9 file sửa đạt (0 lỗi); `impeccable detect --json` trên 4 file UI trả `[]` (0 lỗi). `pnpm ui:check` chưa chạy do script `scripts/ui-check.sh` không tồn tại trong repo FE; chưa chạy kiểm thử trình duyệt thực tế (`ui-visual-test`).
+
+## 25/11/2026 — Sửa 404 chi tiết hàng lỗi của Owner và gom truy vấn tồn khả dụng
+
+- **Lý do:** Kiểm tra bản deploy: `GET /api/defects/:id` trả 404 "Không xác định được kho của hồ sơ" với hồ sơ `DEFECT_CASE-202610-002` (Owner thấy trong danh sách nhưng không mở được chi tiết); `GET /api/stock-alerts` và `GET /api/dashboard/owner` mất khoảng 7,9 giây vì mỗi cặp sản phẩm × kho chạy lần lượt khoảng 6 truy vấn cho mỗi số dư.
+- **Hành vi:** `scoped()` (`return-workflows/native.shared.js`) cho Owner đọc hồ sơ hàng lỗi không xác định được kho, khớp phạm vi danh sách của Owner; vai trò khác vẫn nhận 404. Thêm `freeQuantities()` (`shared/utils/stock.js`) và `availableStocks()` (`replenishments/replenishment.evaluation.js`) tính tồn khả dụng cho nhiều số dư bằng số truy vấn cố định; `evaluateThresholds()` dùng chúng. `freeQuantity`/`availableStock` giữ nguyên cho luồng ghi.
+- **Dữ liệu:** không migration, không đổi API contract hay phân quyền.
+- **Kiểm chứng:** `test/stock-availability-bulk.test.js` (mock model) xác nhận kết quả gom bằng kết quả từng số dư; `test/system-admin.test.js` đạt. Chưa đo lại trên bản deploy; test tích hợp cần MongoDB bị bỏ qua.
+
+## 25/11/2026 — Đồng bộ sơ đồ BF-01 sau khi tách module nhận mua
+
+- Rà lại 25 trang, cập nhật trang 1 và 13–25 của [sơ đồ BF-01](docs/04_so_do/WMSD_BF01_Diagrams.drawio). Cập nhật đường gọi kiểm nhận, nhập mua, giữ hộ và đảo phiếu theo module mới. Làm rõ loại vị trí theo chất lượng, thứ tự ghi phiếu và tính lại PO, vòng lặp đảo biến động gốc và bội số RR–quyết định, ARR–INS.
+- Đồng bộ [Report 4 §II.1](docs/01_bao_cao/WMSD_Report4_Draft.md#L407), [báo cáo đối chiếu](docs/04_so_do/WMSD_BF01_Diagrams_Review.md) và 14 ảnh xem trước. Thay đổi thuộc tài liệu, không cần migration.
+- Kiểm cấu trúc XML cả 25 trang, xem 14 ảnh xuất lại và render 25 khối Mermaid BF-01. Sáu test BE khoanh vùng vòng đời PO, sửa kiểm nhận, ghi tồn và đảo phiếu đạt trên cơ sở dữ liệu tạm MongoDB cục bộ. Nhánh `QUARANTINE` của PATCH được đối chiếu qua mã nguồn. Lượt này không chạy bộ test FE hoặc kiểm thử ứng dụng qua trình duyệt.
+- Sau khi đối chiếu, gỡ 25 ảnh xem trước và các liên kết ảnh khỏi báo cáo theo yêu cầu.
+- Đổi nhãn `RestController` thành `Controller` trên 21 sơ đồ tuần tự BF-01 trong draw.io và Report 4.
+
+## 25/11/2026 — Tách module `po-receiving` theo loại chứng từ (BE + FE)
+
+- **Lý do & quyết định nguồn:** Thực hiện [PLAN_tach_module_po_receiving.md](../../PLAN_tach_module_po_receiving.md) đã chốt ngày 25/11/2026: tách module `po-receiving` quá lớn thành các module theo loại chứng từ, bỏ phụ thuộc vòng giữa `purchase-orders` ↔ `po-receiving` và nội bộ `po-receiving`. Refactor thuần: giữ nguyên URL, permission, payload request/response, tên command trong audit và hành vi transaction.
+- **Hành vi trước / sau:**
+  - **BE shared (`src/shared/utils/`):** tách `purchase-core.js` (thêm `activePo`, `cancelDraft`; xóa alias `commitments`), `intake-packaging.js` (`intakePortions`, `checkPackagingLines`), `evidence-storage.js` (`evidenceStorage`, `inspectFile`, `MAX_BYTES`), `purchase-validation.js` (schema Zod dùng chung). Không file nào trong `shared/utils/` import `modules/`.
+  - **BE modules mới & di chuyển:**
+    - `src/modules/goods-inspections/`: `goods-inspection.service.js`, `goods-inspection.correction.js`, `goods-inspection.controller.js`, `goods-inspection.validation.js`, `goods-inspection.routes.js` (`inspectionRouter`, `purchaseOrderInspectionRouter`).
+    - `src/modules/custody/`: `custody-stock.js`, `custody.service.js`, `custody.controller.js`, `custody.validation.js`, `custody.routes.js` (`custodyRouter`, `custodyReleaseRouter`).
+    - `src/modules/stock-reversals/`: `stock-reversal.service.js`, `stock-reversal.controller.js`, `stock-reversal.validation.js`, `stock-reversal.routes.js` (`reversalRouter`).
+    - `src/modules/goods-receipts/`: thêm `purchase-receipt.service.js`, `purchase-receipt.controller.js`, `purchase-receipt.validation.js`, `purchase-receipt.routes.js`; `goods-receipt.routes.js` và `other-receipt.service.js` cập nhật import.
+    - `src/modules/po-receiving/`: chỉ giữ tầng đọc (`purchase-read.service.js` nhận thêm `receivingOperation`, `purchase-evidence.service.js`, `purchase-reconciliation.js`, `po-receiving.routes/controller/validation.js`); xóa `purchase-core.js`, `po-receiving.service.js`, `purchase-correction.service.js`, `purchase-custody.service.js`.
+  - **FE (`fe/src/`):** tạo `shared/api/apiResponse.ts` (re-export từ `purchaseOrdersApi.ts`), tạo `features/receiving/` (`api/receivingApi.ts`, `api/receivingMappers.ts`, `api/receivingMappers.test.ts`, `components/PurchaseEvidenceField.tsx`), chuyển `PurchaseReceiptReverseModal.tsx` vào `features/receipts/detail/`, xóa thư mục trống `purchase-orders/detail/components/receiving/`, cập nhật toàn bộ import.
+  - **Script & test:** cập nhật `scripts/generate-db-overview.mjs` và các test (`native-api.integration.test.js`, `receiving-custody-policy.test.js`, `purchase-evidence*.test.js`, `refactor-regression.integration.test.js`).
+- **Tài liệu cập nhật:** `git_doc/docs/08_api/GOODS_RECEIPTS.md`, `git_doc/docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md`, `git_doc/docs/01_bao_cao/WMSD_Report4_Draft.md`, `git_doc/docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_Overview_Relationships.md` (sinh lại bằng `generate-db-overview.mjs`), `git_doc/docs/04_so_do/WMSD_BF01_Diagrams_Review.md`, `git_doc/change_logs.md`. Không đổi model, schema DB hay migration.
+- **Kiểm chứng thực tế:**
+  - Đối chiếu route trước/sau tách BE: `discoverRoutes(app)` 307/307 route và 257/257 cặp `(method, path, checkPermission...)` khớp tuyệt đối (0 diff).
+  - BE unit tests (`purchase-evidence.test.js`, `purchase-evidence.local.test.js`, `receiving-custody-policy.test.js`): 9/9 pass.
+  - BE integration tests trên MongoDB local `rs0` (`native-api.integration.test.js`, `refactor-regression.integration.test.js`, `goods-receipt.integration.test.js`): 38/38 pass.
+  - FE: `npx tsc --noEmit` và `npm run build` pass (0 lỗi); `vitest` cho `purchase-orders`, `receiving`, `inspections`, `receipts`, `custody` đạt 146/148 pass (2 fail duy nhất thuộc `CUSTOMER_RETURN` bị ẩn bởi `salesVisibility` có sẵn trên nhánh `minhtd`, không liên quan refactor).
+
+## 25/11/2026 · Sơ đồ RR Class dùng trực tiếp các model nguồn
+
+- Theo yêu cầu người dùng, bỏ hộp `ReplenishmentSource` và các đường nối qua hộp này. Thêm ba đường phụ thuộc đọc từ `ReplenishmentEvaluation` đến `SalesOrder`, `WarehouseIssueRequest` và `Stocktake` theo `resolveSource()`.
+- Đồng bộ ảnh trang 1, báo cáo đối chiếu, sơ đồ Mermaid trong Report 4 và hướng dẫn đọc code RR. Kiểm 16 đường nối của trang RR Class, xuất và xem ảnh trang 1. Thay đổi thuộc tài liệu, không cần migration.
+
+## 25/11/2026 · Báo cáo đối chiếu 25 sơ đồ BF-01
+
+- Thêm [báo cáo Markdown](docs/04_so_do/WMSD_BF01_Diagrams_Review.md) theo yêu cầu giải thích từng hình. Báo cáo nhúng 25 ảnh xuất từ draw.io, giải thích 90 đường nối lớp và ghi lại 400 thông điệp tuần tự. Kết quả gồm 20 hình khớp ở mức thiết kế, 4 khớp một phần và 1 cần chỉnh điều kiện vị trí.
+- Kiểm ảnh, thứ tự trang, đích liên kết và mã nguồn hiện hành. BE qua 27 test đã chọn, trong đó 17 test dùng DB tạm trên replica set cục bộ. FE qua 78 test đã chọn. Browser và môi trường triển khai nằm ngoài phạm vi. Thay đổi chỉ thuộc tài liệu, không cần migration.
+
+## 25/11/2026 — Bỏ nhãn mô tả trên đường nối class diagram BF-01
+
+- Bỏ 87 nhãn trên đường nối của bốn class diagram trong draw.io và Report 4. Giữ đầu nối, kiểu quan hệ, bội số UML và toàn bộ sequence diagram.
+
+## 25/11/2026 — Ghi tên file thực thi trên sequence diagram BF-01
+
+- Đồng bộ 21 sequence BF-01 trong Report 4 và WMSD_BF01_Diagrams.drawio. Mỗi lifeline UI, RestController và Service ghi tên file triển khai. Các bước gửi RR đã lưu, phát hành PO và xác nhận sửa kiểm nhận đi qua file UI riêng. Những bước đánh giá RR, tính lượng PO, chuẩn bị lại kiểm nhận và xử lý tồn giữ hộ hiển thị lời gọi giữa các service.
+- Luồng PATCH đổi vị trí phiếu nhập mua bắt đầu từ API client vì chưa có đường gọi từ màn hình phiếu nhập hiện tại.
+- Kiểm tra 400 thông điệp và đầu mút giữa hai bản, render 26 khối Mermaid, xuất đủ 25 trang draw.io và xem các trang đại diện.
+
+## 25/11/2026 — Tạo vị trí cho ô ngay trên màn hình vẽ
+
+Theo yêu cầu người dùng: “Tạo vị trí mới và gán” không chuyển trang mà hiện thông báo thành công. `PUT /api/warehouse-catalogue/:id/layout` nhận thêm `createLocationForSlots?: string[]`; `createLocationsForNewSlots` tạo vị trí cho các ô này dù đã có trên bản vẽ (mã ô lạ bị từ chối, thiếu `warehouse_location:create` bị từ chối). FE gửi trường này, cập nhật bản vẽ từ response, gọi toast `message.success`, bỏ điều hướng sang trang tạo/chi tiết vị trí; FE còn thêm nút “Nhân bản kích thước” ô, tách công cụ Chọn/Chỉnh sửa và quy tắc con trỏ theo chế độ (chỉ FE). Không đổi model/quyền. Tài liệu: [STAGE2_ZONES.md](docs/10_Kho3D/STAGE2_ZONES.md). Kiểm tra: integration `hieudt-scope` 8 pass trên replica set tạm `127.0.0.1:27018`; FE tsc, eslint, vitest `warehouse-3d`/`warehouse-stock` 74 pass. Chưa thử trên trình duyệt.
+
+## 25/11/2026 — Ô mới vẽ trên Kho 3D tự thành vị trí khi lưu
+
+Theo yêu cầu người dùng: “Vẽ ô pallet” đổi thành “Vẽ ô”, chọn lớp khu vực thì ô là con của khu đó; ô mới tạo khi lưu thành vị trí thật. Người dùng chọn mã vị trí = tên ô và loại vị trí theo chức năng khu vực.
+
+**Hành vi.** `saveLayout` gọi `createLocationsForNewSlots` (src/modules/warehouse-stock/service.js) trước khi ghi bản vẽ trong cùng transaction: ô không có trong bản đã lưu và chưa gán tạo `WarehouseLocation` (mã = tên ô, tên `<khu>/<ô>`, kích thước theo ô, loại theo tên chức năng), gắn `locationId`, audit `CREATE_LOCATION_FROM_LAYOUT_SLOT`. Mã trùng (không phân biệt hoa thường) hoặc dài quá 50 ký tự từ chối cả lần lưu; thiếu `warehouse_location:create` chỉ cảnh báo. Response thêm `createdLocations`. Không đổi model/schema/quyền; không backfill ô chưa gán đã có. FE: công cụ “Vẽ ô”, chọn “Lớp khu vực của ô”, tên ô mặc định `<khu>-NN` không trùng, nhận lại bản vẽ đã gắn vị trí sau khi lưu, bỏ chọn bằng bấm chỗ trống/Esc.
+
+**Tài liệu.** [STAGE2_ZONES.md](docs/10_Kho3D/STAGE2_ZONES.md).
+
+**Kiểm tra.** Replica set tạm `127.0.0.1:27018` (mongod 8.2 cục bộ, DB thử tự xóa): `RUN_HIEUDT_SCOPE_TESTS=1 node --test test/hieudt-scope.integration.test.js` 8 pass, gồm test mới (tạo hai loại vị trí, không tạo lại, trùng mã bị từ chối, thiếu quyền chỉ cảnh báo); test liên kết catalogue–bản vẽ được chỉnh để ô `one` là ô đã có. FE: `tsc --noEmit`, eslint, vitest `warehouse-3d`/`warehouse-stock` 69 pass. Chưa thử trên trình duyệt; chưa chạy toàn bộ test suite.
+
+## 25/11/2026 — Liên kết ô Kho 3D với vị trí và đồng bộ kích thước
+
+Theo yêu cầu người dùng: bản vẽ Kho 3D và danh sách vị trí phải liên kết rõ; sửa thông số/kích thước ô ngay trên bản vẽ; đồng bộ kích thước ô với “Kích thước sử dụng” của vị trí (người dùng chọn “Có, đồng bộ”).
+
+**Hành vi.** `saveLayout` gọi `syncLocationSizesFromLayout` (src/modules/warehouse-stock/service.js) trong cùng transaction: vị trí gắn đúng một ô, ô vừa gán hoặc đổi rộng/dài, được ghi `usableLengthMm = length × 1000`, `usableWidthMm = width × 1000`, tăng version/operationVersion, audit `SYNC_LOCATION_SIZE_FROM_LAYOUT`; khóa kiểm kê, nhiệm vụ mở hoặc thiếu dung tích từ chối toàn bộ lần lưu. Response thêm `syncedLocations`; vị trí gắn nhiều ô được báo trong `warnings`. `saveLocation` khi có kích thước sẽ cập nhật ô duy nhất trong bản nháp nếu vẫn vừa khu vực và pallet. Không đổi model/schema/quyền. FE: tay nắm kéo đổi kích thước ô, thanh sửa nhanh ô, tô màu và ghi mã vị trí trên ô, lối gán từ danh sách/chi tiết vị trí, chế độ `?locationId=`, ô phủ cả khu vực, hiển thị lệch kích thước.
+
+**Tài liệu.** [STAGE2_ZONES.md](docs/10_Kho3D/STAGE2_ZONES.md), [HIEUDT_WAREHOUSE_SCOPE.md](docs/08_api/HIEUDT_WAREHOUSE_SCOPE.md).
+
+**Kiểm tra.** Replica set tạm `127.0.0.1:27018` (mongod 8.2 cục bộ, DB thử đã xóa): `RUN_HIEUDT_SCOPE_TESTS=1 node --test test/hieudt-scope.integration.test.js` 7 pass, gồm test mới về đồng bộ hai chiều, nhiều ô, thiếu dung tích. `warehouse-layout`, `warehouse-zones`, `warehouse-pallets`, `warehouse-stock`: 20 pass. FE: `tsc --noEmit`, eslint `warehouse-3d`/`warehouse-stock`, vitest hai thư mục 68 pass. Chưa thử trên trình duyệt với dữ liệu thật; chưa chạy toàn bộ test suite.
+
+## 25/11/2026 — Đăng nhập bằng mật khẩu cấp lại qua email
+
+Email production dẫn vào trang đăng nhập FE Tân Thương, kể cả khi cấu hình cũ còn URL localhost. Đăng nhập nhận username hoặc một email khớp duy nhất. Ghi hash khi cấp lại và hoàn tác khi lỗi gửi thư đều có điều kiện để tránh ghi đè lần đổi mật khẩu khác. Bổ sung bài test HTTP từ gửi mật khẩu đến đăng nhập bằng username và email cùng với bài test hoàn tác. Không đổi schema hoặc dữ liệu production. Xem [luồng tài khoản](docs/08_api/USER_ACCESS_STATUS.md) và [cấu hình Workers](docs/09_phat_trien/CLOUDFLARE_WORKERS.md).
+
+## 25/11/2026 — Warehouse-first other goods issues
+
+- Add a read-only warehouse availability option to the [Goods Issue contract](docs/08_api/GOODS_ISSUES.md). The frontend checks the selected warehouse before adding or reviewing draft rows. There is no schema or stock-write change.
+
+## 25/11/2026 — Customer returns without a Sales Order screen
+
+- Restore customer return and linked receipt screens without restoring Sales Order screens or changing return permissions.
+- The create API and `CustomerReturn` header accept an optional plain-text `salesOrderReference`. Existing records remain valid without migration. Source, lot, claim and stock rules do not change. See [Return Workflows](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
+
+## 25/11/2026 — Đồng bộ thiết kế BF-01 với code nhận mua hiện hành
+
+- Report 4 §II.0–1 mô tả thứ tự xác thực, kiểm quyền tĩnh, validation và controller, cùng ngoại lệ phân quyền theo chứng từ và cách phân giải mã lịch sử sang _id. Ba class diagram PO, Inspection và Receipt trong draw.io theo tuyến gọi mới. Quan hệ ghi tồn đi qua StockMovement nhúng và hai đầu tham chiếu số dư.
+- Đồng bộ sequence xác nhận kiểm nhận, đổi vị trí nhập, post phiếu nhập mua và post giữ hộ. Phân biệt phạm vi API giải quyết giữ hộ với thao tác tạo đề nghị trả NCC từ màn hình giữ hộ. Report 3 cập nhật luồng BF-01, các đoạn liên quan của UC-37/40, vai trò và BR-08 theo xử lý hiện hành: RR chỉ duyệt hoặc từ chối, kế toán đóng phần PO còn thiếu trong một lệnh, chuyển hàng nhập mua qua BF-03.
+- Kiểm tra: render 26 khối Mermaid của pipeline và BF-01, xuất đủ 25 trang draw.io, xem trực tiếp 7 trang đã chỉnh, đối chiếu 400 thông điệp sequence và các quan hệ trên 3 trang class đã chỉnh. Ba bài test trong refactor-regression.integration.test.js và purchase-evidence.local.test.js qua với MongoDB rs0 cục bộ. Thay đổi thuộc tài liệu trong repo.
+
+## 25/11/2026 — Sửa 3 lỗi A1–A3 và đưa 4 module mua/nhận/tồn đầu về kiến trúc `routes → controller → service`
+
+- **Lý do & quyết định nguồn:** Quyết định người dùng ngày 25/11/2026: khắc phục 3 lỗi thực tế (`GET /api/opening-stocks/abc` trả `500`, lặp `authenticate` / `User.findById` 2–3 lần trên các prefix gắn nhiều router, và truy vấn bằng `id` thô từ URL thay vì `_id` chuẩn của chứng từ lịch sử) và chuẩn hóa 4 module (`po-receiving`, `purchase-orders`, `opening-stock`, `goods-receipts`) về mô hình `routes → controller → service` kèm `checkPermission` ở tầng route cho các route có quyền tĩnh. Giữ nguyên hợp đồng API (path, payload, `{ data }`, HTTP `200` cho `POST /purchase-orders`).
+- **Hành vi trước / sau:**
+  - **A1 (Opening-stock `:id`):** trước gọi `databaseId(req.params.id)` trực tiếp làm `GET/POST /opening-stocks/abc` ném `CastError` → `500`; nay chặn ở route bằng `documentIdentifier` → `400` cho ID sai định dạng, `404` cho ID đúng định dạng nhưng không tồn tại (không đổi `errorHandler.js` toàn cục để tránh nuốt `CastError` nội bộ). Body của `preview`/`create`/`post`/`cancel` giữ parse trả thông báo tiếng Việt sạch không có tiền tố `body:`; nhánh lỗi dòng Excel ở `POST /preview` chuyển sang `service.previewRowErrors(user, issues)` kiểm `allowed(user, 'opening_stock:create')` trực tiếp (bỏ mẹo gọi `service.options()` gây 4 truy vấn DB thừa).
+  - **A2 (Chống lặp `authenticate`):** thêm `Symbol` private `AUTHENTICATED` trong `src/middlewares/auth.js` (chỉ gắn sau khi JWT, tài khoản `isActive` và `currentRole` hợp lệ) và gộp router lệnh PO vào `purchase-order.routes.js`. Mỗi request trên `/purchase-orders`, `/goods-receipts/purchase`, `/warehouse-transfers` chỉ nạp `User.findById` 1 lần (vẫn nạp lại actor trong `command()` cho transaction/replay).
+  - **A3 (`id` thô → `_id` chứng từ):** sau `findPurchase`/`getPurchaseOrder`/`parent`, dùng `_id` đã phân giải trong `getPurchaseOrder` (4 truy vấn liên kết), `receivingSummary` (`po.id`), `receivingTrips` (`String(po._id)`), `receivingOperation` (cả 3 phép so sánh), và `purchase-evidence.service.js` (`listEvidence`, `downloadEvidence`, `attachEvidence` ngoài & trong transaction, đồng thời giữ nguyên `targetId` truyền vào `command()` để không vỡ `requestHash` khi replay).
+  - **Kiến trúc & `checkPermission`:** thêm `respondWithData` ở `src/shared/utils/catchAsync.js` và tách Zod primitives dùng chung ra `src/shared/utils/command-validation.js`; tách `validation`/`controller`/`routes` (và `goods-receipt.service.js`) cho 4 module; xóa `purchase-order.commands.routes.js`. Các route quyền tĩnh trả `403` trước `400` validation; route cần 2 quyền (preflight/reverse) gắn đủ 2 middleware `checkPermission`; route quyền động (`/purchase-documents/:id/evidence*`, unified `GET /goods-receipts`, `GET /goods-receipts/:id`) giữ kiểm quyền trong service.
+- **File code thay đổi:**
+  - Shared/middleware: `src/middlewares/auth.js`, `src/shared/utils/catchAsync.js`, `src/shared/utils/command-validation.js` (mới), `src/routes.js`.
+  - `po-receiving`: `po-receiving.validation.js` (mới), `po-receiving.controller.js` (mới), `po-receiving.routes.js`, `po-receiving.service.js`, `purchase-read.service.js`, `purchase-evidence.service.js`.
+  - `purchase-orders`: `purchase-order.validation.js`, `purchase-order.controller.js`, `purchase-order.routes.js`, `purchase-order.service.js`, xóa `purchase-order.commands.routes.js`.
+  - `opening-stock`: `validation.js`, `controller.js` (mới), `routes.js`, `service.js`.
+  - `goods-receipts`: `goods-receipt.validation.js` (mới), `goods-receipt.controller.js` (mới), `goods-receipt.service.js` (mới), `goods-receipt.routes.js`.
+  - Test mới: `test/refactor-regression.integration.test.js`.
+- **Tài liệu cập nhật:** `git_doc/docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md`, `git_doc/docs/08_api/GOODS_RECEIPTS.md`, `git_doc/docs/08_api/EXCEL_AND_OPENING_STOCK.md`, `git_doc/docs/01_bao_cao/WMSD_Report4_Draft.md` (mục 1.2.1, 1.3.1, 1.4.1; giữ nguyên toàn bộ phần chỉnh sửa khác), `git_doc/change_logs.md`. Không đổi model, schema DB hay migration.
+- **Kiểm chứng thực tế (MongoDB local `rs0` cổng `27017`):**
+  - BE không cần DB: `opening-stock-setup.test.js`, `purchase-evidence.test.js`, `purchase-evidence.local.test.js`, `receiving-custody-policy.test.js`, `public-routing.test.js` — pass 12/12.
+  - BE tích hợp MongoDB local (`RUN_NATIVE_API_TESTS=1`, `RUN_GOODS_RECEIPT_TESTS=1`, `RUN_OPENING_TESTS=1`): `refactor-regression.integration.test.js` (2/2), `opening-stock.test.js`, `goods-receipt.integration.test.js`, `backend-permissions.integration.test.js`, `replenishment-warnings.integration.test.js`, `native-api.integration.test.js` — tổng pass 61/61, 0 lỗi.
+  - FE: `npx vitest run src/features/opening-stock/OpeningStockPage.test.tsx` — pass 7/7.
+  - Docs: `npm run docs:check` — đạt.
+  - Sửa thêm cùng loại A3 (yêu cầu người dùng 25/11/2026): bộ lọc `?purchaseOrderId=` trong `listDocuments` (danh sách kiểm nhận, nhập mua, giữ hộ, hàng đợi nhận hàng) và danh sách gộp `GET /goods-receipts` trước so khớp giá trị thô nên PO lịch sử có `_id` ObjectId gọi bằng `documentNo` trả rỗng; nay phân giải qua `purchaseOrderRef` trong `po-receiving/purchase-core.js` (dùng chung bộ lọc `_id`/`documentNo` với `findPurchase`). Test: 4 đường danh sách trong `refactor-regression.integration.test.js` (2/2), `goods-receipt.integration` 1/1, `native-api.integration` + `backend-permissions` 42/42, `purchase-evidence` + `public-routing` 3/3.
+  - Review lại cùng ngày: bổ sung vào `refactor-regression.integration.test.js` kiểm tra `403` trước `400` cho các route một quyền tĩnh (lệnh PO, tạo/xác nhận kiểm nhận, ghi phiếu nhập mua, quyết định giữ hộ, tạo phiếu nhập khác, ghi tồn đầu). Chạy lại trên MongoDB local `rs0`: `refactor-regression` 2/2, `goods-receipt.integration` 1/1, `native-api.integration` 35/35, `backend-permissions` + `replenishment-warnings` 21/21, `opening-stock` 2/2 (`MONGODB_TEST_PORT=27017`, `MONGODB_TEST_REPLICA_SET=rs0`), `purchase-evidence.local` 1/1. FE các thư mục `opening-stock`, `purchase-orders`, `receipts`, `inspections`, `custody`: 159/160; lỗi duy nhất ở `ReceiptCreatePage.test.tsx` (nhận hàng điều chuyển, không tìm thấy combobox "Chất lượng") thuộc FE dùng mock MSW, không liên quan thay đổi BE này.
+- **Giới hạn / chưa chạy:** Không chạy toàn bộ suite `npm test` ngoài phạm vi thay đổi và không ghi DB remote; không commit/push tự động.
+- **Rà lại hướng dẫn code RR → nhập → cất hàng (cùng ngày):** đối chiếu toàn bộ [HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md](docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md) với code sau đợt tách. Sửa: dòng đối chiếu code đầu tài liệu; mục 2.0 thêm khung `authenticate → checkPermission → validate → controller → service`, `respondWithData`, `command-validation.js` và cờ `AUTHENTICATED` của `authenticate`; ghi chú bảng route 2B.1 (403 trước 400, route nào còn kiểm quyền trong service); `purchaseOrderRef` và quy ước dùng `_id` đã phân giải ở 2.7, 2B.1, 2B.3.6, 2B.4.2, 2B.4.5, 2B.7; số dòng lệch của `purchase-core.js`, `purchase-read.service.js`, `purchase-evidence.service.js`, `po-receiving.validation.js`, `auth.js`; Phần 3 điểm 20 chuyển thành đã sửa; Phần 4 thêm lượt chạy 25/11/2026; Phụ lục thêm file controller/validation và test hồi quy. Không đổi code. Test chạy lại trên MongoDB local `rs0`: `refactor-regression.integration`, `goods-receipt.integration`, `backend-permissions.integration`, `purchase-evidence`, `public-routing`, `receiving-custody-policy` — 19/19 đạt.
+
+## 25/11/2026 — Report 3: đưa lại thay đổi của `efb9819` (FE-08, FE-09, BF-05) theo catalogue 174 use case
+
+- **Lý do**: mục "Bỏ năm trường tiếng Việt" ngày 25/11 ghi các thay đổi Report 3 của `efb9819` (minhbach-03) chưa có trong file sau merge `5e7456e`. Ghi chú đó hết hiệu lực từ mục này; mục cũ được giữ làm lịch sử. Người dùng chọn catalogue 174 UC ở mục I.4.2 làm chuẩn đánh số.
+- **Đã đưa vào** [Report 3](docs/01_bao_cao/WMSD_Report3_Fix.docx.txt): đặc tả FE-08 (UC-129…UC-146, trừ UC-132) thay cho các mục kiểm kê và giải quyết chênh lệch cũ; đặc tả FE-09 tài khoản và vai trò (UC-147, UC-152…UC-160) cùng UC-175; BF-05 viết lại; dòng `Project tracking: UC-xxx` giữ nguyên số của `Project_Tracking.xlsx`; ghi chú `Former`/`Formerly UC-…` giữ số cũ; tham chiếu ở BF-01…BF-08, EX-04, sơ đồ dữ liệu, bảng thực thể, DR, BR, bảng màn hình, mục III (SC-01, SC-02, SC-09…SC-31), IV và V đổi sang số mới. Đặc tả UC-164…UC-174 đã mang số mới từ trước.
+- **Giữ nguyên**: mục I.4.2, I.4.3, I.4.4, đặc tả mua hàng và nhập kho (II.1, II.3, trừ bốn tiêu đề khách hàng đã bỏ thêm chữ `Former`), SC-06…SC-08 và hai dòng SC-07/SC-08 ở bảng màn hình, bảng Change Log trong báo cáo.
+- **Sửa thêm số cũ mà `efb9819` bỏ sót** trong các dòng nó đã chạm (và dòng Historical GB mapping: UC-113 → UC-164): BF-01-A3; thực thể Party/User, Document, RR/PO, Reservation, Arrival/GR, Notification; DR-03, DR-14; BR-07, BR-08, BR-25. Tham chiếu tới hai use case cất hàng đã bỏ và bước Submit RR cũ được gỡ.
+- **Chờ người dùng chốt**: "Confirm Full External Payment Receipt" và "Initiate User Password Reset as Administrator" không có tên tương ứng trong catalogue 174. Tạm đánh UC-176 và UC-175 (số kế tiếp ngoài catalogue, theo cách `efb9819` dùng UC-161/UC-160, vì hai số này trong catalogue là View Notifications và Update Role Permissions). Chưa thêm vào catalogue hay ma trận quyền.
+- **Ghép theo tên gần đúng**: ba mục "View/Create Copied Sales Order…" ghép với UC-94…UC-96 "View/Create Sales Order…"; tiêu đề vẫn giữ chữ "Copied".
+- **Còn lệch, chưa sửa**: mục I.4.3 dùng bộ số khác I.4.2 (ví dụ Administrator ghi UC-145…UC-152); UC-132 Update Stocktake Session không có đặc tả riêng (nội dung sửa phiên PLANNED nằm trong UC-131) và không có ở SC-14; SC-19 chưa liệt kê UC-125, UC-127; một số use case khác trong catalogue chưa có đặc tả chi tiết ở mục II. Tài liệu ngoài Report 3 (PROJECT_GUIDE, RTM, Report 4) chưa đối chiếu số.
+- **File**: `git_doc/docs/01_bao_cao/WMSD_Report3_Fix.docx.txt`, `git_doc/change_logs.md`. Không đổi code, model, quyền hay dữ liệu; không commit.
+- **Kiểm chứng**: script so tiêu đề mục II với catalogue: không còn số trùng, mọi tham chiếu `UC-` ngoài bảng Change Log của báo cáo và các ghi chú số cũ (`Former`, `Formerly`, `retired`, `Project tracking`) là số có trong catalogue hoặc UC-175/UC-176; I.4.2, I.4.3, I.4.4, SC-06…SC-08 và Change Log trùng từng dòng với bản trước. `npm run docs:check` đạt. Chưa xuất lại `.docx`, chưa đối chiếu Google Docs, chưa đọc soát lại từng đặc tả so với code.
+
+**Bảng đối chiếu số theo tên use case** (cột "Trước trong file": số ở tiêu đề trước lần sửa này; "—": chưa có hoặc không đánh số). Use case không có trong bảng giữ nguyên số. Tiêu đề đã bỏ ghi `Former UC-…`: 33–36, 62–68, 85, 87, 117–119, 124–128.
+
+| Use case (tiêu đề hiện hành) | `efb9819` | Trước trong file | Nay |
+|---|---|---|---|
+| Post Goods Receipt | UC-39 | UC-40 | UC-40 |
+| View Warehouse List | UC-54 | UC-55 | UC-55 |
+| View storage location details | UC-56 | UC-57 | UC-57 |
+| Create Storage Location | UC-60 | UC-61 | UC-61 |
+| Update Storage Location Information | UC-61 | UC-62 | UC-62 |
+| Change Storage Location Status | UC-62 | UC-63 | UC-63 |
+| View stock by lot, location, and quality status | UC-63 | UC-64 | UC-64 |
+| View inventory balance details | UC-64 | UC-65 | UC-65 |
+| View location movement list | UC-65 | UC-68 | UC-68 |
+| View location movement details | UC-66 | UC-69 | UC-69 |
+| Create location movement | UC-67 | UC-70 | UC-70 |
+| Confirm actual location movement | UC-70 | UC-73 | UC-73 |
+| View warehouse transfer list | UC-76 | UC-79 | UC-79 |
+| View warehouse transfer details | UC-77 | UC-80 | UC-80 |
+| Create Transfer Request | UC-78 | UC-81 | UC-81 |
+| Review Transfer Request | UC-81 | UC-84 | UC-84 |
+| Create Transfer Dispatch (trước: Record Transfer Dispatch) | UC-82 | UC-85 | UC-85 |
+| Post Transfer Receipt (trước: Inspect and Post Transfer Receipt) | UC-86 | UC-120 | UC-89 |
+| Review Transfer Difference (trước: Review Transfer Difference Resolution) | UC-89 | UC-56 | UC-92 |
+| View Copied Sales Order List | UC-91 | UC-94 | UC-94 |
+| View Copied Sales Order Details | UC-92 | UC-58 | UC-95 |
+| Create Copied Sales Order | UC-93 | UC-59 | UC-96 |
+| Update Eligible Sales Order Remainder | UC-94 | UC-60 | UC-97 |
+| Cancel Eligible Sales Order Remainder | UC-95 | UC-98 | UC-98 |
+| View goods issue list | UC-96 | UC-99 | UC-99 |
+| View goods issue details | UC-97 | UC-100 | UC-100 |
+| Create goods issue | UC-98 | UC-71 | UC-101 |
+| Update goods issue | UC-99 | UC-72 | UC-102 |
+| Confirm Customer Delivery with Photo Evidence (trước: Record Customer Receipt Evidence on Goods Issue) | UC-105 | UC-129 | UC-105 |
+| View defective goods details | UC-108 | UC-74 | UC-108 |
+| Record Defective Goods (trước: Record Defect Inspection and Immediate Hold) | UC-109 | UC-75 | UC-109 |
+| Submit Defective Goods Disposition Proposal | UC-110 | UC-76 | UC-110 |
+| Review Defective Goods Disposition (trước: Approve or reject defective goods disposition) | UC-111 | UC-77 | UC-111 |
+| Record approved defective goods disposition | UC-112 | UC-78 | UC-112 |
+| Decide Ordinary Customer Return Acceptance | UC-117 | UC-82 | UC-117 |
+| Review Eligible Customer Return Exception | UC-118 | UC-83 | UC-119 |
+| Post Customer Return Receipt | UC-119 | UC-86 | UC-120 |
+| View supplier return request list | UC-120 | UC-122 | UC-122 |
+| View supplier return request details | UC-121 | UC-123 | UC-123 |
+| Create Supplier Return Request | UC-122 | UC-124 | UC-124 |
+| Confirm Supplier Return Dispatch | UC-124 | UC-126 | UC-126 |
+| Close Supplier Return | UC-126 | UC-128 | UC-128 |
+| View stocktake list | UC-127 | UC-93 | UC-129 |
+| View stocktake details | UC-128 | UC-130 | UC-130 |
+| Create Stocktake Session | UC-129 | UC-95 | UC-131 |
+| Activate Stocktake Session | UC-130 | UC-96 | UC-133 |
+| Print Stocktake Count Sheet | UC-131 | — | UC-134 |
+| Record Stocktake Count | UC-132 | — | UC-135 |
+| Record Stocktake Difference Reason | UC-133 | — | UC-136 |
+| Reconcile Stocktake Results | UC-134 | UC-137 | UC-137 |
+| Request Stocktake Recount | UC-135 | — | UC-138 |
+| Approve Stocktake Differences | UC-136 | — | UC-139 |
+| Cancel Stocktake Session | UC-137 | — | UC-140 |
+| View Stocktake Plan List | UC-138 | — | UC-141 |
+| View Stocktake Plan Details | UC-139 | — | UC-142 |
+| Create Stocktake Plan | UC-140 | — | UC-143 |
+| Update Stocktake Plan | UC-141 | — | UC-144 |
+| Change Stocktake Plan Status | UC-142 | — | UC-145 |
+| Generate Stocktake Session from Plan | UC-143 | — | UC-146 |
+| Sign in to the system | UC-144 | UC-106 | UC-147 |
+| Reset Own Password by Email | UC-145 | UC-131 | UC-152 |
+| View account list | UC-146 | UC-153 | UC-153 |
+| View account details | UC-147 | UC-108 | UC-154 |
+| Create Staff Account | UC-148 | UC-109 | UC-155 |
+| Update Staff Account Information | UC-149 | UC-110 | UC-156 |
+| Change Staff Account Status | UC-150 | UC-111 | UC-157 |
+| View Role List | UC-151 | — | UC-158 |
+| Create Role | UC-152 | — | UC-159 |
+| Update Role Permissions | UC-153 | — | UC-160 |
+| View Operational Reports | UC-154 | UC-164 | UC-164 |
+| View stock movement log | UC-155 | UC-165 | UC-165 |
+| View stock movement details | UC-156 | UC-166 | UC-166 |
+| Trace a product lot through source documents | UC-157 | UC-172 | UC-172 |
+| Verify Historical Customer Delivery Source | UC-158 | UC-173 | UC-173 |
+| Record External Document Reference | UC-159 | UC-174 | UC-174 |
+| Initiate User Password Reset as Administrator | UC-160 | UC-132 | UC-175 |
+| Confirm Full External Payment Receipt | UC-161 | — | UC-176 |
+
+## 25/11/2026 — Bỏ năm trường tiếng Việt sao chép trên chứng từ
+
+- **Lý do**: người dùng quyết định ngày 25/11/2026. `tenLoaiPhieu`, `maDonVi`, `kyDanhSo`, `soThuTu`, `trangThaiTiengViet` lặp lại dữ liệu đã có ở `documentKind`, `documentNo`, `workflowStatus`; nhãn trạng thái đã lưu còn bị cũ khi sang trạng thái thiếu trong bảng nhãn (ví dụ `SUBMITTED` vẫn hiện "Nháp").
+- **File**: `src/models/document-helpers.js`, `src/models/stocktake-plan.model.js`, `src/shared/utils/document-number.js` (`nextDocumentFields` và `pairedDocumentFields` chỉ trả `_id`, `documentNo`; lịch giao suy mã từ `documentNo` của đơn bán), `src/modules/search/search.service.js`, `src/modules/stocktake-closure/stocktake-reconciliation.service.js`, `scripts/drop-vietnamese-document-fields.mjs` (mới), `scripts/generate-db-overview.mjs` (thêm `delivery_schedules` vào bố cục), test `document-number` và `system-admin`.
+- **Hành vi**: định dạng và cách cấp mã phiếu không đổi. Response API không còn năm trường (FE trong `fe/src` không dùng). Tìm kiếm nhanh vẫn trả nhãn trạng thái tiếng Việt, tính lúc đọc.
+- **Tài liệu**: MODEL_MAP, `src/models/CHANGELOG.md`, từ điển và `schema.json` mốc 12/11 (sinh lại), DOCUMENT_IDENTITIES, STOCKTAKE_PLANS, SYSTEM_ADMIN, HIEUDT_ITERATIONS_NATIVE, HUONG_DAN_CODE_RR_NHAP_CAT_HANG; sinh lại hai file draw.io, bảng quan hệ và xuất lại ảnh (hai ảnh tổng quan/toàn bộ), ảnh tab "Phê duyệt và nhật ký" chỉ cập nhật dữ liệu sơ đồ nhúng. Sơ đồ được thêm `delivery_schedules` (62 collection). Từ điển 09/11 giữ nguyên làm lịch sử.
+- **Dữ liệu**: không ghi Atlas `wmsd_database`. DB local `wmsd_demo_tile_shop_v9` không có bản ghi cần dọn. Xem trước (chỉ đọc) thấy còn dữ liệu cũ ở `sep491` (11), `wmsd_reopen_check` (9), `wmsd_ui_check_261116` (8); chưa dọn. Con số là số cặp bản ghi/đường dẫn script tìm thấy. Cách dọn một DB local: đặt `MONGODB_URI=mongodb://127.0.0.1:27017/<db>` rồi chạy script với `--apply`.
+- **Kiểm chứng**: `npm test` mốc trước khi sửa 441 ca, 302 đạt, 139 bỏ qua, 0 lỗi. Bảy suite tích hợp (document-number, native-api, hieudt-iterations, stocktake-lifecycle, stocktake-resolution, goods-issues, direct-sales) trên replica local tạm 27018: trước khi sửa 54/64 đạt, sau khi sửa 55/65 đạt; 10 ca lỗi đều thuộc `hieudt-iterations`, trùng tên và nội dung lỗi ở hai lần chạy. Script dọn thử trên DB tạm: xóa đúng trường, giữ dữ liệu khác và ảnh chụp phê duyệt. Chưa kiểm trên trình duyệt.
+- **Gộp main trước khi sửa**: commit local `fc9eb94`, gộp `origin/main` (`410c1b1`) thành `5e7456e`. `change_logs.md` giữ cả hai bên. Theo lựa chọn của người dùng, `WMSD_Report3_Fix.docx.txt` giữ nguyên bản local: các thay đổi Report 3 của commit `efb9819` (minhbach-03, FE-08, FE-09, BF-05, đánh lại số) **chưa có trong file** dù mục nhật ký 24/11 bên dưới mô tả chúng; cần đưa lại sau.
+
+## 25/11/2026 — Hướng dẫn đọc code RR: giải thích kiểm quyền ở route và trong service
+
+**Yêu cầu.** User, 25/11/2026: giải thích vì sao một số chỗ trong module RR không dùng middleware `checkPermission` mà kiểm quyền trong service, và ghi vào [HUONG_DAN_CODE_RR_NHAP_CAT_HANG](docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md) đầy đủ từng hàm, lý do và cách kiểm chứng. Chỉ sửa tài liệu; không đổi code, quyền hay dữ liệu.
+
+**Thay đổi.** Thêm mục "Kiểm quyền: middleware `checkPermission` và hàm `requirePermission` trong service" trong Phần 2.0: tám lớp kiểm tra của một request RR kèm mã lỗi, ba hàm lõi (`hasPermission`, `checkPermission`, `requirePermission`), bốn lý do kiểm trong service (quyền phụ thuộc input, `command()` kiểm lại trong transaction, service được gọi từ nhiều nơi, điều kiện cần đọc bản ghi), bảng từng hàm RR, ví dụ Sales bị gỡ quyền `:create`, quy tắc khi thêm route và cách kiểm chứng. Thêm Phần 3 mục 3.6 (điểm 35–38): `canAccessWarehouse` có hai bản khác nhau khi `warehouseId` null, `replenishmentScope` tự kiểm quyền và bỏ qua `isActive`, tham số `roles` không dùng, quyền `replenishment_request:evaluate` có trong seed nhưng BE không kiểm.
+
+**Kiểm tra.** Đối chiếu code nhánh `minhtd` commit `5e7456e`. MongoDB local `rs0`: `RUN_NATIVE_API_TESTS=1 node --test --test-concurrency=1 --test-name-pattern="HTTP permission scope" test/backend-permissions.integration.test.js`: 6 test, 6 đạt. `npm run docs:check`. Chưa có test HTTP cho `POST /replenishments/evaluate` và `POST /replenishments/:id/cancel` khi thiếu quyền; chưa chạy test FE.
+
+## 25/11/2026 — Report 4 §II.1: tách sequence diagram BF-01 theo thao tác
+
+- Tách bốn sơ đồ tổng hợp thành 21 sơ đồ trong [Report 4](docs/01_bao_cao/WMSD_Report4_Draft.md) và đồng bộ 21 trang sequence trong [tệp draw.io BF-01](docs/04_so_do/WMSD_BF01_Diagrams.drawio). Giữ bốn trang class diagram. Các bước gửi RR, phát hành PO và xác nhận kiểm hàng nằm trong UC Create tương ứng theo Report 3 §4.2.
+- Đối chiếu 29 route API với route đăng ký và kiểm tra các lệnh nghiệp vụ tương ứng, gồm tạo phiếu nháp khi xác nhận kiểm, ghi tồn theo chủ sở hữu, hủy phiếu nháp, đảo tồn và trạng thái PO sau ghi hoặc đảo phiếu. Cập nhật dòng tham chiếu BF-01 trong bảng tổng hợp Report 4 theo các mục mới.
+- Mermaid parse 46 khối của báo cáo và render đủ 21 sơ đồ mới. Xuất 25 trang từ draw.io, rà bố cục 21 trang sequence và đối chiếu nhãn message, guard giữa hai bản. npm run docs:check đạt. Phạm vi kiểm tra là tài liệu và sơ đồ. Không chạy test ứng dụng.
+
+## 25/11/2026 — Report 4 Draft: cập nhật mục Database Design theo mẫu và 10 tab Draw.io (61 collection)
+
+**Yêu cầu.** User, 25/11/2026: chỉnh sửa mục `I.3 Database Design` trong [WMSD_Report4_Draft.md](docs/01_bao_cao/WMSD_Report4_Draft.md) theo cấu trúc bản mẫu Report 4 và sơ đồ tổng + 10 tab trong [WMSD_DB_Design_Overview.drawio](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_DB_Design_Overview.drawio). Chỉ sửa tài liệu; không đổi code, model hay dữ liệu.
+
+**Thay đổi.**
+- Thay các bảng liệt kê cột dài và sơ đồ Mermaid 58 bảng cũ bằng sơ đồ tổng (`WMSD_DB_Design_Overview.drawio.png`) và 10 tiểu mục `3.1`–`3.10` khớp 1:1 với 10 tab nghiệp vụ của `WMSD_DB_Design_Overview.drawio`, cập nhật mục lục tương ứng (không sửa bảng Change Log trong report theo quy tắc tài liệu).
+- Mỗi tiểu mục gồm mô tả ngắn nhóm nghiệp vụ, tham chiếu tab Draw.io tương ứng và bảng `Table Descriptions` (`No | Collection | Description` kèm `Primary keys` và `Foreign keys`), đánh số liên tục `01`–`61` phủ đủ 61 collection hiện hành (58 nghiệp vụ + 3 quản trị hệ thống `app_settings`, `api_endpoints`, `error_logs`; đã có `stocktake_plans`, không còn `replenishment_locks`), giữ ghi chú tương thích cho các collection lịch sử (`customers`, `warehouse_issue_requests`, `delivery_orders`, `failed_deliveries`, `sales_invoices`, `supply_allocations`).
+
+**Kiểm tra.** Chạy `npm run docs:check` tại `be/`. Lưu ý: 10 tab con chưa xuất ảnh PNG riêng nên các mục `3.1`–`3.10` đang trỏ tới tên tab trong `WMSD_DB_Design_Overview.drawio`; mục `I.1 Software Architecture` vẫn giữ con số `58 collections` cũ ngoài phạm vi lượt sửa này.
+
+## 24/11/2026 — Hướng dẫn đọc code RR → nhập → cất hàng: đối chiếu lại code và viết đầy đủ luồng phụ
+
+**Yêu cầu.** User, 24/11/2026: cập nhật [HUONG_DAN_CODE_RR_NHAP_CAT_HANG](docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md) theo code hiện tại, kiểm các thay đổi và nhánh mới của quy trình, trình bày luồng phụ theo cùng khuôn luồng chính, chạy test để xác nhận. Chỉ sửa tài liệu; không đổi code, model hay dữ liệu.
+
+**Đối chiếu.** Nhánh `minhtd` commit `e251fb0`; `origin/main` không có commit mới chạm `replenishments`, `purchase-orders`, `po-receiving`, `location-movements`, `goods-receipts` hay `shared/utils` của luồng.
+
+**Sửa nội dung sai so với code.** Phiếu nhập ghi hết phần còn lại của PO có dòng chốt thiếu thì PO về `CLOSED` (không phải `COMPLETED`); lập kiểm nhận "chạm" `updatedAt` của PO để tranh chấp với hủy PO; bỏ các câu còn nói về kiểm kê mù (đã gỡ 22/11/2026); `moveStock` có thêm kiểm "Tồn đã được giữ hoặc lập lệnh khác"; `availableStock` được export cho cảnh báo tồn thấp và dashboard; cập nhật 33 số dòng lệch trong liên kết tới `po-receiving.service.js`, `stock.js`, `location-movement.service.js`, `purchase-order.*`, `replenishment.*`, `purchase-evidence.service.js`.
+
+**Bổ sung.** Mã chứng từ `PXGH` (`CustodyRelease`) và `PĐN` (`StockReversal`), vai trò theo seed quyền, bản đồ nhánh rẽ khỏi luồng chính, bảng API BF03. Phần 2B viết lại theo khuôn luồng chính cho: dữ liệu form/nguồn/xem trước/danh sách RR, rút-hủy RR, nhánh từ chối RR, sửa PO, đổi ngày giao, chốt thiếu, mở lại PO, hủy PO, đọc PO, dữ liệu form kiểm nhận, tra theo khóa thao tác, hủy nháp, đổi bãi, màn hình đọc nhận hàng, sửa kết quả kiểm, đảo phiếu, bằng chứng, toàn bộ nhánh giữ hộ (ghi, tái kiểm, quyết định, lập chứng từ, ghi phiếu nhập từ giữ hộ, trả NCC), đọc lệnh chuyển, đối soát, cảnh báo tồn thấp và quy tắc thông báo. Phần 3 thêm 5 giới hạn đã biết (điểm 30–34) và sửa điểm 28 (sau hủy PO, `openRequests` tính lại toàn bộ lượng duyệt của RR). Thêm Phần 4 ghi kết quả test.
+
+**Kiểm thử.** MongoDB local `rs0`: `RUN_NATIVE_API_TESTS=1 RUN_RELOCATION_PARTIAL_TESTS=1 node --test --test-concurrency=1` trên 9 file test của luồng: 79 ca, 78 đạt, 1 lỗi môi trường (`location-movement-partial.integration.test.js` cần replica set `hieudt-test` cổng 27018, máy không có). `npm run docs:check` đạt. Chưa chạy toàn bộ suite, test FE hay trình duyệt.
+
+## 24 November 2026 — Report 3 (Google Doc & local): RR, PO, inspection and receiving alignment
+
+User request (24/11/2026): compare Google Doc `WMSD_Report3_Fix` against `docs/01_bao_cao/WMSD_Report3_Fix.docx.txt` (local baseline) for §§II and III (RR, PO, goods inspection, goods receipt), update the Google Doc accordingly, strip `SC-` prefixes from §III screen headings (leaving screen names only), fix the stray sample name `Trần Minh`, and ensure descriptions remain requirement-level rather than code-copied. Documentation only; no code or database changed.
+
+- Local [Report 3](docs/01_bao_cao/WMSD_Report3_Fix.docx.txt): fixed the `Creator / submitter` row in `SC-06.3` from placeholder `Trần Minh` to `Text, read-only | Scoped user names of the creator and submitter.`
+- Google Doc `WMSD_Report3_Fix` (`1vrL-4sV2Rx9AofjiBE7MC3I1i26OUsJk2NH1HUnllCs`):
+  - §II.1 (`1. Replenishment, Purchasing and Receipt Tracking (FE-01)`): updated section heading, intro, `UC-01`, `UC-02`, `UC-03` (draft source-version refresh and whole-piece area rounding), `UC-07`, `UC-08`, `UC-09` (`Open order` terminology and whole-carton allowance), `UC-15`, `UC-16` to match the local baseline.
+  - §II.3 (`3. Goods Inspection and Goods Receipt (FE-03)`): updated `UC-37` (actual verified lot acceptance, custody flow `UC-50`–`UC-54`, custody draft on held lines), `UC-40` (direct `Post`, volume estimation rule, approved Other receipt branch `UC-47`, postconditions), and `UC-41` (`UC-124`–`UC-128` reference); added full 6×4 UC tables for `UC-43`–`UC-54` (Other goods receipt and custody receipt workflows).
+  - §III: removed `SC-xx:` / `SC-xx.y:` prefixes from all screen headings in §III (`1.1.1` through `22.1`); rewrote §III.4 and §III.5 (`4.1.1`–`5.2.2`, preserving existing screenshot `image24` in `4.1.1`) using local's 3-column requirement tables (`Field Name | Data Type / Required | Description`) and clickable Figma wireframe links without route paths, internal node IDs, or `Image to be inserted.` placeholders, and added `5.1.5 Goods Receipt Entry`, `5.2.1 Custody Receipt List`, and `5.2.2 Custody Receipt Detail`.
+- Verification: `gdocs readonly read --json` and `readonly export --format md` confirmed 0 remaining `SC-` prefixes in §III headings, 0 occurrences of `Trần Minh`, 0 route-path dumps, and preserved `image24`; `npm run docs:check` passed in `be/`. Note: pre-existing UC-number collisions outside §II.1/§II.3 (e.g. `UC-11`–`UC-16` in §II.2, `UC-37`–`UC-54` in §II.4–§II.6) and the native Google Docs TOC refresh were not modified.
+
+## 24 November 2026 - Report 3 purchasing and receiving specifications
+
+- Revised §§II and III of [Report 3](docs/01_bao_cao/WMSD_Report3_Fix.docx.txt). Purchase receiving ends at POSTED. Accountants open the PO for warehouse receiving and may order the smallest whole-carton quantity that covers the approval. Inspection records the actual verified lot, including a different lot of the same product. The Warehouse Staff Post action posts directly.
+- Added purchase and receipt read cases, Other receipt and custody cases, and the referenced supplier-return agreement and acknowledgement. Aligned the affected UC headings, permission entries and screen links with the catalogue.
+- Rewrote SC-06 to SC-08 as screen specifications with layout and field type, required condition and description. Updated 14 existing Figma frames and checked that all 19 visible tables have labelled headers and populated example rows. Archived the superseded purchase posting dialog.
+- Verification covers the documentation checks, unique detailed UC identifiers, screen links, and Figma table content and bounds. The earlier business-flow diagram remains historical. No application or database changes.
+
+## 24 November 2026 — Report 4 BF-01 Mermaid syntax fixes
+
+- Fixed two message labels in §II.1.3.2 and §II.1.4.2 by replacing semicolons within the labels. Mermaid 12.2.0 reproduced both reported errors before the fix, parsed all 32 Mermaid blocks afterward, and rendered the eight BF-01 diagrams and the purchasing ERD as SVG.
+
+## 24 November 2026 — Report 4 §II.1 (BF-01): UML design-level redraw of class and sequence diagrams
+
+User request (24/11/2026): review and redraw all BF-01 diagrams (`docs/01_bao_cao/WMSD_Report4_Draft.md` §§II.1.1–1.4) at the design/specification UML level and align with the current backend source, then export a consolidated multi-page draw.io file (`docs/04_so_do/WMSD_BF01_Diagrams.drawio`). Documentation only; no code or data changed.
+
+- Class diagrams (`1.1.1`, `1.2.1`, `1.3.1`, `1.4.1`): replaced file-path, collection-name, and runtime-status stereotypes with standard UML stereotypes (`<<controller>>`, `<<router>>`, `<<service>>`, `<<entity>>`, `<<interface>>`, `<<utility>>`); formatted attributes as `+name : Type` and operations with clean UML method signatures; split `ReplenishmentSource` (`<<interface>>`) realized by `SalesOrder`, `WarehouseIssueRequest`, and `Stocktake` and removed the `StockAndPurchaseData` bag; added `PurchaseOrderController`, `PurchaseReadService`, `CustodyRelease`, `PATCH /:id/destinations` (`changeDestinations`), custody resolution routes on `CustodyRouter`/`PurchaseCustodyService`, and `CLOSED` status on `CustodyReceipt`.
+- Corrected stored-reference direction and multiplicities: `ApprovalHistory "0..*" --> "1" ReplenishmentRequest` (`subjectId`) alongside `latestDecisionId` (`0..1`), `PurchaseOrder "0..1" --> "0..1" ReplenishmentRequest`, `GoodsInspection "1..*" --> "1" GoodsArrival`, `CustodyReceipt "0..*" --> "0..1" GoodsInspection`, and `StockReversal "0..1" --> "0..1" StockTransaction` (`stockTransactionId`).
+- Sequence diagrams (`1.1.2`, `1.2.2`, `1.3.2`, `1.4.2`): restored strict caller/callee message and return symmetry across `FE` ↔ `API` ↔ services (`ReplenishmentCommands`, `ReplenishmentEvaluation`, `PurchaseOrderCommands`, `PoReceivingService`, `PurchaseCorrectionService`, `StockUtils`), added actor triggers in `opt` blocks, added `GET /goods-inspections/:id/correction-preflight` and `PATCH /goods-receipts/purchase/:id/destinations`, and aligned route/command names with the codebase.
+- Draw.io output: created `docs/04_so_do/WMSD_BF01_Diagrams.drawio` containing 8 tabs (`1.1.1`–`1.4.2`) built with native draw.io UML containers and sequence lifelines/fragments; exported all 8 pages via draw.io CLI (`draw.io.exe`) to PNG and visually inspected them for overlaps.
+- Verification: `npm run docs:check` passed (3 identical instruction files, 61 collections, 1087 local links, change-log signals). Not checked: runtime application tests (unchanged code).
+
+## 24 November 2026 — Report 3 (Google Doc): screen notes moved to §III, §II format cleanup
+
+User request (24/11/2026): the Google Doc `WMSD_Report3_Fix` was edited by the user and showed format errors; screen notes must live in §III only. Edited the Google Doc directly through the Docs API; documentation only, no code or data changed.
+
+- §II FE-01 and FE-03 (UC-01..16, UC-37..42): deleted the 22 italic `Screen(s): ...` paragraphs and the `Feature: ...; Screen: ...` line in each Description cell; removed the stray empty Heading 2 paragraph between each UC heading and its table.
+- §III SC-06.1–SC-08.4: removed the stray empty Heading 2 before each field table, added a blank spacer paragraph after each table, restored the bold "Field Description" label, and added a "Use-case screens" line under each Wireframe note that maps every UC to its Figma frame and dialog nodes (04b: 46:6198–46:7053; 05b: 46:7117–46:7478).
+- §II 7.22–7.29 (UC-119, 125, 127, 118, 121, 172, 173, 174): the labels and values were Heading 2 paragraphs; rebuilt each as the standard 6x4 UC table (merged value cells, reference column widths and borders, 8 pt text, one paragraph per step) with the original wording; the `Tracker UC-xxx:` prefix and `FE-07; SC-xx.` suffix were dropped from Description.
+- Not done: the local mirror `docs/01_bao_cao/WMSD_Report3_Fix.docx.txt` was not re-exported and is now older than the Google Doc; table cell paragraph indentation of the 22 FE-01/FE-03 tables was not changed to the reference 4.55 pt; other §II blocks and the empty headings elsewhere in the document were not touched; the rendered Doc was not viewed.
+
+## 24 November 2026 — Report 4 §II.1: RR, PO, goods inspection and goods receipt diagrams checked against code
+
+User request (24/11/2026): check the §II class and sequence diagrams for RR, PO, goods inspection (ARR+INS) and purchase goods receipt against the code. Three read-only audits compared the diagrams with `src/modules/{replenishments,purchase-orders,po-receiving,goods-receipts}`, `shared/utils/stock.js` and the models.
+
+- `docs/01_bao_cao/WMSD_Report4_Draft.md` §II.1.1–1.4 corrected, documentation only: collection `approval_history`; `availableStock()` is public; the trigger comes from `source.triggerType` instead of being derived; `approvedRevision` is saved on APPROVE only and REJECT stores `approvedQtyBase = 0`; 409 on review; permissions of RR cancel and evaluate; controller layer and `GET /:id/submissions/:version`.
+- PO: full PUT body, `operationKey`/`expectedVersion` on close-remainder, create checks, expected-on date rule, cancel side effects, new `reopen` step, `receivingStatus` and `reopenable`.
+- Inspection and receipt: purchase GET routes belong to `receiptRouter`; custody routes completed; `PurchaseCustodyService` added; PO becomes CLOSED instead of COMPLETED after a short-closed line; correction blockers include a live replacement inspection and supplier returns; missing `operationKey`/`arrivedAt` fields; `changeDestinations` call.
+- A note under §II.1 explains that `RR-/PO-/ARR-/INS-/GR-` ids are placeholders for the Vietnamese type codes.
+- Not checked: frontend, tests, role-to-permission seed. No code or data changed. Mermaid blocks were not rendered.
+
+## 24 November 2026 — Report 4 BF-01 application flows and purchasing ERD
+
+- Updated Report 4 §§I.3 and II.1 to match the current application. Separated RR draft edit and submission, documented the whole-carton approval limit for PO, and gated draft receipt creation on the inspection decisions.
+- Documented purchase and supplier custody receipt posting, cancellation and reversal. Linked supplier returns to BF-08. The BF-01 application diagrams omit custody-to-purchase ownership acceptance and purchase receipt destination edits, which are API-only.
+- Corrected ARR–INS cardinality in the ERD and traced transfer receipt PUTAWAY through the BF-04 requirement. Purchase receipt relocation points to BF-03.
+- Verification used current FE and BE source, Mermaid 12.2.0 SVG rendering for all eight BF-01 diagrams and the purchasing ERD, and npm run docs:check. Application integration tests were outside this documentation check. The change affects report text and diagrams only.
+
+## 24 November 2026 — MongoDB design overview
+
+The [editable overview](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_DB_Design_Overview.drawio) and its PNG now show all 61 collections in the backend registry. The design removes `replenishment_locks` and adds `app_settings`, `api_endpoints`, and `error_logs`. Cards resize to fit their top-level fields, and each title divider spans the full card width. Embedded objects and arrays are collapsed to one line per field.
+
+- After reviewing seven disconnected cards, the overview shows 59 edges. It connects system administration to users, approval and operation records to the audit log, return quantity claims to their request lines, and source locks to sales issue lines. The [relationship table](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_Overview_Relationships.md) records other verified targets, including audit subjects and alternate source-lock document types.
+- All overview connectors now use the same solid line and omit text labels. The generated diagram follows the saved layout without a title or legend block.
+- The separate [full relationship diagram](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_DB_Design_Full_Relationships.drawio) and its PNG cover 488 directed collection pairs across 61 collections. The diagram groups 1,580 reference rows by pair and lists their field paths on hover. Nine connector layers include a layer for pairs declared only by shared embedded variants. The 633 context-dependent rows without a specific target remain in the relationship table. Run `node scripts/generate-db-overview.mjs --full` to regenerate the full diagram.
+- `node scripts/generate-db-overview.mjs --check` verifies that the editable diagram and table match the generated output. The follow-up layout check confirmed a connector for each of the seven cards and zero crossings through unrelated cards. The PNG was inspected at full size and contains the editable graph. The validator reported 21 connector crossings, shown with line jumps in the render.
+- This update changes documentation and its generator. The registry inspection ran offline, without database access, migration, or data writes.
+- Later on 24 November, at the user's request and following the subject-area split of the reference Software Design Document, the editable overview gained ten tabs after the unchanged "Tổng quan thiết kế CSDL" tab: Phân quyền và quản trị hệ thống, Phê duyệt và nhật ký, Danh mục hàng hóa, Kho và tồn kho, Kiểm kê và điều chỉnh, Xử lý hàng lỗi, Mua hàng và nhập kho, Bán hàng và xuất kho, Trả hàng, Điều chuyển kho. Each collection appears in full on exactly one tab. A collection from another tab appears as a key-only card when one of the 59 overview connectors reaches it. The generator asserts both rules. The overview tabs keep the Helvetica font of the saved file, and the full relationship diagram keeps its fonts. Before the split, the generated fields, connectors and cardinalities matched the saved diagram and the current 61-collection registry, so no model change was needed. `--check` and `--full --check` pass, and each new tab was exported with draw.io Desktop and inspected. No new PNG was exported into the repository. The existing PNG shows the first tab.
+- After the split, the user asked to connect the cards that had no overview connector. The overview and group tabs now show 66 connectors. The seven new ones come from existing schema references: `customers` → `sales_orders` (`header.customerId`, 0..1 ↔ 0..n), `customers` → `sales_invoices` (`customerId`, 1 ↔ 0..n), `delivery_orders` → `sales_goods_issues` (`header.deliveryOrderId`, 0..1 ↔ 0..n), `warehouses` → `opening_stocks` (`header.warehouseId`, 0..1 ↔ 0..n) and `supplier_returns` → `custody_releases` (`acknowledgements[].header.supplierReturnId`, 0..n ↔ 0..n). The two compatibility links `sales_orders` → `warehouse_issue_requests` and `warehouse_issue_requests` → `delivery_orders` are required in the header schema, so they are drawn 1 ↔ 0..n. The generator asserts each Mongoose cardinality against its schema. At the user's follow-up request, `users` → `attachments` (`uploadedBy`, 1 ↔ 0..n) was added, which brings the total to 67 connectors. The "Phân quyền và quản trị hệ thống" tab now places `attachments` beside `api_endpoints`, so connectors do not share segments. The incoming `evidenceIds` links from about 31 collections and the `replacesAttachmentId` self-reference stay off the diagram and remain in the relationship table. `system_events` has no fixed target, because the meaning of `sourceId` depends on `sourceType`. The "Mua hàng và nhập kho" and "Bán hàng và xuất kho" tabs were rearranged to avoid overlapping lines. The relationship table marks the new rows as drawn. The overview PNG was re-exported from the first tab at the same size, with the diagram embedded. `--check`, `--full --check` and docs:check pass, and the changed tabs were inspected after export.
+
+## 24 November 2026 — Report 3 §II and §III: RR, PO, goods inspection and goods receipt
+
+User request (24/11/2026): complete the use case specifications (§II) and functional requirements (§III) for the replenishment request, purchase order, goods inspection and goods receipt flows, in the Report 3 template format. Decisions: core use cases only (read-only use cases refer to §III); follow the code where it differs from the older SRS text; PO remainder closure is one step by the Accountant.
+
+- `docs/01_bao_cao/WMSD_Report3_Fix.docx.txt` §II: replaced the old UC-01–UC-16 blocks (FE-01) and the old UC-37 block with template-format specifications using the §4.2 numbering: UC-03, 04, 05, 06, 09, 10, 11, 12, 13, 14 (FE-01) and a new "3. Goods Inspection and Goods Receipt (FE-03)" section with UC-37, 38, 39, 40, 41, 42. Other §II blocks keep the old numbering and are unchanged.
+- §III: SC-06, SC-07 and SC-08 rewritten as screen sections (SC-06.1–SC-08.4) with a description mapped to UCs and a field table. Wireframe images are not inserted; each block names the Figma frame (node id) to use.
+- §4.2 and §4.4: UC-04, UC-05, UC-12 wording aligned with the code (draft-only update, approve or reject without return, one-step PO closure with optional evidence).
+- Code facts used: replenishment `REVISE`/return removed 22/11/2026, purchase put-away removed 17/11/2026, PO close-request/approval/execution commands removed (single `close-remainder`), no discrepancy record in the receiving modules, PO becomes CLOSED instead of COMPLETED when a line was short-closed.
+- Not changed and now stale against these specifications: BF-01 main flow steps 5–9 and the 01.X table (put-away, discrepancy record, Owner approval of closure), §4.3, §5.1 SC-08 linked UCs, other §II blocks with the old numbering.
+- Figma (file 5e8V5HPezbC53OEUnbKhIU): created 18 dialog wireframes in two new sections, 04b (12 dialogs for RR and PO, node 46:7112) and 05b (6 dialogs for goods inspection and goods receipt, node 46:7537). Their node ids are cited in the `Screen(s)` notes of §II and the wireframe notes of §III. Existing frames are unchanged.
+- Validation: manual comparison of UC IDs and names with §4.2; `npm run docs:check` result is recorded in the task report.
+
+## 24 November 2026: Report 3 English prompt catalogue (174 UCs)
+
+The user approved a 174-UC catalogue for [the English prompt set](docs/07_ra_soat/Doi_chieu_GoogleDocs_2026-10-27/03_Prompts_Report3.md). Section 4.2 of [English replacement part 03](docs/07_ra_soat/Doi_chieu_GoogleDocs_2026-10-27/Report3_English_Replacements/03_Catalogue_Permissions_and_Interfaces.md#replacement-content) now contains 174 active UCs, numbered by feature using WBS order. The catalogue retains 155 of the 158 baseline UCs and adds 19 confirmed WBS operations.
+
+- Direct sales keeps all five Sales Order UCs. UC-94 to UC-96 use the Excel names. UC-97 and UC-98 keep distinct update and cancellation operations. Sales confirms receipt on the posted issue, and the order reaches DELIVERED. Sales picking, old goods issue approval and external payment confirmation are outside this catalogue. Transfer picking stays.
+- The catalogue incorporates scheduled low-stock scans, automatic notification emails, empty-location count corrections and adjustment reads in the relevant UC descriptions. UC-170 retains the WBS name Manage API Endpoint Permissions. Its description reflects the current API endpoint catalogue maintenance operation.
+- The new replacement block applies only to section 4.2. Actor associations, permissions, system functionality and detailed specifications still use the historical 97-UC numbering and need a separate update before they can accompany the 174-UC table. This documentation update changes no behaviour or data.
+- Applied the same 174 UC names, descriptions and numbering to [Report 3 section 4.2](docs/01_bao_cao/WMSD_Report3_Fix.docx.txt), using its existing four-column layout. Report 3 sections 4.3 and 4.4 and the detailed specifications retain their previous identifiers.
+- Validation: checked 174 unique sequential IDs, feature counts, the agreed additions and removals, Sales Order names, in-table references, local links, the replacement boundary and preservation of historical content. `npm run docs:check` and `git diff --check` passed.
+
+## 25/11/2026 — Tách controller cho chuyển kho và chuyển vị trí
+
+Theo yêu cầu người dùng, hai luồng dùng Route → Controller → Service → Model. BF04 chuyển các handler đọc và ghi từ route sang một controller chung. Gộp route, service và validation đọc/ghi thành một file mỗi lớp. Tập trung schema chênh lệch trong validation, giữ nghiệp vụ chênh lệch, kiểm tồn và hoàn tất trong các file riêng theo chức năng. Kiểm tra sau khi gộp qua 19 test, 20 handler và 6 request HTTP với model giả lập. Các test MongoDB vẫn chưa bật. Gỡ file dẫn BF04_API.md trùng trong module và cập nhật các liên kết tài liệu thiết kế hiện hành về hợp đồng chính. BF03 gọi trực tiếp service từ controller, bỏ file xuất lại hàm lifecycle. URL, payload, quyền, nghiệp vụ và model giữ nguyên. Không cần migration. Xem [BF04](docs/08_api/transfers/BF04_API.md) và [BF03](docs/08_api/location-movements/README.md).
+
+Kiểm tra 25 test liên quan đạt, một test MongoDB bỏ qua. Smoke test HTTP với model giả lập qua bảy request. Chưa chạy giao dịch trên MongoDB.
+
+## 25/11/2026 — Add the return workflows controller layer
+
+The shared workflow router delegates HTTP handling for customer returns, supplier returns and shared endpoints to a controller. Existing routes, permissions, validation, evidence cleanup and stock behavior are unchanged. No schema or data migration.
+
+## 25/11/2026 — Add the Goods Issue controller layer
+
+Goods Issue and picking confirmation now delegate HTTP response handling to a controller. Existing routes, validation, permissions, service calls and stock transactions are unchanged. No schema or data migration.
+
+## 25/11/2026 — Let Sales return goods from a Warehouse-issued standalone sale
+
+Sales can create a customer-return request from a posted standalone SALE Goods Issue created by Warehouse when it has an external reference and is in the selected warehouse. This source path uses the posted issue quantity and outstanding return claims; it does not require a Sales Order or a customer-receipt confirmation. Other source, warehouse and quantity checks remain enforced. A focused integration test reproduces the Warehouse-created source and verifies Sales can select it and create the request in an isolated database.
+
+## 25/11/2026 — Notify the requester about supplier acknowledgement and closure
+
+`ACK_SR` now notifies the original supplier-return requester after the Accountant records the supplier response; `CLOSE_SR` sends a final notice when the return completes. The existing worker enforces source-read and warehouse scope and deduplicates each event per recipient. Regression coverage verifies both notices in the isolated supplier lifecycle without changing stock behavior. No schema, index, permission or shared-database change.
+
+## 25/11/2026 — Seed tiếng Việt và sửa lỗi UX theo vai trò
+
+Nguồn: yêu cầu người dùng 25/11/2026 ("dữ liệu đưa vào DB là tiếng Việt", sửa lỗi chung rồi Admin, Owner, Warehouse, Sales, Accountant theo báo cáo kiểm thử UX/UI).
+
+- **BE seed:** tên vai trò, họ tên, mô tả kho, vật liệu, số tham chiếu, email/điện thoại mẫu đổi sang tiếng Việt; bỏ chữ "demo" trong ghi chú. Xem [SEED_CUA_HANG_GACH](docs/09_phat_trien/SEED_CUA_HANG_GACH.md).
+- **BE API:** kiểm tra định dạng điện thoại/tên đăng nhập khi tạo/sửa tài khoản ([USER_ACCESS_STATUS](docs/08_api/USER_ACCESS_STATUS.md)); `GET /api/warehouse-overview` thêm `openPutaways`, `openPicks`, `draftIssues` ([HIEUDT_WAREHOUSE_SCOPE](docs/08_api/HIEUDT_WAREHOUSE_SCOPE.md)).
+- **FE chung:** tiêu đề báo cáo thống nhất, trang 403 tiếng Việt, đăng nhập không nháy "Đang xác thực", nút Xuất Excel có lý do khi bị khoá, cột Thao tác ghim phải, ẩn cột trống, ngày giờ dạng DD/MM/YYYY HH:mm.
+- **Admin:** cảnh báo kho ngừng hoạt động, lỗi form tạo tài khoản có tổng hợp, mô tả quyền khi rê chuột, nhật ký ẩn mã hex, danh mục API ẩn tên trùng URL.
+- **Owner:** danh sách Đơn bán/Lệnh giao/Soạn hàng có breadcrumb, mô tả, tag trạng thái; diện tích UOM hiển thị m²; Chuyển kho gộp số đếm vào hàng lọc; Hàng lỗi thu gọn bộ lọc lô/vị trí.
+- **Warehouse:** Tổng quan kho có danh sách việc cần làm; kế hoạch kiểm kê có breadcrumb và chặn tiêu đề vô nghĩa; số phiếu kiểm hàng không ngắt dòng; chọn tháng phiếu nhập bằng Select; trạng thái rỗng Trả NCC có nút tạo.
+- **Sales:** đăng nhập vào "Tổng quan bán hàng" (có số đơn/lệnh giao đang mở); form Tạo đơn bán chia khối Chứng từ gốc/Khách hàng/Hàng trong đơn/Giao hàng, mặc định giao một lần, có tổng tiền tham chiếu; tooltip "Khả dụng"; nhóm menu "Bán hàng & xuất kho" cho mọi vai trò.
+- **Accountant:** trang "Tổng quan kế toán" làm trang đáp; modal tạo đơn mua hướng dẫn trước khi chọn đề nghị; Tham chiếu chứng từ ngoài có trạng thái rỗng tiếng Việt.
+- **Bổ sung cùng ngày:** Nhật ký hệ thống có nút Xuất Excel và chế độ "Gộp theo đối tượng"; Danh mục API có chế độ "Theo module" (`GET /api/system/api-endpoints` thêm `moduleCounts`, xem [SYSTEM_ADMIN](docs/08_api/SYSTEM_ADMIN.md)); bộ lọc thu gọn sau nút "Bộ lọc (N)" trên điện thoại (Phiếu nhập kho, Nhật ký, Danh mục API); trang đang tải dùng khung xương thống nhất thay vòng quay giữa màn hình; `.admin-page` (Tài khoản, Vai trò) bỏ căn giữa dọc nên tiêu đề không còn nhảy khi tải.
+- **Dữ liệu/triển khai:** không ghi DB. Cần seed lại và `npm run seed:sync-permissions` trên DB đích (có lệnh triển khai) để thấy dữ liệu tiếng Việt và quyền mới.
+- **Kiểm tra:** xem báo cáo bàn giao 25/11/2026 (BE `node --test` các test liên quan, FE `tsc --noEmit` và vitest).
+
+## 25/11/2026 — Cấu hình hệ thống do Admin đặt
+
+Quyết định người dùng: Admin cấu hình các con số thay vì cố định trong mã — ngưỡng tồn tối thiểu mặc định (cho sản phẩm có tồn nhưng chưa đặt ngưỡng riêng), mức cảnh báo "Sắp hết" (%) và số dòng trên bảng điều hành; Admin sửa, Chủ cửa hàng xem.
+
+- **BE:** `GET/PUT /api/settings/system`, quyền `system_setting:read` (ADMIN, OWNER) / `system_setting:update` (ADMIN), `app_settings.SYSTEM_SETTINGS` có version và audit `UPDATE_SYSTEM_SETTINGS`. Cảnh báo tồn thêm trạng thái `NEAR` và trường `source`; bảng điều hành đọc số dòng từ cấu hình. Xem [SYSTEM_ADMIN](docs/08_api/SYSTEM_ADMIN.md#cấu-hình-hệ-thống--25112026).
+- **FE:** màn hình `/system/settings` "Cấu hình hệ thống" (nhóm Quản trị hệ thống), lịch sử thay đổi; `/inventory/stock-alerts` có lọc Sắp hết và cột Loại ngưỡng.
+- **Dữ liệu/triển khai:** không ghi DB. Cần chạy `npm run seed:sync-permissions` trên DB đích để có 2 quyền mới. Giá trị mặc định giữ hành vi cũ.
+- **Kiểm tra:** BE `node --test test/system-admin.test.js`; FE vitest `src/features/system-admin src/features/dashboard src/app`, `tsc --noEmit`, eslint.
+
+## 25/11/2026 — Sửa lỗi ưu tiên sau kiểm thử UX/UI và Việt hoá giao diện
+
+Nguồn: báo cáo kiểm thử UX/UI 25/11/2026 và quyết định của người dùng (bỏ toàn bộ chính sách bán hàng theo LI-10; đổi tên hiển thị vai trò kế toán thành "Kế toán"; đưa màn hình FE-06 vào menu).
+
+- **BE:** gỡ `GET/PUT /api/settings/sales-policy`, `sales-policy.service.js` và quyền `sales_policy:read/update` (route trả 404; quyền cũ trong DB không còn hiệu lực). Ngưỡng lô tồn lâu cố định 180 ngày. `POST /api/stock-alerts/scan` chuyển sang quyền `product:update`. Cảnh báo tồn tính song song (bảng điều hành Chủ cửa hàng mất ~8 giây). Giám sát server trả `memory: null` và thời gian chạy theo đồng hồ khi nền tảng (Workers) báo 0. Tên vai trò hệ thống và mô tả quyền trả về tiếng Việt khi hiển thị (`src/shared/utils/roleNames.js`, `role.service.js`, `permissions.data.js`).
+- **FE:** màn hình `/inventory/stock-alerts` "Cảnh báo tồn thấp" thay `/settings/sales-policy`; bỏ badge cứng "12"/"Chờ duyệt" trong menu; thêm Lệnh giao hàng, Soạn hàng, Giao thất bại, Báo cáo chuyển kho vào menu; mỗi màn hình một tên cho mọi vai trò, tiêu đề viết hoa đầu câu; antd/dayjs dùng locale tiếng Việt ("No data" → "Không có dữ liệu"); nhãn trạng thái thiếu (`IN_PROGRESS`...), ngày ISO trong báo cáo vận hành, mã thao tác thô ở danh sách nhật ký; chọn ảnh chứng từ tiếng Việt và nút phụ trong form tạo đơn bán; `/purchase-orders/create` chuyển về `/replenishments`; bỏ breadcrumb "Trang chủ" lặp; trang Tổng quan bán hàng chỉ còn lối tắt tới màn hình thật; giám sát server cảnh báo email chưa cấu hình.
+- **Tài liệu:** [SYSTEM_ADMIN](docs/08_api/SYSTEM_ADMIN.md).
+- **Dữ liệu:** không ghi DB. Bản ghi `app_settings.SALES_POLICY`, quyền `sales_policy:*` và tên vai trò tiếng Anh trong DB còn nguyên. Chưa cấu hình email, chưa dọn dữ liệu test.
+- **Kiểm tra:** BE `node --test test/system-admin.test.js test/auth-account.test.js test/user-account-update.test.js`; FE `tsc --noEmit`, vitest các test liên quan (xem báo cáo bàn giao).
+
+## 25/11/2026 — Receipt routes consolidated under /receipts
+
+The duplicate goods receipt detail route `/receipt/:id` is removed; `/receipts/:id` is the only detail URL. The transfer put-away launcher moves from `/transfer-putaway/:id` to `/receipts/:id/putaway`. It keeps the same permissions (`stock_transfer:read` + `stock_transfer:receive`) and the same behaviour: create or reuse the PUTAWAY task, then open `/transfer-tasks/:id`. FE `context.md` is updated to the new URL. No API or data change.
+
+## 25/11/2026 — Sales order and delivery schedule
+
+New sales orders keep customer name and phone, external-source evidence and pricing. Creation writes the order, predicted deliveries and FIFO reservations together. Existing direct sales and legacy permissions remain available for historical workflows. See [Sales delivery schedule](docs/08_api/SALES_DELIVERY_SCHEDULE.md).
+
+## 24/11/2026 — Mở lại kết nối MongoDB của Worker
+
+Kiểm tra trạng thái Mongoose trước API và tác vụ theo lịch. Tái sử dụng pool khi còn kết nối và chia sẻ lần mở lại khi pool bị ngắt. Hành vi 503 giữ nguyên khi kết nối thất bại. Xem [hướng dẫn Cloudflare](docs/09_phat_trien/CLOUDFLARE_WORKERS.md).
 
 ## 24 November 2026 — Warehouse Staff may update product lots
 
@@ -924,6 +1433,12 @@ BE test mặc định có 237 ca đạt, 123 ca skip và một ca TODO. FE có 4
 ## 17 November 2026 — preserve historical opening-stock documents
 
 Backend CI exposed existing fixtures and historical seed data with multiple POSTED opening documents for a warehouse. A unique index across every POSTED opening document prevented those databases from starting. The one-time rule now applies to POSTED file imports identified by `header.openingImportSource=FILE`; the service still blocks importing into any warehouse already initialized. The local setup replaces only the known earlier index after checking for duplicate file imports. No store data was changed.
+
+## 18 November 2026 — customer returns from Goods Issue
+
+Per the user's decision, a Customer Return can use a posted SALE Goods Issue without a Sales Order, so the return demo does not require the separate Sales Order flow. If the issue has no customer snapshot, the requester supplies `customerName`. SO-linked issues keep their confirmed-received cap; standalone issues use effective posted issue quantity less posted undelivered receipts, outstanding failed-delivery claims and CR claims. The existing inspection → Sales decision → Warehouse receipt flow is unchanged; no schema or migration was added. Confirmed supplier custody as the alternate return path: non-GOOD purchase items must use CUSTODY; unused GOOD items may also be explicitly kept supplier-owned in CUSTODY. Accountant agreement → Warehouse CustodyRelease dispatch → Accountant ACK/close already works; already STORE-owned stock uses the regular Supplier Return flow.
+
+Validation at the time: FE return workflow tests 23/23, TypeScript check, changed-file ESLint, backend standalone/source lookup unit checks and `npm run docs:check` passed. The transaction integration test was skipped because its required local replica set was unavailable. No Atlas write.
 
 ## 17 November 2026 — direct sales and no-custody customer returns
 
@@ -2335,6 +2850,14 @@ FE tạo TR chỉ chọn kho nguồn/kho đích, sản phẩm, lô và đơn v�
 
 Theo yêu cầu người dùng, gỡ Dockerfile của BE và cập nhật hướng dẫn chạy bằng `npm run dev`.
 
+## 25 November 2026 — Database design descriptions and diagram corrections
+
+- Reason: the user asked to correct the differences found between Report 4 §I.3, the ten group tabs of the MongoDB overview and the current schemas and services.
+- Report 4 §§3.4–3.10: 25 table rows corrected. Fixed the transfer request warehouse field names; limited stock discrepancies to transit shortages; stated that a quality change can move stock to another location; corrected the opening stock uniqueness scope, goods issue states, requirement-to-Transfer Order cardinality, goods-issue picking tasks and the `header.planId` target; added missing warehouse and business foreign keys. The lists still omit some user, product, batch and embedded-line references; the relationship table remains the full list.
+- Diagram: `scripts/generate-db-overview.mjs` now draws `internal_transfer_requirements` → `transfer_orders` as 0..1 ↔ 0..1 (partial unique index) and adds `stock_transactions` → `operation_records`, `approval_history` → `operation_records` and `sales_goods_issues` → `failed_deliveries`, for 70 connectors. The "Kho và tồn kho" tab gains an `operation_records` key card. Regenerated the overview diagram and relationship table; re-exported the overview PNG (3258×4787, diagram embedded).
+- No model, API, permission or data change.
+- Checks: `node scripts/generate-db-overview.mjs --check` and `--full --check` pass; a read-only script found every checked foreign key path of the 61 table rows in the Mongoose schemas; the changed group tabs and the overview PNG were inspected; `npm run docs:check` was run. Application tests were not run.
+
 ## 24/11/2026 — Khôi phục Docker dev cho BE và FE, tách riêng, không nginx
 
 - **Lý do**: người dùng yêu cầu chạy dự án bằng Docker với backend và frontend tách riêng, không dùng nginx. Các Dockerfiles đã bị xóa trong đợt chuyển deploy Cloudflare Workers ngày 23/11; `docker-compose.yml` root vì thế bị hỏng (`failed to read dockerfile`).
@@ -2359,3 +2882,36 @@ Theo yêu cầu người dùng, gỡ Dockerfile của BE và cập nhật hướ
   - Report 3: viết lại BF-05 (luồng chính và bảng nhánh) theo luồng kế hoạch/phiếu/lý do/đếm lại/duyệt chênh lệch hiện hành; thay các tham chiếu tới use case giải quyết chênh lệch cũ (UC-93…UC-105, UC-121) và tài khoản cũ (UC-109…UC-111) trong BF-02/03, sơ đồ dữ liệu, bảng thực thể, DR-02/08/09/14, BR-03/05/19/21/22/23/24/25/30 và các mục hàng lỗi UC-76…UC-78, SC-11 bằng số mới; mục lục ghi 159 use case của catalogue cùng UC-160/UC-161 chờ đưa vào catalogue. Sau lần review thứ ba: năm mục WIR đã retired ghi "Former UC-124…128"; nhãn khóa của `STOCKTAKE_RESOLUTION` trong sơ đồ dữ liệu ghi là lịch sử (đã ngừng 22/11/2026); BR-05 nêu đúng quy tắc người đếm không được tự duyệt chênh lệch.
 - **Kiểm chứng bổ sung**: `node --check` các file đổi; kiểm tra ad-hoc bằng stub (không DB) ghi đúng 2 bản audit (người thực hiện, đối tượng `roles`, quyền trước/sau); `node --test test/system-admin.test.js` 7/7 đạt; `npm run docs:check` đạt; không còn tiêu đề use case trùng số trong Report 3.
 - **Hạn chế còn lại**: các mục chi tiết và tham chiếu của nhóm khác vẫn dùng số cũ khác với catalogue (ví dụ customer return UC-79…UC-86, defect UC-73…UC-78, supplier return UC-88…UC-92, stock movement UC-114…UC-116, UC-117…UC-120, UC-122/123), nên nhiều dòng BF/DR/BR đang trộn số cũ và số mới; không còn trùng tiêu đề nhưng cần một đợt đánh số lại toàn bộ phần chi tiết theo catalogue; kế hoạch kiểm kê, hủy phiên, `GET/POST /users`, `POST /roles`, `PUT /roles/:code/permissions` và chọn lý do chênh lệch (FE) vẫn chưa có test tự động theo quyết định không tạo test mới; không chạy test cần MongoDB.
+25/11/2026 — Customer Return sources from posted Goods Issues expose the actual active issue lots and per-lot remaining claim. Sales can split one source across those lots; the backend validates and retains each lot through receipt. Add an explicit private local evidence provider for isolated demos with no Cloudinary credentials; Cloudinary remains the default. Current contracts: `docs/08_api/GOODS_ISSUES.md`, `docs/08_api/RETURN_WORKFLOWS_NATIVE.md`.
+## 26/11/2026 — Xuất bán độc lập và demo bán 8 → trả khách 4 → trả NCC 4
+
+- Backend cho phép Sales tạo `SALE` bằng mã đơn ngoài, tùy chọn snapshot tên/SĐT khách; Owner khác duyệt cùng phiếu; Kho chọn lô khi soạn và ghi xuất trừ tồn một lần.
+- Lookup nguồn khách trả tìm theo số PXB hoặc mã ngoài, trả lô và lượng còn được trả; Customer Return kế thừa snapshot khách của phiếu nguồn. Luồng supplier return giữ agreement/dispatch/ACK hiện hành và được kiểm chứng với lô khác.
+- FE hiển thị form Sale, quy đổi lượng nhập → lượng gốc, snapshot khách, source reference/lot/remaining quantity và giữ ẩn Sales Order nội bộ.
+- Backend direct-sales 1/1 và return-workflows 22/22 đã đạt; FE typecheck/build và docs check đạt. Focused UI tests 27/32, còn 5 lỗi jsdom/Ant Design interaction; chưa browser visual run.
+
+## 29/11/2026 — Standalone return inspection list
+
+- Added `GET /return-workflows/inspections` and the matching frontend queue for customer returns, store stock returns to suppliers and custody returns to suppliers. Search and filter before pagination and enforce the existing return permissions and warehouse scope.
+- Open waiting records and active drafts in their existing editors. Open saved confirmations, dispatched inspections and available cancelled revisions as read-only snapshots. Supplier inspections can attach evidence in the editor.
+- No collection, migration, seed or stock movement is introduced. See [Return workflows](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-inspection-list).
+- Verification: 31 backend return checks on an isolated MongoDB replica set, 57 frontend checks, frontend type checking and lint on affected source files passed. The Atlas browser preview opened a waiting customer inspection and the exact saved result. At 1440 px the table fit the page, and at 390 px only the table scrolled horizontally. The Atlas API denied the Sales role. The repository's shell-based UI check could not run on this Windows setup.
+
+## 26/11/2026 — FE giữ định danh dòng nguồn và làm mới danh sách sản phẩm khi đổi kho
+
+- **Lý do:** chạy lại bộ kiểm tra luồng bán → khách trả cho thấy form trả hàng hiển thị đúng nguồn nhưng dòng thêm vào `Form.List` không luôn mang `salesIssueLineId`/`originLineId`; màn tạo phiếu xuất cũng đọc snapshot dòng cũ khi kho vừa đổi.
+- **Hành vi sau:** khi thêm dòng nguồn, FE ghi định danh dòng vào payload tương ứng với loại đề nghị; khi đổi kho, bộ chọn sản phẩm dùng field hiện tại của `Form.List` để loại trừ trùng và cho phép chọn lại sản phẩm có tồn ở kho mới.
+- **Phạm vi:** chỉ FE tại `sales-returns-fe/src/features/return-workflows/create.tsx` và `sales-returns-fe/src/features/goods-issues/GoodsIssueCreatePage.tsx`; không đổi API, model, quyền, tồn kho hay migration.
+- **Kiểm chứng:** FE `npm run typecheck` đạt. Bộ test tập trung vẫn ghi nhận 5 lỗi jsdom/Ant Design/fixture bắt buộc tên khách; không đánh dấu chúng là pass. Backend full-flow 8 → 4 → supplier 4 giữ nguyên bằng chứng trong test hiện hành.
+- **Tài liệu chính:** cập nhật `git_doc/docs/09_phat_trien/TRUNG_SALES_RETURNS_IMPLEMENTATION_PLAN.md` cùng mục này.
+
+## 26/11/2026 — Đồng bộ tài liệu luồng bán, trả khách và trả NCC (BE + FE)
+
+- **Lý do & phạm vi:** Đối chiếu tài liệu với `main` mới nhất của BE và FE sau khi hoàn tất demo và các sửa lỗi biểu mẫu. Cập nhật mô tả hiện hành; giữ quyết định 16–17/11 dưới dạng lịch sử có ngày rõ ràng. Không đổi code runtime, API, model, quyền, database hay migration.
+- **Tài liệu BE:** `git_doc/PROJECT_GUIDE.md`, `git_doc/README.md`, `git_doc/docs/08_api/GOODS_ISSUES.md`, `git_doc/docs/08_api/RETURN_WORKFLOWS_VERIFICATION.md`, `git_doc/docs/09_phat_trien/SIMPLIFIED_SALES_SETUP.md`.
+- **Tài liệu FE:** `context.md`, `DESIGN.md`, `docs/rtm.md`, `docs/ai-log.md` trong repository FE.
+- **Hợp đồng được đồng bộ:** Sales Order mới dùng lịch giao và giữ tồn FIFO; SALE độc lập dùng mã đơn ngoài, Sales gửi, Owner khác duyệt cùng phiếu, Kho chọn lô khi soạn và ghi xuất. Trả khách lấy phiếu xuất/lô nguồn và hạn mức còn lại; kiểm hàng không đổi tồn, chỉ phần Sales chấp nhận mới ghi nhập. Trả NCC ghi giảm tồn khi bàn giao; `ACK_SR` và đóng/đối chiếu không ghi sổ lần hai. Demo 8 → 4 → 4 dùng lô nguồn khác cho phần trả NCC.
+- **Tài liệu giao diện:** ghi nhận quy tắc cách tối thiểu 16px giữa cụm ghi chú/trường cuối và hàng nút; cập nhật RTM cho UC-71/72 và UC-79–92 theo phần đã triển khai, giữ trạng thái kiểm chứng `Partial` khi còn giới hạn.
+- **Pull request:** BE #40–#44 và FE #36–#39 được merge riêng từng file. Không có thay đổi dữ liệu hoặc triển khai production.
+- **Kiểm chứng:** BE `npm run docs:check` đạt với 1.235 liên kết nội bộ; `git diff --check` đạt. Không chạy FE tests hoặc kiểm tra trình duyệt cho các thay đổi tài liệu. Kết quả demo FE ngày 25/11 vẫn là 27/32, còn 5 lỗi tương tác jsdom/Ant Design; không có visual review cho acceptance run đó.
+- **Giới hạn CI:** Backend CI trên các PR tài liệu báo lỗi ở test/fixture hiện có (thiếu export `evidenceStorage` và kỳ vọng cũ rằng SALE phải có Sales Order). Các thay đổi ở đây chỉ là tài liệu; không sửa code hoặc test để che các lỗi đó.

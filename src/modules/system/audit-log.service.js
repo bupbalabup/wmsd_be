@@ -10,14 +10,14 @@ import { escapeRegex } from "../../shared/utils/domain.js";
 export const ACTION_LABELS = {
   LOGIN: "Đăng nhập", RESET_PASSWORD: "Đặt lại mật khẩu", CHANGE_PASSWORD: "Đổi mật khẩu", CHANGE_EMAIL: "Đổi email",
   UPDATE_PROFILE: "Cập nhật hồ sơ", LOCK_USER: "Khoá tài khoản", UNLOCK_USER: "Mở khoá tài khoản",
-  UPDATE_SALES_POLICY: "Cập nhật chính sách bán hàng", SYNC_API_CATALOGUE: "Đồng bộ danh mục API",
+  UPDATE_SALES_POLICY: "Cập nhật chính sách bán hàng", UPDATE_SYSTEM_SETTINGS: "Cập nhật cấu hình hệ thống", SYNC_API_CATALOGUE: "Đồng bộ danh mục API",
   CREATE_API_ENDPOINT: "Thêm API", UPDATE_API_ENDPOINT: "Sửa API", DELETE_API_ENDPOINT: "Xoá API",
   RESOLVE_ERROR_LOG: "Đánh dấu lỗi đã xử lý", CREATE_ROLE: "Tạo vai trò", UPDATE_ROLE_PERMISSIONS: "Cập nhật quyền vai trò",
 };
 export const SUBJECT_LABELS = {
   users: "Tài khoản", roles: "Vai trò", app_settings: "Cài đặt", api_endpoints: "Danh mục API", error_logs: "Nhật ký lỗi",
   purchase_orders: "Đơn mua hàng", replenishment_requests: "Đề nghị nhập hàng", goods_receipts: "Phiếu nhập kho",
-  sales_orders: "Đơn bán", sales_goods_issues: "Phiếu xuất kho", warehouse_transfer_requests: "Chuyển kho",
+  sales_orders: "Yêu cầu mua hàng của khách", sales_goods_issues: "Phiếu xuất kho", warehouse_transfer_requests: "Chuyển kho",
   stocktakes: "Kiểm kê", customer_returns: "Hàng khách trả", supplier_returns: "Trả hàng NCC", defect_reports: "Hàng lỗi",
   products: "Sản phẩm", suppliers: "Nhà cung cấp", product_batches: "Lô hàng", warehouses: "Kho",
 };

@@ -2,7 +2,7 @@ import { newBusinessDocument } from '../../shared/utils/document-number.js';
 import * as m from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
 import { ApiError, validationError, notFoundError, versionConflict } from '../../shared/utils/ApiError.js';
-import { requirePermission, requireWarehouseAccess, canAccessWarehouse, hasPermission } from '../../shared/utils/access.js';
+import { requirePermission, requireWarehouseAccess, canAccessWarehouse, hasPermission, isOwner } from '../../shared/utils/access.js';
 import { command, newId, same, saveVersion, checkVersion, hash } from '../../shared/utils/document-command.js';
 import { transaction, serialize } from '../../shared/utils/persistence.js';
 import { balanceAt, sourceContext, guardLocations, locationAt, beginStock, splitPortions, retainPortions, remainingReservation, pendingTaskQuantity, heldQuantity, verifyCapacity, receiveStock } from '../../shared/utils/stock.js';
@@ -38,6 +38,8 @@ export async function scoped(Model,id,user,session,permission) {
  }
  if(!warehouse&&Model===m.SalesOrder){const requests=await m.WarehouseIssueRequest.find({'header.salesOrderId':doc._id}).session(session);const accessible=requests.find(r=>canAccessWarehouse(user,r.header.requestedWarehouseId));warehouse=accessible?.header.requestedWarehouseId;}
  if(!warehouse&&Model===m.SalesOrder){const requests=await m.WarehouseIssueRequest.find({'header.salesOrderId':doc._id}).session(session);warehouse=requests.find(r=>canAccessWarehouse(user,r.header.requestedWarehouseId))?.header.requestedWarehouseId;}
+ // Owner's list scope is {} so legacy defects without a resolvable warehouse are listed; keep detail consistent.
+ if(!warehouse&&Model===m.DefectReport&&isOwner(user))return doc;
  if(!warehouse)throw notFoundError('Không xác định được kho của hồ sơ');
  requireWarehouseAccess(user,warehouse);
  if(Model===m.CustomerReturn && hasPermission(user,'customer_return:create')&&!hasPermission(user,'customer_return:inspect')&&!hasPermission(user,'customer_return:approve_exception')&&!same(doc.createdBy,user._id))throw notFoundError();
@@ -59,8 +61,10 @@ export async function lockSource(doc,item,session) {
  const sourceKey=`${doc.constructor.collection.name}:${doc._id}:${item._id}`;
  await m.ReturnSourceLock.updateOne({sourceKey},{$setOnInsert:{sourceKind:doc.constructor.collection.name,sourceDocumentId:doc._id,sourceItemId:item._id},$inc:{version:1}},{session,upsert:true});
 }
+export const receivedClaim = claim => sum(claim.events.filter(event=>event.kind==='RECEIVED'),'quantityBase')
+ .minus(sum(claim.events.filter(event=>event.kind==='RECEIPT_REVERSED'),'quantityBase'));
 export const remainingClaim = claim => exact(claim.claimedQtyBase)
-  .minus(sum(claim.events.filter(e => e.kind === 'RECEIVED' || e.kind === 'RELEASED'), 'quantityBase'))
+  .minus(receivedClaim(claim)).minus(sum(claim.events.filter(e => e.kind === 'RELEASED'), 'quantityBase'))
   .plus(sum(claim.events.filter(e => e.kind === 'REACQUIRED'), 'quantityBase'));
 export async function claimTotal(sourceId,kind,session) {
  const claims=await m.ReturnQuantityClaim.find({sourceLineId:sourceId,claimKind:kind}).session(session);
@@ -85,25 +89,63 @@ export async function reacquireClaim(itemId,quantity,document,user,session) {
 }
 export async function resolveClaim(itemId,quantity,kind,document,user,session) {
  const claim=await m.ReturnQuantityClaim.findOne({requestLineId:itemId}).session(session);
- if(!claim||exact(quantity).gt(remainingClaim(claim)))throw validationError('Vượt hạn mức trả còn lại');
+ if(!claim||exact(quantity).gt(kind==='RECEIPT_REVERSED'?receivedClaim(claim):remainingClaim(claim)))throw validationError('Vượt hạn mức trả còn lại');
  const before=claim.version;claim.events.push({kind,quantityBase:String(quantity),sourceRef:ref(document),performedBy:user._id,performedAt:new Date()});claim.version++;
  await claim.validate();const result=await m.ReturnQuantityClaim.updateOne({_id:claim._id,version:before},{$set:{events:claim.events},$inc:{version:1}},{session});if(result.matchedCount!==1)throw versionConflict();
 }
+async function activeSourceTransactions(doc,session) {
+ const roots=await m.StockTransaction.find({sourceId:doc._id,reversedTransactionId:{$exists:false}}).session(session);
+ const active=[];
+ for(const root of roots){let isActive=true,current=root,seen=new Set();while(current){if(seen.has(String(current._id)))throw validationError('Lịch sử đảo có vòng lặp');seen.add(String(current._id));const next=await m.StockTransaction.findOne({reversedTransactionId:current._id}).session(session);if(!next)break;isActive=!isActive;current=next;}if(isActive)active.push(root);}
+ return active;
+}
 export async function effectivePosted(doc,itemId,session) {
  if(doc.workflowStatus!=='POSTED')return exact('0');
- const roots=await m.StockTransaction.find({sourceId:doc._id,reversedTransactionId:{$exists:false}}).session(session);
+ const roots=await activeSourceTransactions(doc,session);
  let total=exact('0');
- for(const root of roots){let active=true,current=root,seen=new Set();while(current){if(seen.has(String(current._id)))throw validationError('Lịch sử đảo có vòng lặp');seen.add(String(current._id));const next=await m.StockTransaction.findOne({reversedTransactionId:current._id}).session(session);if(!next)break;active=!active;current=next;}if(active)total=total.plus(sum(root.movements.filter(x=>same(x.sourceLineId,itemId)&&(['GI_SALE','GI_SUPPLIER_RETURN'].includes(doc.documentKind)?x.fromBalanceId:x.toBalanceId)),'quantityBase'));}
+ for(const root of roots)total=total.plus(sum(root.movements.filter(x=>same(x.sourceLineId,itemId)&&(['GI_SALE','GI_SUPPLIER_RETURN'].includes(doc.documentKind)?x.fromBalanceId:x.toBalanceId)),'quantityBase'));
  return total;
 }
-export async function issueSource(itemId,user,session) {
+export async function postedIssueLots(doc,itemId,session) {
+ if(doc.workflowStatus!=='POSTED')return [];
+ const totals=new Map();
+ for(const transaction of await activeSourceTransactions(doc,session))for(const movement of transaction.movements.filter(row=>same(row.sourceLineId,itemId)&&row.fromBalanceId)){
+  const key=String(movement.fromBalanceId);totals.set(key,(totals.get(key)??exact('0')).plus(String(movement.quantityBase)));
+ }
+ const balances=await m.InventoryBalance.find({_id:{$in:[...totals.keys()]}}).select('batchId').session(session);
+ const batches=await m.ProductBatch.find({_id:{$in:balances.map(row=>row.batchId).filter(Boolean)}}).select('manufacturerLot').session(session);
+ const byLot=new Map();
+ for(const balance of balances){if(!balance.batchId)continue;const batch=batches.find(row=>same(row._id,balance.batchId));if(!batch)continue;const key=String(balance.batchId);byLot.set(key,(byLot.get(key)??exact('0')).plus(totals.get(String(balance._id))??'0'));}
+ if(!byLot.size){const item=doc.items.id(itemId);if(item?.lotId){const batch=await m.ProductBatch.findById(item.lotId).select('manufacturerLot').session(session);const quantity=await effectivePosted(doc,itemId,session);if(batch&&quantity.gt(0)){batches.push(batch);byLot.set(String(item.lotId),quantity);}}}
+ return [...byLot].map(([lotId,quantityBase])=>({lotId,manufacturerLot:batches.find(row=>String(row._id)===lotId)?.manufacturerLot??'—',quantityBase:quantityBase.toFixed()})).sort((a,b)=>a.manufacturerLot.localeCompare(b.manufacturerLot)||a.lotId.localeCompare(b.lotId));
+}
+export async function committedCustomerReturnLot(sourceLineId,lotId,session) {
+ const docs=await m.CustomerReturn.find({'items.details.originalIssueLineId':sourceLineId,'items.lotId':lotId}).select('items').session(session);
+ const lineIds=docs.flatMap(doc=>doc.items.filter(item=>same(item.details?.originalIssueLineId,sourceLineId)&&same(item.lotId,lotId)).map(item=>item._id));
+ const claims=await m.ReturnQuantityClaim.find({requestLineId:{$in:lineIds},claimKind:'CR'}).session(session);
+ return claims.reduce((total,claim)=>total.plus(exact(claim.claimedQtyBase).minus(sum(claim.events.filter(event=>event.kind==='RELEASED'),'quantityBase')).plus(sum(claim.events.filter(event=>event.kind==='REACQUIRED'),'quantityBase'))),exact('0'));
+}
+export async function undeliveredReturnedQuantity(itemId,session) {
+ const receipts=await m.FailedDeliveryReceipt.find({workflowStatus:'POSTED','items.details.salesIssueLineId':itemId}).session(session);let total=exact('0');
+ for(const receipt of receipts)for(const row of receipt.items.filter(i=>same(i.details.salesIssueLineId,itemId)))total=total.plus(await effectivePosted(receipt,row._id,session));
+ return total;
+}
+export function standaloneSaleReturnAllowance(issued,undelivered,openFailedDelivery) {
+ const available=exact(issued).minus(String(undelivered)).minus(String(openFailedDelivery));return available.gt(0)?available:exact('0');
+}
+export async function issueSource(itemId,user,session,{allowWarehouseCreatedStandalone=false}={}) {
  const {doc,item}=await itemById(m.SalesGoodsIssue,itemId,user,session);
  if(doc.header.fulfillmentMode==='DIRECT'){
   const so=await m.SalesOrder.findById(doc.header.salesOrderId).session(session),soItem=so?.items.id(item.salesOrderItemId);
-  if(!soItem||!same(soItem.productId,item.productId))throw validationError('Dòng phiếu xuất không khớp đơn bán');
+  if(!soItem||!same(soItem.productId,item.productId))throw validationError('Dòng phiếu xuất không khớp yêu cầu mua hàng của khách');
   if(user.roleId?.code==='SALES'&&!same(so.createdBy,user._id))throw notFoundError();
   await lockSource(doc,item,session);
   return {doc,item,so,soItem,issued:await effectivePosted(doc,itemId,session),delivered:sum((doc.customerReceipts||[]).filter(r=>same(r.issueLineId,itemId)),'quantityBase')};
+ }
+ if(doc.documentKind==='GI_SALE'&&doc.header.issueKind==='SALE'&&doc.header.referenceNo&&!doc.header.salesOrderId){
+  if(user.roleId?.code==='SALES'&&!same(doc.createdBy,user._id)&&!(allowWarehouseCreatedStandalone&&hasPermission(user,'customer_return:create')))throw notFoundError();
+  await lockSource(doc,item,session);
+  return {doc,item,issued:await effectivePosted(doc,itemId,session),customerName:doc.header.customerName,customerPhone:doc.header.customerPhone,standaloneSale:true};
  }
  const od=await m.DeliveryOrder.findOne({'items._id':item.details.outboundDeliveryLineId}).session(session);
  const odItem=od?.items.id(item.details.outboundDeliveryLineId);
@@ -117,7 +159,7 @@ export async function issueSource(itemId,user,session) {
  const delivered=sum(so.deliveryConfirmations.filter(c=>c.workflowStatus==='CONFIRMED').flatMap(c=>c.items).filter(i=>same(i.details.salesIssueLineId,itemId)));
  return {doc,item,od,odItem,wir,wirItem,so,soItem,issued,delivered};
 }
-export async function takeStock(balanceId,quantity,itemId,posting,user,session,{holdId,reservationDocumentId,allowOpening=false}={}) {
+export async function takeStock(balanceId,quantity,itemId,posting,user,session,{holdId,reservationDocumentId,allowOpening=false,captureReversal=false}={}) {
  const ctx=await sourceContext(balanceId,session),{balance,location,product}=ctx;
  if(!location)throw validationError('Tồn nguồn không nằm trong ô kho');requireWarehouseAccess(user,location.warehouseId);await guardLocations([location._id],session);
  const amount=exact(quantity),before=exact(balance.quantityBase);
@@ -133,8 +175,9 @@ export async function takeStock(balanceId,quantity,itemId,posting,user,session,{
  // The document is validated above; native persistence preserves each retained
  // portion's timestamps instead of applying array-replacement timestamps.
  const result=await m.InventoryBalance.collection.updateOne({_id:balance._id,version:balance.version},{$set:{quantityBase:balance.quantityBase,packagingPortions:balance.packagingPortions.map(portion=>portion.toObject()),updatedAt:new Date()},$inc:{version:1}},{session});if(result.matchedCount!==1)throw versionConflict();
- let consume=amount;for(const r of own){const available=remainingReservation(r),q=available.lt(consume)?available:consume;if(!q.gt(0))continue;const result=await m.StockReservation.updateOne({_id:r._id,version:r.version},{$set:{consumedQty:exact(r.consumedQty).plus(q).toFixed()},$inc:{version:1}},{session});if(result.matchedCount!==1)throw versionConflict();consume=consume.minus(q);}
- posting.movements.push({transactionId:posting._id,lineNo:posting.movements.length+1,sourceLineId:itemId,fromBalanceId:balance._id,quantityBase:amount.toFixed(),fromBefore:before.toFixed(),fromAfter:balance.quantityBase});
+ const dispatchReservations=[];
+ let consume=amount;for(const r of own){const available=remainingReservation(r),q=available.lt(consume)?available:consume;if(!q.gt(0))continue;const result=await m.StockReservation.updateOne({_id:r._id,version:r.version},{$set:{consumedQty:exact(r.consumedQty).plus(q).toFixed()},$inc:{version:1}},{session});if(result.matchedCount!==1)throw versionConflict();consume=consume.minus(q);if(captureReversal)dispatchReservations.push({reservationId:r._id,quantity:q.toFixed()});}
+ posting.movements.push({transactionId:posting._id,lineNo:posting.movements.length+1,sourceLineId:itemId,fromBalanceId:balance._id,quantityBase:amount.toFixed(),fromBefore:before.toFixed(),fromAfter:balance.quantityBase,...(captureReversal&&{dispatchReservations,dispatchPortions:taken})});
  return {ctx,portions:taken};
 }
 export async function postIn(doc,item,user,session,posting,{locationId,qualityCode,ownerType='STORE',ownerId=null,portions}={}) {
@@ -145,7 +188,7 @@ export async function postIn(doc,item,user,session,posting,{locationId,qualityCo
  await receiveStock(balance,item,portions,posting,user,session);await verifyCapacity([loc._id],session);return balance;
 }
 export async function savePosted(doc,posting,user,session) {
- await posting.save({session});doc.stockTransactionId=posting._id;doc.postedBy=user._id;doc.postedAt=new Date();doc.workflowStatus='POSTED';await doc.save({session});return doc;
+ await posting.save({session});doc.stockTransactionId=posting._id;doc.postedBy=user._id;doc.postedAt=new Date();doc.workflowStatus='POSTED';if(doc.isNew)await doc.save({session});else return saveVersion(doc,doc.version,session);return doc;
 }
 export async function assertWholeQuantity(productId, quantity, session) {
  const product = await m.Product.findById(productId).select('wholeBaseUnits').session(session);

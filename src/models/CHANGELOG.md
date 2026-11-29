@@ -1,3 +1,52 @@
+## 27/11/2026 — Nhập tồn đầu kỳ từng phần
+
+
+### 28 November 2026 — Customer-return receipt draft fields
+
+Customer return receipt lines now accept the existing optional destination and quality fields. No new collection, persisted field, or migration.
+
+
+
+### 28 November 2026 — Return workflow additions
+
+Add optional pending inspection snapshot to customer returns. Add optional supplier inspection requirement, embedded inspection batches and short-closed quantity to supplier returns. Add optional dispatch packaging and reservation snapshots to stock movements. Customer return claims recognize a linked `RECEIPT_REVERSED` event. Existing records remain readable with no migration.
+
+
+Theo plan `PLAN_import_san_pham_va_ton_dau_ky.md` đã chốt với người dùng:
+
+- `warehouses` thêm `openingCutoffAt` (mốc số đếm tồn đầu của kho), `openingClosedAt` và `openingClosedBy` (Chủ cửa hàng chốt tồn đầu). Đều tùy chọn.
+- `opening_stocks.header.openingImportSource` nhận thêm `MANUAL`.
+- Bỏ unique index `opening_stock_file_import_once` trên `opening_stocks`: một kho được nhiều phiếu POSTED.
+- Không đổi `products` (giữ unique hãng + SKU + màu) và `product_batches`.
+- DB đã chạy setup cũ phải chạy lại `scripts/setup-opening-stock.mjs --apply` (hoặc bản mongosh) trước khi deploy: xóa index và backfill `openingCutoffAt` từ phiếu POSTED cũ. Chi tiết: [hợp đồng API](../../git_doc/docs/08_api/EXCEL_AND_OPENING_STOCK.md), [setup](../../git_doc/docs/09_phat_trien/EXCEL_OPENING_SETUP.md).
+
+## 26/11/2026 — Hoàn tất phiếu xuất bán theo yêu cầu khách
+
+Thêm vào `sales_goods_issues`: `header.completedAt`, `header.completedBy` (thời điểm và người bấm Hoàn tất; có giá trị thì phiếu khóa) và `items[].deliveredQtyBase` (Decimal tùy chọn, số lượng khách thực nhận, sửa được sau khi bàn giao cho tài xế tới khi Hoàn tất). Không đổi index, quan hệ; phiếu cũ không có các trường này coi như chưa hoàn tất, không cần migration.
+
+## 26/11/2026 — Địa chỉ giao không bắt buộc
+
+`sales_orders.header.deliveryAddressSnapshot` và `warehouse_issue_requests.header.deliveryAddressSnapshot` chuyển thành chuỗi tùy chọn (tối đa 500 ký tự) theo quyết định người dùng: yêu cầu mua hàng của khách không bắt buộc địa chỉ. Không đổi index, quan hệ; dữ liệu cũ có địa chỉ vẫn hợp lệ, không cần migration.
+
+## 26/11/2026 — Tên người lấy hàng trên TO
+
+Thêm `transfer_orders.header.pickerName` (chuỗi tùy chọn, tối đa 160 ký tự) lưu tên người lấy hàng & bàn giao gõ tay cho TO lấy hàng. Không đổi `assignedTo`, index, quan hệ hay migration; dữ liệu cũ không có trường này vẫn đọc bình thường.
+
+## 25/11/2026 — Optional customer return order reference
+
+Adds `customer_returns.header.salesOrderReference` as optional plain text. No Sales Order relationship, index, migration or backfill is needed.
+
+## 25/11/2026 — Bỏ năm trường sao chép trên chứng từ
+
+Theo quyết định người dùng ngày 25/11/2026, gỡ `tenLoaiPhieu`, `maDonVi`, `kyDanhSo`, `soThuTu`, `trangThaiTiengViet` khỏi `addDocumentIndexesAndRules` (mọi chứng từ và chứng từ nhúng dùng hàm này) và khỏi `StocktakePlan`, cùng hai hook đồng bộ nhãn. Không đổi index, quan hệ hay mã phiếu.
+
+- Dữ liệu cũ còn các trường này vẫn đọc và sửa được; dựng lại bằng `new Model(dữ liệu cũ)` (ví dụ `validateTarget` khi verify DB) sẽ báo `StrictModeError` cho tới khi dọn.
+- Dọn: `node scripts/drop-vietnamese-document-fields.mjs` (xem trước), thêm `--apply` để ghi; chỉ localhost. Ảnh chụp trong `approval_histories` giữ nguyên.
+
+## 25/11/2026 — Delivery schedule
+
+Adds one delivery_schedules record per new sales order, with embedded deliveries, lines and allocations. Preserves existing SalesOrder source and evidence fields, and adds schedule references to delivery orders.
+
 ## 23/11/2026 — Mở lại PO đã đóng sau khi đảo phiếu nhập
 
 Không đổi model. Lệnh mới `REOPEN_PURCHASE_ORDER` chỉ đổi `workflowStatus` và gỡ `header.closedAt` có sẵn; PO nhận hết phần còn lại khi có dòng chốt thiếu thì về `CLOSED`. Chi tiết ở `git_doc/change_logs.md`.
@@ -334,3 +383,10 @@ Theo kế hoạch người dùng duyệt: thêm STOCK_THRESHOLD, nested Replenis
 ## 09/11/2026 — GoodsReceipt chung cho năm loại phiếu
 
 Thay bốn collection phiếu nhập bằng `goods_receipts`, đăng ký GoodsReceipt và năm discriminator `documentKind`. Giữ trường chung, header riêng, 19 cấu trúc dòng và hai lịch sử giao thất bại; index mã phiếu theo loại. `OTHER` có trường duyệt/hash phiên bản và liên kết phiếu thay thế. Seed dựng sạch gộp bốn mảng sau khi xử lý fixture lịch sử; không có migration DB cũ. Xem [từ điển hiện hành](../../git_doc/docs/03_thiet_ke/DB_Current_2026-11-09_57/WMSD_Data_Dictionary.md).
+## 25 November 2026 — standalone SALE customer snapshots
+
+`sales_goods_issues.header` adds optional `customerName` (max 160) and
+`customerPhone` (max 30) for manually created SALE issues. The fields are
+additive snapshots used by customer-return source lookup; no collection,
+index, migration or backfill is required.
+
