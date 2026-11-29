@@ -25,21 +25,38 @@ export const lookupSchema=z.object({query:z.object({
  sourceKind:z.enum(['RECEIPT','ISSUE','TRANSFER','CUSTOMER_RETURN']).optional(),locationKinds:z.string().regex(/^(RECEIVING|STORAGE|QUARANTINE|CUSTODY)(,(RECEIVING|STORAGE|QUARANTINE|CUSTODY))*$/).optional(),
 }).strict().refine(q=>q.kind!=='return-orders'||Boolean(q.warehouseId),'Chọn kho trước').refine(q=>!(q.salesOrderId||q.withoutSalesOrder)||(q.kind==='sources'&&q.purpose==='customer-returns'&&!q.sourceKind&&!(q.salesOrderId&&q.withoutSalesOrder)),'Chọn bộ lọc yêu cầu mua phù hợp cho khách trả hàng').refine(query=>query.kind!=='sources'||Boolean(query.purpose&&query.purpose!=='external-references'&&(query.purpose!=='defects'||query.sourceKind)),'Chọn mục đích và loại nguồn hợp lệ')});
 const mutation=body=>z.object({params,body:z.object(body).strict()});
-export const supplierCreateSchema=z.object({body:z.object({idempotencyKey:key,warehouseId:id,supplierId:id,note,lines:unique({originLineId:id,balanceId:id,defectHoldId:id.optional(),qtyBase:qty})}).strict()});
+export const supplierCreateSchema=z.object({body:z.object({idempotencyKey:key,inspectionRequired:z.literal(true).optional(),saveDraft:z.literal(true).optional(),warehouseId:id,supplierId:id,note,lines:unique({originLineId:id,balanceId:id,defectHoldId:id.optional(),qtyBase:qty})}).strict()});
 export const agreementSchema=mutation({...base,evidenceIds,reference:note,lines:unique({lineId:id,qtyBase:zero})});
 export const dispatchSchema=mutation({...base,evidenceIds,recipientName:note,lines:unique({lineId:id,qtyBase:qty})});
 export const ackSchema=mutation({...base,evidenceIds,supersedesAcknowledgementId:documentIdentifier.optional(),lines:unique({lineId:id,qtyBase:qty,outcome:z.enum(['ACCEPTED','REJECTED','DAMAGED'])})});
-export const closeSchema=mutation(base);
+export const closeSchema=mutation({...base,shortClose:z.literal(true).optional()});
 export const receiptSchema=mutation({...base,note:note.optional(),evidenceIds,lines:unique({lineId:id,qtyBase:qty,locationId:id,qualityCode:z.enum(['GOOD','DAMAGED','BLOCKED']),portions})});
 export const failedCreateSchema=z.object({body:z.object({idempotencyKey:key,warehouseId:id,note,lines:unique({salesIssueLineId:id,qtyBase:qty,holderName:note.optional()})}).strict()});
 export const failedInspectionSchema=mutation({...base,evidenceIds,lines:unique({lineId:id,qtyBase:qty,qualityCode:z.enum(['GOOD','DAMAGED','BLOCKED']),packagingCondition:z.enum(PACKAGING_CONDITIONS)})});
 export const assessment={returnLineId:id,qtyReceived:zero,packagingCondition:z.enum(PACKAGING_CONDITIONS),installationStatus:z.enum(['UNUSED','INSTALLED','UNKNOWN']),damageCause:z.enum(['NONE','CUSTOMER','SUPPLIER','OTHER','UNKNOWN']),deadlineStatus:z.enum(['WITHIN','EXCEEDED','NOT_APPLICABLE','UNKNOWN']),deadlineReference:note.optional(),assessmentReason:note,portions};
-export const inspectionSchema=mutation({...base,evidenceIds,custodyLocationId:id.optional(),lines:unique(assessment)});
-export const reassessSchema=mutation({...base,evidenceIds,lines:unique(assessment)});
-export const customerCreateSchema=z.object({body:z.object({idempotencyKey:key,warehouseId:id,salesOrderId:documentIdentifier.optional(),salesOrderReference:z.string().trim().max(100).optional(),customerName:z.string().trim().min(1).max(160).optional(),customerPhone:z.string().trim().max(30).optional(),lines:z.array(z.object({salesIssueLineId:id.optional(),historicalExternalLineId:id.optional(),lotId:id.optional(),qtyBase:qty,reason:note}).strict()).min(1).max(100).refine(rows=>rows.every(r=>Boolean(r.salesIssueLineId)!==Boolean(r.historicalExternalLineId)),'Chọn đúng một nguồn')}).strict()});
+export const inspectionSchema=mutation({...base,saveDraft:z.literal(true).optional(),evidenceIds,custodyLocationId:id.optional(),lines:unique(assessment)});
+export const reassessSchema=mutation({...base,saveDraft:z.literal(true).optional(),evidenceIds,lines:unique(assessment)});
+export const customerCreateSchema=z.object({body:z.object({idempotencyKey:key,saveDraft:z.literal(true).optional(),warehouseId:id,salesOrderId:documentIdentifier.optional(),salesOrderReference:z.string().trim().max(100).optional(),customerName:z.string().trim().min(1).max(160).optional(),customerPhone:z.string().trim().max(30).optional(),lines:z.array(z.object({salesIssueLineId:id.optional(),historicalExternalLineId:id.optional(),lotId:id.optional(),qtyBase:qty,reason:note}).strict()).min(1).max(100).refine(rows=>rows.every(r=>Boolean(r.salesIssueLineId)!==Boolean(r.historicalExternalLineId)),'Chọn đúng một nguồn')}).strict()});
 export const decisionSchema=mutation({expectedVersion:base.expectedVersion,idempotencyKey:key,decision:z.enum(['APPROVE','REJECT']),reason:note,lines:unique({lineId:id,qtyBase:zero}).optional(),approvedQty:qty.optional(),planId:documentIdentifier.optional()});
 export const executeSchema=mutation({...base,evidenceIds,planId:documentIdentifier.optional(),lines:unique({lineId:id,qtyBase:qty,locationId:id.optional()}).optional()});
 export const defectCreateSchema=z.object({body:z.object({idempotencyKey:key,warehouseId:id,balanceId:id,quantity:qty,sourceKind:z.enum(['RECEIPT','ISSUE','STOCKTAKE','TRANSFER','CUSTOMER_RETURN','MANUAL']),sourceLineId:id.optional(),stocktakeId:documentIdentifier.optional(),reason:note,disposition:z.object({outcome:z.enum(['RELEASE','REGRADE','SCRAP']),targetQuality:z.enum(['GOOD','DAMAGED','BLOCKED']).optional(),quantity:qty,reason:note}).strict().optional()}).strict().refine(v=>v.sourceKind==='STOCKTAKE'?!!v.stocktakeId&&!v.disposition:true,'Phương án không đúng phạm vi kiểm kê').refine(v=>!v.disposition||exact(v.quantity).eq(v.disposition.quantity),'Lượng phương án khác lượng chặn')});
 export const externalSchema=mutation({...base,documentId:documentIdentifier,sourceSystem:z.string().trim().min(1).max(50),referenceKind:z.enum(['INVOICE','CREDIT_NOTE','REFUND','RECONCILIATION','HISTORICAL_DELIVERY']),referenceNo:z.string().trim().min(1).max(100),referenceDate:z.iso.datetime(),sourceVersion:z.string().max(100).optional(),correlationId:z.string().trim().min(1).max(100),evidenceId:id,status:z.enum(['RECORDED','VERIFIED','DISPUTED']),customerId:id.optional(),warehouseId:id.optional(),lines:unique({lineId:id,qtyBase:qty,lotId:id.optional(),baseUnitsPerUnit:factor.optional(),enteredUnit:z.string().max(60).optional(),returnedQty:zero.optional()})});
 export const historicalSchema=z.object({body:z.object({idempotencyKey:key,sourceSystem:z.string().trim().min(1).max(50),referenceNo:z.string().trim().min(1).max(100),referenceDate:z.iso.datetime(),correlationId:z.string().trim().min(1).max(100),customerName:z.string().trim().min(1).max(160),customerPhone:z.string().trim().max(30).optional(),warehouseId:id,note,lines:z.array(z.object({lineKey:z.string().max(100).optional(),productId:id,lotId:id,qtyBase:qty,enteredUnit:z.string().trim().min(1).max(60),baseUnitsPerUnit:factor,returnedQty:zero.optional()}).strict()).min(1).max(100).refine(rows=>new Set(rows.map(r=>r.lineKey??r.lotId)).size===rows.length)}).strict()});
 export const proposalSchema=mutation({...base,evidenceIds,lines:z.array(z.object({lineId:id,qtyBase:qty,outcome:z.enum(['RELEASE','REGRADE','SCRAP']),targetQuality:z.enum(['GOOD','DAMAGED','BLOCKED']).optional()}).strict()).min(1).max(100)});
+
+export const supplierDraftSchema=mutation({...supplierCreateSchema.shape.body.shape,expectedVersion:base.expectedVersion});
+export const customerDraftSchema=mutation({...customerCreateSchema.shape.body.shape,expectedVersion:base.expectedVersion});
+
+export const supplierInspectionSchema=mutation({...base,evidenceIds,saveDraft:z.literal(true).optional(),
+ lines:unique({lineId:id,qtyBase:zero,condition:note})});
+
+export const reverseReturnPostingSchema=mutation({...base,documentId:documentIdentifier,evidenceIds});
+
+export const reverseSupplierPostingSchema=mutation({...base,documentId:documentIdentifier,evidenceIds,confirmedOnSite:z.literal(true)});
+
+export const reversalPreflightSchema=z.object({params,query:z.object({documentId:documentIdentifier})});
+
+const postingDraftBase={...base,note:note.optional(),evidenceIds:evidenceIds.or(z.tuple([])).optional()};
+export const customerPostingDraftSchema=mutation({...postingDraftBase,
+ lines:unique({lineId:id,qtyBase:qty,locationId:id.optional(),qualityCode:z.enum(['GOOD','DAMAGED','BLOCKED']).optional()})});
+export const supplierPostingDraftSchema=mutation({...postingDraftBase,recipientName:z.string().trim().min(1).max(160).optional(),lines:unique({lineId:id,qtyBase:qty})});

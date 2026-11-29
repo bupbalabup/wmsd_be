@@ -16,7 +16,7 @@ export function quantityProgress(resource, doc, related = [], approval) {
       const acknowledged = total(dispatches.flatMap(row => (row.acknowledgements ?? []).filter(ack => ack.workflowStatus !== 'SUPERSEDED').flatMap(ack => ack.items))
         .filter(row => row.details.outcome === 'ACCEPTED' && dispatches.some(d => linked(d.items, item._id).some(i => matches(i._id, row.details.dispatchLineId)))));
       const agreed = exact(item.details.agreedQty ?? '0');
-      return { lineId: String(item._id), requested: requested.toFixed(), agreed: item.details.agreedQty == null ? undefined : agreed.toFixed(), dispatched: dispatched.toFixed(), acknowledged: acknowledged.toFixed(), remaining: positive(agreed.minus(dispatched)) };
+      return { lineId: String(item._id), requested: requested.toFixed(), agreed: item.details.agreedQty == null ? undefined : agreed.toFixed(), dispatched: dispatched.toFixed(), acknowledged: acknowledged.toFixed(), shortClosed: item.details.shortClosedQty == null ? undefined : String(item.details.shortClosedQty), remaining: positive(agreed.minus(dispatched).minus(String(item.details.shortClosedQty ?? '0'))) };
     }
     if (resource === 'defects') {
       const holds = doc.holds.filter(hold => matches(hold.defectReportLineId, item._id));

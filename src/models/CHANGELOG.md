@@ -1,5 +1,17 @@
 ## 27/11/2026 — Nhập tồn đầu kỳ từng phần
 
+
+### 28 November 2026 — Customer-return receipt draft fields
+
+Customer return receipt lines now accept the existing optional destination and quality fields. No new collection, persisted field, or migration.
+
+
+
+### 28 November 2026 — Return workflow additions
+
+Add optional pending inspection snapshot to customer returns. Add optional supplier inspection requirement, embedded inspection batches and short-closed quantity to supplier returns. Add optional dispatch packaging and reservation snapshots to stock movements. Customer return claims recognize a linked `RECEIPT_REVERSED` event. Existing records remain readable with no migration.
+
+
 Theo plan `PLAN_import_san_pham_va_ton_dau_ky.md` đã chốt với người dùng:
 
 - `warehouses` thêm `openingCutoffAt` (mốc số đếm tồn đầu của kho), `openingClosedAt` và `openingClosedBy` (Chủ cửa hàng chốt tồn đầu). Đều tùy chọn.

@@ -827,6 +827,8 @@ Indexes:
 
 ## return_quantity_claims
 
+The append-only `RECEIPT_REVERSED` event restores the quantity available for a replacement customer receipt while preserving the original source claim.
+
 Model: [return-quantity-claim.model.js](../../../../src/models/return-quantity-claim.model.js).
 
 | Trường | Kiểu | Bắt buộc | Liên kết |
@@ -5012,6 +5014,8 @@ Indexes:
 
 ## customer_returns
 
+The optional `pendingInspection` object stores the validated inspection form and the warehouse actor and timestamp until confirmation or cancellation.
+
 Model: [customer-return.model.js](../../../../src/models/customer-return.model.js).
 
 | Trường | Kiểu | Bắt buộc | Liên kết |
@@ -5198,6 +5202,8 @@ Indexes:
 ```
 
 ## supplier_returns
+
+New requests set `header.inspectionRequired`. Optional `preDispatchInspections` store independent IDs, status, quantities, condition, evidence and linked dispatch IDs. Optional line `details.shortClosedQty` stores the portion closed by Kế toán. Supplier dispatch stock movements retain optional `dispatchPortions` and `dispatchReservations` for exact reversal.
 
 Model: [supplier-return.model.js](../../../../src/models/supplier-return.model.js).
 

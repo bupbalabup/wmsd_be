@@ -1,3 +1,4 @@
+import { createSupplierReturnInspectionSchema } from './supplier-return-inspection.schema.js';
 import {
   Schema,
   options,
@@ -47,6 +48,7 @@ export function createSupplierReturnSchema() {
   attachDocumentItems(schema, item);
   addDocumentIndexesAndRules(schema);
   schema.add({
+    preDispatchInspections: { type: [createSupplierReturnInspectionSchema()], default: undefined },
     agreements: [createSupplierReturnAgreementsSchema()],
     closure: createSupplierReturnClosureSchema(),
   });

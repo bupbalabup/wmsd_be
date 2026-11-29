@@ -56,7 +56,7 @@ async function correctionBlockers(inspection, session) {
     blockers.push(blocker(replacement, 'USE_REPLACEMENT', `Đã có bản thay thế ${replacement.documentNo}`));
   }
   const returns = await SupplierReturn.find({
-    'items.sources.documentId': id, workflowStatus: { $ne: 'CANCELLED' },
+    'items.sources.documentId': id, workflowStatus: { $nin: ['CANCELLED', 'DRAFT'] },
   }).select('documentNo workflowStatus').sort('documentNo').session(session);
   for (const document of returns) {
     blockers.push(blocker(document, null, `supplier_returns ${document.documentNo} (${document.workflowStatus})`));

@@ -9,6 +9,7 @@ export function createSupplierReturnHeaderSchema() {
       supplierId: ref("Party"),
       agreementReference: text(300, { required: false }),
       agreedAt: date(false),
+      inspectionRequired: Boolean,
       financialFollowupStatus: financialStatus(),
     },
     embeddedOptions,

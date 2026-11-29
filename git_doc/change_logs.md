@@ -1,5 +1,19 @@
 ## 28/11/2026 - Unit Test Round 1 của BachHM
 
+
+### 28 November 2026 — Draft return stock postings
+
+Sales acceptance or confirmed supplier inspection now creates linked PNKT, PXNCC or PXGH drafts. Warehouse can edit and cancel the drafts before posting. The existing posting commands preserve the draft document identity and retain final stock validations. Customer return receipt item fields now accept optional destination and quality. Historical documents need no migration.
+
+
+
+### 28 November 2026 — Return workflows
+
+Rehearsal implements customer and supplier drafts, warehouse inspection drafts, supplier pre-dispatch inspection for new returns, Kế toán short closure, and source-linked stock reversals. The short-closure authority was approved explicitly for both supplier source types. Existing records require no migration. The current API contract records the fields, state gates, stock effects and compatibility restrictions.
+
+
+28 November 2026 — Return detail lines expose optional current catalog productSku and productImageUrl alongside the historical product name. The detail query reuses its product lookup. No migration is required.
+
 Người thực hiện: BachHM. Chia lại 38 UC của BachHM trong Project_Tracking thành Iteration 1/2/3 (13/13/12), Iteration 1 ưu tiên View và Create: UC-129, 130, 131, 141, 142, 143, 153, 154, 155, 158, 159, 167, 168. Thêm `test/bachhm-iter1-round1.test.js` gồm 41 ca Normal/Abnormal/Boundary (UTC-BH-001 đến UTC-BH-041) cho danh sách, chi tiết, tạo đợt kiểm kê và kế hoạch kiểm kê, tài khoản, vai trò và nhật ký kiểm toán. Dữ liệu MongoDB được giả lập, không cần database. Kết quả 41/41 đạt. Không sửa code nghiệp vụ. Trước đó không có test riêng của BachHM để xoá.
 
 ## 28/11/2026 - Unit Test Round 1 của HieuDT

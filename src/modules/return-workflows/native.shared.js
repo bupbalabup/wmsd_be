@@ -61,8 +61,10 @@ export async function lockSource(doc,item,session) {
  const sourceKey=`${doc.constructor.collection.name}:${doc._id}:${item._id}`;
  await m.ReturnSourceLock.updateOne({sourceKey},{$setOnInsert:{sourceKind:doc.constructor.collection.name,sourceDocumentId:doc._id,sourceItemId:item._id},$inc:{version:1}},{session,upsert:true});
 }
+export const receivedClaim = claim => sum(claim.events.filter(event=>event.kind==='RECEIVED'),'quantityBase')
+ .minus(sum(claim.events.filter(event=>event.kind==='RECEIPT_REVERSED'),'quantityBase'));
 export const remainingClaim = claim => exact(claim.claimedQtyBase)
-  .minus(sum(claim.events.filter(e => e.kind === 'RECEIVED' || e.kind === 'RELEASED'), 'quantityBase'))
+  .minus(receivedClaim(claim)).minus(sum(claim.events.filter(e => e.kind === 'RELEASED'), 'quantityBase'))
   .plus(sum(claim.events.filter(e => e.kind === 'REACQUIRED'), 'quantityBase'));
 export async function claimTotal(sourceId,kind,session) {
  const claims=await m.ReturnQuantityClaim.find({sourceLineId:sourceId,claimKind:kind}).session(session);
@@ -87,7 +89,7 @@ export async function reacquireClaim(itemId,quantity,document,user,session) {
 }
 export async function resolveClaim(itemId,quantity,kind,document,user,session) {
  const claim=await m.ReturnQuantityClaim.findOne({requestLineId:itemId}).session(session);
- if(!claim||exact(quantity).gt(remainingClaim(claim)))throw validationError('Vượt hạn mức trả còn lại');
+ if(!claim||exact(quantity).gt(kind==='RECEIPT_REVERSED'?receivedClaim(claim):remainingClaim(claim)))throw validationError('Vượt hạn mức trả còn lại');
  const before=claim.version;claim.events.push({kind,quantityBase:String(quantity),sourceRef:ref(document),performedBy:user._id,performedAt:new Date()});claim.version++;
  await claim.validate();const result=await m.ReturnQuantityClaim.updateOne({_id:claim._id,version:before},{$set:{events:claim.events},$inc:{version:1}},{session});if(result.matchedCount!==1)throw versionConflict();
 }
@@ -157,7 +159,7 @@ export async function issueSource(itemId,user,session,{allowWarehouseCreatedStan
  const delivered=sum(so.deliveryConfirmations.filter(c=>c.workflowStatus==='CONFIRMED').flatMap(c=>c.items).filter(i=>same(i.details.salesIssueLineId,itemId)));
  return {doc,item,od,odItem,wir,wirItem,so,soItem,issued,delivered};
 }
-export async function takeStock(balanceId,quantity,itemId,posting,user,session,{holdId,reservationDocumentId,allowOpening=false}={}) {
+export async function takeStock(balanceId,quantity,itemId,posting,user,session,{holdId,reservationDocumentId,allowOpening=false,captureReversal=false}={}) {
  const ctx=await sourceContext(balanceId,session),{balance,location,product}=ctx;
  if(!location)throw validationError('Tồn nguồn không nằm trong ô kho');requireWarehouseAccess(user,location.warehouseId);await guardLocations([location._id],session);
  const amount=exact(quantity),before=exact(balance.quantityBase);
@@ -173,8 +175,9 @@ export async function takeStock(balanceId,quantity,itemId,posting,user,session,{
  // The document is validated above; native persistence preserves each retained
  // portion's timestamps instead of applying array-replacement timestamps.
  const result=await m.InventoryBalance.collection.updateOne({_id:balance._id,version:balance.version},{$set:{quantityBase:balance.quantityBase,packagingPortions:balance.packagingPortions.map(portion=>portion.toObject()),updatedAt:new Date()},$inc:{version:1}},{session});if(result.matchedCount!==1)throw versionConflict();
- let consume=amount;for(const r of own){const available=remainingReservation(r),q=available.lt(consume)?available:consume;if(!q.gt(0))continue;const result=await m.StockReservation.updateOne({_id:r._id,version:r.version},{$set:{consumedQty:exact(r.consumedQty).plus(q).toFixed()},$inc:{version:1}},{session});if(result.matchedCount!==1)throw versionConflict();consume=consume.minus(q);}
- posting.movements.push({transactionId:posting._id,lineNo:posting.movements.length+1,sourceLineId:itemId,fromBalanceId:balance._id,quantityBase:amount.toFixed(),fromBefore:before.toFixed(),fromAfter:balance.quantityBase});
+ const dispatchReservations=[];
+ let consume=amount;for(const r of own){const available=remainingReservation(r),q=available.lt(consume)?available:consume;if(!q.gt(0))continue;const result=await m.StockReservation.updateOne({_id:r._id,version:r.version},{$set:{consumedQty:exact(r.consumedQty).plus(q).toFixed()},$inc:{version:1}},{session});if(result.matchedCount!==1)throw versionConflict();consume=consume.minus(q);if(captureReversal)dispatchReservations.push({reservationId:r._id,quantity:q.toFixed()});}
+ posting.movements.push({transactionId:posting._id,lineNo:posting.movements.length+1,sourceLineId:itemId,fromBalanceId:balance._id,quantityBase:amount.toFixed(),fromBefore:before.toFixed(),fromAfter:balance.quantityBase,...(captureReversal&&{dispatchReservations,dispatchPortions:taken})});
  return {ctx,portions:taken};
 }
 export async function postIn(doc,item,user,session,posting,{locationId,qualityCode,ownerType='STORE',ownerId=null,portions}={}) {
@@ -185,7 +188,7 @@ export async function postIn(doc,item,user,session,posting,{locationId,qualityCo
  await receiveStock(balance,item,portions,posting,user,session);await verifyCapacity([loc._id],session);return balance;
 }
 export async function savePosted(doc,posting,user,session) {
- await posting.save({session});doc.stockTransactionId=posting._id;doc.postedBy=user._id;doc.postedAt=new Date();doc.workflowStatus='POSTED';await doc.save({session});return doc;
+ await posting.save({session});doc.stockTransactionId=posting._id;doc.postedBy=user._id;doc.postedAt=new Date();doc.workflowStatus='POSTED';if(doc.isNew)await doc.save({session});else return saveVersion(doc,doc.version,session);return doc;
 }
 export async function assertWholeQuantity(productId, quantity, session) {
  const product = await m.Product.findById(productId).select('wholeBaseUnits').session(session);

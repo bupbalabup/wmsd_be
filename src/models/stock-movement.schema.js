@@ -1,3 +1,4 @@
+import { createPackagingPortionSchema } from "./packaging-portion.schema.js";
 import {
   Schema,
   options,
@@ -17,6 +18,8 @@ export function createStockMovementSchema() {
     {
       transactionId: ref("PostingBatch"),
       lineNo: integer(1),
+      dispatchPortions: { type: [createPackagingPortionSchema()], default: undefined },
+      dispatchReservations: { type: [{ reservationId: ref('StockReservation'), quantity: decimal({ positive: true }) }], default: undefined },
       packagingPortionIds: {type:[objectId],default:undefined},
       sourceLineId: { type: objectId, required: true },
       fromBalanceId: ref("StockBalance", false),

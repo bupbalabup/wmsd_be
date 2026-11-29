@@ -21,7 +21,7 @@ const create = (fn, file) => send(async req=>{
 export const createDefect = create(service.createDefect, true);
 export const createCustomerReturn = create(service.createCustomerReturn, false);
 export const createFailedDelivery = create(service.createFailedDelivery, true);
-export const createSupplierReturn = create(service.createSupplierReturn, false);
+export const createSupplierReturn = create((user,body)=>service.createSupplierReturn(user,{...body,inspectionRequired:true}), false);
 const command = fn => send(req=>fn(req.user,req.params.id,req.body));
 export const submitDefectProposal = command(service.submitDefectProposal);
 export const decideDefect = command(service.decideDefect);
@@ -46,3 +46,22 @@ export const lotEvidence = send(async req=>{v.id.parse(req.params.evidenceId);co
 export const listExternalReferences = send(async req=>{const warehouses=req.user.warehouseIds??[];return serialize(await m.ExternalReference.find({warehouseId:{$in:warehouses}}).sort({createdAt:-1}).skip((req.validated.query.page-1)*req.validated.query.limit).limit(req.validated.query.limit));});
 export const createHistoricalSource = send(async req=>{const stored=await read.storeFile(req.file);try{const result=await read.createHistoricalSource(req.user,req.body,stored);if(result.replayed)await evidenceStorage.destroy(stored.storageKey,stored.mediaType==='application/pdf'?'raw':'image');return result;}catch(error){if([400,403,404,409,422].includes(error.statusCode))await evidenceStorage.destroy(stored.storageKey,stored.mediaType==='application/pdf'?'raw':'image').catch(()=>{});throw error;}});
 export const recordExternalReference = send(req=>read.recordExternalReference(req.user,req.body));
+
+export const changeReturnDraft = (resource, action) => command((user,id,body) =>
+ service.changeReturnDraft(resource==='supplier-returns'?m.SupplierReturn:m.CustomerReturn,user,id,body,action));
+
+export const recordSupplierInspection=command(service.recordSupplierInspection);
+export const undoSupplierInspection=command((user,id,input)=>service.changeSupplierInspection(user,id,input,true));
+export const cancelSupplierInspection=command((user,id,input)=>service.changeSupplierInspection(user,id,input,false));
+
+export const reverseCustomerReceipt=command(service.reverseCustomerReceipt);
+
+export const reverseSupplierDispatch=command(service.reverseSupplierDispatch);
+
+export const returnReversalPreflight = supplier => send(req=>service.returnReversalPreflight(req.user,req.params.id,req.validated.query.documentId,supplier));
+
+export const cancelCustomerInspectionDraft=command(service.cancelCustomerInspectionDraft);
+
+export const saveCustomerPostingDraft=command(service.saveCustomerPostingDraft);
+export const saveSupplierPostingDraft=command(service.saveSupplierPostingDraft);
+export const cancelReturnPostingDraft=supplier=>command((user,id,body)=>service.cancelReturnPostingDraft(user,id,body,supplier));

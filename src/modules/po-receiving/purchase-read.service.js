@@ -35,7 +35,7 @@ async function custodyMetadata(document, value) {
   if (inspection) value.sourceInspection = { id: String(inspection._id), documentNo: inspection.documentNo };
   if (!posting) return;
   const balances = await InventoryBalance.find({ _id: { $in: posting.movements.map(row => row.toBalanceId).filter(Boolean) } }).lean();
-  const returns = await SupplierReturn.find({ 'items.details.originLineId': { $in: document.items.map(item => item._id) }, workflowStatus: { $nin: ['CANCELLED', 'REJECTED'] } }).lean();
+  const returns = await SupplierReturn.find({ 'items.details.originLineId': { $in: document.items.map(item => item._id) }, workflowStatus: { $nin: ['CANCELLED', 'REJECTED', 'DRAFT'] } }).lean();
   const points = await StockHoldingPoint.find({ _id: { $in: balances.map(row => row.holdingPointId) } }).select('locationId').lean();
   const locationByLine = new Map(posting.movements.map(row => {
     const balance = balances.find(balance => same(balance._id, row.toBalanceId));
@@ -47,7 +47,7 @@ async function custodyMetadata(document, value) {
     const balance = balances.find(row => same(row._id, movement?.toBalanceId));
     if (balance) {
       item.custodyBalanceId = String(balance._id);
-      const committed = returns.reduce((total, request) => request.items.filter(row => same(row.details.originLineId, item._id)).reduce((n, row) => n.plus(String(request.workflowStatus === 'COMPLETED' ? row.details.agreedQty ?? '0' : row.qtyBase)), total), exact('0'));
+      const committed = returns.reduce((total, request) => request.items.filter(row => same(row.details.originLineId, item._id)).reduce((n, row) => n.plus(String(request.workflowStatus === 'COMPLETED' ? exact(row.details.agreedQty ?? '0').minus(String(row.details.shortClosedQty ?? '0')).toFixed() : row.qtyBase)), total), exact('0'));
       const remaining = exact(item.qtyBase).minus(committed);
       const free = document.workflowStatus === 'REVERSED' ? exact('0') : await freeQuantity(balance, null);
       item.returnAvailableQty = remaining.gt(0) && free.gt(0) ? (remaining.lt(free) ? remaining : free).toFixed() : '0';
