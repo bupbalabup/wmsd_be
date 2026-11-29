@@ -157,10 +157,10 @@ suite('PurchaseOrder (Report 5.1)', () => {
     ] })).rejects.toMatchObject({ statusCode: 400, message: 'Một PO phải thuộc một RR đã duyệt và cùng kho' });
   });
 
-  test('UTC-PO-006 rejects a second PO from the same RR with a fresh creation key', async () => {
+  test('UTC-PO-006 rejects a second PO exceeding the approved quantity of an already-ordered RR line', async () => {
     const request = await approveRequest(fixture);
     await draftOrder(request);
-    await expect(create(request)).rejects.toMatchObject({ statusCode: 400, message: 'Yêu cầu bổ sung đã có đơn mua' });
+    await expect(create(request)).rejects.toMatchObject({ statusCode: 400, message: 'Dòng yêu cầu bổ sung đã được lập đủ đơn mua' });
     expect(await models.PurchaseOrder.countDocuments({ replenishmentRequestId: request._id })).toBe(1);
   });
 

@@ -81,7 +81,7 @@ export const listQuerySchema = z
     warehouseId: objectIdSchema.optional(),
     createdBy: objectIdSchema.optional(),
     status: z
-      .enum(["DRAFT", "SUBMITTED", "APPROVED", "REJECTED", "CANCELLED"])
+      .enum(["DRAFT", "SUBMITTED", "APPROVED", "CLOSED", "REJECTED", "CANCELLED"])
       .optional(),
     approvalDecision: z
       .enum(["APPROVE", "REJECT", "NONE"])
@@ -91,6 +91,10 @@ export const listQuerySchema = z
       .transform((v) => v === true || v === "true")
       .optional(),
     poCreated: z
+      .union([z.boolean(), z.enum(["true", "false"])])
+      .transform((v) => v === true || v === "true")
+      .optional(),
+    hasRemainingForPo: z
       .union([z.boolean(), z.enum(["true", "false"])])
       .transform((v) => v === true || v === "true")
       .optional(),
@@ -290,6 +294,10 @@ export const suggestReplenishmentSchema = z.object({
   }).strict(),
 });
 export const cancelReplenishmentSchema = z.object({
+  params: z.object({ id: documentIdentifier }).strict(), query: emptyQuery,
+  body: z.object({ expectedVersion, operationKey, reason: reasonNote }).strict(),
+});
+export const closeReplenishmentSchema = z.object({
   params: z.object({ id: documentIdentifier }).strict(), query: emptyQuery,
   body: z.object({ expectedVersion, operationKey, reason: reasonNote }).strict(),
 });

@@ -7,6 +7,7 @@ import mongoose from 'mongoose';
 import * as m from '../src/models/runtime.js';
 import { PERMISSION_CATALOGUE, ROLE_PERMISSIONS } from '../src/seeds/data/permissions.data.js';
 import * as rr from '../src/modules/replenishments/replenishment.commands.js';
+import * as rrService from '../src/modules/replenishments/replenishment.service.js';
 import * as po from '../src/modules/purchase-orders/purchase-order.commands.js';
 import { purchaseOrderQuantities } from '../src/modules/purchase-orders/purchase-order.service.js';
 import { cancelDraft } from '../src/shared/utils/purchase-core.js';
@@ -1790,8 +1791,8 @@ run('one RR cannot create concurrent POs and freeze rolls back receipt posting',
  const body={creationKey:key(),action:'SUBMIT',warehouseId:String(warehouse._id),neededOn:'2026-12-01',triggerReason:'Concurrency',lines:[{productId:String(product._id),enteredUnit:'PIECE',enteredQty:'8',reasonNote:'Test'}]};await acknowledgeIndependentNeed(body);const created=await rr.createReplenishment(worker,body);let req=await m.ReplenishmentRequest.findById(created.id);await rr.reviewReplenishment(owner,created.id,{...input(),expectedVersion:req.version,decision:'APPROVE',reason:'OK',lines:[{lineId:String(req.items[0]._id),approvedQtyBase:'8'}]});req=await m.ReplenishmentRequest.findById(created.id);
  const orderBody={creationKey:key(),warehouseId:String(warehouse._id),supplierId:String(supplier._id),currency:'VND',lines:[{rrLineId:String(req.items[0]._id),approvalId:String(req.header.latestDecisionId),enteredQty:'8',unitPurchasePrice:'1000'}]};
  const orders=await Promise.allSettled([po.createPurchaseOrder(accountant,orderBody),po.createPurchaseOrder(accountant,{...orderBody,creationKey:key()})]);assert.equal(orders.filter(r=>r.status==='fulfilled').length,1);assert.equal(await m.PurchaseOrder.countDocuments({replenishmentRequestId:req._id}),1);
- // A later PO for the same RR is a 400 validation answer, not a duplicate-key 500.
- await assert.rejects(po.createPurchaseOrder(accountant,{...orderBody,creationKey:key()}),e=>e.statusCode===400&&/đã có đơn mua/.test(e.message));
+ // A later PO for an already fully ordered RR line is a 400 validation answer, not a duplicate-key 500.
+ await assert.rejects(po.createPurchaseOrder(accountant,{...orderBody,creationKey:key()}),e=>e.statusCode===400&&/đã được lập đủ đơn mua/.test(e.message));
  const order=orders.find(r=>r.status==='fulfilled').value;await po.confirmPurchaseOrder(accountant,order.id,{...input(),expectedVersion:1});let orderDoc=await m.PurchaseOrder.findById(order.id);
  // Cancelling a draft inspection also cancels the arrival created with it.
  const spare=await receiving.createInspection(worker,order.id,{creationKey:key(),expectedPoVersion:orderDoc.version,arrivedAt:new Date().toISOString(),lines:[{poLineId:String(orderDoc.items[0]._id),lotId:String(batch._id),enteredQty:'8',qualityCode:'GOOD',ownershipDecision:'ACCEPT',packagingCondition:'SEALED'}]});
@@ -1823,4 +1824,68 @@ run('BF03 additive seed supplies selectable stock and rerun never restores consu
  const rerun=await seedBF03(mongoose.connection,{warehouseCode:warehouse.code,apply:true});
  assert.equal(rerun.status,'ALREADY_SEEDED');assert.equal(rerun.currentSourceQty,'36');
  assert.equal(await m.OpeningStock.countDocuments({documentNo:'BF03-OPENING-'+warehouse.code}),1);
+});
+
+run('multi-PO per RR tracks purchaseLineLinks, hasRemainingForPo and supports closing APPROVED RR',async()=>{
+ const product2=await m.Product.create({sku:'MULTI-PO-P2',name:'Gạch nhà cung cấp 2',manufacturerCode:'TV',color:'Xám',categoryId:product.categoryId,lengthMm:'600',widthMm:'600',heightMm:'10',baseUnit:'PIECE',wholeBaseUnits:true,isActive:true});
+ const supplier2=await m.Supplier.create({code:'SUP-MULTI-2',name:'Nhà cung cấp 2',phone:'0909000222',status:'ACTIVE'});
+ const body={creationKey:key(),action:'SUBMIT',warehouseId:String(warehouse._id),neededOn:'2026-12-10',triggerReason:'Multi supplier RR',lines:[
+  {productId:String(product._id),enteredUnit:'PIECE',enteredQty:'10',reasonNote:'NCC 1'},
+  {productId:String(product2._id),enteredUnit:'PIECE',enteredQty:'20',reasonNote:'NCC 2'},
+ ]};
+ await acknowledgeIndependentNeed(body);
+ const created=await rr.createReplenishment(worker,body);
+ let req=await m.ReplenishmentRequest.findById(created.id);
+ await rr.reviewReplenishment(owner,created.id,{...input(),expectedVersion:req.version,decision:'APPROVE',reason:'OK',lines:[
+  {lineId:String(req.items[0]._id),approvedQtyBase:'10'},
+  {lineId:String(req.items[1]._id),approvedQtyBase:'20'},
+ ]});
+ req=await m.ReplenishmentRequest.findById(created.id);
+ const line1Id=String(req.items[0]._id),line2Id=String(req.items[1]._id),approvalId=String(req.header.latestDecisionId);
+
+ // PO 1 orders line 1 completely (10/10) from supplier 1.
+ const po1=await po.createPurchaseOrder(accountant,{creationKey:key(),warehouseId:String(warehouse._id),supplierId:String(supplier._id),currency:'VND',lines:[
+  {rrLineId:line1Id,approvalId,enteredQty:'10',unitPurchasePrice:'1000'},
+ ]});
+ // RR still appears in hasRemainingForPo=true because line 2 has 20 remaining.
+ const remainingAfterPo1=await rrService.listReplenishments(accountant,{page:1,limit:50,status:'APPROVED',hasRemainingForPo:true});
+ assert.ok(remainingAfterPo1.items.some(row=>String(row.id)===String(req._id)));
+
+ // Detail returns real purchaseLineLinks for line 1.
+ const detail1=await rrService.getReplenishment(accountant,String(req._id));
+ assert.equal(detail1.purchaseLineLinks.length,1);
+ assert.equal(detail1.purchaseLineLinks[0].replenishmentLineId,line1Id);
+ assert.equal(detail1.purchaseLineLinks[0].linkedQtyBase,'10');
+
+ // PO 2 orders 1/2 of line 2 (10/20) from supplier 2.
+ const po2=await po.createPurchaseOrder(accountant,{creationKey:key(),warehouseId:String(warehouse._id),supplierId:String(supplier2._id),currency:'VND',lines:[
+  {rrLineId:line2Id,approvalId,enteredQty:'10',unitPurchasePrice:'2000'},
+ ]});
+ // Exceeding remaining 10 on line 2 is rejected.
+ await assert.rejects(po.createPurchaseOrder(accountant,{creationKey:key(),warehouseId:String(warehouse._id),supplierId:String(supplier2._id),currency:'VND',lines:[
+  {rrLineId:line2Id,approvalId,enteredQty:'11',unitPurchasePrice:'2000'},
+ ]}),e=>e.statusCode===400);
+
+ // Closing RR is blocked while DRAFT POs exist.
+ req=await m.ReplenishmentRequest.findById(created.id);
+ await assert.rejects(rr.closeReplenishment(accountant,String(req._id),{...input(),expectedVersion:req.version,reason:'Đóng sớm'}),e=>e.statusCode===400&&/đơn mua hàng nháp/.test(e.message));
+ // Warehouse role cannot close RR.
+ await assert.rejects(rr.closeReplenishment(worker,String(req._id),{...input(),expectedVersion:req.version,reason:'Kho thử đóng'}),e=>e.statusCode===403);
+
+ // Confirm both POs, then Accountant closes the RR with 10 remaining on line 2.
+ await po.confirmPurchaseOrder(accountant,po1.id,{...input(),expectedVersion:1});
+ await po.confirmPurchaseOrder(accountant,po2.id,{...input(),expectedVersion:1});
+ req=await m.ReplenishmentRequest.findById(created.id);
+ const closed=await rr.closeReplenishment(accountant,String(req._id),{...input(),expectedVersion:req.version,reason:'Không cần đặt thêm 10 viên còn lại'});
+ assert.equal(closed.workflowStatus,'CLOSED');
+
+ // Closed RR no longer shows in hasRemainingForPo=true and cannot create a new PO.
+ const remainingAfterClose=await rrService.listReplenishments(accountant,{page:1,limit:50,hasRemainingForPo:true});
+ assert.ok(!remainingAfterClose.items.some(row=>String(row.id)===String(req._id)));
+ await assert.rejects(po.createPurchaseOrder(accountant,{creationKey:key(),warehouseId:String(warehouse._id),supplierId:String(supplier2._id),currency:'VND',lines:[
+  {rrLineId:line2Id,approvalId,enteredQty:'5',unitPurchasePrice:'2000'},
+ ]}),e=>e.statusCode===400);
+ const closedDetail=await rrService.getReplenishment(accountant,String(req._id));
+ assert.equal(closedDetail.closureReason,'Không cần đặt thêm 10 viên còn lại');
+ assert.equal(closedDetail.purchaseLineLinks.length,2);
 });

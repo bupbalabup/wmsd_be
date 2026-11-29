@@ -674,3 +674,52 @@ export function cancelReplenishment(user, id, input) {
     },
   );
 }
+
+export function closeReplenishment(user, id, input) {
+  const roleCode = currentRole(user)?.code;
+  const permission =
+    roleCode === "ACCOUNTANT"
+      ? "purchase_order:create"
+      : "replenishment_request:approve";
+  return command(
+    user,
+    "CLOSE_REPLENISHMENT",
+    permission,
+    id,
+    input,
+    replay,
+    async (session, actor) => {
+      const actorRole = currentRole(actor)?.code;
+      if (!["OWNER", "ACCOUNTANT"].includes(actorRole))
+        throw forbiddenError(
+          "Chỉ Chủ cửa hàng hoặc Kế toán được đóng đề nghị nhập hàng",
+        );
+      if (actorRole === "ACCOUNTANT")
+        requirePermission(actor, "replenishment_request:read");
+      const document = await readRequest(id, actor, session);
+      checkVersion(document, input.expectedVersion);
+      if (document.workflowStatus !== "APPROVED")
+        throw validationError("Chỉ được đóng đề nghị ở trạng thái Đã duyệt");
+      if (
+        await PurchaseOrder.exists({
+          replenishmentRequestId: document._id,
+          workflowStatus: "DRAFT",
+        }).session(session)
+      )
+        throw validationError(
+          "Đề nghị còn đơn mua hàng nháp. Xác nhận hoặc hủy đơn nháp trước khi đóng",
+        );
+      if (!input.reason?.trim())
+        throw validationError("Cần lý do đóng đề nghị nhập hàng");
+      document.workflowStatus = "CLOSED";
+      document.closureReason = input.reason.trim();
+      document.closedBy = actor._id;
+      document.closedAt = new Date();
+      return {
+        document: await saveVersion(document, input.expectedVersion, session),
+        versionBefore: input.expectedVersion,
+        reason: document.closureReason,
+      };
+    },
+  );
+}

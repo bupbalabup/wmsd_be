@@ -52,8 +52,9 @@ export function createPurchaseOrderSchema() {
   attachDocumentItems(schema, item);
   addDocumentIndexesAndRules(schema);
   schema.add({
-    // Unset when the PO is cancelled so the RR can get a new PO; the partial
-    // unique index below keeps one RR to one live PO. sources[] keeps the history.
+    // Unset when the PO is cancelled so only live POs hold the active link;
+    // one RR may link to multiple live POs (bounded per approved RR line).
+    // sources[] keeps historical links after cancellation.
     replenishmentRequestId: documentId(false),
     totalAmount: decimal(),
     currency: text(3),
@@ -61,7 +62,6 @@ export function createPurchaseOrderSchema() {
   schema.index(
     { replenishmentRequestId: 1 },
     {
-      unique: true,
       partialFilterExpression: {
         replenishmentRequestId: { $type: ["objectId", "string"] },
       },

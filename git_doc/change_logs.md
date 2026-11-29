@@ -1,3 +1,19 @@
+## 29/11/2026 - Cho phép 1 RR lập nhiều PO, trả `purchaseLineLinks`, đóng RR (`CLOSED`), backfill seed `PO-202610-001` và sửa UX FE
+
+Theo quyết định người dùng ngày 29/11/2026 (Phương án A cho RR→PO, để trống ngày cần hàng mặc định RR, bổ sung đóng RR `APPROVED` → `CLOSED`, và backfill dữ liệu Atlas):
+
+- **BE & DB:**
+  - `src/models/purchase-order.model.js`: chuyển index `{ replenishmentRequestId: 1 }` sang non-unique partial index để 1 RR lập được nhiều PO theo dòng/NCC.
+  - `src/models/replenishment-request.model.js`: thêm `closedBy`, `closedAt`, `closureReason` tùy chọn và trạng thái `CLOSED`.
+  - `src/modules/purchase-orders/purchase-order.commands.js`, `src/modules/po-receiving/purchase-reconciliation.js`: tính hạn mức còn lại từng dòng RR trên tổng các PO chưa hủy trong cùng transaction (`draftItems`, `confirmPurchaseOrder`, `reconcilePurchasing`).
+  - `src/modules/replenishments/`: thêm `POST /api/replenishments/:id/close` (Owner `replenishment_request:approve` hoặc Accountant `purchase_order:create` + `replenishment_request:read`, chặn khi còn PO `DRAFT`, bắt buộc `reason`), bổ sung lọc `hasRemainingForPo` ở `listReplenishments`, trả `purchaseLineLinks` (gồm `linkedQtyBase` & `receivedQtyBase`) ở `getReplenishment`, cập nhật `replenishment.evaluation.js` cộng nhiều PO trên cùng RR.
+  - Seed & migration: sửa `src/seeds/rebuild/data.js` & `validate.js` điền/kiểm `items[].purchaseOrderItemId` cho `PN-202610-001` (`PO-202610-001`), thêm script `scripts/migrate-multi-po-rr.mjs` (mặc định dry-run, `--apply` đổi index non-unique và backfill `purchaseOrderItemId`).
+- **FE:**
+  - Map `purchaseLineLinks`, `hasRemainingForPo`, `CLOSED` (`nativeReplenishmentMapping.ts`, `ReplenishmentLinesTab.tsx`, `ReplenishmentDetailPage.tsx`, `ReplenishmentsListPage.tsx`, `CreatePurchaseOrderModal.tsx`).
+  - Thêm modal xác nhận trước khi ghi sổ "Nhập kho" ở phiếu nhập mua (`ReceiptDetailPage.tsx`, `PurchaseReceiptReview.tsx`) và phiếu nhập khác (`OtherReceiptDetail.tsx`).
+  - Bỏ mặc định hôm nay cho ngày cần hàng RR (`neededOn: ''` trong `ReplenishmentDraftEditor.tsx`) và ổn định `Select` đơn vị trong `ReplenishmentProductTable.tsx` / `ReplenishmentDraftEditor.tsx`.
+- **Tài liệu cập nhật:** [MODEL_MAP](MODEL_MAP.md), [WMSD_Data_Dictionary](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_Data_Dictionary.md), [NATIVE_MODEL_RUNTIME](docs/08_api/NATIVE_MODEL_RUNTIME.md), [models CHANGELOG](../src/models/CHANGELOG.md).
+
 ## 29/11/2026 - Return planned dates and batch document tables
 
 Customer and supplier return requests can carry an optional planned date for customer arrival or supplier handover. Draft owners can set or clear the date and see the saved value on the request. Return details show inspection batches with their own receipt and dispatch links, plus an expandable related documents table modeled on purchasing. Existing historical links are shown when their source identifies the batch. See [the native return contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#planned-dates-and-batch-traceability) and [the model map](MODEL_MAP.md#return-planned-dates-and-inspection-links-29-november-2026).

@@ -1422,6 +1422,9 @@ Model: [replenishment-request.model.js](../../../../src/models/replenishment-req
 | `cancelledBy` | ObjectId | false | User |
 | `cancelledAt` | Date | false |  |
 | `cancelReason` | String | false |  |
+| `closedBy` | ObjectId | false | User |
+| `closedAt` | Date | false |  |
+| `closureReason` | String | false |  |
 | `createdAt` | Date | false |  |
 | `updatedAt` | Date | false |  |
 | `items` | Array | false |  |
@@ -1745,7 +1748,6 @@ Indexes:
       "replenishmentRequestId": 1
     },
     {
-      "unique": true,
       "partialFilterExpression": {
         "replenishmentRequestId": {
           "$type": [

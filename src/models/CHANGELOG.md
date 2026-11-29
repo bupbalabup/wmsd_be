@@ -1,3 +1,9 @@
+## 29/11/2026 - Cho phép 1 RR lập nhiều PO và bổ sung đóng RR (`CLOSED`)
+
+- `purchase_orders`: bỏ `unique: true` khỏi partial index `{ replenishmentRequestId: 1 }` để 1 RR có thể liên kết nhiều PO đang hiệu lực (mỗi PO một NCC, hạn mức kiểm theo tổng lượng từng dòng RR). DB cũ cần chạy `node scripts/migrate-multi-po-rr.mjs --apply` (thêm `--allow-remote` cho Atlas) để drop unique index cũ và tạo lại non-unique index.
+- `replenishment_requests`: thêm 3 trường tùy chọn `closedBy`, `closedAt`, `closureReason` và trạng thái `CLOSED`. Dữ liệu cũ không cần migration.
+- Seed `src/seeds/rebuild/data.js`: bổ sung điền `items[].purchaseOrderItemId` cho phiếu nhập mua (`PURCHASE`, như `PN-202610-001` của `PO-202610-001`); DB cũ có thể backfill an toàn bằng cùng script `migrate-multi-po-rr.mjs`.
+
 ## 29/11/2026 - Thay kết quả kiểm khách trả và tham chiếu kiểm kê NCC
 
 `customer_returns` lưu lịch sử thay kết quả và liên kết dòng/phiên kiểm đã thay. `supplier_returns.header.relatedStocktakeId` là tham chiếu tùy chọn cùng kho. Các trường mới đều có thể vắng trên dữ liệu cũ. Không có collection mới hoặc yêu cầu migration.

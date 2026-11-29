@@ -165,6 +165,20 @@ export async function validateReviewedDemo(data,models) {
       ensure(exact(row.unitSellingPrice).eq(String(issued.salePriceSnapshot.unitSellingPrice)),'invoice historical price mismatch');
     }
   }
+  for (const receipt of data.goods_receipts.filter(row => row.documentKind === 'PURCHASE')) {
+    const po = byId('purchase_orders', receipt.header.purchaseOrderId);
+    ensure(po, `purchase receipt ${receipt.documentNo} missing PO`);
+    for (const row of receipt.items ?? []) {
+      ensure(row.purchaseOrderItemId && po.items.some(item => same(item._id, row.purchaseOrderItemId)), `purchase receipt ${receipt.documentNo} item missing matching purchaseOrderItemId`);
+    }
+  }
+  for (const po of data.purchase_orders.filter(row => row.workflowStatus === 'COMPLETED')) {
+    const posted = data.goods_receipts.filter(row => row.documentKind === 'PURCHASE' && row.workflowStatus === 'POSTED' && same(row.header.purchaseOrderId, po._id));
+    for (const item of po.items ?? []) {
+      const received = posted.flatMap(row => row.items ?? []).filter(row => same(row.purchaseOrderItemId, item._id));
+      ensure(sum(received, 'qtyBase').eq(String(item.qtyBase)), `completed PO ${po.documentNo} received quantity mismatch`);
+    }
+  }
   ensure(data.system_events.every(row=>row.status==='COMPLETED'&&row.payload.demo===true),'demo events must not send real notifications');
   ensure(data.notifications.every(row=>row.emailDelivery.status==='SKIPPED'),'demo email must be skipped');
   return {collections:collectionCount,records:recordCount,

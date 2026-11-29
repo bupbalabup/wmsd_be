@@ -50,7 +50,56 @@ function checkExpectedOn(next, saved) {
   if (!notBeforeSaigonToday(next))
     throw validationError("Ngày dự kiến giao không được trước hôm nay");
 }
-async function draftItems(actor, input, session, previous = []) {
+function rrItemIdOf(item) {
+  return (
+    item.requestItemId ??
+    item.sources?.find(
+      (link) => link.subjectCollection === "replenishment_requests",
+    )?.itemId ??
+    null
+  );
+}
+async function orderedByRrLine(requestId, session, excludePoId = null) {
+  const query = {
+    replenishmentRequestId: requestId,
+    workflowStatus: { $ne: "CANCELLED" },
+    ...(excludePoId && { _id: { $ne: excludePoId } }),
+  };
+  const existing = await PurchaseOrder.find(query)
+    .select("items.requestItemId items.sources items.qtyBase")
+    .session(session)
+    .lean();
+  const totals = new Map();
+  for (const po of existing) {
+    for (const row of po.items ?? []) {
+      const rrLineId = rrItemIdOf(row);
+      if (!rrLineId) continue;
+      const key = String(rrLineId);
+      totals.set(
+        key,
+        (totals.get(key) ?? exact("0")).plus(String(row.qtyBase ?? "0")),
+      );
+    }
+  }
+  return totals;
+}
+async function touchReplenishment(request, session) {
+  const updatedAt = new Date(
+    Math.max(Date.now(), (request.updatedAt?.getTime() ?? 0) + 1),
+  );
+  await ReplenishmentRequest.updateOne(
+    { _id: request._id },
+    { $set: { updatedAt } },
+    { session, timestamps: false },
+  );
+}
+async function draftItems(
+  actor,
+  input,
+  session,
+  previous = [],
+  excludePoId = null,
+) {
   requireWarehouseAccess(actor, input.warehouseId);
   const supplier = await Supplier.findOne({
     _id: input.supplierId,
@@ -64,8 +113,8 @@ async function draftItems(actor, input, session, previous = []) {
     }).session(session))
   )
     throw validationError("Kho hoặc nhà cung cấp không hoạt động");
-  // One PO line per RR line: lots are split later, at inspection and receipt.
-  let request;
+  // One PO line per RR line within a single PO; an RR may span multiple POs across suppliers.
+  let request, existingByLine;
   const items = [],
     seen = new Set();
   for (const [index, line] of input.lines.entries()) {
@@ -79,7 +128,10 @@ async function draftItems(actor, input, session, previous = []) {
       (request && !same(request._id, rr._id))
     )
       throw validationError("Một PO phải thuộc một RR đã duyệt và cùng kho");
-    request = rr;
+    if (!request) {
+      request = rr;
+      existingByLine = await orderedByRrLine(rr._id, session, excludePoId);
+    }
     const approval = await ApprovalHistory.findOne({
       _id: line.approvalId,
       subjectType: "replenishment_requests",
@@ -102,6 +154,12 @@ async function draftItems(actor, input, session, previous = []) {
     }).session(session);
     if (!product || !decision)
       throw validationError("Sản phẩm hoặc lượng PO vượt nguồn được duyệt");
+    const alreadyOrdered = existingByLine.get(String(source._id)) ?? exact("0");
+    const remainingApproved = exact(decision.approvedQtyBase).minus(
+      alreadyOrdered,
+    );
+    if (remainingApproved.lte(0))
+      throw validationError("Dòng yêu cầu bổ sung đã được lập đủ đơn mua");
     const old = line.id ? previous.find((row) => same(row._id, line.id)) : null;
     if (line.id && (!old || !same(old.requestItemId, source._id)))
       throw validationError("Không đổi nguồn của dòng đã lưu");
@@ -130,7 +188,7 @@ async function draftItems(actor, input, session, previous = []) {
         amount,
         line.enteredQty,
         factor,
-        decision.approvedQtyBase,
+        remainingApproved,
         enteredUom.isCarton,
       ) ||
       amount.lte(0) ||
@@ -186,24 +244,8 @@ export function createPurchaseOrder(user, input) {
     async (session, actor) => {
       checkExpectedOn(input.expectedOn);
       const prepared = await draftItems(actor, input, session);
-      // RR cancellation checks for a linked PO. Write the source in the same
-      // transaction so a concurrent cancel and PO creation cannot both commit.
-      const request = prepared.request;
-      // One PO per RR (unique index); answer 400 instead of a duplicate-key 500.
-      if (
-        await PurchaseOrder.exists({
-          replenishmentRequestId: request._id,
-        }).session(session)
-      )
-        throw validationError("Yêu cầu bổ sung đã có đơn mua");
-      const updatedAt = new Date(
-        Math.max(Date.now(), (request.updatedAt?.getTime() ?? 0) + 1),
-      );
-      await ReplenishmentRequest.updateOne(
-        { _id: request._id },
-        { $set: { updatedAt } },
-        { session, timestamps: false },
-      );
+      // Serialize concurrent PO creation/update/confirm and RR close/cancel on the same RR.
+      await touchReplenishment(prepared.request, session);
       const po = await newDocument(
         PurchaseOrder,
         "PO",
@@ -244,9 +286,10 @@ export function updatePurchaseOrder(user, id, input) {
       if (po.workflowStatus !== "DRAFT")
         throw validationError("Chỉ sửa trực tiếp PO nháp");
       checkExpectedOn(input.expectedOn, po.header.expectedOn);
-      const prepared = await draftItems(actor, input, session, po.items);
+      const prepared = await draftItems(actor, input, session, po.items, po._id);
       if (!same(prepared.request._id, po.replenishmentRequestId))
         throw validationError("Không đổi RR nguồn của PO");
+      await touchReplenishment(prepared.request, session);
       po.items = prepared.items;
       po.totalAmount = prepared.total;
       po.currency = input.currency;
@@ -299,23 +342,31 @@ export function confirmPurchaseOrder(user, id, input) {
           isCarton: true,
         }).session(session),
       );
+      await touchReplenishment(rr, session);
+      const existingByLine = await orderedByRrLine(rr._id, session, po._id);
       const seen = new Set();
       for (const item of po.items) {
-        const sourceId = String(item.requestItemId);
-        const source = rr.items.id(item.requestItemId),
+        const sourceId = String(rrItemIdOf(item));
+        const source = rr.items.id(sourceId),
           decision = approval?.itemDecisions.find((d) =>
-            same(d.itemId, item.requestItemId),
+            same(d.itemId, sourceId),
           );
+        const remainingApproved = decision
+          ? exact(decision.approvedQtyBase).minus(
+              existingByLine.get(sourceId) ?? "0",
+            )
+          : exact("0");
         if (
           !source ||
           !decision ||
           seen.has(sourceId) ||
           !same(source.productId, item.productId) ||
+          remainingApproved.lte(0) ||
           !withinApproved(
             item.qtyBase,
             item.enteredQty,
             item.baseUnitsPerUnit,
-            decision.approvedQtyBase,
+            remainingApproved,
             cartonUnits.has(item.enteredUnit),
           )
         )
