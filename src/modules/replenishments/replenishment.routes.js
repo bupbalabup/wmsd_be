@@ -10,6 +10,7 @@ const router = Router();
 router.use(authenticate);
 
 router.post('/evaluate', validate(validation.evaluateReplenishmentSchema), controller.evaluate);
+router.post('/suggestions', validate(validation.suggestReplenishmentSchema), controller.suggestions);
 router.post('/:id/cancel', validate(validation.cancelReplenishmentSchema), controller.cancel);
 
 router.get(

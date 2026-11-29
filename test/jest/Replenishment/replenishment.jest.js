@@ -95,6 +95,97 @@ suite('Replenishment (Report 5.1)', () => {
       .rejects.toMatchObject({ statusCode: 400, message: 'Số thùng phải là số nguyên' });
   });
 
+  test('UTC-RR-035 converts a carton line without a lot by the product level, else the newest lot conversion', async () => {
+    const request = await create({ lines: [requestLine(fixture, { enteredUnit: 'BOX', enteredQty: '3' })] });
+    expect(request.items[0].lotId).toBeUndefined();
+    expect(String(request.items[0].baseUnitsPerUnit)).toBe('4');
+    expect(String(request.items[0].qtyBase)).toBe('12');
+
+    const lotOnly = await createProduct();
+    const box = await models.Uom.findOne({ code: 'BOX' }).orFail();
+    for (const [lot, pieces, validFrom] of [['LOT-OLD', 6, new Date(1000)], ['LOT-NEW', 8, new Date(2000)]]) {
+      const batch = await models.ProductBatch.create({
+        productId: lotOnly._id, manufacturerLot: lot, identificationStatus: 'VERIFIED',
+        piecesPerCarton: pieces, cartonLengthMm: '620', cartonWidthMm: '620', cartonHeightMm: '50',
+      });
+      await models.Conversion.create({
+        productId: lotOnly._id, productBatchId: batch._id, uomId: box._id, basePerUnit: String(pieces),
+        validFrom, version: 1, verificationReference: 'Lot fixture', createdBy: fixture.owner._id,
+      });
+    }
+    const fallback = await create({ lines: [requestLine(fixture, { productId: id(lotOnly), enteredUnit: 'BOX', enteredQty: '3' })] });
+    expect(String(fallback.items[0].baseUnitsPerUnit)).toBe('8');
+    expect(String(fallback.items[0].qtyBase)).toBe('24');
+
+    // Same validFrom (e.g. bulk catalogue import): options and resolveConversion both break ties by _id descending.
+    const sameValidFrom = new Date(3000);
+    const tieProduct = await createProduct();
+    for (const [lot, pieces] of [['LOT-TIE-A', 6], ['LOT-TIE-B', 10]]) {
+      const batch = await models.ProductBatch.create({
+        productId: tieProduct._id, manufacturerLot: lot, identificationStatus: 'VERIFIED',
+        piecesPerCarton: pieces, cartonLengthMm: '620', cartonWidthMm: '620', cartonHeightMm: '50',
+      });
+      await models.Conversion.create({
+        productId: tieProduct._id, productBatchId: batch._id, uomId: box._id, basePerUnit: String(pieces),
+        validFrom: sameValidFrom, version: 1, verificationReference: 'Bulk import tie fixture', createdBy: fixture.owner._id,
+      });
+    }
+    const options = await rr.getReplenishmentOptions(fixture.worker, 'CREATE');
+    const tieBox = options.products.find((p) => p.id === id(tieProduct))?.units.find((u) => u.code === 'BOX');
+    expect(tieBox?.basePerUnit).toBe('10');
+    const tieRequest = await create({ lines: [requestLine(fixture, { productId: id(tieProduct), enteredUnit: 'BOX', enteredQty: '2' })] });
+    expect(String(tieRequest.items[0].baseUnitsPerUnit)).toBe('10');
+    expect(String(tieRequest.items[0].qtyBase)).toBe('20');
+
+    // Updating a draft to clear lotId on a carton line drops packagingSnapshot and recalculates with the fallback factor.
+    const sixLot = await models.ProductBatch.create({
+      productId: fixture.product._id, manufacturerLot: 'LOT-CLEAR-6', identificationStatus: 'VERIFIED',
+      piecesPerCarton: 6, cartonLengthMm: '620', cartonWidthMm: '620', cartonHeightMm: '50',
+    });
+    await models.Conversion.create({
+      productId: fixture.product._id, productBatchId: sixLot._id, uomId: box._id, basePerUnit: '6',
+      validFrom: new Date(4000), version: 1, verificationReference: 'Lot 6 fixture', createdBy: fixture.owner._id,
+    });
+    const withLot = await create({
+      lines: [requestLine(fixture, {
+        enteredUnit: 'BOX', enteredQty: '3', lotId: id(sixLot),
+        independentNeedConfirmed: true, independentNeedReason: 'Separate draft for lot clear check',
+      })],
+    });
+    expect(String(withLot.items[0].qtyBase)).toBe('18');
+    await rr.updateReplenishment(fixture.worker, id(withLot), updateInput(withLot, {
+      lines: [requestLine(fixture, {
+        id: id(withLot.items[0]), enteredUnit: 'BOX', enteredQty: '3',
+        independentNeedConfirmed: true, independentNeedReason: 'Separate draft for lot clear check',
+      })],
+    }));
+    const cleared = await reload(withLot);
+    expect(cleared.items[0].lotId).toBeUndefined();
+    expect(cleared.items[0].packagingSnapshot).toBeUndefined();
+    expect(String(cleared.items[0].baseUnitsPerUnit)).toBe('4');
+    expect(String(cleared.items[0].qtyBase)).toBe('12');
+
+    // A PO switching from PIECE to BOX on a lot-only product resolves BOX via the newest lot fallback.
+    const approved = await approveRequest(fixture, {
+      lines: [requestLine(fixture, {
+        productId: id(tieProduct), enteredUnit: 'PIECE', enteredQty: '15',
+        independentNeedConfirmed: true, independentNeedReason: 'Separate approved RR for PO unit switch',
+      })],
+    });
+    const createdPo = await createPurchaseOrder(fixture.accountant, purchaseInput(fixture, approved, {
+      lines: [{
+        rrLineId: id(approved.items[0]),
+        approvalId: String(approved.header.latestDecisionId),
+        uomCode: 'BOX',
+        enteredQty: '2',
+        unitPurchasePrice: '100000',
+      }],
+    }));
+    const po = await models.PurchaseOrder.findById(createdPo.id).orFail();
+    expect(String(po.items[0].baseUnitsPerUnit)).toBe('10');
+    expect(String(po.items[0].qtyBase)).toBe('20');
+  });
+
   test('UTC-RR-007 requires acknowledgement when an open request covers the same product', async () => {
     fixture.product.stockThresholds.push({ warehouseId: fixture.warehouse._id, minimumQty: '5', targetQty: '10' });
     await fixture.product.save();

@@ -1,4 +1,4 @@
-import { documentIdentifier } from '../../shared/utils/document-id.validation.js';
+import { documentIdentifier } from "../../shared/utils/document-id.validation.js";
 import { z } from "zod";
 import {
   calendarDateString,
@@ -110,7 +110,8 @@ const form = {
     .max(100),
 };
 
-const action = (fields) => z.object({ ...commandBody, evaluations, ...fields }).strict();
+const action = (fields) =>
+  z.object({ ...commandBody, evaluations, ...fields }).strict();
 const closeLines = z
   .array(z.object({ poLineId: objectIdString, qtyBase: qty }).strict())
   .min(1)

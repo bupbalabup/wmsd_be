@@ -1,6 +1,13 @@
 # Quy đổi đơn vị theo sản phẩm và lô
 
-Quyết định ngày 09/11/2026 bổ sung model `Conversion`. Cấu hình cấp sản phẩm dùng cho số lượng dự kiến khi chưa chọn lô. Nếu đã chọn lô, dùng hệ số có hiệu lực của lô trước. Đơn vị thường có thể dùng cấu hình cấp sản phẩm nếu lô chưa có cấu hình. Đơn vị thùng yêu cầu cấu hình của lô khi đã chọn lô.
+Quyết định ngày 09/11/2026 bổ sung model `Conversion`. Cấu hình cấp sản phẩm dùng cho số lượng dự kiến khi chưa chọn lô. Nếu đã chọn lô, dùng hệ số có hiệu lực của lô trước.
+
+Theo yêu cầu ngày 29/11/2026, `resolveConversion` tra hệ số theo cả hai chiều, nên người dùng không phải khai báo riêng quy đổi thùng cấp sản phẩm sau khi đã tạo lô:
+
+- **Đã chọn lô:** dùng hệ số của lô. Nếu lô chưa có, dùng hệ số cấp sản phẩm, áp dụng cho mọi đơn vị kể cả thùng. Với đơn vị thùng, hệ số cấp sản phẩm phải bằng `piecesPerCarton` của lô; khác thì API trả 400 *“Quy đổi thùng cấp sản phẩm (x) khác quy cách lô L (y)”*, vì thùng nguyên của lô luôn chứa đúng số viên đã xác minh.
+- **Chưa chọn lô** (RR, PO, phần dự kiến): dùng hệ số cấp sản phẩm. Nếu chưa có, dùng hệ số của lô có `validFrom` hiệu lực mới nhất trong các lô của sản phẩm (khi trùng `validFrom`, dùng `_id` giảm dần).
+- `GET /api/replenishments/options` chọn hệ số cho từng cặp sản phẩm–đơn vị theo đúng thứ tự trên: cấp sản phẩm trước, sau đó là lô mới nhất theo `validFrom` giảm dần rồi `_id` giảm dần. Vì vậy **Thùng** xuất hiện ngay khi sản phẩm có lô đầu tiên.
+- Các danh mục khác trả toàn bộ hệ số cấp sản phẩm và cấp lô cho frontend tự chọn (xuất kho, bán hàng, chuyển kho, di chuyển vị trí, kiểm kê). Thay đổi này chưa áp dụng cho các danh mục đó.
 
 `GET /api/products/:id` trả `currentConversions` theo một phạm vi đơn nhất. Endpoint không nhận query parameters. Gửi `batchId` trả 400.
 

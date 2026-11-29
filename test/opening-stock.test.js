@@ -128,6 +128,15 @@ test('Owner enters opening stock in parts against existing catalogue codes, then
     assert.equal(await m.StockHoldingPoint.countDocuments(), 0);
     assert.equal((await m.Warehouse.findById(input.warehouseId)).openingCutoffAt, undefined);
 
+    // A lot without its own carton conversion surfaces the carton-mismatch error instead of a generic missing-conversion message.
+    const mismatchProduct = await m.Product.create({ ...tile, sku: 'MISMATCH', manufacturerCode: 'TEST', color: 'Grey', name: 'Mismatch' });
+    await m.ProductBatch.create({ ...carton, productId: mismatchProduct._id, manufacturerLot: 'LOT-8', piecesPerCarton: 8 });
+    await m.Conversion.create({ productId: mismatchProduct._id, productBatchId: null, uomId: box._id, basePerUnit: '4', version: 1, validFrom: new Date(Date.now() - 60_000), verificationReference: 'test' });
+    const mismatchPreview = await service.preview(owner, { ...input, rows: [{ ...row, sku: 'MISMATCH', manufacturerLot: 'LOT-8', enteredUnit: 'BOX', enteredQty: '2' }] });
+    assert.equal(mismatchPreview.valid, false);
+    assert.equal(mismatchPreview.rows[0].errors[0].field, 'enteredUnit');
+    assert.match(mismatchPreview.rows[0].errors[0].message, /khác quy cách lô LOT-8/);
+
     // SKU with several products needs manufacturer and colour.
     const two = { ...row, sku: 'TWO', manufacturerLot: 'L' };
     const twoPreview = await service.preview(owner, { ...input, rows: [two, { ...two, color: 'red' }, { ...two, manufacturerCode: 'test', color: 'Blue' }] });

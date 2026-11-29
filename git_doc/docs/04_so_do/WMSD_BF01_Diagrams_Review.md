@@ -2560,10 +2560,10 @@ sequenceDiagram
 [purchase-read]: ../../../src/modules/po-receiving/purchase-read.service.js#L136
 [arrival-header]: ../../../src/models/goods-arrival-header.schema.js#L9
 [inspection-header]: ../../../src/models/goods-inspection-header.schema.js#L5
-[inspection-context]: ../../../src/modules/goods-inspections/goods-inspection.service.js#L300
-[inspection-create]: ../../../src/modules/goods-inspections/goods-inspection.service.js#L117
-[inspection-update]: ../../../src/modules/goods-inspections/goods-inspection.service.js#L161
-[inspection-confirm]: ../../../src/modules/goods-inspections/goods-inspection.service.js#L189
+[inspection-context]: ../../../src/modules/goods-inspections/goods-inspection.service.js#L316
+[inspection-create]: ../../../src/modules/goods-inspections/goods-inspection.service.js#L132
+[inspection-update]: ../../../src/modules/goods-inspections/goods-inspection.service.js#L176
+[inspection-confirm]: ../../../src/modules/goods-inspections/goods-inspection.service.js#L204
 [inspection-blockers]: ../../../src/modules/goods-inspections/goods-inspection.correction.js#L26
 [inspection-preflight]: ../../../src/modules/goods-inspections/goods-inspection.correction.js#L67
 [inspection-replace]: ../../../src/modules/goods-inspections/goods-inspection.correction.js#L81
