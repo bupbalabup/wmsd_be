@@ -99,17 +99,31 @@ export async function detail(user,resource,id){
  const related=[];for(const Related of [m.StockScrapRecord,m.StockQualityChange,m.CustomerReturnReceipt,m.FailedDeliveryReceipt,m.SupplierReturnIssue,m.CustodyReceipt,m.CustodyRelease,m.GoodsInspection]){
   const rows=await Related.find({...scope(user),$or:[{'items.sources.documentId':doc._id},{'sources.documentId':doc._id},{'header.returnId':doc._id},{'header.supplierReturnId':doc._id},{'header.planId':{$in:(doc.resolutionPlans??[]).map(p=>p._id)}}]});related.push(...rows.map(serialize));
  }
+ if(['customer-returns','supplier-returns'].includes(resource)){
+  const reversals=await m.StockReversal.find({'sources.documentId':doc._id,'header.warehouseIds':doc.header.warehouseId});
+  related.push(...reversals.map(serialize));
+ }
  const approval = resource === 'customer-returns' && doc.decisions.at(-1)?.decisionId ? await m.ApprovalHistory.findById(doc.decisions.at(-1).decisionId).lean() : undefined;
  const progress = ['customer-returns', 'supplier-returns', 'defects'].includes(resource) ? quantityProgress(resource, doc, related, approval) : [];
  const attachments=await m.Attachment.find({ownerDocumentId:doc._id,status:'ATTACHED',accessCategory:'BUSINESS'}).select('-storageKey -checksum -uploadSessionId');
  const party = resource === 'customer-returns' && !doc.header.customerName && doc.header.customerId && await m.Customer.findById(doc.header.customerId).select('name').lean();
  const supplier = resource === 'supplier-returns' && doc.header.supplierId && await m.Supplier.findById(doc.header.supplierId).select('name').lean();
+ const supplierBins=new Map();
+ if(resource==='supplier-returns'){
+  const balances=await m.InventoryBalance.find({_id:{$in:doc.items.map(item=>item.details.sourceBalanceId).filter(Boolean)}}).select('holdingPointId').lean();
+  const points=await m.StockHoldingPoint.find({_id:{$in:balances.map(balance=>balance.holdingPointId)}}).select('locationId').lean();
+  const locations=await m.WarehouseLocation.find({_id:{$in:points.map(point=>point.locationId).filter(Boolean)},warehouseId:doc.header.warehouseId}).select('code').lean();
+  const locationById=new Map(locations.map(location=>[String(location._id),location.code]));
+  const binByPoint=new Map(points.map(point=>[String(point._id),locationById.get(String(point.locationId))]));
+  for(const balance of balances)supplierBins.set(String(balance._id),binByPoint.get(String(balance.holdingPointId)));
+ }
  const warehouse = ['customer-returns', 'failed-deliveries'].includes(resource) && await m.Warehouse.findById(doc.header.warehouseId).select('name').lean();
- const history=await m.AuditLog.find({subjectId:doc._id}).sort({createdAt:1}).select('-changes');const lots=await m.ProductBatch.find({_id:{$in:doc.items.map(item=>item.lotId).filter(Boolean)}}).select('manufacturerLot piecesPerCarton');const products=await m.Product.find({_id:{$in:doc.items.map(item=>item.productId)}}).select('wholeBaseUnits');const result={...serialize(doc),...(resource==='customer-returns' && await customerReturnLinks(user,doc)),warehouseName:warehouse?.name,counterpartyName:doc.header.customerName || party?.name || supplier?.name,items:doc.items.map(item=>{
+ const history=await m.AuditLog.find({subjectId:doc._id}).sort({createdAt:1}).select('-changes');const lots=await m.ProductBatch.find({_id:{$in:doc.items.map(item=>item.lotId).filter(Boolean)}}).select('manufacturerLot piecesPerCarton');const products=await m.Product.find({_id:{$in:doc.items.map(item=>item.productId)}}).select('wholeBaseUnits sku imageUrls');const productById=new Map(products.map(product=>[String(product._id),product]));const result={...serialize(doc),canEditDraft:doc.workflowStatus==='DRAFT'&&same(doc.createdBy,user._id)&&hasPermission(user,resource==='supplier-returns'?'supplier_return:create':'customer_return:create'),...(resource==='customer-returns' && await customerReturnLinks(user,doc)),warehouseName:warehouse?.name,counterpartyName:doc.header.customerName || party?.name || supplier?.name,items:doc.items.map(item=>{
   const lot=lots.find(lot=>same(lot._id,item.lotId));
-  return {...serialize(item),progress:progress.find(row=>row.lineId===String(item._id)),wholeBaseUnits:products.find(product=>same(product._id,item.productId))?.wholeBaseUnits,
+  const product=productById.get(String(item.productId));
+  return {...serialize(item),productSku:product?.sku,productImageUrl:product?.imageUrls?.[0],sourceBinCode:supplierBins.get(String(item.details?.sourceBalanceId)),progress:progress.find(row=>row.lineId===String(item._id)),wholeBaseUnits:product?.wholeBaseUnits,
     lotCode:lot?.manufacturerLot,baseUnitsPerPackage:item.packagingSnapshot?.baseUnitsPerPackage != null ? String(item.packagingSnapshot.baseUnitsPerPackage) : lot?.piecesPerCarton == null ? undefined : String(lot.piecesPerCarton)};
- }),...(Model===m.DefectReport&&{unresolvedQty:doc.holds.filter(h=>h.status==='ACTIVE').reduce((n,h)=>n.plus(s.sum(h.allocations,'quantityBase').minus(s.sum(h.events,'quantityBase'))),exact('0')).toFixed()}),resolutionPlans: (doc.resolutionPlans ?? []).map(plan => ({...serialize(plan),items:plan.items.map(item=>({...serialize(item),remainingQtyBase:exact(item.approvedQtyBase ?? item.qtyBase).minus(s.sum(doc.inspections.filter(event=>same(event.itemId,item._id)),'quantityBase')).toFixed()}))})),relatedDocuments:related,receivableLines:await receivableLines(resource,doc,related),evidence:attachments.map(serialize),history:history.map(serialize)};return ['OWNER','ACCOUNTANT'].includes(currentRole(user)?.code)?result:redactPrices(result);
+ }),...(Model===m.DefectReport&&{unresolvedQty:doc.holds.filter(h=>h.status==='ACTIVE').reduce((n,h)=>n.plus(s.sum(h.allocations,'quantityBase').minus(s.sum(h.events,'quantityBase'))),exact('0')).toFixed()}),resolutionPlans: (doc.resolutionPlans ?? []).map(plan => ({...serialize(plan),items:plan.items.map(item=>({...serialize(item),remainingQtyBase:exact(item.approvedQtyBase ?? item.qtyBase).minus(s.sum(doc.inspections.filter(event=>same(event.itemId,item._id)),'quantityBase')).toFixed()}))})),relatedDocuments:related,receivableLines:await receivableLines(resource,doc,related),evidence:attachments.map(serialize),history:history.map(serialize)};if(!hasPermission(user,'customer_return:inspect'))delete result.pendingInspection;return ['OWNER','ACCOUNTANT'].includes(currentRole(user)?.code)?result:redactPrices(result);
 }
 export async function listExternal(user,query){
  requirePermission(user,'external_reference:read');const filter=currentRole(user)?.code==='OWNER'?{}:{warehouseId:{$in:user.warehouseIds??[]}};

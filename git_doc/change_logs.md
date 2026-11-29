@@ -33,6 +33,20 @@ Theo kế hoạch `PLAN_nhap_tu_chung_tu_de_nghi_nhap_hang.md`, bổ sung cơ ch
 
 ## 28/11/2026 - Unit Test Round 1 của BachHM
 
+
+### 28 November 2026 — Draft return stock postings
+
+Sales acceptance or confirmed supplier inspection now creates linked PNKT, PXNCC or PXGH drafts. Warehouse can edit and cancel the drafts before posting. The existing posting commands preserve the draft document identity and retain final stock validations. Customer return receipt item fields now accept optional destination and quality. Historical documents need no migration.
+
+
+
+### 28 November 2026 — Return workflows
+
+Rehearsal implements customer and supplier drafts, warehouse inspection drafts, supplier pre-dispatch inspection for new returns, Kế toán short closure, and source-linked stock reversals. The short-closure authority was approved explicitly for both supplier source types. Existing records require no migration. The current API contract records the fields, state gates, stock effects and compatibility restrictions.
+
+
+28 November 2026 — Return detail lines expose optional current catalog productSku and productImageUrl alongside the historical product name. The detail query reuses its product lookup. No migration is required.
+
 Người thực hiện: BachHM. Chia lại 38 UC của BachHM trong Project_Tracking thành Iteration 1/2/3 (13/13/12), Iteration 1 ưu tiên View và Create: UC-129, 130, 131, 141, 142, 143, 153, 154, 155, 158, 159, 167, 168. Thêm `test/bachhm-iter1-round1.test.js` gồm 41 ca Normal/Abnormal/Boundary (UTC-BH-001 đến UTC-BH-041) cho danh sách, chi tiết, tạo đợt kiểm kê và kế hoạch kiểm kê, tài khoản, vai trò và nhật ký kiểm toán. Dữ liệu MongoDB được giả lập, không cần database. Kết quả 41/41 đạt. Không sửa code nghiệp vụ. Trước đó không có test riêng của BachHM để xoá.
 
 ## 28/11/2026 - Unit Test Round 1 của HieuDT
@@ -2908,6 +2922,13 @@ Theo yêu cầu người dùng, gỡ Dockerfile của BE và cập nhật hướ
 - Lookup nguồn khách trả tìm theo số PXB hoặc mã ngoài, trả lô và lượng còn được trả; Customer Return kế thừa snapshot khách của phiếu nguồn. Luồng supplier return giữ agreement/dispatch/ACK hiện hành và được kiểm chứng với lô khác.
 - FE hiển thị form Sale, quy đổi lượng nhập → lượng gốc, snapshot khách, source reference/lot/remaining quantity và giữ ẩn Sales Order nội bộ.
 - Backend direct-sales 1/1 và return-workflows 22/22 đã đạt; FE typecheck/build và docs check đạt. Focused UI tests 27/32, còn 5 lỗi jsdom/Ant Design interaction; chưa browser visual run.
+
+## 29/11/2026 — Standalone return inspection list
+
+- Added `GET /return-workflows/inspections` and the matching frontend queue for customer returns, store stock returns to suppliers and custody returns to suppliers. Search and filter before pagination and enforce the existing return permissions and warehouse scope.
+- Open waiting records and active drafts in their existing editors. Open saved confirmations, dispatched inspections and available cancelled revisions as read-only snapshots. Supplier inspections can attach evidence in the editor.
+- No collection, migration, seed or stock movement is introduced. See [Return workflows](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-inspection-list).
+- Verification: 31 backend return checks on an isolated MongoDB replica set, 57 frontend checks, frontend type checking and lint on affected source files passed. The Atlas browser preview opened a waiting customer inspection and the exact saved result. At 1440 px the table fit the page, and at 390 px only the table scrolled horizontally. The Atlas API denied the Sales role. The repository's shell-based UI check could not run on this Windows setup.
 
 ## 26/11/2026 — FE giữ định danh dòng nguồn và làm mới danh sách sản phẩm khi đổi kho
 

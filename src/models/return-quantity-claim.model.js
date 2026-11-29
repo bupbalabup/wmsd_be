@@ -32,9 +32,10 @@ export function createReturnQuantityClaimSchema() {
     let received = exact('0'), released = exact('0'), reacquired = exact('0');
     for (const event of this.events) {
       if (event.kind === 'RECEIVED') received = received.plus(String(event.quantityBase));
+      if (event.kind === 'RECEIPT_REVERSED') received = received.minus(String(event.quantityBase));
       if (event.kind === 'RELEASED') released = released.plus(String(event.quantityBase));
       if (event.kind === 'REACQUIRED') reacquired = reacquired.plus(String(event.quantityBase));
-      if (reacquired.gt(released) || received.plus(released).minus(reacquired).gt(String(this.claimedQtyBase))) {
+      if (received.lt(0) || reacquired.gt(released) || received.plus(released).minus(reacquired).gt(String(this.claimedQtyBase))) {
         this.invalidate('events', 'Claim events must stay within the original quantity and released allowance');
         break;
       }

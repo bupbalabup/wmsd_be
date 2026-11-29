@@ -11,6 +11,7 @@ const uploadSingleImage = multer({ storage: multer.memoryStorage(), limits: { fi
 const router=Router();
 const multipart=(req,_res,next)=>{try{if(typeof req.body.payload==='string')req.body=JSON.parse(req.body.payload);next();}catch{next(validationError('Biá»ƒu máº«u khÃ´ng há»£p lá»‡'));}};
 router.get('/return-workflows/options',authenticate,validate(v.optionsSchema),controller.options);
+router.get('/return-workflows/inspections', authenticate, validate(v.returnInspectionListSchema), controller.returnInspections);
 router.get('/return-workflows/lookup',authenticate,validate(v.lookupSchema),controller.lookupRecords);
 router.get('/return-workflows/:id/context',authenticate,checkPermission('external_reference:create'),validate(v.idSchema),controller.context);
 for(const [resource,[,permission]] of Object.entries(resources)){
@@ -45,3 +46,31 @@ router.get('/external-references',authenticate,checkPermission('external_referen
 router.post('/external-references/historical',authenticate,checkPermission('external_reference:create'),uploadSingleImage,multipart,validate(v.historicalSchema),controller.createHistoricalSource);
 router.post('/external-references',authenticate,checkPermission('external_reference:create'),(req,_res,next)=>{req.params.id=req.body.documentId;next();},validate(v.externalSchema),controller.recordExternalReference);
 export default router;
+
+for(const [resource,permission,schema] of [
+ ['supplier-returns','supplier_return:create',v.supplierDraftSchema],
+ ['customer-returns','customer_return:create',v.customerDraftSchema],
+]){
+ for(const action of ['edit','submit','cancel']){
+  router.post(`/${resource}/:id/draft/${action}`,authenticate,checkPermission(permission),
+   validate(action==='cancel'?v.closeSchema:schema),controller.changeReturnDraft(resource,action));
+ }
+}
+
+router.post('/supplier-returns/:id/inspection',authenticate,checkPermission('supplier_return:dispatch'),validate(v.supplierInspectionSchema),controller.recordSupplierInspection);
+router.post('/supplier-returns/:id/inspection/undo',authenticate,checkPermission('supplier_return:dispatch'),validate(v.closeSchema),controller.undoSupplierInspection);
+router.post('/supplier-returns/:id/inspection/cancel',authenticate,checkPermission('supplier_return:dispatch'),validate(v.closeSchema),controller.cancelSupplierInspection);
+
+router.post('/customer-returns/:id/reverse-receipt',authenticate,checkPermission('customer_return:post'),validate(v.reverseReturnPostingSchema),controller.reverseCustomerReceipt);
+
+router.post('/supplier-returns/:id/reverse-dispatch',authenticate,checkPermission('supplier_return:dispatch'),validate(v.reverseSupplierPostingSchema),controller.reverseSupplierDispatch);
+
+router.get('/customer-returns/:id/reversal-preflight',authenticate,checkPermission('customer_return:post'),validate(v.reversalPreflightSchema),controller.returnReversalPreflight(false));
+router.get('/supplier-returns/:id/reversal-preflight',authenticate,checkPermission('supplier_return:dispatch'),validate(v.reversalPreflightSchema),controller.returnReversalPreflight(true));
+
+router.post('/customer-returns/:id/inspection/cancel',authenticate,checkPermission('customer_return:inspect'),validate(v.closeSchema),controller.cancelCustomerInspectionDraft);
+
+router.post('/customer-returns/:id/posting-draft',authenticate,checkPermission('customer_return:post'),validate(v.customerPostingDraftSchema),controller.saveCustomerPostingDraft);
+router.post('/supplier-returns/:id/posting-draft',authenticate,checkPermission('supplier_return:dispatch'),validate(v.supplierPostingDraftSchema),controller.saveSupplierPostingDraft);
+router.post('/customer-returns/:id/posting-draft/cancel',authenticate,checkPermission('customer_return:post'),validate(v.closeSchema),controller.cancelReturnPostingDraft(false));
+router.post('/supplier-returns/:id/posting-draft/cancel',authenticate,checkPermission('supplier_return:dispatch'),validate(v.closeSchema),controller.cancelReturnPostingDraft(true));

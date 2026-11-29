@@ -17,7 +17,7 @@ import { purchaseOrderQuantities, receivingStatus } from '../purchase-orders/pur
 import { findPurchase, newDocument, evidenceFor } from '../../shared/utils/purchase-core.js';
 import { restoredCustodyPortions, transferCustodyStock } from '../custody/custody-stock.js';
 
-async function checkDependentDocuments(receipt, custody, session) {
+export async function checkDependentDocuments(receipt, custody, session) {
   for (const [collection, Model] of models) {
     if (!Model.schema.path('items') || collection === 'stock_reversals' || (custody && collection === 'goods_inspections')) continue;
     const dependent = await Model.findOne({

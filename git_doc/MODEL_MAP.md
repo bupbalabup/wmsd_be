@@ -1,5 +1,11 @@
 ## Stocktake plan and simplified reconciliation — 22 November 2026
 
+
+### Return workflow additions (28 November 2026)
+
+Customer returns carry a pending warehouse inspection snapshot validated by the inspection command. Supplier returns embed identified pre-dispatch inspection batches and optional per-line `shortClosedQty`. Stock movements for supplier dispatch carry optional exact portion and reservation debit snapshots for reversal. The collection count is unchanged.
+
+
 User decision 22 Nov 2026 following lecturer feedback (separate plan/slip, remove blind count, simplified reconciliation, drop closing reason). New collection `stocktake_plans` (model `StocktakePlan`, nested `stocktake-plan-header.schema.js`, reusing `stocktake-header-scope.schema.js`) initially raised the registry to 59 collections. `stocktakes.header` adds optional `planId` (document identity of `StocktakePlan`), `planPeriodNo`, `planPeriodDueAt`, `settledLines[]` (`stocktake-settled-line.schema.js`) and `recountLines[]` (`stocktake-recount-line.schema.js`); unique partial index `stocktake_plan_period_once` on `stocktakes` `{header.planId, header.planPeriodNo}` (partial on non-cancelled `workflowStatus`, so a cancelled slip frees its period; amended 22 Nov 2026). The embedded `resolutionPlans` and their schemas stay for historical sessions only (no new writes). `src/shared/utils/blind-count.js` is deleted. Contracts: [STOCKTAKE_PLANS.md](docs/08_api/STOCKTAKE_PLANS.md), [STOCKTAKE_LIFECYCLE.md](docs/08_api/STOCKTAKE_LIFECYCLE.md#redesign--22-november-2026-current-contract). Index and collection are definitions in code only; nothing was built on a shared database.
 
 ## BF03 mixed packaging — 18 November 2026
