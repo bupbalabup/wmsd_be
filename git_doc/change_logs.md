@@ -6,6 +6,12 @@ Aligned agent instructions and test plans for all contributors. Backend function
 
 The warehouse test filenames follow the Report 5.1 and 5.2 tabs. The standalone workflow suites cover inventory, warehouse layout, transfers, stocktake, sales execution and operational reporting. See [the local test guide](docs/09_phat_trien/HIEUDT_LOCAL_TESTS.md) for their database settings and commands.
 
+## 30/11/2026 - "Bàn giao" button on the transfer detail page
+
+User request: a bottom-right "Bàn giao" button on the transfer detail page, asking for the recipient's name, vehicle plate and phone; Xác nhận saves. FE: new `src/features/transfers/live/HandoverDialog.tsx`, wired into `TransferFlowPage.tsx` when an open pick task exists. It confirms the pick task through the existing confirm endpoint (phone sent as `driverPhone`). Contract note in git_doc/docs/08_api/transfers/BF04_API.md. No backend change.
+
+Verified with FE src/features/transfers/live/TransferFlowPage.test.tsx (9/9: required fields, phone format, confirm body; no button without an open pick task).
+
 ## 30/11/2026 - Fix: editing a draft dispatch refused with "không đủ tồn khả dụng"
 
 User report: editing a draft transfer dispatch whose pick task was open said "Ô G-01-2 không đủ tồn khả dụng cho số lượng mới". A draft takes no stock out of a bin, it only reserves it. The edit releases the draft's reservations first, but the free-stock check still counted the open pick task's lines as an unreserved hold, so the draft's own amount was subtracted a second time. `updateDraftDispatch` now leaves that pick task out of the check (`freeQuantity(balance, session, task._id)`). No API, model or data change.
