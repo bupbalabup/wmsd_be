@@ -1,3 +1,9 @@
+## 30/11/2026 - Confirm returns immediately after attaching evidence
+
+Customer inspection and receipt forms and supplier agreement, inspection, issue and acknowledgement forms use the parent revision from a successful inline upload. Form entries remain available and other changes still use the existing version check. The evidence endpoint and persistence model are unchanged. See the [return evidence contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
+
+Chromium on Atlas completed customer returns in two batches, supplier returns from store stock in two batches, and a supplier custody return. Fourteen upload and confirmation sequences succeeded on the first submission, including a separate customer receipt upload. Compared the presentation source documents, claims, reservations and balances before and after the run. The 82 return and navigation tests, 9 receipt creation tests and 17 receipt detail tests passed. A purchase receipt reversal test failed intermittently during the receipt detail checks, including on the original checkout.
+
 ## 30/11/2026 - Original filenames on return evidence downloads
 
 Return history, saved inspections and lot trace save evidence under its recorded name. The return upload route preserves UTF-8 filenames. Verified 66 frontend tests and Chromium on Atlas for customer returns and both supplier return sources, including the exact file bytes and a Vietnamese filename. See the [return evidence notes](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
