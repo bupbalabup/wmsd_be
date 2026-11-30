@@ -3,6 +3,7 @@ import { reverseCustomerReceiptStock, eligibleCustomerReceipt, reverseSupplierDi
 import { freeQuantity, guardWarehouses } from '../../shared/utils/stock.js';
 import { directInspectionPortions, directReceiptPortions, receiveDirect } from './direct-customer-return.js';
 import { nextDocumentFields } from '../../shared/utils/document-number.js';
+import { vnDay } from '../../shared/utils/vn-date.js';
 import { attachStored } from './native.read.js';
 import * as s from './native.shared.js';
 import { allocateArrival, correctionState, currentArrival, multiArrival, pendingCorrection, reopenArrival, settleArrival, unarrivedLines } from './customer-arrivals.js';
@@ -15,6 +16,11 @@ const operation = (Model,user,id,input,code,permission,work) => command(user,cod
 const requireState=(doc,states)=>{if(!states.includes(doc.workflowStatus))throw validationError('Trạng thái không cho phép thao tác');};
 const rowOf=(doc,id)=>{const row=doc.items.id(id);if(!row)throw validationError('Dòng không thuộc hồ sơ');return row;};
 const attached=(doc,ids)=>{doc.evidenceIds.addToSet(...ids);};
+function applyPlannedDate(doc, plannedDate) {
+ if(plannedDate===undefined || plannedDate===doc.header.plannedDate)return;
+ if(plannedDate && plannedDate<vnDay())throw validationError('Ngày hẹn không được trước hôm nay.');
+ doc.header.plannedDate=plannedDate;
+}
 async function decision(doc,scope,content,user,session,input,requestedBy=doc.createdBy){
  const approval=await new m.ApprovalHistory({decisionKey:String(newId()),subjectType:doc.constructor.collection.name,subjectId:doc._id,subjectRevision:doc.version,decisionScope:scope,reviewedContent:serialize(content),decision:input.decision??'APPROVE',reason:input.reason??input.note,requestedBy,decidedBy:user._id,decidedAt:new Date(),recordedAt:new Date(),itemDecisions:content.items.map(i=>({itemId:i._id,approvedQtyBase:String(i.approvedQtyBase??i.qtyBase),outcome:i.details?.outcome??scope})),authoritySnapshot:{roleCode:user.roleId.code,permissionCode:input.authorityPermission??(scope==='DEFECT_DISPOSITION'?'defect:approve':scope==='STANDARD_ACCEPTANCE'?'customer_return:accept':'customer_return:approve_exception'),warehouseIds:user.warehouseIds},basisRefs:[ref(doc)],evidenceIds:doc.evidenceIds}).save({session});
  return approval;
@@ -98,7 +104,7 @@ async function buildCustomerReturn(input,session,actor,operationId,existing){
   doc.items.splice(0);doc.note=input.note;
   doc.header.salesOrderReference=input.salesOrderReference;
  }
- if(input.plannedDate!==undefined)doc.header.plannedDate=input.plannedDate;
+ applyPlannedDate(doc,input.plannedDate);
  for(const row of input.lines){const c=await returnSource(row,actor,session);if(intakeMode&&intakeMode!==c.intakeMode)throw validationError('Không thể kết hợp nguồn trả hàng trực tiếp và nguồn giao hàng cũ');intakeMode=c.intakeMode;await s.assertWholeQuantity(c.item.productId,row.qtyBase,session);if(!same(c.warehouseId,input.warehouseId))throw validationError('Nguồn sai kho');
   if(row.salesIssueLineId && c.doc.workflowStatus!=='POSTED')throw validationError('Phiếu xuất chưa ghi sổ');
   if(c.so && hasPermission(actor,'customer_return:create') && !hasPermission(actor,'customer_return:inspect') && !same(c.so.createdBy,actor._id))throw notFoundError();
@@ -323,7 +329,7 @@ async function buildSupplierReturn(input,session,actor,operationId,existing){
   doc.items.splice(0);doc.note=input.note;
   doc.header.supplierId=input.supplierId;
  }
- if(input.plannedDate!==undefined)doc.header.plannedDate=input.plannedDate;
+ applyPlannedDate(doc,input.plannedDate);
  if(input.relatedStocktakeId){
   if(!same(doc.header.relatedStocktakeId,input.relatedStocktakeId))s.requirePermission(actor,'stocktake:read');
   const stocktake=await m.Stocktake.exists({_id:input.relatedStocktakeId,'header.warehouseId':input.warehouseId,workflowStatus:{$ne:'CANCELLED'}}).session(session);
