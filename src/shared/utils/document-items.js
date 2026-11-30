@@ -23,11 +23,12 @@ export async function makeItem(
     previous,
     includeLotLabel = false,
     allowInactiveUom = false,
+    allowInactiveProduct = false,
   } = {},
 ) {
   const product = await Product.findOne({
     _id: input.productId,
-    isActive: true,
+    ...(!allowInactiveProduct && { isActive: true }),
   }).session(session);
   if (!product)
     throw validationError("Sản phẩm không tồn tại hoặc đã ngừng sử dụng");

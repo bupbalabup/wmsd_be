@@ -284,6 +284,7 @@ run("submission rejects a source document changed after the requester reviewed i
   assert.equal(stale.status, 409, JSON.stringify(stale.body));
   assert.match(stale.body.message, /nguồn đã thay đổi/i);
   assert.equal(stale.body.details.invalidLines[0].lineNo, 1);
+  assert.equal(stale.body.details.invalidLines[0].reason, 'SOURCE_VERSION_CHANGED');
   assert.equal((await m.ReplenishmentRequest.findById(saved._id)).workflowStatus, "DRAFT");
   const direct = await api(rr, worker, draft({ action: "SUBMIT", lines: [line] }));
   assert.equal(direct.status, 409, JSON.stringify(direct.body));

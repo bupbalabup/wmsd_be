@@ -11,7 +11,7 @@ import {
   Stocktake,
 } from "../../models/runtime.js";
 import { exact } from "../../models/model-utils.js";
-import { requirePermission } from "../../shared/utils/access.js";
+import { hasPermission, requirePermission } from "../../shared/utils/access.js";
 import { dto, serialize } from "../../shared/utils/persistence.js";
 import { notFoundError } from "../../shared/utils/ApiError.js";
 import { escapeRegex } from "../../shared/utils/domain.js";
@@ -156,8 +156,9 @@ export async function listReplenishments(user, query) {
   const hasPo = query.hasPurchaseOrder ?? query.poCreated;
   const hasRemainingForPo = query.hasRemainingForPo;
   if (query.approvalDecision) {
+    // A closed request was approved first, so it keeps matching APPROVE.
     const status = {
-      APPROVE: "APPROVED",
+      APPROVE: { $in: ["APPROVED", "CLOSED"] },
       REJECT: "REJECTED",
     }[query.approvalDecision];
     and.push(
@@ -181,7 +182,7 @@ export async function listReplenishments(user, query) {
   const userIds = [
     ...new Set(
       paged.items
-        .flatMap((row) => [row.createdBy, row.cancelledBy])
+        .flatMap((row) => [row.createdBy, row.cancelledBy, row.closedBy])
         .filter(Boolean),
     ),
   ];
@@ -218,6 +219,9 @@ export async function listReplenishments(user, query) {
     const cancelledByUser = item.cancelledBy
       ? userMap.get(String(item.cancelledBy))
       : undefined;
+    const closedByUser = item.closedBy
+      ? userMap.get(String(item.closedBy))
+      : undefined;
     const items = (item.items || []).map((line) => {
       const prod = productMap.get(String(line.productId));
       return {
@@ -241,6 +245,12 @@ export async function listReplenishments(user, query) {
           fullName: cancelledByUser.fullName,
         },
       }),
+      ...(closedByUser && {
+        closedByUser: {
+          id: String(item.closedBy),
+          fullName: closedByUser.fullName,
+        },
+      }),
     };
   });
   return paged;
@@ -262,7 +272,7 @@ export async function getReplenishment(user, id) {
     ],
   })
     .select(
-      "_id documentNo workflowStatus items._id items.requestItemId items.sources items.qtyBase",
+      "_id documentNo workflowStatus items._id items.requestItemId items.sources items.qtyBase items.enteredQty items.enteredUnit items.baseUnitsPerUnit",
     )
     .lean();
 
@@ -290,6 +300,7 @@ export async function getReplenishment(user, id) {
       );
     }
   }
+  const cartonUnits = new Set(await Uom.distinct("code", { isCarton: true }));
   const purchaseLineLinks = [];
   for (const po of activePurchaseOrders) {
     const poId = String(po._id);
@@ -304,10 +315,17 @@ export async function getReplenishment(user, id) {
         purchaseLineId: poLineId,
         linkedQtyBase: exact(String(row.qtyBase ?? "0")).toFixed(),
         receivedQtyBase: received.toFixed(),
+        // BR-08: a whole-carton line lets the RR line total pass its approval by strictly less than one carton.
+        roundingAllowanceQtyBase:
+          cartonUnits.has(row.enteredUnit) && exact(String(row.enteredQty ?? "0")).isInteger()
+            ? exact(String(row.baseUnitsPerUnit ?? "0")).toFixed()
+            : "0",
         purchaseOrder: {
           id: poId,
           documentKind: "PO",
-          access: "READABLE",
+          access: hasPermission(user, "purchase_order:read")
+            ? "READABLE"
+            : "UNAVAILABLE",
           documentNo: po.documentNo,
           workflowStatus: po.workflowStatus,
         },

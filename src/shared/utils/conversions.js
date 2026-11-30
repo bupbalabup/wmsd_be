@@ -105,12 +105,11 @@ export function purchasePriceFactorFor(product, uom, base, productConversion) {
       product.widthMm == null || exact(product.widthMm).lte(0)) return null;
   const auto = areaFactorFor(uom, product, base);
   if (!auto) return null;
-  const factor = productConversion == null || exact(productConversion).eq(auto)
+  const factor = (productConversion == null || exact(productConversion).eq(auto)
     ? exact(product.lengthMm).mul(exact(product.widthMm)).div(exact(uom.areaMm2))
-    : exact("1").div(exact(productConversion)).toDecimalPlaces(12);
-  return factor.isFinite() && factor.gt(0) && factor.lt("1e12") && factor.decimalPlaces() <= 12
-    ? factor
-    : null;
+    : exact("1").div(exact(productConversion))
+  ).toDecimalPlaces(12);
+  return factor.isFinite() && factor.gt(0) && factor.lt("1e12") ? factor : null;
 }
 
 export async function resolvePurchasePriceFactor(product, priceUnit, session) {
@@ -164,20 +163,20 @@ export function isWholeUnit(product, uom) {
   );
 }
 
-// PO may round up to whole packages; over approved only when one unit fewer would fall short.
-export function withinApproved(
-  qtyBase,
-  enteredQty,
-  factor,
-  approvedBase,
-  isPackage,
-) {
-  if (exact(qtyBase).lte(approvedBase.toString())) return true;
-  if (!isPackage) return false;
-  const quantity = exact(enteredQty);
-  return (
-    quantity.isInteger() &&
-    quantity.minus(1).mul(factor.toString()).lt(approvedBase.toString())
+// BR-08 across every live PO line of one RR line: the total may pass the approval only by less than one carton of a whole-carton line.
+export function groupWithinApproved(lines, approvedBase) {
+  const total = lines.reduce(
+    (sum, line) => sum.plus(line.qtyBase.toString()),
+    exact("0"),
+  );
+  if (total.lte(approvedBase.toString())) return true;
+  return lines.some(
+    (line) =>
+      line.isCarton &&
+      exact(line.enteredQty).isInteger() &&
+      total
+        .minus(String(line.baseUnitsPerUnit ?? "0"))
+        .lt(approvedBase.toString()),
   );
 }
 

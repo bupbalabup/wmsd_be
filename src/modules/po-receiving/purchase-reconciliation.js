@@ -1,6 +1,6 @@
 import { InventoryBalance, StockTransaction, PurchaseOrder, ReplenishmentRequest, PurchaseReceipt, Uom } from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
-import { withinApproved } from '../../shared/utils/conversions.js';
+import { groupWithinApproved } from '../../shared/utils/conversions.js';
 import { purchaseOrderQuantities } from '../purchase-orders/purchase-order.service.js';
 // Read-only diagnostics use the same native records as the application.
 export async function reconcilePurchasing(session=null){
@@ -34,14 +34,8 @@ export async function reconcilePurchasing(session=null){
   }
   for (const { source, entries } of lineGroups.values()) {
     const approved = exact(source.approvedQtyBase ?? '0');
-    const total = entries.reduce((sum, { item }) => sum.plus(String(item.qtyBase)), exact('0'));
-    if (total.lte(approved)) continue;
-    const maxCartonRounding = entries.reduce((best, { item }) => {
-      if (!cartonUnits.has(item.enteredUnit) || !exact(item.enteredQty).isInteger()) return best;
-      const factor = exact(String(item.baseUnitsPerUnit ?? '0'));
-      return factor.gt(best) ? factor : best;
-    }, exact('0'));
-    if (maxCartonRounding.lte(0) || !total.minus(maxCartonRounding).lt(approved)) {
+    const lines = entries.map(({ item }) => ({ qtyBase: item.qtyBase, enteredQty: item.enteredQty, baseUnitsPerUnit: item.baseUnitsPerUnit, isCarton: cartonUnits.has(item.enteredUnit) }));
+    if (!groupWithinApproved(lines, approved)) {
       for (const { po, item } of entries) {
         const rrLineId = item.requestItemId ?? item.sources?.find(link => link.subjectCollection === 'replenishment_requests')?.itemId;
         issues.push({ code: 'RR_ALLOWANCE', poId: String(po._id), lineId: String(rrLineId ?? '') });

@@ -492,6 +492,7 @@ export async function evaluateLines(user, input, session, options = {}) {
     if (
       !own ||
       !canAccessWarehouse(user, own.header.warehouseId) ||
+      !same(own.header.warehouseId, input.warehouseId) ||
       (!same(own.createdBy, user._id) &&
         !["OWNER", "ACCOUNTANT"].includes(currentRole(user)?.code))
     )
@@ -523,6 +524,7 @@ export async function evaluateLines(user, input, session, options = {}) {
         [
           {
             lineNo: index + 1,
+            reason: "SOURCE_VERSION_CHANGED",
             message: `Nguồn đã đổi từ phiên bản ${seen} sang ${source.version}`,
           },
         ],

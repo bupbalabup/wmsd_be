@@ -17,10 +17,11 @@ export const paged = fields => z.object({ ...pagination, ...fields })
   .strict()
   .refine(q => Number.isSafeInteger((q.page - 1) * q.limit));
 
-export const documentListQuery = status => paged({
+export const documentListQuery = (status, fields = {}) => paged({
   purchaseOrderId: documentIdentifier.optional(),
   warehouseId: oid.optional(),
   status: z.enum(status).optional(),
+  ...fields,
 });
 
 export const reversalBody = { ...commandBody, reason, evidenceIds: optionalEvidenceIds };

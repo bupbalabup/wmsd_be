@@ -26,6 +26,7 @@ import { transaction } from '../src/shared/utils/persistence.js';
 import { pendingTaskQuantity } from '../src/shared/utils/stock.js';
 import { reconcilePurchasing } from '../src/modules/po-receiving/purchase-reconciliation.js';
 import { operationalReport } from '../src/modules/operational-reports/operational-reports.service.js';
+import { listInspectionsSchema } from '../src/modules/goods-inspections/goods-inspection.validation.js';
 const enabled=process.env.RUN_NATIVE_API_TESTS==='1';
 const run=(name,fn)=>test(name,{skip:!enabled},fn);
 let owner,worker,accountant,warehouse,product,batch,supplier,receivingLocation,storageLocation;
@@ -68,6 +69,54 @@ async function acknowledgeIndependentNeed(body) {
  const assessments=await rr.evaluateReplenishment(worker,body);
  body.lines=body.lines.map((line,index)=>assessments[index].warningRequired?{...line,independentNeedConfirmed:true,independentNeedReason:'Separate independent fixture need'}:line);
 }
+
+run('inspection search filters the full scoped list before paging', async () => {
+ const warehouseId = warehouse._id;
+ const outsider = new mongoose.Types.ObjectId();
+ const legacyArrival = new mongoose.Types.ObjectId();
+ const poId = 'ĐMH-TEST-261130-000091';
+ const arrived = (id, wh, purchaseOrderId, deliveryReference) => ({
+  _id: id, documentNo: String(id), header: { warehouseId: wh, purchaseOrderId, deliveryReference, deliveredBy: 'Anh An - 0901112222' },
+ });
+ await m.GoodsArrival.collection.insertMany([
+  arrived(legacyArrival, warehouseId, poId, 'SHIP.[42]'),
+  arrived('PHĐ-TEST-261130-000092', warehouseId, 'ĐMH-TEST-261130-000092', 'SHIP.142'),
+  arrived('PHĐ-TEST-261130-000093', outsider, poId, 'SHIP.[42]'),
+ ]);
+ const record = (id, wh, fields = {}) => ({
+  _id: id, documentNo: id, documentKind: 'INSPECTION', workflowStatus: 'DRAFT', version: 1,
+  createdAt: new Date('2026-11-30T00:00:00Z'), header: { warehouseId: wh }, ...fields,
+ });
+ const old = 'PKN-TEST-261130-000001';
+ const oldSource = 'PKN-TEST-261130-000002';
+ const otherPo = 'PKN-TEST-261130-000003';
+ const closed = 'PKN-TEST-261130-000004';
+ const foreign = 'PKN-TEST-261130-000005';
+ await m.GoodsInspection.collection.insertMany([
+  record(old, warehouseId, { header: { warehouseId, arrivalId: legacyArrival } }),
+  record(oldSource, warehouseId, { sources: [{ subjectCollection: 'goods_arrivals', documentId: legacyArrival }] }),
+  record(otherPo, warehouseId, { header: { warehouseId, arrivalId: 'PHĐ-TEST-261130-000092' } }),
+  record(closed, warehouseId, { workflowStatus: 'CANCELLED', header: { warehouseId, deliveryReference: 'LEGACY-REF', delivererName: 'Chị Bình' } }),
+  record(foreign, outsider, { header: { warehouseId: outsider, arrivalId: 'PHĐ-TEST-261130-000093' } }),
+  record('PKN-TEST-261130-000006', warehouseId, { header: { warehouseId, arrivalId: 'PHĐ-TEST-261130-000093' } }),
+ ]);
+ const search = (q, options) => listDocuments(worker, 'INSPECTION', { q, page: 1, limit: 1, ...options }, { inspectionSearch: true });
+ const ids = (result) => result.items.map((row) => row.documentNo);
+ const first = await search('ship.[42]');
+ assert.equal(first.total, 2);
+ assert.deepEqual(ids(first), [oldSource]);
+ assert.deepEqual(ids(await search('SHIP.[42]', { page: 2 })), [old]);
+ assert.deepEqual(ids(await search(old)), [old]);
+ assert.equal((await search('Anh An', { status: 'DRAFT', purchaseOrderId: poId, warehouseId: String(warehouseId) })).total, 2);
+ assert.equal((await search('Anh An', { status: 'CANCELLED' })).total, 0);
+ assert.equal((await search('0901112222')).total, 0);
+ assert.deepEqual(ids(await search('Chị Bình')), [closed]);
+ assert.deepEqual(ids(await search('legacy-ref')), [closed]);
+ assert.equal((await search('PKN-TEST-261130-000006')).items[0].arrival, null);
+ assert.equal((await receivingQueue(worker, { q: 'SHIP.[42]', stage: 'DRAFT_INSPECTION', page: 1, limit: 10 })).total, 0);
+ assert.equal(listInspectionsSchema.parse({ body: {}, params: {}, query: { q: '  Anh An ' } }).query.q, 'Anh An');
+ assert.equal(listInspectionsSchema.safeParse({ body: {}, params: {}, query: { q: 'a'.repeat(101) } }).success, false);
+});
 
 run('conversion versions use the right scope and preserve document snapshots', async () => {
  const box = await m.Uom.findOne({ code: 'BOX' });
@@ -1891,5 +1940,144 @@ run('multi-PO per RR tracks purchaseLineLinks, hasRemainingForPo and supports cl
  ]}),e=>e.statusCode===400);
  const closedDetail=await rrService.getReplenishment(accountant,String(req._id));
  assert.equal(closedDetail.closureReason,'Không cần đặt thêm 10 viên còn lại');
+ const approvedList=await rrService.listReplenishments(accountant,{page:1,limit:100,approvalDecision:'APPROVE',search:req.documentNo});
+ assert.equal(approvedList.items[0]?.closedByUser?.id,String(accountant._id));
  assert.equal(closedDetail.purchaseLineLinks.length,2);
+});
+
+import { receivingOperation } from '../src/modules/po-receiving/purchase-read.service.js';
+import { saigonDateOnly } from '../src/shared/utils/domain.js';
+
+// A product of its own per review-fix case, with a four-piece carton unit and one verified lot.
+async function cartonFixture(code) {
+ const box = await m.Uom.findOne({ code: 'RV_BOX' }) ?? await m.Uom.create({ code: 'RV_BOX', name: 'Thùng rà soát', isCarton: true });
+ const item = await m.Product.create({ sku: code, name: code, manufacturerCode: 'RV', categoryId: product.categoryId, color: 'White',
+  baseUnit: 'PIECE', wholeBaseUnits: true, lengthMm: '600', widthMm: '600', heightMm: '10' });
+ const convert = basePerUnit => productService.createConversion(owner, String(item._id), { uomId: String(box._id), basePerUnit, verificationReference: 'Fixture' });
+ await convert('4');
+ const lot = await m.ProductBatch.create({ productId: item._id, manufacturerLot: code, identificationStatus: 'VERIFIED', piecesPerCarton: 4,
+  cartonLengthMm: '620', cartonWidthMm: '620', cartonHeightMm: '50', manufacturedOn: new Date(saigonDateOnly(new Date())) });
+ return { item, lot, convert };
+}
+
+async function approvedRequest(item, approvedQtyBase) {
+ const body = { creationKey: key(), action: 'SUBMIT', warehouseId: String(warehouse._id), neededOn: '2026-12-10', triggerReason: 'Review fix fixture',
+  lines: [{ productId: String(item._id), enteredUnit: 'PIECE', enteredQty: approvedQtyBase, reasonNote: 'Fixture' }] };
+ await acknowledgeIndependentNeed(body);
+ const created = await rr.createReplenishment(worker, body);
+ let request = await m.ReplenishmentRequest.findById(created.id);
+ await rr.reviewReplenishment(owner, created.id, { ...input(), expectedVersion: request.version, decision: 'APPROVE', reason: 'OK',
+  lines: [{ lineId: String(request.items[0]._id), approvedQtyBase }] });
+ request = await m.ReplenishmentRequest.findById(created.id);
+ const line = { rrLineId: String(request.items[0]._id), approvalId: String(request.header.latestDecisionId), priceUnit: 'PIECE', unitPurchasePrice: '1000' };
+ const form = { warehouseId: String(warehouse._id), supplierId: String(supplier._id), currency: 'VND' };
+ const order = (enteredQty, uomCode = 'PIECE') => po.createPurchaseOrder(accountant, { ...form, creationKey: key(), lines: [{ ...line, enteredQty, uomCode }] });
+ return { request, line, form, order };
+}
+
+async function issueOrder(id) {
+ const doc = await m.PurchaseOrder.findById(id);
+ return po.confirmPurchaseOrder(accountant, id, { ...input(), expectedVersion: doc.version });
+}
+
+run('PO lines of one RR line share the BR-08 allowance whichever PO is issued first', async () => {
+ const { item } = await cartonFixture('RV-GROUP');
+ for (const cartonsFirst of [false, true]) {
+  const { order } = await approvedRequest(item, '10');
+  const loose = await order('5');
+  const cartons = await order('2', 'RV_BOX');
+  if (!cartonsFirst) {
+   // The RR detail exposes each line's carton allowance so the PO forms apply the same group rule.
+   const { purchaseLineLinks } = await rrService.getReplenishment(accountant, String((await m.PurchaseOrder.findById(loose.id)).replenishmentRequestId));
+   const allowanceOf = id => purchaseLineLinks.find(link => link.purchaseOrder.id === id).roundingAllowanceQtyBase;
+   assert.equal(allowanceOf(loose.id), '0');
+   assert.equal(allowanceOf(cartons.id), '4');
+  }
+  for (const created of cartonsFirst ? [cartons, loose] : [loose, cartons]) {
+   assert.equal((await issueOrder(created.id)).workflowStatus, 'OPEN');
+  }
+  const ids = [loose.id, cartons.id];
+  assert.deepEqual((await reconcilePurchasing()).issues.filter(issue => ids.includes(issue.poId)), []);
+ }
+});
+
+run('editing a draft PO keeps the saved conversion factor of a kept unit', async () => {
+ const { item, convert } = await cartonFixture('RV-FACTOR');
+ const { order, line, form } = await approvedRequest(item, '12');
+ const created = await order('2', 'RV_BOX');
+ await convert('6');
+ const draft = await m.PurchaseOrder.findById(created.id);
+ await po.updatePurchaseOrder(accountant, created.id, { ...form, ...input(), expectedVersion: draft.version, expectedOn: '2026-12-20',
+  lines: [{ ...line, id: String(draft.items[0]._id), uomCode: 'RV_BOX', enteredQty: '2' }] });
+ const saved = await m.PurchaseOrder.findById(created.id);
+ assert.deepEqual([String(saved.items[0].baseUnitsPerUnit), String(saved.items[0].qtyBase)], ['4', '8']);
+});
+
+run('an issued PO is still received after its product is switched off, and replacing an inspection locks the PO', async () => {
+ const { item, lot } = await cartonFixture('RV-INACTIVE');
+ const issued = await approvedRequest(item, '8');
+ const later = await approvedRequest(item, '8');
+ const created = await issued.order('8');
+ await issueOrder(created.id);
+ await m.Product.updateOne({ _id: item._id }, { isActive: false });
+ await assert.rejects(later.order('8'), /vượt nguồn được duyệt/);
+
+ let order = await m.PurchaseOrder.findById(created.id);
+ const today = saigonDateOnly(new Date());
+ const line = { poLineId: String(order.items[0]._id), lotId: String(lot._id), enteredUnit: 'PIECE', enteredQty: '4', qualityCode: 'GOOD', ownershipDecision: 'ACCEPT', packagingCondition: 'SEALED' };
+ const creationKey = key();
+ // The same client key on a non-purchase operation must not break the lookup.
+ await m.OperationRecord.collection.insertOne({ _id: new mongoose.Types.ObjectId(), actorId: worker._id, requestKey: creationKey, operationKey: key(), subjectType: 'conversions', subjectId: new mongoose.Types.ObjectId() });
+ // 00:30 in Vietnam on the manufacturing day is still the previous day in UTC.
+ const checked = await receiving.createInspection(worker, created.id, { creationKey, expectedPoVersion: order.version, arrivedAt: `${today}T00:30:00+07:00`, lines: [line] });
+ const found = await receivingOperation(worker, created.id, creationKey);
+ assert.equal(String(found?.subjectId), checked.id);
+
+ const inspection = await m.GoodsInspection.findById(checked.id);
+ const confirmed = await receiving.confirmInspection(worker, checked.id, { ...input(), expectedVersion: inspection.version, expectedPoVersion: order.version,
+  destinations: [{ inspectionItemId: String(inspection.items[0]._id), locationId: String(receivingLocation._id) }] });
+ const draftReceipt = await m.PurchaseReceipt.findById(confirmed.resultRefs.find(ref => ref.documentType === 'goods_receipts').documentId);
+ order = await m.PurchaseOrder.findById(created.id);
+ await cancelDraft(worker, draftReceipt._id, 'GR_PURCHASE', { ...input(), expectedVersion: draftReceipt.version, expectedPoVersion: order.version, reason: 'Recount' });
+
+ const before = await m.PurchaseOrder.findById(created.id);
+ const current = await m.GoodsInspection.findById(checked.id);
+ const replaced = await correction.replaceInspection(worker, checked.id, { ...input(), expectedVersion: current.version, expectedPoVersion: before.version,
+  arrivedAt: new Date().toISOString(), reason: 'Recount', lines: [line, { ...line, qualityCode: 'PENDING', ownershipDecision: 'CUSTODY' }] });
+ const after = await m.PurchaseOrder.findById(created.id);
+ assert.equal(after.version, before.version);
+ assert.ok(after.updatedAt > before.updatedAt);
+ await assert.rejects(po.closeRemainder(accountant, created.id, { ...input(), expectedVersion: before.version, reason: 'Short', lines: [{ poLineId: line.poLineId, qtyBase: '8' }] }), /phiếu kiểm nhận nháp/);
+
+ const replacement = await m.GoodsInspection.findById(replaced.id);
+ const result = await receiving.confirmInspection(worker, replaced.id, { ...input(), expectedVersion: replacement.version, expectedPoVersion: after.version,
+  destinations: [{ inspectionItemId: String(replacement.items[0]._id), locationId: String(receivingLocation._id) }] });
+ const refOf = type => result.resultRefs.find(ref => ref.documentType === type).documentId;
+ const receipt = await m.PurchaseReceipt.findById(refOf('goods_receipts'));
+ order = await m.PurchaseOrder.findById(created.id);
+ await purchaseReceipt.postReceipt(worker, receipt._id, { ...input(), expectedVersion: receipt.version, expectedPoVersion: order.version });
+ const held = await m.CustodyReceipt.findById(refOf('custody_receipts'));
+ const bay = await m.WarehouseLocation.create({ warehouseId: warehouse._id, code: 'RV-HOLD', locationType: 'CUSTODY', usableLengthMm: '5000', usableWidthMm: '5000' });
+ await custody.postCustodyReceipt(worker, held._id, { ...input(), expectedVersion: held.version, destinations: [{ lineId: String(held.items[0]._id), locationId: String(bay._id) }] });
+ assert.equal((await m.PurchaseReceipt.findById(receipt._id)).workflowStatus, 'POSTED');
+ assert.equal((await m.CustodyReceipt.findById(held._id)).workflowStatus, 'POSTED');
+});
+
+run('RR closing follows permissions, and a closed RR still reads as approved without exposing unreadable POs', async () => {
+ const { item } = await cartonFixture('RV-CLOSE');
+ const { request, order } = await approvedRequest(item, '8');
+ const created = await order('4');
+ await issueOrder(created.id);
+ const permissions = await m.Permission.find({ code: { $in: ['replenishment_request:read', 'replenishment_request:approve'] } });
+ const role = await m.Role.create({ code: 'RR_CLOSER', name: 'RR closer', permissionIds: permissions.map(row => row._id), isSystemRole: false });
+ const saved = await m.User.create({ username: 'rr-closer', fullName: 'RR closer', passwordHash: 'test-only-unused', roleId: role._id, warehouseIds: [warehouse._id] });
+ const closer = await m.User.findById(saved._id).populate({ path: 'roleId', populate: { path: 'permissionIds' } });
+ const detail = await rrService.getReplenishment(closer, String(request._id));
+ assert.equal(detail.purchaseLineLinks[0].purchaseOrder.access, 'UNAVAILABLE');
+ assert.equal((await rrService.getReplenishment(accountant, String(request._id))).purchaseLineLinks[0].purchaseOrder.access, 'READABLE');
+ const current = await m.ReplenishmentRequest.findById(request._id);
+ const closed = await rr.closeReplenishment(closer, String(request._id), { ...input(), expectedVersion: current.version, reason: 'Enough' });
+ assert.equal(closed.workflowStatus, 'CLOSED');
+ const approved = await rrService.listReplenishments(owner, { page: 1, limit: 100, approvalDecision: 'APPROVE', search: request.documentNo });
+ assert.equal(approved.items[0]?.closedByUser?.id, String(closer._id));
 });

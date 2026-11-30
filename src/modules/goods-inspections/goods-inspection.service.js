@@ -12,6 +12,7 @@ import {
 import { exact } from "../../models/model-utils.js";
 import { requirePermission } from "../../shared/utils/access.js";
 import { validationError } from "../../shared/utils/ApiError.js";
+import { saigonDateOnly } from "../../shared/utils/domain.js";
 import {
   command,
   checkVersion,
@@ -25,6 +26,7 @@ import {
   replayPurchase,
   newDocument,
   activePo,
+  lockOpenPo,
 } from "../../shared/utils/purchase-core.js";
 import { purchaseOrderQuantities } from "../purchase-orders/purchase-order.service.js";
 import { locationAt } from "../../shared/utils/stock.js";
@@ -127,7 +129,12 @@ export async function prepare(po, input, actor, session, arrival, inspection) {
       },
       i + 1,
       session,
-      { previous: oldArrival, includeLotLabel: true, allowInactiveUom: true },
+      {
+        previous: oldArrival,
+        includeLotLabel: true,
+        allowInactiveUom: true,
+        allowInactiveProduct: true,
+      },
     );
     if (
       row.packagingCondition === "SEALED" &&
@@ -142,7 +149,12 @@ export async function prepare(po, input, actor, session, arrival, inspection) {
     const lot = await ProductBatch.findById(row.lotId)
       .select("manufacturedOn")
       .session(session);
-    if (lot?.manufacturedOn && lot.manufacturedOn > new Date(input.arrivedAt)) {
+    // manufacturedOn is a calendar date stored at 00:00Z; compare days in Vietnam time.
+    if (
+      lot?.manufacturedOn &&
+      lot.manufacturedOn.toISOString().slice(0, 10) >
+        saigonDateOnly(new Date(input.arrivedAt))
+    ) {
       throw validationError(
         "Thời điểm nhận không được trước ngày sản xuất của lô",
       );
@@ -189,21 +201,7 @@ export function createInspection(user, id, input) {
     replayPurchase,
     async (session, actor) => {
       const po = await activePo(actor, id, input.expectedPoVersion, session);
-      // Contend with PO cancellation without changing its public version token.
-      const updatedAt = new Date(
-        Math.max(Date.now(), (po.updatedAt?.getTime() ?? 0) + 1),
-      );
-      const locked = await PurchaseOrder.updateOne(
-        {
-          _id: po._id,
-          version: po.version,
-          workflowStatus: { $in: ["OPEN", "PARTIAL"] },
-        },
-        { $set: { updatedAt } },
-        { session, timestamps: false },
-      );
-      if (locked.matchedCount !== 1)
-        throw validationError("PO không còn mở để nhận hàng");
+      await lockOpenPo(po, session);
       const arrival = await newDocument(GoodsArrival, "ARR", actor, {
         purchaseOrderId: po._id,
         warehouseId: po.header.warehouseId,

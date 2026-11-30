@@ -219,7 +219,10 @@ async function enriched(user, document) {
       document.header?.arrivalId ??
       document.sources?.find((s) => s.subjectCollection === "goods_arrivals")
         ?.documentId;
-    const arrival = arrivalId ? await GoodsArrival.findById(arrivalId) : null;
+    const arrival = arrivalId ? await GoodsArrival.findOne({
+      _id: arrivalId,
+      ...(warehouseId && { "header.warehouseId": warehouseId }),
+    }) : null;
     if (arrival) {
       const poId =
         arrival.header?.purchaseOrderId ??
@@ -439,13 +442,69 @@ export async function getDocument(user, id, kind) {
   }
   return value;
 }
-export async function listDocuments(user, kind, query) {
+async function searchInspections(filter, { q, page, limit }) {
+  const pattern = escapeRegex(q);
+  // Keep the current warehouse/PO filters and cast ObjectIds as a normal find would.
+  const scopedFilter = GoodsInspection.find(filter).cast();
+  const [result] = await GoodsInspection.aggregate([
+    { $match: scopedFilter },
+    { $lookup: {
+      from: GoodsArrival.collection.name,
+      let: {
+        warehouseId: "$header.warehouseId",
+        arrivalId: { $ifNull: ["$header.arrivalId", { $arrayElemAt: [
+          { $map: {
+            input: { $filter: {
+              input: { $ifNull: ["$sources", []] },
+              cond: { $eq: ["$$this.subjectCollection", "goods_arrivals"] },
+            } },
+            in: "$$this.documentId",
+          } },
+          0,
+        ] }] },
+      },
+      pipeline: [
+        { $match: { $expr: { $and: [
+          { $eq: ["$_id", "$$arrivalId"] },
+          { $eq: ["$header.warehouseId", "$$warehouseId"] },
+        ] } } },
+        { $project: { "header.deliveryReference": 1, "header.deliveredBy": 1 } },
+      ],
+      as: "searchArrival",
+    } },
+    { $set: {
+      searchReference: { $ifNull: ["$header.deliveryReference", { $first: "$searchArrival.header.deliveryReference" }] },
+      searchDeliverer: { $ifNull: ["$header.delivererName", { $let: {
+        vars: { deliveredBy: { $trim: { input: { $ifNull: [{ $first: "$searchArrival.header.deliveredBy" }, ""] } } } },
+        in: { $let: {
+          // Match the same optional phone suffix as the receiving UI.
+          vars: { contact: { $regexFind: { input: "$$deliveredBy", regex: /^(?:(.+?) - )?(\+?[\d(). -]+)$/ } } },
+          in: { $cond: ["$$contact", { $arrayElemAt: ["$$contact.captures", 0] }, "$$deliveredBy"] },
+        } },
+      } }] },
+    } },
+    { $match: { $or: ["documentNo", "searchReference", "searchDeliverer"].map((field) => ({
+      [field]: { $regex: pattern, $options: "i" },
+    })) } },
+    { $project: { _id: 1, createdAt: 1 } },
+    { $facet: {
+      page: [{ $sort: { createdAt: -1, _id: -1 } }, { $skip: (page - 1) * limit }, { $limit: limit }],
+      count: [{ $count: "total" }],
+    } },
+  ]);
+  const ids = result.page.map(({ _id }) => _id);
+  const documents = await GoodsInspection.find({ ...scopedFilter, _id: { $in: ids } }).sort({ createdAt: -1, _id: -1 });
+  return [documents, result.count[0]?.total ?? 0];
+}
+
+export async function listDocuments(user, kind, query, { inspectionSearch = false } = {}) {
   requirePermission(user, "goods_receipt_inspection:read");
   const filter = {
     ...warehouseFilter(user, query.warehouseId),
     ...(query.status && { workflowStatus: query.status }),
   };
-  if (query.q)
+  const searchArrival = kind === "INSPECTION" && inspectionSearch && query.q;
+  if (query.q && !searchArrival)
     filter.documentNo = { $regex: escapeRegex(query.q), $options: "i" };
   if (kind === "CUSTODY_RECEIPT") filter["header.ownerType"] = "SUPPLIER";
   if (query.purchaseOrderId) {
@@ -495,7 +554,7 @@ export async function listDocuments(user, kind, query) {
     } else filter["header.purchaseOrderId"] = query.purchaseOrderId;
   }
   const Model = purchaseModels[kind];
-  const [documents, total] = await Promise.all([
+  const [documents, total] = searchArrival ? await searchInspections(filter, query) : await Promise.all([
     Model.find(filter)
       .sort({ createdAt: -1, _id: -1 })
       .skip((query.page - 1) * query.limit)
@@ -672,21 +731,47 @@ export async function receivingHistory(user, id, query) {
 export async function receivingOperation(user, id, key) {
   requirePermission(user, "goods_receipt_inspection:read");
   const po = await findPurchase(id, user, null, { kind: "PO", readOnly: true });
+  // The same client key may also sit on a non-purchase operation or on a document outside the user's scope.
   const operations = await OperationRecord.find({
     actorId: user._id,
     requestKey: key,
+    subjectType: {
+      $in: Object.values(purchaseModels).map((Model) => Model.collection.name),
+    },
   }).lean();
   for (const operation of operations) {
-    const subject = await findPurchase(operation.subjectId, user, null, {
-      readOnly: true,
-    });
-    if (
-      same(subject._id, po._id) ||
-      same(subject.header.purchaseOrderId, po._id) ||
-      subject.sources?.some((link) => same(link.documentId, po._id))
-    ) {
+    let subject;
+    try {
+      subject = await findPurchase(operation.subjectId, user, null, {
+        readOnly: true,
+      });
+    } catch (error) {
+      if (![403, 404].includes(error.statusCode)) throw error;
+      continue;
+    }
+    if (same(await purchaseOrderIdOf(subject), po._id)) {
       return serialize(operation);
     }
   }
   return null;
+}
+
+async function purchaseOrderIdOf(document) {
+  if (document.constructor === PurchaseOrder) return document._id;
+  const { purchaseOrderId, arrivalId } = document.header;
+  if (purchaseOrderId) return purchaseOrderId;
+  if (arrivalId) {
+    const arrival = await GoodsArrival.findById(arrivalId);
+    return arrival?.header.purchaseOrderId;
+  }
+  // Custody documents reach the PO through their source: release → custody receipt → inspection.
+  const sourceModels = {
+    goods_inspections: GoodsInspection,
+    custody_receipts: CustodyReceipt,
+  };
+  const link = document.sources?.find((ref) => sourceModels[ref.subjectCollection]);
+  const parent =
+    link &&
+    (await sourceModels[link.subjectCollection].findById(link.documentId));
+  return parent ? purchaseOrderIdOf(parent) : undefined;
 }

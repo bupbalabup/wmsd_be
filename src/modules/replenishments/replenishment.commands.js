@@ -13,6 +13,7 @@ import { exact } from "../../models/model-utils.js";
 import { normalizedEnteredQty, purchasePriceFactorFor } from "../../shared/utils/conversions.js";
 import { saigonDateOnly } from "../../shared/utils/domain.js";
 import {
+  hasPermission,
   requirePermission,
   requireWarehouseAccess,
   isOwner,
@@ -417,6 +418,9 @@ export async function getReplenishmentOptions(user, mode, requestId, includePric
               priceFactors.get(`${product._id}:${unit._id ?? unit.id}`));
             return factor ? [{ code: unit.code, name: unit.name, priceUnitsPerBase: factor.toFixed() }] : [];
           });
+        // Every non-base entry above is an area unit: suppliers usually quote tiles per m², so prefer it.
+        value.defaultPriceUnit =
+          (value.priceUnits.find(unit => unit.code !== product.baseUnit) ?? value.priceUnits[0])?.code ?? null;
       }
       return value;
     }),
@@ -505,8 +509,10 @@ export function updateReplenishment(user, id, input) {
         )
       )
         throw validationError("Yêu cầu đã có đơn mua");
+      // Header first: a changed warehouse gets its own message before line evaluation refuses the scope.
+      const nextHeader = await header(input, actor, session, document.header);
       document.items = await items(input, actor, session, document.items, id);
-      document.header.set(await header(input, actor, session, document.header));
+      document.header.set(nextHeader);
       document.note = input.note;
       document.updatedBy = actor._id;
       return {
@@ -693,11 +699,9 @@ export function cancelReplenishment(user, id, input) {
 }
 
 export function closeReplenishment(user, id, input) {
-  const roleCode = currentRole(user)?.code;
-  const permission =
-    roleCode === "ACCOUNTANT"
-      ? "purchase_order:create"
-      : "replenishment_request:approve";
+  const permission = hasPermission(user, "replenishment_request:approve")
+    ? "replenishment_request:approve"
+    : "purchase_order:create";
   return command(
     user,
     "CLOSE_REPLENISHMENT",
@@ -706,12 +710,7 @@ export function closeReplenishment(user, id, input) {
     input,
     replay,
     async (session, actor) => {
-      const actorRole = currentRole(actor)?.code;
-      if (!["OWNER", "ACCOUNTANT"].includes(actorRole))
-        throw forbiddenError(
-          "Chỉ Chủ cửa hàng hoặc Kế toán được đóng đề nghị nhập hàng",
-        );
-      if (actorRole === "ACCOUNTANT")
+      if (permission === "purchase_order:create")
         requirePermission(actor, "replenishment_request:read");
       const document = await readRequest(id, actor, session);
       checkVersion(document, input.expectedVersion);

@@ -106,6 +106,7 @@ export function postReceipt(user, id, input) {
           actor,
           session,
           source.details.packagingCondition,
+          { allowInactiveProduct: true },
         );
       }
       await verifyCapacity(locations, session);

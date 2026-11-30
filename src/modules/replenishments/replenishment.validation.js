@@ -222,7 +222,6 @@ export const reviewReplenishmentSchema = z.object({
       expectedVersion,
       operationKey,
       decision: z.enum(["APPROVE", "REJECT"]),
-      evaluations,
       reason: z.string().trim().max(2000).optional().nullable(),
       lines: z.array(reviewLineSchema).max(100).optional().default([]),
     })

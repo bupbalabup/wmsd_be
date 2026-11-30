@@ -157,6 +157,8 @@ suite('PurchaseOrder (Report 5.1)', () => {
       return options.products.find(row => row.id === id(fixture.product)).priceUnits.find(unit => unit.code === 'M2');
     };
     expect(await priceFactor()).toMatchObject({ priceUnitsPerBase: '0.36' });
+    const options = await getReplenishmentOptions(fixture.accountant, 'FILTER', undefined, true);
+    expect(options.products.find(row => row.id === id(fixture.product)).defaultPriceUnit).toBe('M2');
     await models.Conversion.create({ ...conversion, productBatchId: new models.Conversion()._id });
     expect(await priceFactor()).toMatchObject({ priceUnitsPerBase: '0.36' });
     const request = await approveRequest(fixture);
