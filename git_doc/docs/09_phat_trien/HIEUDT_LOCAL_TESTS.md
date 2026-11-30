@@ -140,7 +140,7 @@ Giữ terminal đó chạy. Trong MongoDB Compass kết nối URI local, mở Mo
 
 ## Kết quả kiểm tra local thực — 11/11/2026
 
-FE3334 proxy sang BE3001, health có header X-WMSD-Review-Database=wmsd_hieudt_local_20261111. Hai script check-bf03-local.mjs và check-bf04-local.mjs từ chối chạy nếu proxy không có dấu local này. Các script chỉ mở URI local cố định và tạo chứng từ/vị trí thử; không chạy với DB shared.
+FE3334 proxy sang BE3001, health có header X-WMSD-Review-Database=wmsd_hieudt_local_20261111. Hai script `test/check-bf03-local.mjs` và `test/check-bf04-local.mjs` từ chối chạy nếu proxy không có dấu local này. Các script chỉ mở URI local cố định và tạo chứng từ/vị trí thử; không chạy với DB shared.
 
 BF03 tạo LCV–K-GACH-01–202611–000001, chuyển 1 thùng = 8 viên vào BF03-LOCAL-DEST; tạo lệnh chưa đổi tồn, xác nhận ghi 1 ledger, retry không ghi lần hai; số thập phân và tách 1 viên bị từ chối 400. BF04 tạo YCĐC–K-GACH-01–202611–000001, chuyển tiếp 8 viên sang kho02 qua đầy đủ tạo/duyệt/xuất/pick/nhận/putaway/đóng, trạng thái COMPLETED; người nhận warehouse2 khác người gửi warehouse. Dữ liệu thử được giữ trong local để người dùng xem. Native cuối 15/15 pass; FE component 10/10; typecheck và production build đạt. Đây là kiểm API qua proxy và component, chưa kiểm browser E2E vì truy cập trình duyệt đang tắt trong Work.
 
