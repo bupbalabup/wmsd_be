@@ -11,10 +11,6 @@ const direct = title => async ({ doc }) => {
   const order = await m.SalesOrder.findById(doc.header.salesOrderId).select('createdBy');
   return order ? [send(title, null, order.createdBy, doc.header.warehouseId)] : [];
 };
-const customerInspection = ({ doc }) => doc.workflowStatus === 'INSPECTED' && doc.header?.arrivalMode !== 'MULTIPLE'
-  ? [send('Phiếu trả hàng đã kiểm tra, chờ quyết định', 'customer_return:accept', doc.createdBy)] : [];
-const customerDecision = ({ op }) => ['ACCEPTED', 'REJECTED'].includes(op.resultCode)
-  ? [send(op.resultCode === 'ACCEPTED' ? 'Phiếu trả hàng đã duyệt, chờ nhập' : 'Phiếu trả hàng đã từ chối, kiểm tra bàn giao', 'customer_return:post')] : [];
 
 export const rules = {
   POST_GOODS_ISSUE: direct('Hàng đã xuất kho, chờ xác nhận khách nhận'),
@@ -55,10 +51,6 @@ export const rules = {
       ? 'Phương án kiểm kê đã duyệt, có thể thực hiện' : 'Phương án kiểm kê đã có quyết định', null, decision.requestedBy)] : [];
   },
   CREATE_CR: () => [send('Phiếu khách trả chờ kiểm tra', 'customer_return:inspect')],
-  INSPECT_CR: customerInspection,
-  REASSESS_CR: customerInspection,
-  DECIDE_CR: customerDecision,
-  EXCEPTION_CR: customerDecision,
   RECEIVE_CR: ({ op, doc }) => op.resultCode === 'COMPLETED' ? [requester('Đã ghi nhận hàng khách trả', doc)] : [],
   HANDBACK_CR: ({ doc }) => [requester('Đã bàn giao lại hàng cho khách', doc)],
   PROPOSE_DEFECT: () => [send('Phương án xử lý hàng lỗi chờ duyệt', 'defect:approve')],

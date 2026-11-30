@@ -1,6 +1,6 @@
 import { issueSource as readableIssue } from '../goods-issues/goods-issue.service.js';
 import { quantityProgress } from './quantity-progress.js';
-import { activeReturnLines, correctionState, currentArrival, multiArrival, pendingCorrection, unarrivedLines } from './customer-arrivals.js';
+import { activeReturnLines, correctionState, multiArrival, pendingCorrection, unarrivedLines } from './customer-arrivals.js';
 import { redactPrices } from '../sales-orders/sales-read.service.js';
 import { createHash } from 'node:crypto';
 import * as s from './native.shared.js';
@@ -22,12 +22,12 @@ export async function parent(user,id,session,write=false){
 }
 export async function list(user,resource,query){
  const [Model,permission]=s.resources[resource];requirePermission(user,permission);const filter={...scope(user)};
- if(resource==='customer-returns'&&hasPermission(user,'customer_return:create')&&!hasPermission(user,'customer_return:inspect')&&!hasPermission(user,'customer_return:approve_exception'))filter.createdBy=user._id;
+ if(resource==='customer-returns'&&hasPermission(user,'customer_return:create')&&!hasPermission(user,'customer_return:inspect'))filter.createdBy=user._id;
  if(query.warehouseId){requireWarehouseAccess(user,query.warehouseId);filter['header.warehouseId']=query.warehouseId;}
  if(query.status)filter.workflowStatus={$in:query.status};if(query.supplierId)filter['header.supplierId']=query.supplierId;
  if(query.search){const re=query.search.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');filter.$or=[{documentNo:{$regex:re,$options:'i'}},{note:{$regex:re,$options:'i'}},{'header.agreementReference':{$regex:re,$options:'i'}}];}
  if(query.lotId)filter['items.lotId']=query.lotId;if(query.hasEvidence)filter['evidenceIds.0']={$exists:query.hasEvidence==='yes'};
- if(query.unresolvedOnly)filter.workflowStatus=query.unresolvedOnly==='yes'?{$nin:['CLOSED','COMPLETED']}:{$in:['CLOSED','COMPLETED']};
+ if(query.unresolvedOnly){const ended=resource==='supplier-returns'?['CLOSED','COMPLETED','REFUSED']:['CLOSED','COMPLETED'];filter.workflowStatus=query.unresolvedOnly==='yes'?{$nin:ended}:{$in:ended};}
  if(query.disposition)filter['resolutionPlans.items.details.outcome']=query.disposition;
  if(query.sourceKind)filter['header.sourceKind']=query.sourceKind;
  if(query.locationId){const points=await m.StockHoldingPoint.find({locationId:query.locationId});const balances=await m.InventoryBalance.find({holdingPointId:{$in:points.map(p=>p._id)}});filter['items.balanceId']={$in:balances.map(b=>b._id)};}
@@ -129,10 +129,6 @@ export async function detail(user,resource,id){
  const customerInspectionState = resource === 'customer-returns' ? {
   hasPendingReassessment: Boolean(doc.pendingInspection?.reassess),
   ...(multiArrival(doc)&&{arrivalLineIds:unarrivedLines(doc).map(item=>String(item._id)),
-   currentArrivalLineIds:currentArrival(doc).map(record=>String(record.returnLineId)),
-   arrivalExceptionLineIds:doc.arrivalExceptionPending ? currentArrival(doc)
-    .filter(record=>record.portions.some(part=>part.eligibilityStatus==='CASE_REVIEW'&&part.damageCause!=='NONE'))
-    .map(record=>String(record.returnLineId)) : [],
    correctionInProgress:Boolean(pendingCorrection(doc)),
    inspectionCorrection:hasPermission(user,'customer_return:inspect') ? correctionState(doc,related.filter(row=>row.documentKind==='CUSTOMER_RETURN')) : undefined,
    canShortClose:doc.workflowStatus==='OPEN'&&!doc.pendingInspection&&!pendingCorrection(doc)&&unarrivedLines(doc).length>0&&hasPermission(user,'customer_return:accept')}),

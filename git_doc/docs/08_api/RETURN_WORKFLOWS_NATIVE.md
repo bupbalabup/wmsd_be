@@ -31,6 +31,34 @@ Draft return receipts and dispatches expose the save and post controls above the
 
 Saved inspections use the same general information and status panels as their editors. The recorded timestamp belongs to the saved inspection. The supplier agreement quantity and reference on that page come from the current request. The inspected quantity and condition come from the saved batch.
 
+### Return request statuses
+
+| Customer return status | Meaning |
+|---|---|
+| `DRAFT` | Sales is preparing the request. |
+| `CANCELLED` | Sales cancelled the draft or withdrew an eligible submitted request. |
+| `OPEN` | Warehouse can inspect a customer delivery. The request returns to this status after a settled arrival when more goods are due. |
+| `ACCEPTED` | At least one inspected portion was accepted. Eligible quantities can be posted from the receipt draft. |
+| `REJECTED` | None of the inspected portion was accepted. Warehouse records the return to the customer on collection. |
+| `PARTIAL` | The accepted or rejected quantities from the current arrival still require stock receipt or handback. |
+| `COMPLETED` | All arrivals have been handled, or Sales closed the quantity the customer confirmed they will no longer bring. |
+
+Older customer return statuses remain visible on saved records in **Tất cả** and on the detail page. An older custody request at `INSPECTED` can be finished by Warehouse using **Sửa kết quả kiểm**. Confirmation uses the quantity already checked in custody and applies the result without a second custody receipt.
+
+Supplier returns use the same parent statuses for both source types. Posted dispatches use PXNCC for store-owned stock and PXGH for supplier-owned custody.
+
+| Supplier return status | Meaning |
+|---|---|
+| `DRAFT` | Warehouse is preparing the request. |
+| `CANCELLED` | Warehouse cancelled the draft or withdrew an eligible submitted request. |
+| `AGREEMENT_PENDING` | Accountant must verify the agreement for all lines together. |
+| `READY` | Every line has been verified and at least one has a positive agreed quantity. Warehouse can inspect and dispatch the agreed portion. |
+| `REFUSED` | Every line was verified at zero before dispatch. The request ends and releases its reservations. |
+| `PARTIAL` | A dispatch has been posted and the dispatched quantities still differ from the agreement. |
+| `DISPATCHED` | All agreed quantities have been dispatched and at least one still awaits acknowledgement. |
+| `ACKNOWLEDGED` | Every dispatched quantity has a recorded outcome. Rejected or damaged quantities still need reconciliation before closing. |
+| `COMPLETED` | Accountant closed the reconciled request or closed the outstanding dispatch quantity after matching the posted dispatches to accepted acknowledgements. |
+
 ### Planned dates and batch traceability
 
 Customer and supplier return creation and draft edit or submit accept optional `plannedDate` as a calendar date in `YYYY-MM-DD` format. Customer dates record the expected customer arrival. Supplier dates record the expected handover, including returns started from a custody receipt. A new or changed date must be today or later in `Asia/Ho_Chi_Minh`. The API returns HTTP 400 for a past date on creation or when changing the scheduled date. Omitting the field or sending the same saved date during a draft edit preserves its previous value. Sending `null` clears it. The detail response returns the value in `header.plannedDate` and the screens display it in local calendar format.
@@ -39,7 +67,7 @@ Customer and supplier return creation and draft edit or submit accept optional `
 
 ### Draft stock documents
 
-Confirming a multi-arrival customer inspection creates a linked DRAFT PNKT for eligible undamaged quantities. Older single-arrival records use Sales acceptance to open the draft. Confirmation of a supplier inspection opens a linked DRAFT PXNCC for store stock or PXGH for custody. A mixed inspection opens both drafts. Draft creation, edits and cancellation do not post stock, consume claims or change reservations. Posting uses the existing draft document number and rechecks final quantities, permissions, evidence and inventory state. A legacy request with no draft can still post through its existing endpoint.
+Confirming a customer inspection creates a linked DRAFT PNKT for eligible undamaged quantities. Confirmation of a supplier inspection opens a linked DRAFT PXNCC for store stock or PXGH for custody. A mixed inspection opens both drafts. Draft creation, edits and cancellation do not post stock, consume claims or change reservations. Posting uses the existing draft document number and rechecks final quantities, permissions, evidence and inventory state. A legacy request with no draft can still post through its existing endpoint.
 
 Warehouse can save details at `POST /{customer-returns|supplier-returns}/:id/posting-draft` and cancel the active draft or batch at `POST /{resource}/:id/posting-draft/cancel`. Both commands require the parent expected version and an idempotency key. PNKT can store quantity, quality, destination, note and evidence. Supplier draft quantities follow the confirmed inspection. Warehouse can edit recipient, note and evidence. Cancel requires a reason. Reopening a confirmed supplier inspection cancels its unposted draft batch in the same transaction. The eventual posted document is the stock ledger source.
 
@@ -47,7 +75,7 @@ Warehouse can save details at `POST /{customer-returns|supplier-returns}/:id/pos
 
 ### Return drafts, inspections, short closure and reversals (28 November 2026)
 
-Customer returns created with `arrivalMode: "MULTIPLE"` use repeated inspections when the source supports direct intake. Single-arrival records retain their Sales decision step. Each inspection may include several rows with the same `returnLineId`. Their combined arrival quantity cannot exceed the unarrived balance. The service allocates independent checked lines and transfers matching portions of the existing source claim atomically. Eligible undamaged quantities receive a PNKT draft when Warehouse confirms the inspection. Damaged portions are refused regardless of the recorded cause. Warehouse records handback on the same request when the customer collects the refused goods. Direct handback creates no stock movement. If a multi-arrival record still has a pending Owner exception from the old flow, handback clears that flag using the existing inspected quantity and acceptance record. Recorded decisions and posted stock history are retained.
+Every new customer return and every submitted customer draft uses direct intake and supports multiple arrivals. This also applies to verified historical sources and older posted issues with a verifiable source lot. The server sets the mode. Each inspection may include several rows with the same `returnLineId`. Their combined arrival quantity cannot exceed the unarrived balance. The service allocates independent checked lines and transfers matching portions of the existing source claim atomically. Warehouse inspection confirmation applies the outcome and creates a PNKT draft for eligible undamaged quantities. Damaged portions are refused regardless of the recorded cause. Warehouse records handback on the same request when the customer collects the refused goods. Direct handback creates no stock movement. Existing custody balances and stock history remain available for reconciliation. Both former customer decision endpoints have been removed.
 
 Only one arrival can be processed at a time. After its receipt and handback are complete the request returns to `OPEN` if more goods are due, or becomes `COMPLETED`. Sales can call `POST /customer-returns/:id/short-close` with the expected version, idempotency key and reason in `note` after all arrivals are processed. It releases the remaining unarrived claims, stores the closure attribution and quantities, and creates no stock transaction. It rejects open inspection drafts or stock posting drafts. The receipt and handback permissions remain assigned to Warehouse. Reversal of the most recently checked arrival is supported through the existing preflight. Earlier arrivals require reconciliation.
 
@@ -184,9 +212,8 @@ All routes below are under `/api`, require active authentication, and recheck th
 | Detection/hold and proposal, UC-75/76 | POST `/defects`; POST `/defects/:id/proposals` |
 | Decision/execution, UC-77/78 | POST `/defects/:id/decision`, `/execute` |
 | Customer return list/detail/request, UC-79/80/81 | GET `/customer-returns`, `/:id`; POST `/customer-returns` |
-| Sales decision for single-arrival records, UC-82 | POST `/customer-returns/:id/decision` |
-| Retired Owner exception decision | POST `/customer-returns/:id/exception-decision` rejects new decisions and can replay an already recorded operation |
-| CR inspection / decision, UC-84 | POST `/customer-returns/:id/inspect`, `/reassess` |
+| Customer inspection with automatic outcome, UC-84 | POST `/customer-returns/:id/inspect`, `/reassess` |
+| Sales closes outstanding customer quantity | POST `/customer-returns/:id/short-close` |
 | CR receipt, UC-86 | POST `/customer-returns/:id/receipt` |
 | Customer handback (DIRECT: event only; legacy: custody release) | POST `/customer-returns/:id/handback` |
 | Supplier return search/detail/proposal, UC-88/89/90 | GET/POST `/supplier-returns`; GET `/supplier-returns/:id` |
@@ -216,6 +243,8 @@ For a direct or legacy standalone SALE Goods Issue, `lookup?kind=sources&purpose
 This does not add a receipt-confirmation field to Goods Issue. SO-linked returns remain capped by the quantity Sales confirmed as received. Standalone SALE issues created with an external reference remain capped by their posted issue quantity and existing customer-return claims. New standalone manual SALE creation is supported through the Goods Issue form; Supplier receipt/acceptance remains a separate `ACK_SR` event on the Supplier Return, not a Goods Issue field.
 
 The customer-return source lookup also returns `returnAllowance` with `basis`, `basisQty` and `claimedQty`. Quantities are decimal strings in base units. `RECEIVED` uses recorded customer receipts on the shipment line. `ISSUE` uses the standalone issue allowance after failed-delivery deductions. `HISTORICAL` uses the verified eligible quantity and includes prior historical returns in `claimedQty`. Claims include submitted returns and quantities already returned, with released portions deducted. Each `sourceLots` entry also exposes `claimedQty` for that lot. Its `quantityBase` is issued quantity. For a selected lot, the form uses the lower of the line and lot `availableQty` values.
+
+On the customer-return creation form and draft editor, the quantity cell subtracts other parts on the same source line and, where selected, the same lot. It shows the remaining allowance as the user types. A combined overage marks the affected rows and disables saving or sending the request. The server rechecks the combined source and lot limits for draft creation, draft edits and submission. Drafts do not hold source allowance. The draft review response provides `sourceAvailable` for the full source line and `available` for the selected line and lot.
 
 The customer-return creation form converts the chosen entry unit to base units before sending `qtyBase`. The source supplies the carton conversion and the square-metre conversion when recorded. The request payload and server-side eligibility checks are unchanged.
 
@@ -261,7 +290,7 @@ All business creations use a stable `idempotencyKey`; commands also require `exp
 - Receipt: version/key/note/evidence and `lines[{lineId,qtyBase,locationId,qualityCode,portions?}]`. GOOD uses an appropriate receiving/storage location; defective STORE goods require quarantine. DIRECT customer receipt posts only accepted quantity as STORE stock. Legacy customer receipt consumes existing customer custody and transfers ownership, not a second physical arrival. It does not reopen demand or refund money.
 - FD inspection records actual quantity/quality/packaging without stock. FD receipt, source claim consumption, stock movement and original SO/WIR/OD reopening commit together. Shared source cap is effective POD + posted FD returns + unresolved FD claims <= valid PGI. Claims do not reopen demand.
 - Supplier proposal: warehouse/supplier/key/note and `lines[{originLineId,balanceId,qtyBase,defectHoldId?}]`. Source must trace to a posted receipt from that supplier's PO, or that supplier's custody receipt. Proposal reserves quantity and records PROPOSED details without inventing agreement facts. Returning held goods requires the explicit evidenced hold; unrelated holds are not consumed.
-- Agreement: version/key/note/evidence/reference and `lines[{lineId,qtyBase}]`. Zero records refusal. An agreement for a whole-unit product requires a whole base quantity. A new agreement cannot reduce quantities already dispatched. After a dispatch, an unresolved agreement line keeps the request `PARTIAL`.
+- Agreement: version/key/note/evidence/reference and `lines[{lineId,qtyBase}]`. Every request line must appear exactly once in each verification or revision. A missing or foreign line returns HTTP 400 and saves no agreement. Enter zero for a refused line. A whole-unit product requires a whole base quantity. A revised agreement cannot go below the quantity already dispatched. Before dispatch, a complete agreement with at least one positive quantity sets `READY`. All zeros set terminal `REFUSED`, release active reservations and free source allowance in the same transaction. Inspection and dispatch require agreement on every line.
 - Supplier dispatch / custody handback: version/key/note/evidence, actual `recipientName`, and source item quantities. Store-owned goods use SupplierReturnIssue; supplier-owned goods use CustodyRelease. Neither uses Owner approval.
 - ACK: version/key/note/evidence and actual dispatch `lines[{lineId,qtyBase,outcome}]`. Whole-unit products require whole base quantities. Outcome is ACCEPTED, REJECTED or DAMAGED. Once all lines have agreements and the agreed quantities are fully dispatched, the request remains `DISPATCHED` while any quantity awaits acknowledgement. It becomes `ACKNOWLEDGED` when all dispatched quantities have an outcome. Unacknowledged quantity remains missing, independently of rejected quantity. Optional `supersedesAcknowledgementId` corrects one earlier acknowledgement of exactly the same source quantity, preserves its facts as SUPERSEDED, and retains the reconciliation reason/evidence.
 - Closure requires every agreed quantity dispatched and accepted acknowledgements for every dispatched portion; disputes block closure. Explicit verified refusal plus the closure reason accounts for an unshipped portion. Unused reservations are released; defect holds remain until actually resolved. Closure never posts stock.

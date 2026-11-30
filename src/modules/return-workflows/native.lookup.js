@@ -119,15 +119,14 @@ async function sourceLookup(user, query) {
           available = available.minus(delivered).minus(await s.claimTotal(row._id, 'FD'));
         }
       } else if (purpose === 'supplier-returns') {
-        const returns = await m.SupplierReturn.find({ 'items.details.originLineId': row._id, workflowStatus: { $nin: ['CANCELLED', 'REJECTED', 'DRAFT'] } });
+        const returns = await m.SupplierReturn.find({ 'items.details.originLineId': row._id, workflowStatus: { $nin: ['CANCELLED', 'REJECTED', 'REFUSED', 'DRAFT'] } });
         available = available.minus(s.sum(returns.flatMap(d => d.items.filter(i => same(i.details.originLineId, row._id)).map(i => ({ qtyBase: d.workflowStatus === 'COMPLETED' ? exact(i.details.agreedQty || '0').minus(String(i.details.shortClosedQty ?? '0')).toFixed() : i.qtyBase })))));
       }
     }
     row.availableQty = available.gt(0) ? available.toFixed() : '0';
     if (purpose === 'customer-returns' && row.documentKind === 'GI_SALE') {
       const issue = await m.SalesGoodsIssue.findById(row.documentId);
-      const standaloneSale = issue?.header.issueKind === 'SALE' && issue.header.referenceNo && !issue.header.salesOrderId && !issue.header.fulfillmentMode;
-      if (issue?.header.fulfillmentMode === 'DIRECT' || standaloneSale) {
+      if (issue) {
         row.sourceLots = await Promise.all((await s.postedIssueLots(issue, row._id)).map(async lot => {
           const committed = await s.committedCustomerReturnLot(row._id, lot.lotId);
           const remaining = exact(lot.quantityBase).minus(committed);

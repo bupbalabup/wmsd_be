@@ -126,8 +126,7 @@ test('direct SO issue, customer receipt, undelivered receipt and return without 
  assert.equal(await m.CustodyReceipt.countDocuments(),0);
  assert.equal(await m.InventoryBalance.countDocuments({ownerType:'CUSTOMER'}),0);
  doc=await m.CustomerReturn.findById(doc._id);
- await returns.decideCustomerReturn(seller,doc._id,{idempotencyKey:key(),expectedVersion:doc.version,decision:'APPROVE',reason:'Eligible',lines:[{lineId:String(doc.items[0]._id),qtyBase:'4'}]});
- doc=await m.CustomerReturn.findById(doc._id);
+ assert.equal(doc.workflowStatus,'ACCEPTED');
  await returns.receiveCustomerReturn(worker,doc._id,{idempotencyKey:key(),expectedVersion:doc.version,evidenceIds:[String(ev._id)],lines:[{lineId:String(doc.items[0]._id),qtyBase:'4',locationId:String(storage._id),qualityCode:'GOOD'}]});
  await assert.rejects(returns.inspectCustomerReturn(worker,doc._id,{idempotencyKey:key(),expectedVersion:doc.version+1,evidenceIds:[String(ev._id)],lines:[]},true));
  assert.equal(await m.CustodyReceipt.countDocuments(),0);
@@ -152,12 +151,11 @@ test('direct SO issue, customer receipt, undelivered receipt and return without 
  for(const legacy of [false,true]) {
    const rejected=await returns.createCustomerReturn(seller,{idempotencyKey:key(),warehouseId:String(warehouse._id),lines:[{salesIssueLineId:String(thirdIssue.items[0]._id),qtyBase:'2',reason:'Review rejected handback'}]});
    let rd=await m.CustomerReturn.findById(rejected.id);
-   if(legacy){const oldCustomer=await m.Customer.create({code:'LEGACY',name:'Legacy custody customer',phone:'0900000001'});rd.header.customerId=oldCustomer._id;rd.header.intakeMode=undefined;await rd.save();}
-   const rp=await attach(rd),inspection={idempotencyKey:key(),expectedVersion:rd.version,evidenceIds:[String(rp._id)],...(legacy&&{custodyLocationId:String(custodyLocation._id)}),lines:[{returnLineId:String(rd.items[0]._id),qtyReceived:'2',packagingCondition:'LOOSE',installationStatus:'UNUSED',damageCause:'NONE',deadlineStatus:'WITHIN',deadlineReference:'Verified policy',assessmentReason:'Returned goods'}]};
+   if(legacy){const oldCustomer=await m.Customer.create({code:'LEGACY',name:'Legacy custody customer',phone:'0900000001'});rd.header.customerId=oldCustomer._id;rd.header.intakeMode=undefined;rd.header.arrivalMode=undefined;await rd.save();}
+   const rp=await attach(rd),inspection={idempotencyKey:key(),expectedVersion:rd.version,evidenceIds:[String(rp._id)],...(legacy&&{custodyLocationId:String(custodyLocation._id)}),lines:[{returnLineId:String(rd.items[0]._id),qtyReceived:'2',packagingCondition:'LOOSE',installationStatus:'UNUSED',damageCause:'CUSTOMER',deadlineStatus:'WITHIN',deadlineReference:'Verified policy',assessmentReason:'Returned goods'}]};
    await returns.inspectCustomerReturn(worker,rd._id,inspection);
    rd=await m.CustomerReturn.findById(rd._id);
-   await returns.decideCustomerReturn(seller,rd._id,{idempotencyKey:key(),expectedVersion:rd.version,decision:'REJECT',reason:'Customer withdrew request'});
-   rd=await m.CustomerReturn.findById(rd._id);
+   assert.equal(rd.workflowStatus,'REJECTED');
    const before=await m.StockTransaction.countDocuments();
    const handback={idempotencyKey:key(),expectedVersion:rd.version,evidenceIds:[String(rp._id)],recipientName:'Customer',lines:[{lineId:String(rd.items[0]._id),qtyBase:'2'}]};
    await returns.receiveCustomerReturn(worker,rd._id,handback,true);
@@ -182,7 +180,7 @@ test('direct SO issue, customer receipt, undelivered receipt and return without 
  const standaloneEvidence=await attach(standaloneDoc);
  await returns.inspectCustomerReturn(worker,standaloneDoc._id,{idempotencyKey:key(),expectedVersion:standaloneDoc.version,evidenceIds:[String(standaloneEvidence._id)],lines:[{returnLineId:String(standaloneDoc.items[0]._id),qtyReceived:'3',packagingCondition:'LOOSE',installationStatus:'UNUSED',damageCause:'NONE',deadlineStatus:'WITHIN',deadlineReference:'Verified return policy',assessmentReason:'Goods Issue lot checked'}]});
  let standaloneReviewed=await m.CustomerReturn.findById(standaloneDoc._id);
- await returns.decideCustomerReturn(seller,standaloneReviewed._id,{idempotencyKey:key(),expectedVersion:standaloneReviewed.version,decision:'APPROVE',reason:'Eligible Goods Issue return',lines:[{lineId:String(standaloneReviewed.items[0]._id),qtyBase:'3'}]});
+ assert.equal(standaloneReviewed.workflowStatus,'ACCEPTED');
  standaloneReviewed=await m.CustomerReturn.findById(standaloneReviewed._id);
  const quantityBeforeStandaloneReceipt=String((await m.InventoryBalance.findById(balance._id)).quantityBase);
  const receivePartial={idempotencyKey:key(),expectedVersion:standaloneReviewed.version,evidenceIds:[String(standaloneEvidence._id)],lines:[{lineId:String(standaloneReviewed.items[0]._id),qtyBase:'2',locationId:String(storage._id),qualityCode:'GOOD'}]};
@@ -238,8 +236,7 @@ test('direct SO issue, customer receipt, undelivered receipt and return without 
  const multiLotEvidence=await attach(multiLotDoc);
  await returns.inspectCustomerReturn(worker,multiLotDoc._id,{idempotencyKey:key(),expectedVersion:multiLotDoc.version,evidenceIds:[String(multiLotEvidence._id)],lines:multiLotDoc.items.map(item=>({returnLineId:String(item._id),qtyReceived:String(item.qtyBase),packagingCondition:'LOOSE',installationStatus:'UNUSED',damageCause:'NONE',deadlineStatus:'WITHIN',deadlineReference:'Verified return policy',assessmentReason:'Lot identity matched'}))});
  multiLotDoc=await m.CustomerReturn.findById(multiLotDoc._id);
- await returns.decideCustomerReturn(seller,multiLotDoc._id,{idempotencyKey:key(),expectedVersion:multiLotDoc.version,decision:'APPROVE',reason:'Eligible multi-lot return',lines:multiLotDoc.items.map(item=>({lineId:String(item._id),qtyBase:String(item.qtyBase)}))});
- multiLotDoc=await m.CustomerReturn.findById(multiLotDoc._id);
+ assert.equal(multiLotDoc.workflowStatus,'ACCEPTED');
  const beforeMultiLotReceipt=[String((await m.InventoryBalance.findById(balance._id)).quantityBase),String((await m.InventoryBalance.findById(secondBalance._id)).quantityBase)];
  await returns.receiveCustomerReturn(worker,multiLotDoc._id,{idempotencyKey:key(),expectedVersion:multiLotDoc.version,evidenceIds:[String(multiLotEvidence._id)],lines:multiLotDoc.items.map(item=>({lineId:String(item._id),qtyBase:String(item.qtyBase),locationId:String(storage._id),qualityCode:'GOOD'}))});
  const multiLotReceipt=await m.CustomerReturnReceipt.findOne({'header.returnId':multiLotDoc._id,workflowStatus:'POSTED'});
@@ -253,19 +250,17 @@ test('direct SO issue, customer receipt, undelivered receipt and return without 
  ]});
  const reopened = await claimForFirstLot('2');
  let reopenedDoc = await m.CustomerReturn.findById(reopened.id);
+ reopenedDoc.header.arrivalMode=undefined;
+ await reopenedDoc.save();
  const reopenedEvidence = await attach(reopenedDoc);
  const assessment = {evidenceIds:[reopenedEvidence.id],lines:[{returnLineId:reopenedDoc.items[0].id,qtyReceived:'2',packagingCondition:'LOOSE',installationStatus:'UNUSED',damageCause:'NONE',deadlineStatus:'WITHIN',deadlineReference:'Verified return policy',assessmentReason:'First lot confirmed'}]};
- await returns.inspectCustomerReturn(worker,reopened.id,{...assessment,idempotencyKey:key(),expectedVersion:reopenedDoc.version});
+ await returns.inspectCustomerReturn(worker,reopened.id,{...assessment,lines:assessment.lines.map(line=>({...line,damageCause:'SUPPLIER'})),idempotencyKey:key(),expectedVersion:reopenedDoc.version});
  reopenedDoc = await m.CustomerReturn.findById(reopened.id);
- await returns.decideCustomerReturn(seller,reopened.id,{idempotencyKey:key(),expectedVersion:reopenedDoc.version,decision:'REJECT',reason:'Initial decision'});
+ assert.equal(reopenedDoc.workflowStatus,'REJECTED');
  await claimForFirstLot('1');
  reopenedDoc = await m.CustomerReturn.findById(reopened.id);
- await returns.inspectCustomerReturn(worker,reopened.id,{...assessment,idempotencyKey:key(),expectedVersion:reopenedDoc.version},true);
- reopenedDoc = await m.CustomerReturn.findById(reopened.id);
- const renewedApproval = {idempotencyKey:key(),expectedVersion:reopenedDoc.version,decision:'APPROVE',reason:'Reassessment',lines:[{lineId:reopenedDoc.items[0].id,qtyBase:'2'}]};
- await assert.rejects(returns.decideCustomerReturn(seller,reopened.id,renewedApproval),/lô/);
- assert.equal((await m.CustomerReturn.findById(reopened.id)).workflowStatus,'INSPECTED');
- await returns.decideCustomerReturn(seller,reopened.id,{...renewedApproval,idempotencyKey:key(),lines:[{lineId:reopenedDoc.items[0].id,qtyBase:'1'}]});
+ await assert.rejects(returns.inspectCustomerReturn(worker,reopened.id,{...assessment,idempotencyKey:key(),expectedVersion:reopenedDoc.version},true),/lô/);
+ assert.equal((await m.CustomerReturn.findById(reopened.id)).workflowStatus,'REJECTED');
  const availabilityProduct=await m.Product.create({sku:'GI-AVAIL',name:'Availability test tile',manufacturerCode:'TEST',categoryId:category._id,color:'White',baseUnit:'PIECE',wholeBaseUnits:true,lengthMm:'600',widthMm:'600',heightMm:'10'});
  const availabilityBatch=await m.ProductBatch.create({productId:availabilityProduct._id,manufacturerLot:'GI-AVAIL-LOT',identificationStatus:'VERIFIED',piecesPerCarton:4,cartonLengthMm:'620',cartonWidthMm:'620',cartonHeightMm:'50'});
  await m.InventoryBalance.create({holdingPointId:point._id,batchId:availabilityBatch._id,ownerType:'STORE',qualityStatus:'GOOD',quantityBase:'8',version:1,
