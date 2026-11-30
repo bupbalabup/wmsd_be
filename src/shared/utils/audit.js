@@ -27,7 +27,7 @@ async function actorSnapshotOf(actorId, session) {
 
 export async function appendAudit({ session, ...fields } = {}) {
   const event = auditEvent(fields);
-  const actorSnapshot = auditActorSnapshot(fields.actorId) ??
+  const actorSnapshot = event.actorSnapshot ?? auditActorSnapshot(fields.actorId) ??
     await actorSnapshotOf(fields.actorId, session);
   if (actorSnapshot) event.actorSnapshot = actorSnapshot;
   return event.save({ session });
@@ -52,10 +52,12 @@ export function auditEvent({
   const subjectId = entityId ?? documentId;
   if (!subjectId) throw new Error("Audit requires a subject");
   const reason = typeof details === "string" ? details : details?.reason;
+  const actorSnapshot = auditActorSnapshot(actorId);
   return new AuditLog({
     eventKey: randomUUID(),
     actorType: actorId ? "USER" : "SYSTEM",
     actorId,
+    actorSnapshot,
     action,
     result: "SUCCESS",
     subjectType: entityType ?? "document",
