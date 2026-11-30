@@ -1,3 +1,9 @@
+## 30/11/2026 - Validate planned dates on customer and supplier returns
+
+New or changed planned dates use Vietnam calendar days. The return forms and API reject past dates, accept today and future dates, and allow an empty appointment. The rule covers the request creation screens, the supplier return action on a custody receipt and draft edits. Existing saved dates stay visible. See the [planned date contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#planned-dates-and-batch-traceability).
+
+Chromium on Atlas passed 24 cases across the three entry paths, covering all four date choices on creation and draft edit. Six direct API submissions rejected past dates with HTTP 400 and retained the prior value on edit. The presentation documents, balances, claims and reservations matched their snapshots.
+
 ## 30/11/2026 - Confirm returns immediately after attaching evidence
 
 Customer inspection and receipt forms and supplier agreement, inspection, issue and acknowledgement forms use the parent revision from a successful inline upload. Form entries remain available and other changes still use the existing version check. The evidence endpoint and persistence model are unchanged. See the [return evidence contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).

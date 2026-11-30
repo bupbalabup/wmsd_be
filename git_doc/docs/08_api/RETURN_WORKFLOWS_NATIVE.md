@@ -33,7 +33,7 @@ Saved inspections use the same general information and status panels as their ed
 
 ### Planned dates and batch traceability
 
-Customer and supplier return creation and draft edit or submit accept optional `plannedDate` as a calendar date in `YYYY-MM-DD` format. Customer dates record the expected customer arrival. Supplier dates record the expected handover. Omitting the field during a draft edit preserves its previous value. Sending `null` clears it. The detail response returns the value in `header.plannedDate` and the screens display it in local calendar format.
+Customer and supplier return creation and draft edit or submit accept optional `plannedDate` as a calendar date in `YYYY-MM-DD` format. Customer dates record the expected customer arrival. Supplier dates record the expected handover, including returns started from a custody receipt. A new or changed date must be today or later in `Asia/Ho_Chi_Minh`. The API returns HTTP 400 for a past date on creation or when changing the scheduled date. Omitting the field or sending the same saved date during a draft edit preserves its previous value. Sending `null` clears it. The detail response returns the value in `header.plannedDate` and the screens display it in local calendar format.
 
 **Các đợt kiểm** links each checked arrival or dispatch batch to its stock documents. Receipt lines retain their inspection ID on new drafts and posted documents. Older receipts can use their source line when it identifies a single inspection. Supplier inspections retain draft and posted dispatch IDs, including both documents for a mixed dispatch. **Chứng từ liên quan** lists stock documents and lets users expand the goods lines and supplier acknowledgements. No backfill is required.
 
