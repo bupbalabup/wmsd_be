@@ -158,8 +158,12 @@ export const inspectCustomerReturn=(user,id,input,reassess=false)=>operation(m.C
  let receipt,posting;if(!reassess&&doc.header.intakeMode!=='DIRECT'){await s.locationAt(input.custodyLocationId,doc.header.warehouseId,['CUSTODY'],session);receipt=await envelope(m.CustodyReceipt,actor,{warehouseId:doc.header.warehouseId,ownerType:'CUSTOMER',ownerId:doc.header.customerId,receivedAt:new Date(),receivedBy:actor._id},[],'DRAFT',input.note);posting=beginStock(receipt,actor,'CR_CUSTODY',input);}
  for(const row of inspectionLines){const item=rowOf(doc,row.returnLineId),quantity=exact(row.qtyReceived);await s.assertWholeQuantity(item.productId,row.qtyReceived,session);if(quantity.gt(String(item.qtyBase)))throw validationError('Vượt lượng yêu cầu');
   const old=doc.inspections.filter(i=>same(i.returnLineId,item._id)).at(-1);if(reassess&&(!old||!quantity.eq(sum(old.portions,'quantityBase'))))throw validationError('Kiểm lại không được nhận vật lý lần nữa');
-  const damaged=!['NONE','UNKNOWN'].includes(row.damageCause);
-  const facts={packagingCondition:row.packagingCondition,installationStatus:row.installationStatus,damageCause:row.damageCause,deadlineStatus:row.deadlineStatus,deadlineReference:row.deadlineReference,eligibilityStatus:batch&&damaged?'INELIGIBLE':eligibility(row),reason:row.assessmentReason,evidenceIds:input.evidenceIds};
+  const damageCause=row.qualityCode ? (row.qualityCode==='DAMAGED'?'OTHER':'NONE') : row.damageCause;
+  const damaged=!['NONE','UNKNOWN'].includes(damageCause);
+  const eligibilityStatus=row.qualityCode ? (damaged?'INELIGIBLE':'CASE_REVIEW') : batch&&damaged?'INELIGIBLE':eligibility(row);
+  const facts={packagingCondition:row.packagingCondition,qualityCode:row.qualityCode,installationStatus:row.installationStatus,
+   damageCause,deadlineStatus:row.deadlineStatus,deadlineReference:row.deadlineReference,eligibilityStatus,
+   reason:row.assessmentReason??input.note,evidenceIds:input.evidenceIds};
   if(doc.header.intakeMode==='DIRECT'&&quantity.isZero()&&row.portions?.length)throw validationError('Không khai quy cách khi không có hàng thực đến');
   const savedPortions=quantity.isZero()?[]:doc.header.intakeMode==='DIRECT'
    ? await directInspectionPortions(item,row,quantity,old,facts,session) : [{...facts,quantityBase:quantity.toFixed()}];
@@ -588,7 +592,7 @@ export const recordSupplierInspection=(user,id,input)=>operation(m.SupplierRetur
    if(!sum(row.parts).eq(row.qtyBase))throw validationError('Tổng các phần phải bằng lượng thực kiểm');
    for(const part of row.parts)await s.assertWholeQuantity(item.productId,part.qtyBase,session);
   }
-  lines.push({itemId:item._id,qtyBase:row.qtyBase,condition:row.condition,...(row.parts&&{parts:row.parts})});
+  lines.push({itemId:item._id,qtyBase:row.qtyBase,condition:row.condition,qualityCode:row.qualityCode,packagingCondition:row.packagingCondition,...(row.parts&&{parts:row.parts})});
  }
  const record={status:input.saveDraft?'DRAFT':'CONFIRMED',inspectedBy:actor._id,inspectedAt:new Date(),note:input.note,evidenceIds:input.evidenceIds,lines};
  if(active)active.set(record);

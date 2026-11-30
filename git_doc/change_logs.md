@@ -1,3 +1,25 @@
+## 30/11/2026 - Align return inspection tables with purchase receiving
+
+Customer return and supplier return inspection editors show quantity, quality, packaging and notes on each row. Split parts use the same table. Warehouse sees the customer intake or handback decision inline. Supplier inspections show the agreed quantity and reason for return and can include damaged stock within the agreement. The saved inspection view uses the same fields. Linked receipt and issue screens provide a route back to the inspection when its reference is available. See the [return inspection and stock screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-inspection-and-stock-screens).
+
+Passed 123 targeted frontend checks and 42 backend checks. Chromium on Atlas verified two customer receipt batches, two split store-stock dispatch batches and one damaged custody dispatch. All five stock documents linked back to the correct inspection. The protected presentation sources matched their saved snapshot. A sales-issue product search test also fails on the unchanged frontend baseline.
+
+## 30/11/2026 - Compact the supplier agreement popup
+
+The supplier agreement popup now shows one row per requested item and lot, with the requested quantity and the supplier's accepted quantity side by side. A submission requires an explicit quantity for every row, including zero for a refused line. Supplier acknowledgements can still be saved in installments against posted issue lines.
+
+## 30/11/2026 - Show catalog thumbnails on return item rows
+
+Return source selection and linked stock documents now provide catalog image URLs to item rows. The request, inspection, receipt, dispatch and supplier acknowledgement screens use a shared thumbnail with a SKU fallback for absent or unavailable images. The supplier acknowledgement popup presents one row per posted issue line with its lot, quantity and outcome. See the [return screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+Passed 122 frontend checks and 41 backend checks. Chromium on Atlas loaded the catalog photo for KGL-3619 in the return form, request progress, inspection history, inspection detail, dispatch, and acknowledgement popup. AP6601 has no catalog photo and uses the SKU fallback. Verification only read the presentation sources.
+
+## 30/11/2026 - Compact the supplier acknowledgement popup
+
+The supplier acknowledgement popup places posted issue lines, quantities and outcomes in a scrollable table. Evidence and notes share a row on wider screens. The correction selector appears when a previous acknowledgement exists. The acknowledgement API and the closure rules are unchanged. See the [return screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+Passed 82 frontend return-workflow checks. Chromium on Atlas verified two partial submissions against separate store-stock dispatches, a damaged custody acknowledgement and its correction with the same quantity, and the popup at a 390 px viewport. Presentation references and balances matched their saved snapshots.
+
 ## 30/11/2026 - Validate combined allowances on customer return drafts
 
 Customer return draft creation and editing now validate the combined source limit before saving, including splits that individually fit. The draft editor loads the current source and lot allowances and flags overages as quantities change. It rechecks current data before submission. Regression cases cover rejecting invalid draft creation and edits, preserving the saved quantities after rejection, and clearing inline errors when the user reduces the combined quantity.
