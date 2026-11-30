@@ -1,3 +1,33 @@
+## 30/11/2026 - Hệ số thùng RR/PO ưu tiên lô và lưu quy cách
+
+Lý do và quyết định người dùng: khi để trống lô, RR/PO phải dùng quy cách thùng mới nhất của lô thay vì hệ số cấp sản phẩm. Quyết định này thay thứ tự 29/11/2026 cho đơn vị thùng của RR/PO; đơn vị khác và các module bán, chuyển kho, tồn đầu giữ thứ tự cũ.
+
+- BE: thêm `resolvePurchaseConversion` và `lotPackaging`; `makeItem` có cờ `purchasing` (RR); xem trước RR, `draftItems` của PO và `GET /api/replenishments/options` dùng cùng thứ tự.
+- Dòng thùng RR lưu `packagingSnapshot` kể cả khi trống lô; hệ số cấp sản phẩm thì không có kích thước. PO đổi sang thùng lưu quy cách và giữ khi sửa nháp. `lotId` không tự điền.
+- FE: form sửa RR dùng hệ số đã lưu khi sản phẩm, lô và đơn vị chưa đổi (số quy đổi, kiểm số lượng, cảnh báo).
+- Dữ liệu: không đổi schema, không migration; dòng đã lưu giữ hệ số cũ và không được bổ sung quy cách.
+- Tài liệu: CONVERSIONS, NATIVE_MODEL_RUNTIME, REPLENISHMENT_COVERAGE, hướng dẫn đọc code RR/PO, số dòng liên kết trong sơ đồ BF01, RTM, AI log.
+- Kiểm tra trên Mongo local: Jest `PurchaseOrder` và `Replenishment` 71/71; `native-api.integration.test.js` 45/45; `area-conversion`, `replenishment-evaluation`, `replenishment-warnings`, `replenishment-review-decision`, `product-conversion-validation`, `conversion-backfill`, `location-movements`, `goods-receipt` 55/55; `opening-stock` 2/2 với `MONGODB_TEST_PORT=27017`, `MONGODB_TEST_REPLICA_SET=rs0`; ca chính chạy qua HTTP đạt. FE Vitest `features/replenishments` và `features/purchase-orders` 164/165 trong lượt chạy chung (một ca cũ hết giờ 15 giây), chạy riêng file đó 9/9; `typecheck` và ESLint `features/replenishments` đạt.
+- Trình duyệt (database local riêng, đã xóa sau khi chạy): chi tiết và form sửa RR cũ hiện 10 thùng = 40 viên; dòng mới thêm trên form hiện 10 thùng = 50 viên; chưa lưu từ giao diện, chưa kiểm quyền bị từ chối và màn hình hẹp.
+- Còn mở: chưa chạy full suite; nhánh `minhtd` của BE chưa gộp `main` (chậm 10 commit, theo lựa chọn của người dùng).
+
+## 30/11/2026 - PO chỉ làm tròn thùng theo thùng của chính dòng đặt
+
+Lý do và quyết định người dùng: khi các PO của cùng dòng RR dùng cỡ thùng khác nhau, PO sau mượn được thùng lớn của PO trước (duyệt 100 viên, đã đặt 1 thùng 60 viên, thùng 10 viên đặt được 9 thùng, tổng 150). Người dùng yêu cầu mỗi PO chỉ làm tròn theo thùng của chính nó.
+
+- BE `draftItems`: dòng thùng mới hoặc tăng lượng phải thỏa `tổng PO chưa hủy − thùng của dòng < lượng duyệt`. Phép kiểm nhóm khi phát hành và đối soát (`groupWithinApproved`) không đổi. Dòng đã lưu được giữ hoặc giảm lượng. Không migration.
+- FE `rrLineAllowance`/`maxEnteredQtyInGroup`: trần của dòng thùng theo cùng điều kiện; sửa hiển thị trần thùng số lẻ (ví dụ "Tối đa 9.9 Thùng").
+- Giới hạn còn lại: nếu PO thùng nhỏ lập trước, PO sau dùng thùng lớn vẫn được làm tròn phần còn lại bằng thùng lớn của nó.
+- Tài liệu: NATIVE_MODEL_RUNTIME, hướng dẫn đọc code RR/PO, số dòng liên kết trong sơ đồ BF01.
+- Kiểm tra: Jest `PurchaseOrder` và `Replenishment` 66/66; `native-api.integration.test.js` 45/45; `area-conversion.test.js` 10/10 trên Mongo local; FE Vitest `features/purchase-orders` 94/94, `typecheck` và ESLint trên file đã sửa. Chưa kiểm trên giao diện chạy thật.
+
+## 30/11/2026 - Đối chiếu hướng dẫn RR, PO và nhận hàng với mã nguồn
+
+- Cập nhật [hướng dẫn đọc code](docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md) theo BE `cc640d5` và FE `a9626ca`. Mục BR-08 phân biệt điều kiện lưu PO nháp với kiểm tra cả nhóm khi phát hành. Ví dụ 10 viên minh họa trường hợp thứ tự lập ảnh hưởng kết quả.
+- Bổ sung khóa gửi lệnh và phiên bản theo schema, dữ liệu giá dự phòng cho PO cũ, cờ quyền đọc PO trên chi tiết RR và snapshot người thao tác trong audit. Cập nhật số dòng và đích liên kết trong hướng dẫn.
+- Rà lại mô tả kiểm nhóm trong đối soát `RR_ALLOWANCE`, điều kiện của chỉ mục PO và phạm vi tìm kiếm phiếu kiểm nhận. Chỉnh các liên kết tới đoạn kiểm số lượng, sửa đơn vị, đổi trạng thái sản phẩm và đọc giá phiếu nhập.
+- Kiểm tra bằng `npm run docs:check`, `git diff --check` và đối chiếu đích tham chiếu với mã nguồn. Cả hai thay đổi thuộc tài liệu.
+
 ## 30/11/2026 - Sửa lỗi rà soát luồng RR, PO, kiểm nhận, nhập mua và giữ hộ
 
 Lý do: các lỗi trong báo cáo rà soát luồng mua hàng đã đối chiếu với code. Quyết định người dùng: phần chốt thiếu không trả hạn mức cho RR; sản phẩm đã tắt vẫn nhận được cho PO đã phát hành; đóng RR kiểm theo quyền; B.4, B.8 (location-movements) loại khỏi đợt này.

@@ -9,6 +9,7 @@ import { reverseReceipt } from '../../../src/modules/stock-reversals/stock-rever
 import {
   approveRequest, commandInput, createProduct, createPurchasingFixture, createRequest,
   dateInSaigon, id, key, purchaseInput, purchasingEnabled, requestLine,
+  createCartonLot,
   startPurchasingDatabase, stopPurchasingDatabase,
 } from '../../fixtures/purchasing.js';
 
@@ -403,5 +404,34 @@ suite('PurchaseOrder (Report 5.1)', () => {
     await expect(cancel(order)).rejects.toMatchObject({
       statusCode: 400, message: 'Chỉ hủy PO nháp hoặc PO đã phát hành chưa nhận hàng',
     });
+  });
+
+  test('UTC-PO-031 inherits the RR carton factor and spec when the PO keeps the RR unit', async () => {
+    const request = await approveRequest(fixture, { lines: [requestLine(fixture, { enteredUnit: 'BOX', enteredQty: '10' })] });
+    await createCartonLot(fixture, 'LOT-AFTER-RR', 5, { validFrom: new Date(2000) });
+    const created = await create(request, { lines: [lineInput(request, { uomCode: 'BOX', enteredQty: '10' })] });
+    const [line] = (await loadOrder(created.id)).items;
+    expect(String(line.baseUnitsPerUnit)).toBe('4');
+    expect(String(line.qtyBase)).toBe('40');
+    expect(String(line.packagingSnapshot.baseUnitsPerPackage)).toBe('4');
+    expect(line.packagingSnapshot.outerLengthMm).toBeUndefined();
+  });
+
+  test('UTC-PO-032 stores the newest lot carton when the unit changes and keeps it on later edits', async () => {
+    const request = await approveRequest(fixture, { lines: [requestLine(fixture, { enteredQty: '20' })] });
+    await createCartonLot(fixture, 'LOT-AT-ORDER', 5, { validFrom: new Date(2000), outerLengthMm: '630' });
+    const carton = { uomCode: 'BOX', enteredQty: '4' };
+    const created = await create(request, { lines: [lineInput(request, carton)] });
+    const order = await loadOrder(created.id);
+    await createCartonLot(fixture, 'LOT-LATER', 10, { validFrom: new Date(3000) });
+    await po.updatePurchaseOrder(fixture.accountant, created.id, editInput(order, request, [
+      lineInput(request, { ...carton, id: id(order.items[0]) }),
+    ]));
+    const [line] = (await loadOrder(created.id)).items;
+    expect(line.lotId).toBeUndefined();
+    expect(String(line.baseUnitsPerUnit)).toBe('5');
+    expect(String(line.qtyBase)).toBe('20');
+    expect(String(line.packagingSnapshot.baseUnitsPerPackage)).toBe('5');
+    expect(String(line.packagingSnapshot.outerLengthMm)).toBe('630');
   });
 });

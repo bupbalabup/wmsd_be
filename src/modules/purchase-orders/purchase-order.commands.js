@@ -11,7 +11,7 @@ import { exact } from "../../models/model-utils.js";
 import {
   isWholeUnit,
   normalizedEnteredQty,
-  resolveConversion,
+  resolvePurchaseConversion,
   resolvePurchasePriceFactor,
   toBaseQuantity,
   groupWithinApproved,
@@ -176,14 +176,16 @@ async function draftItems(
           ? "Số thùng phải là số nguyên"
           : "Số lượng theo đơn vị gốc phải là số nguyên",
       );
-    // A kept unit keeps the saved factor; the RR unit keeps the RR snapshot (a lot carton may differ from the product default).
+    // A kept unit keeps the saved factor and carton spec; the RR unit keeps the RR snapshot (a lot carton may differ from the product default).
     const changedUnit = uomCode !== source.enteredUnit;
-    const factor =
-      old && uomCode === old.enteredUnit
-        ? String(old.baseUnitsPerUnit)
-        : changedUnit
-          ? (await resolveConversion(product, null, uomCode, session)).toFixed()
-          : String(source.baseUnitsPerUnit);
+    const kept = old && uomCode === old.enteredUnit ? old : null;
+    const picked =
+      !kept && changedUnit
+        ? await resolvePurchaseConversion(product, null, uomCode, session)
+        : null;
+    const factor = String(
+      kept?.baseUnitsPerUnit ?? picked?.factor.toFixed() ?? source.baseUnitsPerUnit,
+    );
     const amount = toBaseQuantity(line.enteredQty, factor, product, enteredUom);
     if (product.wholeBaseUnits && !amount.isInteger())
       throw validationError(
@@ -194,10 +196,13 @@ async function draftItems(
     const isNewLine = !excludePoId || !old;
     if (isNewLine && othersTotal.gte(approved))
       throw validationError("Dòng yêu cầu bổ sung đã được lập đủ đơn mua");
+    // BR-08: a new or raised line rounds up by its own carton only; it cannot borrow a bigger carton of another PO.
+    const total = othersTotal.plus(amount);
     if (
-      !enteredUom.isCarton &&
-      othersTotal.plus(amount).gt(approved) &&
-      (isNewLine || amount.gt(String(old.qtyBase)))
+      (isNewLine || amount.gt(String(old.qtyBase))) &&
+      (enteredUom.isCarton
+        ? total.minus(factor).gte(approved)
+        : total.gt(approved))
     )
       throw validationError("Sản phẩm hoặc lượng PO vượt nguồn được duyệt");
     const current = {
@@ -235,7 +240,7 @@ async function draftItems(
         enteredUnit: uomCode,
         baseUnitsPerUnit: factor,
         enteredQty,
-        ...(changedUnit && { lotId: undefined, packagingSnapshot: undefined }),
+        ...(changedUnit && { lotId: undefined, packagingSnapshot: (kept ?? picked).packagingSnapshot }),
         ...(line.note && { note: line.note }),
         sources: [
           sourceLink(rr, source, amount.toFixed(), "REPLENISHMENT_PURCHASE"),

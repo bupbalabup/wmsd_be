@@ -146,6 +146,7 @@ async function items(input, actor, session, previous = [], requestId) {
     const value = await makeItem(line, index + 1, session, {
       previous: old,
       lineKind: "REPLENISHMENT",
+      purchasing: true,
     });
     // Omitted keeps the saved reason; null is an explicit clear from the form.
     staged.push({
@@ -371,9 +372,16 @@ export async function getReplenishmentOptions(user, mode, requestId, includePric
         validFrom: { $lte: new Date() },
       },
     },
-    // Product level first, else the newest lot conversion: the same pick as resolveConversion without a lot.
+    // The same pick as resolvePurchaseConversion without a lot: cartons take the newest lot conversion first, other units the product level.
     { $addFields: { fromLot: { $gt: ["$productBatchId", null] } } },
-    { $sort: { productId: -1, uomId: -1, fromLot: 1, validFrom: -1, _id: -1 } },
+    {
+      $addFields: {
+        fallback: {
+          $ne: ["$fromLot", { $in: ["$uomId", units.filter((unit) => unit.isCarton).map((unit) => unit._id)] }],
+        },
+      },
+    },
+    { $sort: { productId: -1, uomId: -1, fallback: 1, validFrom: -1, _id: -1 } },
     {
       $group: {
         _id: { productId: "$productId", uomId: "$uomId" },
