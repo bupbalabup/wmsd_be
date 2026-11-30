@@ -2,7 +2,7 @@ import test, { mock } from "node:test";
 import assert from "node:assert/strict";
 import * as m from "../src/models/runtime.js";
 import { createRequestBody } from "../src/modules/transfers/transfer.validation.js";
-import { createRequest, getTransfer, listTransfers } from "../src/modules/transfers/transfer.service.js";
+import { createRequest, getTransfer, listTransfers, putawayParts } from "../src/modules/transfers/transfer.service.js";
 import { id, user, rejectedWith, query, read, commandActor, documentStorage, productUnit } from "./helpers/unit-mocks.js";
 
 test("UTC-HD-052 | UC-79 Normal | listTransfers | One transfer from North to South visible to the receiving warehouse | Returns the transfer with both warehouse labels and its pending count", async () => {
@@ -132,3 +132,26 @@ for (const [kind, active] of [
     }
   });
 }
+
+// 30/11/2026: putaway may split one received line across several storage bins.
+test("UC-56 Normal | putawayParts | Received line of 114 pieces put away as 72 in bin A and 42 in bin B | Returns two parts that add up to the line", () => {
+  const line = { _id: id(5), qtyBase: "114", productNameSnapshot: "Gạch", baseUnitSnapshot: "Viên" };
+  const [entry] = putawayParts([line], [
+    { receiptLineId: String(id(5)), locationId: "A", qtyBase: "72" },
+    { receiptLineId: String(id(5)), locationId: "B", qtyBase: "42" },
+  ]);
+  assert.deepEqual(entry.parts, [{ locationId: "A", qtyBase: "72" }, { locationId: "B", qtyBase: "42" }]);
+  assert.deepEqual(putawayParts([line], [{ receiptLineId: String(id(5)), locationId: "A" }])[0].parts, [{ locationId: "A", qtyBase: "114" }]);
+});
+test("UC-56 Abnormal | putawayParts | Split parts total 110 of 114, a split part without quantity, or a line left out | Refused with a validation error", () => {
+  const line = { _id: id(5), qtyBase: "114", productNameSnapshot: "Gạch", baseUnitSnapshot: "Viên" };
+  assert.throws(() => putawayParts([line], [
+    { receiptLineId: String(id(5)), locationId: "A", qtyBase: "72" },
+    { receiptLineId: String(id(5)), locationId: "B", qtyBase: "38" },
+  ]), /tổng số lượng cất phải bằng 114 Viên/);
+  assert.throws(() => putawayParts([line], [
+    { receiptLineId: String(id(5)), locationId: "A", qtyBase: "72" },
+    { receiptLineId: String(id(5)), locationId: "B" },
+  ]), /Nhập số lượng/);
+  assert.throws(() => putawayParts([line, { _id: id(6), qtyBase: "66" }], [{ receiptLineId: String(id(5)), locationId: "A" }]), /tất cả dòng hàng tốt/);
+});

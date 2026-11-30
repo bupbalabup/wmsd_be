@@ -1,3 +1,23 @@
+## 01/12/2026 - "Thông tin người giao" on the transfer detail
+
+User request: show who carries the goods under the "Hàng hóa yêu cầu điều chuyển" table. FE only: src/features/transfers/live/api.ts (`TransferHandover`, `TransferDoc.handovers`), presentation.ts maps the dispatch `handovers` the BE already returns, new TransferHandoverInfo.tsx, TransferFlowPage.tsx places it under the table. Fields: Người giao hàng, Biển số xe, Số điện thoại, optional Tài xế and Ghi chú, Bàn giao lúc, Phiếu bàn giao. No BE or data change; contract note in git_doc/docs/08_api/transfers/BF04_API.md. Verified: src/features/transfers/live 26/26 (new presentation case for the mapping; new page case: hidden before the handover, all fields shown after it), tsc and eslint clean. Not checked in a browser.
+
+Before this change latest main was pulled into HieuDT in both repositories (fast-forward); the BE changelog conflict from the stash was resolved by keeping both sides. The stash entry `hieudt-wip-before-pull` is kept in the BE repository as a backup.
+
+## 01/12/2026 - Transfer approval shows source availability in cartons
+
+User request: under "SL duyệt" the owner saw "Khả dụng kho nguồn: 186 Viên" while entering the approval in cartons. FE src/features/transfers/live/TransferReviewLines.tsx: new `sourceFreeLabel` formats the free source stock with the shared `formatCartons` (e.g. "31 Thùng", or "16 Thùng + 4 Viên" when pieces are left over); the "chỉ còn … khả dụng tại kho nguồn" approval error uses the same text. Lines requested in pieces still show pieces. No API change. Verified: TransferFlowPage.test.tsx 16/16 with a new case (186 Viên shown as 31 Thùng; 100 Viên as 16 Thùng + 4 Viên and the over-approval error in cartons), tsc and eslint clean. Not checked in a browser.
+
+## 01/12/2026 - Transfer create page: no "Tồn kho nguồn" summary table
+
+User request: hide the "Tồn kho nguồn, Lô …" table (Đơn vị / Tồn trong kho / Có thể chuyển, with its note on converted quantities) under the line editor. FE src/features/transfers/live/TransferCreatePage.tsx no longer renders it; stock per bin is still shown in "Vị trí lấy hàng". `transferStockSummary` in stockSummary.ts is kept but unused by this page. No API or data change. Verified: TransferCreatePage.test.tsx 4/4 (the bin-stock case now also asserts the table is absent), tsc and eslint clean. Not checked in a browser.
+
+## 01/12/2026 - Transfer create page without "Chiều yêu cầu"; even section spacing
+
+User request: remove the "Chiều yêu cầu" select and make the sections of the create transfer page sit evenly. Follow-up user decision the same day (a storekeeper of Kho gạch số 2 and Kho Phụ could pick any warehouse as the source): "Kho nguồn" lists only the warehouses the user is in charge of and "Kho đích" any other warehouse, so asking another warehouse for goods is no longer offered in the UI; an older request of that kind still shows its source while being edited. FE src/features/transfers/live/TransferCreatePage.tsx. The three step headers share one shape (title and one-line hint, no icon on step 1 only), step 3 uses the same 16px inner rhythm as steps 1 and 2, hints and inline errors use one small text size, and the alert block before the footer is only rendered when it shows an alert, so the empty block no longer doubled the gap above the footer. No API change; BF04_API.md UI note updated.
+
+Verified: TransferCreatePage.test.tsx 4/4 with a new case (no direction select; the source offers only the user's warehouse, the destination every other warehouse), tsc and eslint clean. After pulling main (fast-forward, 3 commits), src/features/receipts/create and src/features/transfers/live 32/33: "retries a partial customer return receipt with uploaded evidence" fails the same way on clean main (upload in jsdom), not caused by this change. Not checked in a browser.
+
 ## 30/11/2026 - Select stock per supplier return line
 
 Supplier store-stock returns select the stock balance, lot and bin per row on create and draft edit. The warehouse and supplier apply to the request. Each row filters source receipts and defect holds to the selected balance. Draft review uses the saved set of source rows. See the [return request screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
@@ -133,6 +153,50 @@ Aligned agent instructions and test plans for all contributors. Backend function
 ## 30/11/2026 - Group integration and unit tests by report feature
 
 The warehouse test filenames follow the Report 5.1 and 5.2 tabs. The standalone workflow suites cover inventory, warehouse layout, transfers, stocktake, sales execution and operational reporting. See [the local test guide](docs/09_phat_trien/HIEUDT_LOCAL_TESTS.md) for their database settings and commands.
+
+## 30/11/2026 - Đơn phiếu panel in cartons; "Nhận hàng" only for destination staff
+
+User request: the transfer's "Đơn phiếu" panel showed dispatch and receipt lines in pieces ("114 Viên"); they now use cartons ("19 Thùng"), taking the pack size from the request line (direct link, or through the dispatch line for receipts). The header "Nhận hàng" button shows only to a user with `stock_transfer:receive` who is assigned to the destination warehouse (previously any user whose warehouse catalogue listed it, e.g. an owner). FE only: src/features/transfers/live/TransferFlowPage.tsx. The backend receive command is unchanged (it still checks destination warehouse access and separation from the dispatcher).
+
+Verified with FE src/features/transfers/live/TransferFlowPage.test.tsx (12/12).
+
+## 30/11/2026 - No "Bước hiện tại" box on finished documents
+
+User request: hide the "Bước hiện tại: Đã hoàn thành…" box once a document is finished. FE only: src/shared/components/MovementDocumentHeader.tsx drops the stage notes for CONFIRMED and COMPLETED, so every movement detail header using it (transfers, relocations, tasks) shows no box in those states. Verified with FE TransferFlowPage.test.tsx (15/15), tsc and eslint. Not checked in a browser.
+
+## 30/11/2026 - Dispatch lines of one lot merged at the handover
+
+User decision: once goods of one lot reach the staging area they are one item, so the handover, transport and later steps must not keep two lines; the user chose a real data merge over a display-only merge. BE (src/modules/transfers/transfer.service.js): new exported `mergeDispatchLines` runs in `confirmTask` for PICK tasks before stock moves; `getDispatch` derives `sourceLocationCode` from the PICK TO lines. No schema or index change; existing posted dispatches are not migrated. Contract in git_doc/docs/08_api/transfers/BF04_API.md.
+
+Verified on isolated local MongoDB 127.0.0.1:27018: new subtest "UC54 dispatch lines of one lot from two bins are merged at the handover" in test/WarehouseTransfer.workflow.integration.test.js (two 4-piece bins: one posted line of 8, one handover line, one in-transit point holding 8, one draft receipt line, both TO lines linked to the kept line, "MERGE-1, MERGE-2", receipt of the merged line), whole file 4/4; test/WarehouseTransfer.integration.test.js 10/10; WarehouseTransfer.unit.test.js and transfer-read-performance.test.js pass. WarehouseTransfer.system.test.js and goods-issue suites not run. No FE change was needed.
+
+## 30/11/2026 - Putaway dialog merges lot rows and can split goods across bins
+
+User report: the receipt merged one product/lot into one row but the putaway dialog split it into two, and goods could not be spread over several bins. BE (src/modules/transfers/transfer.validation.js, transfer.service.js): putaway `destinations` accept an optional `qtyBase` and repeated receipt lines; new exported `putawayParts` checks the parts add up to each line; `planPutaway` creates one task item per part; `getPutawayTask` returns `productId`, `lotId`, `receivingLocationId` and `placements`. No model or data change. FE: src/features/transfers/live/PutawayDialog.tsx groups rows by product, lot and receiving bin and supports "Chia thêm vị trí"; api.ts type. Contract in git_doc/docs/08_api/transfers/BF04_API.md.
+
+Verified on isolated local MongoDB 127.0.0.1:27018: BE test/WarehouseTransfer.workflow.integration.test.js and WarehouseTransfer.unit.test.js 13/13 (wrong split total refused, a split that would open the only carton refused, one-bin putaway with placements; putawayParts unit cases) and test/WarehouseTransfer.integration.test.js 10/10. The split itself was persisted only up to the stock move in these suites, because the fixture's received goods are a single carton. FE TransferFlowPage.test.tsx and the transfers/live folder 21/21 (merged row 30 Thùng, one-bin and 20 + 10 carton split payloads), tsc and eslint. Not checked in a browser; WarehouseTransfer.system.test.js not run.
+
+## 30/11/2026 - Transfers show "Đã nhập kho" after receipt; "Cất hàng" dialog on the detail page
+
+User request: after receiving, YCĐC-KG1-261130-000001 should show "Đã nhập kho" rather than only creating a putaway task, and a bottom-right "Cất hàng" button should open a dialog with the goods and storage-bin choice. BE (src/modules/transfers/transfer.service.js): `listTransfers` adds `received` through `requestsReceived`; `getPutawayTask` adds `lines[].piecesPerCarton` (all lots are now loaded). Stored `workflowStatus` unchanged, no model or data change. FE: display status `RECEIVED` in src/shared/components/MovementList.tsx and MovementDocumentHeader.tsx, the list presenter (presentation.ts), the detail header (TransferFlowPage.tsx) and the new src/features/transfers/live/PutawayDialog.tsx. Contract in git_doc/docs/08_api/transfers/BF04_API.md.
+
+Verified with BE test/WarehouseTransfer.workflow.integration.test.js (3/3 on isolated local MongoDB 127.0.0.1:27018: `received` true after the receipt) and FE TransferFlowPage.test.tsx, presentation.test.ts, MovementList.test.tsx and ReceiptCreatePage.test.tsx (30/30), tsc and eslint. Not checked in a browser.
+
+## 30/11/2026 - Transfer receipt form by lot and in cartons, damaged goods in their own section
+
+User request: move "Nhận hàng" to the bottom right of the transfer detail page; show the lot code in a "Lô" column; show every quantity in cartons; rename "Vị trí nhận hàng tốt" to "Vị trí nhận hàng"; merge rows of the same product and lot; move damaged goods to an expandable section with product and lot search, cartons or pieces, quarantine location and a note instead of a damage reason. FE only: src/features/receipts/create/TransferReceiptLines.tsx (new), SourceReceiptForm.tsx, SourceReceiptLinesGrid.tsx (transfer columns removed), src/features/transfers/live/api.ts (`lotLabel`, `piecesPerCarton` on dispatch items) and TransferFlowPage.tsx. API payload unchanged; contract note in git_doc/docs/08_api/transfers/BF04_API.md. Verified with FE ReceiptCreatePage.test.tsx and TransferFlowPage.test.tsx (21/21), tsc and eslint. Not checked in a browser.
+
+## 30/11/2026 - Transfers show "Đang vận chuyển" after the handover
+
+User request: after "Bàn giao", tick "Xuất kho nguồn", add a "Đang vận chuyển" step and show the transfer's status as "Đang vận chuyển". BE: `listTransfers` (src/modules/transfers/transfer.service.js) adds `inTransit` per item through `requestsInTransit` (POSTED dispatch lines whose IN_TRANSIT holding point holds stock). Stored `workflowStatus` is unchanged (APPROVED). FE: display status `IN_TRANSIT` in src/shared/components/MovementList.tsx and MovementDocumentHeader.tsx, the list presenter (src/features/transfers/live/presentation.ts) and the detail header and six-step progress bar (TransferFlowPage.tsx). Contract in git_doc/docs/08_api/transfers/BF04_API.md. No model or data change.
+
+Verified with BE test/WarehouseTransfer.workflow.integration.test.js (3/3 on isolated local MongoDB: inTransit true after the pick handover, false once the dispatch is fully received) and FE TransferFlowPage.test.tsx, presentation.test.ts (14/14) and MovementList.test.tsx (1/1).
+
+## 30/11/2026 - Transfer success messages as a green top-right toast
+
+User report: after "Bàn giao" the page showed "Đã bàn giao hàng." as a red error alert. The transfer detail page colours every message other than "Đã lưu thay đổi." as an error. Handover and draft-dispatch cancel now show a green toast in the top-right corner. FE: new shared `notification` helper in src/shared/ui/message.ts (bridged to the themed antd App like `message`), used in src/features/transfers/live/TransferFlowPage.tsx. No API change.
+
+Verified with FE TransferFlowPage.test.tsx (9/9), CustodyDetailPage.test.tsx and router.session.test.tsx (20/20).
 
 ## 30/11/2026 - "Bàn giao" button on the transfer detail page
 

@@ -44,7 +44,10 @@ export const taskConfirmBody=commandBody.extend({
   pickedLines:z.array(z.object({taskLineId:oid,pickedQtyBase:z.string().regex(/^\d{1,14}(\.\d{1,6})?$/)}).strict()).max(100).refine(unique('taskLineId')).optional(),
   // PICK only: the storekeeper's real bin (ô) split per request line. Replaces the planned split of every request line it names; unlisted bins drop to 0.
   allocations:z.array(z.object({requestLineId:oid,sourceBalanceId:oid,qtyBase:z.string().regex(/^\d{1,14}(\.\d{1,6})?$/)}).strict()).max(200).optional(),
-  shortReason:z.string().trim().min(1).max(500).optional(),destinations:z.array(z.object({receiptLineId:oid,locationId:oid}).strict()).min(1).max(100).refine(unique('receiptLineId')).optional()});
+  shortReason:z.string().trim().min(1).max(500).optional(),
+  // PUTAWAY only. 30/11/2026: a receipt line may be split across several storage bins; with qtyBase on every row of a line the parts must add up to the line.
+  destinations:z.array(z.object({receiptLineId:oid,locationId:oid,qtyBase:qty.optional()}).strict()).min(1).max(200)
+    .refine(rows=>new Set(rows.map(r=>r.receiptLineId+':'+r.locationId)).size===rows.length,{message:'Mỗi ô chỉ chọn một lần cho một dòng hàng'}).optional()});
 export const receiptBody = z.object({ idempotencyKey: key, expectedVersion: version,
   lines: z.array(z.object({ dispatchLineId: oid, locationId: oid, qtyBase: qty,
     qualityCode: z.enum(['GOOD', 'DAMAGED']), damageReason: z.string().trim().min(1).max(1000).optional(),

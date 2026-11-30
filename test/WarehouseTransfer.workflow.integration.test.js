@@ -416,6 +416,9 @@ test("WarehouseTransfer workflow", { skip: process.env.RUN_HIEUDT_SCOPE_TESTS !=
         expectedVersion: 1,
         recipientName: "Người nhận thực tế",
       });
+      // 30/11/2026: after the handover the list marks the approved request as in transit ("Đang vận chuyển").
+      const listedTransit = async () => (await transfers.listTransfers(a, { page: 1, limit: 50 })).items.find((row) => row.id === String(request.id))?.inTransit;
+      assert.equal(await listedTransit(), true);
       let sent = await m.TransferDispatch.findById(dispatch.id);
       const report = await differences.proposeDifference(b, dispatch.id, {
         idempotencyKey: key(),
@@ -465,18 +468,40 @@ test("WarehouseTransfer workflow", { skip: process.env.RUN_HIEUDT_SCOPE_TESTS !=
         receiptId: received.id,
       });
       const receipt = await m.TransferReceipt.findById(received.id);
+      assert.equal(await listedTransit(), false);
+      // 30/11/2026: once received the list marks the approved request as "Đã nhập kho".
+      assert.equal((await transfers.listTransfers(a, { page: 1, limit: 50 })).items.find((row) => row.id === String(request.id))?.received, true);
       const good = receipt.items.find((i) => i.details.qualityCode === "GOOD");
       const putaway = await transfers.createRequirement(b, received.id, {
         idempotencyKey: key(),
         expectedVersion: receipt.version,
       });
+      // 30/11/2026: the good line is split across two storage bins; the parts must add up to the received line.
+      const storageTwo = await m.WarehouseLocation.create({ warehouseId: wb._id, code: 'STORE-2', name: 'STORE-2', locationType: 'STORAGE', isPickable: true, usableLengthMm: '5000', usableWidthMm: '5000' });
+      await assert.rejects(transfers.confirmTask(b, putaway.id, {
+        idempotencyKey: key(), expectedVersion: putaway.version,
+        destinations: [
+          { receiptLineId: String(good._id), locationId: String(storage._id), qtyBase: "3" },
+          { receiptLineId: String(good._id), locationId: String(storageTwo._id), qtyBase: "2" },
+        ],
+      }), /tổng số lượng cất/);
+      // The 4 good pieces are one sealed carton (4 per carton): a 3 + 1 split would open it, which putaway never does.
+      await assert.rejects(transfers.confirmTask(b, putaway.id, {
+        idempotencyKey: key(), expectedVersion: putaway.version,
+        destinations: [
+          { receiptLineId: String(good._id), locationId: String(storage._id), qtyBase: "3" },
+          { receiptLineId: String(good._id), locationId: String(storageTwo._id), qtyBase: "1" },
+        ],
+      }), /mở thùng/);
       await transfers.confirmTask(b, putaway.id, {
         idempotencyKey: key(),
         expectedVersion: putaway.version,
         destinations: [
-          { receiptLineId: String(good._id), locationId: String(storage._id) },
+          { receiptLineId: String(good._id), locationId: String(storage._id), qtyBase: "4" },
         ],
       });
+      const placed = (await transfers.getPutawayTask(b, putaway.id)).lines[0].placements;
+      assert.deepEqual(placed.map((row) => [row.locationLabel, row.qtyBase]), [["STORE", "4"]]);
       await assert.rejects(
         differences.reviewDifference(b, report.id, {
           idempotencyKey: key(),
@@ -508,4 +533,43 @@ test("WarehouseTransfer workflow", { skip: process.env.RUN_HIEUDT_SCOPE_TESTS !=
       );
     },
   );
+  // 30/11/2026 (user decision): one lot picked from two bins meets at the staging area as one line. After the handover the dispatch,
+  // the handover, the in-transit stock and the draft receipt each carry one line; the pick TO keeps both bins.
+  await t.test("UC54 dispatch lines of one lot from two bins are merged at the handover", async () => {
+    const sealed = { packagingState: 'SEALED', sealedPackCount: 1, quantityBase: '4', createdBy: a._id,
+      packagingSnapshot: { packageUnit: 'BOX', baseUnitsPerPackage: '4', outerLengthMm: '620', outerWidthMm: '620', outerHeightMm: '50' } };
+    const bin = async (code) => {
+      const location = await m.WarehouseLocation.create({ warehouseId: wa._id, code, name: code, locationType: 'STORAGE', isPickable: true, usableLengthMm: '5000', usableWidthMm: '5000' });
+      const holding = await m.StockHoldingPoint.create({ type: 'LOCATION', locationId: location._id });
+      return m.InventoryBalance.create({ holdingPointId: holding._id, batchId: batch._id, qualityStatus: 'GOOD', ownerType: 'STORE', quantityBase: '4', version: 0, packagingPortions: [sealed] });
+    };
+    const [left, right] = [await bin('MERGE-1'), await bin('MERGE-2')];
+    const request = await transfers.createRequest(a, { idempotencyKey: key(), sourceWarehouseId: String(wa._id), destinationWarehouseId: String(wb._id),
+      reason: "Gộp dòng", lines: [{ productId: String(product._id), enteredUnit: "PIECE", enteredQty: "8" }] });
+    await transfers.reviewRequest(owner, request.id, { idempotencyKey: key(), expectedVersion: 1, decision: "APPROVE", reason: "Đủ căn cứ" });
+    const req = await m.WarehouseTransferRequest.findById(request.id);
+    const line = (balanceId) => ({ requestLineId: String(req.items[0]._id), sourceBalanceId: String(balanceId), stagingLocationId: String(stage._id), qtyBase: "4" });
+    const created = await transfers.createDispatch(a, request.id, { idempotencyKey: key(), expectedVersion: req.version, lines: [line(left._id), line(right._id)] });
+    assert.equal((await m.TransferDispatch.findById(created.id).lean()).items.length, 2);
+    const task = await transfers.createRequirement(a, created.id, { idempotencyKey: key(), expectedVersion: 1 });
+    await transfers.confirmTask(a, task.id, { idempotencyKey: key(), expectedVersion: 1, recipientName: "Người nhận" });
+    const posted = await m.TransferDispatch.findById(created.id).lean();
+    assert.equal(posted.workflowStatus, "POSTED");
+    assert.deepEqual(posted.items.map((item) => String(item.qtyBase)), ["8"]);
+    assert.deepEqual(posted.handovers.at(-1).items.map((item) => String(item.qtyBase)), ["8"]);
+    const mergedLineId = String(posted.items[0]._id);
+    const transit = await m.StockHoldingPoint.find({ type: "IN_TRANSIT", dispatchLineId: posted.items[0]._id }).lean();
+    assert.equal(transit.length, 1);
+    assert.equal(String((await m.InventoryBalance.findOne({ holdingPointId: transit[0]._id })).quantityBase), "8");
+    const draftReceipt = await m.TransferReceipt.findOne({ "header.dispatchId": posted._id, workflowStatus: "DRAFT" }).lean();
+    assert.deepEqual(draftReceipt.items.map((item) => [String(item.details.dispatchLineId), String(item.qtyBase)]), [[mergedLineId, "8"]]);
+    const pickLines = (await m.TransferOrder.findById(task.id).lean()).items;
+    assert.equal(pickLines.length, 2);
+    assert.ok(pickLines.every((row) => row.sources.some((link) => String(link.itemId) === mergedLineId)));
+    assert.equal((await transfers.getDispatch(a, created.id)).items[0].sourceLocationCode, "MERGE-1, MERGE-2");
+    // The merged line is received as one line.
+    const received = await transfers.receiveTransfer(b, created.id, { idempotencyKey: key(), expectedVersion: posted.version,
+      lines: [{ dispatchLineId: mergedLineId, locationId: String(receiving._id), qtyBase: "8", qualityCode: "GOOD" }] });
+    assert.deepEqual((await m.TransferReceipt.findById(received.id).lean()).items.map((item) => String(item.qtyBase)), ["8"]);
+  });
 });
