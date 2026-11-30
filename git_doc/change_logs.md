@@ -28,6 +28,44 @@ Theo quyết định của người dùng ngày 30/11/2026, PO lưu mã và hệ
 - Options có `includePriceUnits=true` trả thêm `products[].defaultPriceUnit` (đơn vị diện tích nếu có, không thì đơn vị gốc). Form tạo PO lấy mặc định từ trường này, không còn dò cứng mã `Mét vuông`/`M2`/`m²` (quyết định người dùng 30/11/2026). Sửa [replenishment.commands.js](../src/modules/replenishments/replenishment.commands.js), `CreatePurchaseOrderModal.tsx`, `replenishmentTypes.ts` và test liên quan.
 - 66 test Jest PO/RR, 82 test API/quy đổi/hồi quy và 6 test migration/seed/model đã qua trên local. 62 test FE, typecheck và lint các file TS/TSX sửa đều qua. Chromium kiểm luồng tạo ở 1440/390 px và quyền thủ kho bằng API giả lập.
 
+## 30/11/2026 - Team-wide test classification and main warehouse workflows
+
+Aligned agent instructions and test plans for all contributors. Backend function tests count toward Report 5.1. BF03 and BF04 now have service integration and HTTP system workflows. See [local test commands](docs/09_phat_trien/HIEUDT_LOCAL_TESTS.md).
+
+## 30/11/2026 - Group integration and unit tests by report feature
+
+The warehouse test filenames follow the Report 5.1 and 5.2 tabs. The standalone workflow suites cover inventory, warehouse layout, transfers, stocktake, sales execution and operational reporting. See [the local test guide](docs/09_phat_trien/HIEUDT_LOCAL_TESTS.md) for their database settings and commands.
+
+## 30/11/2026 - "Bàn giao" button on the transfer detail page
+
+User request: a bottom-right "Bàn giao" button on the transfer detail page, asking for the recipient's name, vehicle plate and phone; Xác nhận saves. FE: new `src/features/transfers/live/HandoverDialog.tsx`, wired into `TransferFlowPage.tsx` when an open pick task exists. It confirms the pick task through the existing confirm endpoint (phone sent as `driverPhone`). Contract note in git_doc/docs/08_api/transfers/BF04_API.md. No backend change.
+
+Verified with FE src/features/transfers/live/TransferFlowPage.test.tsx (9/9: required fields, phone format, confirm body; no button without an open pick task).
+
+## 30/11/2026 - Fix: editing a draft dispatch refused with "không đủ tồn khả dụng"
+
+User report: editing a draft transfer dispatch whose pick task was open said "Ô G-01-2 không đủ tồn khả dụng cho số lượng mới". A draft takes no stock out of a bin, it only reserves it. The edit releases the draft's reservations first, but the free-stock check still counted the open pick task's lines as an unreserved hold, so the draft's own amount was subtracted a second time. `updateDraftDispatch` now leaves that pick task out of the check (`freeQuantity(balance, session, task._id)`). No API, model or data change.
+
+Verified with test/WarehouseTransfer.workflow.integration.test.js (3/3 on isolated local MongoDB; the new case re-saves the same quantities with an open pick task and failed before the fix).
+
+## 30/11/2026 - Edit quantities of a draft transfer dispatch
+
+User request: a draft dispatch can still change the quantity to issue. Added `PUT /warehouse-transfers/dispatches/:id` (`updateDraftDispatch` in src/modules/transfers/transfer.service.js, `updateDispatchBody` validation): creator only, DRAFT with an open or no pick task, approval cap and per-bin free stock enforced, reservations re-taken and pick task/requirement lines kept in step; 0 drops a line. The dispatch detail page has "Sửa số lượng" with carton inputs. Contract in git_doc/docs/08_api/transfers/BF04_API.md. No model or data change.
+
+Verified with test/WarehouseTransfer.workflow.integration.test.js (3/3 on isolated local MongoDB: cap, zero-total and permission refusals; edit without a task frees stock; edit with an open pick task moves task lines and reservations).
+
+## 30/11/2026 - Draft transfer dispatches cancelled from the tasks panel or Phiếu xuất kho
+
+User request: a draft transfer dispatch is cancelled only from the transfer's "Đơn phiếu" panel (Hủy đơn, number links to the detail) or from its detail page opened from "Phiếu xuất kho" (Hủy phiếu). `GET /warehouse-transfers/dispatches/:id` adds transferRequest and per-item lotLabel, piecesPerCarton and sourceLocationCode for the carton-based detail page. `GET /goods-issues` now lists transfer dispatches as issueKind TRANSFER (new src/modules/goods-issues/transfer-issue.read.js; validation accepts issueKind=TRANSFER). The cancel API is unchanged. Contract in git_doc/docs/08_api/GOODS_ISSUES.md. No model or data change.
+
+Verified with test/WarehouseTransfer.workflow.integration.test.js (3/3) and test/goods-issues.integration.test.js (4/4) on isolated local MongoDB.
+
+## 30/11/2026 - Transfer dispatch may exceed planned bin quantities
+
+User request: while picking, a bin may give more than its planned quantity, but never more than its stock. `createDispatch` in src/modules/transfers/transfer.service.js no longer rejects a planned bin with "vượt số lượng có thể xuất theo phân bổ và phần còn lại của yêu cầu"; the approved-total and free-stock checks are unchanged. The frontend Goods Issue form for transfers now takes a carton quantity per planned bin. Contract updated in git_doc/docs/08_api/transfers/BF04_API.md. No model or data change.
+
+Verified with test/WarehouseTransfer.workflow.integration.test.js (3/3 on isolated local MongoDB, updated to accept 3 from a bin planned at 2 and to reject only totals above the approval).
+
 ## 29/11/2026 - Cho phép 1 RR lập nhiều PO, trả `purchaseLineLinks`, đóng RR (`CLOSED`), backfill seed `PO-202610-001` và sửa UX FE
 
 Theo quyết định người dùng ngày 29/11/2026 (Phương án A cho RR→PO, để trống ngày cần hàng mặc định RR, bổ sung đóng RR `APPROVED` → `CLOSED`, và backfill dữ liệu Atlas):
@@ -43,6 +81,22 @@ Theo quyết định người dùng ngày 29/11/2026 (Phương án A cho RR→PO
   - Thêm modal xác nhận trước khi ghi sổ "Nhập kho" ở phiếu nhập mua (`ReceiptDetailPage.tsx`, `PurchaseReceiptReview.tsx`) và phiếu nhập khác (`OtherReceiptDetail.tsx`).
   - Bỏ mặc định hôm nay cho ngày cần hàng RR (`neededOn: ''` trong `ReplenishmentDraftEditor.tsx`) và ổn định `Select` đơn vị trong `ReplenishmentProductTable.tsx` / `ReplenishmentDraftEditor.tsx`.
 - **Tài liệu cập nhật:** [MODEL_MAP](MODEL_MAP.md), [WMSD_Data_Dictionary](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_Data_Dictionary.md), [NATIVE_MODEL_RUNTIME](docs/08_api/NATIVE_MODEL_RUNTIME.md), [models CHANGELOG](../src/models/CHANGELOG.md).
+
+## 29/11/2026 - Delete empty storage locations
+
+User request: a storage location can be deleted from its detail page after a confirmation dialog, and only when it holds no goods. Added `DELETE /warehouse-locations/:id` (permission `warehouse_location:update`, warehouse scope, version check, idempotency key). The server deletes only a location that never had a stock holding point and is not referenced by transfers, stocktakes, stocktake plans or opening stock; otherwise the location must be deactivated so history stays intact. Draft 3D slots linked to the location lose the link in the same transaction. Documented in git_doc/docs/08_api/HIEUDT_WAREHOUSE_SCOPE.md. No model or data migration.
+
+Verified with test/hieudt-scope.integration.test.js (10/10 on isolated local MongoDB) and the frontend DeleteLocationAction tests.
+
+The location deletion scenario now lives in [WarehouseLocation.workflow.integration.test.js](../test/WarehouseLocation.workflow.integration.test.js).
+
+## 29/11/2026 - Compare return screens with purchasing and receiving
+
+Aligned the customer and supplier return screens with [the purchasing comparison flow](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-inspection-and-stock-screens). The detail pages use a separate action toolbar, the two-column general information and status area, and lead with quantity progress, related documents and inspection batches. Stock posting actions appear above the lines on draft documents. A saved inspection opens the stock document for its own batch. Accounting sees the issue number for each supplier acknowledgement line.
+
+Chromium at 1440 px and 390 px checked the panel layout, toolbar order, document links and scrolling. With the local API and an isolated replica set, Warehouse inspected and posted a purchase receipt and Accounting closed the remaining quantity. Sales submitted a customer return draft with a planned date, then Warehouse posted two receipts and verified that uploading evidence preserved the inspection inputs. A separate customer scenario recorded a handback and Sales closed the remainder. Supplier return testing recorded the agreement, posted two batches before acknowledgement, then acknowledged each issue and reconciled the request. Purchasing setup and supplier source records were prepared as fixtures. Atlas was used to compare existing screens and source selection without stock posting.
+
+Backend contract and integration tests passed 79/79. The broader frontend run passed 289/290. The existing standalone goods-issue test for changing the warehouse still fails to find the product option. The purchase-order list tests now exercise their actual document links.
 
 ## 29/11/2026 - Return planned dates and batch document tables
 

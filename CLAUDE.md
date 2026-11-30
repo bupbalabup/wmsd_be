@@ -82,3 +82,13 @@ Do not automatically commit or push. Follow an explicit user request for those a
 ## Document identity rule — 12/11/2026
 
 Every new document must use the identity contract in git_doc/docs/08_api/DOCUMENT_IDENTITIES.md: `_id` is the document code in the form [Document type] - [Warehouse/Department code] - [YYMMDD] - [Sequence number], issued inside the transaction. Do not use or restore document_sequences, and never change `_id` after saving. References to new documents use DocumentIdentity and still read historical ObjectIds; catalogues and embedded lines use ObjectId. When adding a document type, update document-number.js, the schema/ref, API validation, MODEL_MAP/Data Dictionary, the concurrency test and the changelog before handover.
+
+## Test classification and workflow priority
+
+These rules apply to every contributor, agent and feature, including changes to existing tests and test reports.
+
+- **Unit test (Report 5.1):** exercise a named backend function directly. Set up its inputs inside the case, isolate external dependencies, and assert the return value, error or intended side effect. Record the function and its report module. Track frontend presentation and component checks separately from the UT count.
+- **Integration test (Report 5.2):** exercise a business workflow across collaborating modules or services and persistence. Identify the feature, actors and starting state. Follow the commands in business order and verify persisted transitions and the final business outcome.
+- **System test (Report 5.3 FR):** exercise a complete workflow through the running application’s public entry point using the actual application and an isolated database. Verify the result as the relevant actor can observe it. Record whether execution used the UI or HTTP API. Scenarios that specify UI interactions require UI evidence.
+- For every feature, implement and run the main successful business workflow first. Then cover alternate paths, permissions, validation, boundary conditions and retries. For HieuDT’s warehouse scope, the primary flows are BF03 (intra-warehouse relocation) and BF04 (inter-warehouse transfer).
+- Use the report’s module or feature name when one exists. Count individual business cases once at their actual test level. Grouping functions and setup are not additional cases.

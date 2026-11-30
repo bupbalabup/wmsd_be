@@ -13,6 +13,7 @@ export const createBody = z.object({ ...location, idempotencyKey: text(64) }).st
 const fullEditBody = z.object({ ...location, expectedVersion: z.number().int().min(1), idempotencyKey: text(64) }).strict().refine(v => !v.isPickable || v.locationType === 'STORAGE');
 const statusEditBody = z.object({ isActive: z.boolean(), expectedVersion: z.number().int().min(1), idempotencyKey: text(64) }).strict();
 export const editBody = z.union([fullEditBody, statusEditBody]);
+export const deleteBody = z.object({ expectedVersion: z.number().int().min(1), idempotencyKey: text(64) }).strict();
 const warehouseDimension = z.union([dimension, z.number().positive().transform(value => String(value))]);
 const warehouse = { code: text(60), name: text(160), address: z.string().trim().max(500).optional(), description: z.string().trim().max(500).optional(), lengthMm: warehouseDimension, widthMm: warehouseDimension, clearHeightMm: warehouseDimension, isActive: z.boolean() };
 export const warehouseCreateBody = z.object({ ...warehouse, idempotencyKey: text(64) }).strict();

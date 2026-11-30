@@ -61,6 +61,7 @@ export const createDispatch = handle(validation.dispatchBody, service.createDisp
 export const createRequirement = handle(validation.requirementBody, service.createRequirement);
 export const confirmTask = handle(validation.taskConfirmBody, service.confirmTask);
 export const cancelDraftDispatch = handle(validation.cancelDispatchBody, service.cancelDraftDispatch);
+export const updateDraftDispatch = handle(validation.updateDispatchBody, service.updateDraftDispatch);
 export const receiveTransfer = handle(validation.receiptBody, service.receiveTransfer);
 export const proposeDifference = handle(validation.differenceProposalBody, service.proposeDifference);
 export const reviewDifference = handle(validation.differenceReviewBody, service.reviewDifference);

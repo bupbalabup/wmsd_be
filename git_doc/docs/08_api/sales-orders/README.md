@@ -88,4 +88,4 @@ are not repaired or silently overwritten by read APIs.
 
 ## Tests
 
-Current native verification is `test/hieudt-iterations.integration.test.js`, including service transactions and authenticated HTTP. Run using the [isolated local test guide](../../09_phat_trien/HIEUDT_LOCAL_TESTS.md). `sales-validation.test.js` covers strict input parsing. The old `sales-iteration1.integration.test.js`, `sales-create.integration.test.js` and FE-06 test pack predate the native migration and are not current runtime proof. Live Cloudinary smoke verification remains opt-in via `LIVE_SALES_EVIDENCE_TEST=true`; it was not run in this task.
+Current native verification is `test/SalesExecution.integration.test.js`, including service transactions and authenticated HTTP. Run using the [isolated local test guide](../../09_phat_trien/HIEUDT_LOCAL_TESTS.md). `sales-validation.test.js` covers strict input parsing. The old `sales-iteration1.integration.test.js`, `sales-create.integration.test.js` and FE-06 test pack predate the native migration and are not current runtime proof. Live Cloudinary smoke verification remains opt-in via `LIVE_SALES_EVIDENCE_TEST=true`; it was not run in this task.

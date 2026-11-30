@@ -14,6 +14,7 @@ router.post('/:id/outbound-deliveries', controller.createDispatch);
 router.post('/documents/:id/internal-requirements', controller.createRequirement);
 router.post('/tasks/:id/confirm', controller.confirmTask);
 router.post('/dispatches/:id/cancel', controller.cancelDraftDispatch);
+router.put('/dispatches/:id', controller.updateDraftDispatch);
 router.post('/dispatches/:id/receipts', controller.receiveTransfer);
 router.post('/dispatches/:id/differences', controller.proposeDifference);
 router.post('/differences/:id/review', controller.reviewDifference);
