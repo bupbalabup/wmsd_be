@@ -27,6 +27,97 @@ Lý do và quyết định người dùng: khi các PO của cùng dòng RR dùn
 - Bổ sung khóa gửi lệnh và phiên bản theo schema, dữ liệu giá dự phòng cho PO cũ, cờ quyền đọc PO trên chi tiết RR và snapshot người thao tác trong audit. Cập nhật số dòng và đích liên kết trong hướng dẫn.
 - Rà lại mô tả kiểm nhóm trong đối soát `RR_ALLOWANCE`, điều kiện của chỉ mục PO và phạm vi tìm kiếm phiếu kiểm nhận. Chỉnh các liên kết tới đoạn kiểm số lượng, sửa đơn vị, đổi trạng thái sản phẩm và đọc giá phiếu nhập.
 - Kiểm tra bằng `npm run docs:check`, `git diff --check` và đối chiếu đích tham chiếu với mã nguồn. Cả hai thay đổi thuộc tài liệu.
+## 30/11/2026 - Select stock per supplier return line
+
+Supplier store-stock returns select the stock balance, lot and bin per row on create and draft edit. The warehouse and supplier apply to the request. Each row filters source receipts and defect holds to the selected balance. Draft review uses the saved set of source rows. See the [return request screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+Passed 84 frontend return checks and TypeScript checking. Chromium on Atlas submitted two distinct lots on one request and added a second lot to a saved draft before submission. Changing a selected balance cleared the source and quantity for that row only.
+
+## 30/11/2026 - Align return inspection tables with purchase receiving
+
+Customer return and supplier return inspection editors show quantity, quality, packaging and notes on each row. Split parts use the same table. Warehouse sees the customer intake or handback decision inline. Supplier inspections show the agreed quantity and reason for return and can include damaged stock within the agreement. The saved inspection view uses the same fields. Linked receipt and issue screens provide a route back to the inspection when its reference is available. See the [return inspection and stock screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-inspection-and-stock-screens).
+
+Passed 123 targeted frontend checks and 42 backend checks. Chromium on Atlas verified two customer receipt batches, two split store-stock dispatch batches and one damaged custody dispatch. All five stock documents linked back to the correct inspection. The protected presentation sources matched their saved snapshot. A sales-issue product search test also fails on the unchanged frontend baseline.
+
+## 30/11/2026 - Compact the supplier agreement popup
+
+The supplier agreement popup now shows one row per requested item and lot, with the requested quantity and the supplier's accepted quantity side by side. A submission requires an explicit quantity for every row, including zero for a refused line. Supplier acknowledgements can still be saved in installments against posted issue lines.
+
+## 30/11/2026 - Show catalog thumbnails on return item rows
+
+Return source selection and linked stock documents now provide catalog image URLs to item rows. The request, inspection, receipt, dispatch and supplier acknowledgement screens use a shared thumbnail with a SKU fallback for absent or unavailable images. The supplier acknowledgement popup presents one row per posted issue line with its lot, quantity and outcome. See the [return screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+Passed 122 frontend checks and 41 backend checks. Chromium on Atlas loaded the catalog photo for KGL-3619 in the return form, request progress, inspection history, inspection detail, dispatch, and acknowledgement popup. AP6601 has no catalog photo and uses the SKU fallback. Verification only read the presentation sources.
+
+## 30/11/2026 - Compact the supplier acknowledgement popup
+
+The supplier acknowledgement popup places posted issue lines, quantities and outcomes in a scrollable table. Evidence and notes share a row on wider screens. The correction selector appears when a previous acknowledgement exists. The acknowledgement API and the closure rules are unchanged. See the [return screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+Passed 82 frontend return-workflow checks. Chromium on Atlas verified two partial submissions against separate store-stock dispatches, a damaged custody acknowledgement and its correction with the same quantity, and the popup at a 390 px viewport. Presentation references and balances matched their saved snapshots.
+
+## 30/11/2026 - Validate combined allowances on customer return drafts
+
+Customer return draft creation and editing now validate the combined source limit before saving, including splits that individually fit. The draft editor loads the current source and lot allowances and flags overages as quantities change. It rechecks current data before submission. Regression cases cover rejecting invalid draft creation and edits, preserving the saved quantities after rejection, and clearing inline errors when the user reduces the combined quantity.
+
+Passed 81 frontend and 43 backend checks. Chromium on Atlas verified the over-limit guards for customer return creation and draft editing, supplier return from store stock, and supplier return from held stock. The presentation sources and balances matched their saved snapshots.
+
+## 30/11/2026 - Show remaining allowance while splitting customer returns
+
+The customer-return creation form recalculates the available quantity on each part as other rows change. It marks overages immediately and disables creating or saving a draft while the combined quantity exceeds the source or lot allowance. Chromium on Atlas verified that a two-carton source blocks 2 + 2 and allows 1 + 1. No return was submitted against the presentation source.
+
+## 30/11/2026 - Retire customer return approval steps
+
+Removed Sales acceptance and Owner exception commands and the corresponding decision form, permission and notifications. New customer requests and submitted drafts use direct inspection by arrival. Warehouse confirms the quantity and condition to create the eligible receipt draft. Sales can close outstanding arrivals. The customer list no longer offers the old inspection or receipt status tabs. Historical custody stock can still be settled by Warehouse from its saved inspection. See the [customer return lifecycle and routes](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-request-statuses).
+
+Passed 43 backend checks and 80 frontend checks. The backend tests cover both removed routes, multiple arrivals, short close, inspections and stock posting, and reassessment without duplicating a historical custody receipt. Chromium on Atlas verified the customer filters, the older Warehouse action and all three presentation entry points. A read-only snapshot matched the presentation records and balances. Full frontend lint reported an existing parse error in `.claude/hooks/agent-guard.mjs`. Lint passed for the changed frontend files.
+
+## 30/11/2026 - Verify supplier return agreements in one submission
+
+Accountant verification and revision require an explicit quantity for every line. An incomplete submission returns HTTP 400. A completed agreement with a positive quantity lets Warehouse inspect and dispatch the agreed portion. All-zero agreements end the request as NCC từ chối toàn bộ and release stock reservations and source allowance. The receipt and inspection paths for existing customer returns are unchanged. See the [return request statuses and agreement contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-request-statuses).
+
+Chromium on Atlas reproduced an incomplete agreement being saved before the fix. With separate test fixtures after the fix, incomplete agreements were rejected without saving any lines. A mixed 1/0 agreement exposed only the eligible line for inspection, followed by dispatch, acknowledgement and closure for one piece. All-zero agreements ended store-stock and supplier-custody requests, released all their reservations and created no issue. Presentation sources matched their snapshots. Existing documents were not backfilled.
+
+## 30/11/2026 - Validate planned dates on customer and supplier returns
+
+New or changed planned dates use Vietnam calendar days. The return forms and API reject past dates, accept today and future dates, and allow an empty appointment. The rule covers the request creation screens, the supplier return action on a custody receipt and draft edits. Existing saved dates stay visible. See the [planned date contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#planned-dates-and-batch-traceability).
+
+Chromium on Atlas passed 24 cases across the three entry paths, covering all four date choices on creation and draft edit. Six direct API submissions rejected past dates with HTTP 400 and retained the prior value on edit. The presentation documents, balances, claims and reservations matched their snapshots.
+
+## 30/11/2026 - Confirm returns immediately after attaching evidence
+
+Customer inspection and receipt forms and supplier agreement, inspection, issue and acknowledgement forms use the parent revision from a successful inline upload. Form entries remain available and other changes still use the existing version check. The evidence endpoint and persistence model are unchanged. See the [return evidence contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
+
+Chromium on Atlas completed customer returns in two batches, supplier returns from store stock in two batches, and a supplier custody return. Fourteen upload and confirmation sequences succeeded on the first submission, including a separate customer receipt upload. Compared the presentation source documents, claims, reservations and balances before and after the run. The 82 return and navigation tests, 9 receipt creation tests and 17 receipt detail tests passed. A purchase receipt reversal test failed intermittently during the receipt detail checks, including on the original checkout.
+
+## 30/11/2026 - Original filenames on return evidence downloads
+
+Return history, saved inspections and lot trace save evidence under its recorded name. The return upload route preserves UTF-8 filenames. Verified 66 frontend tests and Chromium on Atlas for customer returns and both supplier return sources, including the exact file bytes and a Vietnamese filename. See the [return evidence notes](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
+
+## 30/11/2026 - Atlas supplier return demo data
+
+Created two labeled demo requests, one from store stock and one from supplier custody. Each has a posted first batch and a draft second batch. Chromium verified the distinct issue for all four batches from both the parent table and the inspection detail. See the [demo requests and issue numbers](docs/09_phat_trien/TRUNG_DEMO_LOCAL.md#atlas-supplier-return-link-demo-30-november-2026).
+
+## 30/11/2026 - Unified customer and supplier return details
+
+Used the approved three-tab detail layout from draft to completion. The line table shows progress directly, the documents tab groups inspections and stock documents, and the history tab pairs audit entries with evidence. See the [return detail layout](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+Passed 42 frontend tests and Chromium checks on Atlas at desktop and 390px. Opened a customer inspection and its linked receipt, a supplier goods issue, and a completed supplier request. Atlas did not expose a supplier inspection with a paired issue to the demo warehouse account, so the supplier batch pairing was verified with the two frontend fixtures for store stock and custody stock.
+
+## 30/11/2026 - Return detail layouts for drafts and submitted requests
+
+Drafts use the replenishment detail pattern. Submitted customer and supplier returns use the purchase order detail pattern and show the key quantity columns in the main table. Verified the draft, open customer request and ready supplier request in Chromium with Atlas. See the [return detail layouts](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+## 30/11/2026 - Three tabs and a separate return draft editor
+
+Moved customer and supplier draft editing to dedicated pages with the product table beside request information. Return details now group line progress, related stock and inspection records, and history with evidence into three tabs. The existing quantity, permissions and stock commands apply. See the [return screens and filter contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+Passed 55 frontend tests. Verified the Atlas customer draft editor, review dialog, and both return details in Chromium at desktop and 390px. Verified the supplier issue link and non-draft edit guard. The demo warehouse account had no editable supplier draft, so the editable supplier layout was checked with the frontend fixture.
+
+## 30/11/2026 - Return request detail layout and list warehouse filter
+
+Customer and supplier return details now follow the replenishment header, overview and tabs. Added a warehouse filter to the shared workflow lists. See the [return screens and filter contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+Verified 38 frontend tests, type checking and lint. Chromium with Atlas verified customer, supplier and defective-goods warehouse filtering, plus desktop and 390px tabs on both return details. The retired failed-delivery list was exercised in the frontend component tests.
 
 ## 30/11/2026 - Sửa lỗi rà soát luồng RR, PO, kiểm nhận, nhập mua và giữ hộ
 

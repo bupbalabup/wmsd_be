@@ -42,7 +42,7 @@ export async function scoped(Model,id,user,session,permission) {
  if(!warehouse&&Model===m.DefectReport&&isOwner(user))return doc;
  if(!warehouse)throw notFoundError('Không xác định được kho của hồ sơ');
  requireWarehouseAccess(user,warehouse);
- if(Model===m.CustomerReturn && hasPermission(user,'customer_return:create')&&!hasPermission(user,'customer_return:inspect')&&!hasPermission(user,'customer_return:approve_exception')&&!same(doc.createdBy,user._id))throw notFoundError();
+ if(Model===m.CustomerReturn && hasPermission(user,'customer_return:create')&&!hasPermission(user,'customer_return:inspect')&&!same(doc.createdBy,user._id))throw notFoundError();
  return doc;
 }
 export const replay = Model => (id,user,session) => scoped(Model,id,user,session);

@@ -38,7 +38,7 @@ async function page(Model, stages, query, searchFields = ['code', 'name']) {
   } }]);
   return { items: result?.items || [], total: result?.count[0]?.total || 0, page: query.page, limit: query.limit };
 }
-const productContext = [join(m.ProductBatch, 'lotId', 'batch'), { $set: { manufacturerLot: first('batch.manufacturerLot') } }, join(m.Product, 'productId', 'product'), { $set: { productName: first('product.name'), productCode: first('product.sku'), unit: first('product.baseUnit'), wholeBaseUnits: first('product.wholeBaseUnits') } }];
+const productContext = [join(m.ProductBatch, 'lotId', 'batch'), { $set: { manufacturerLot: first('batch.manufacturerLot') } }, join(m.Product, 'productId', 'product'), { $set: { productName: first('product.name'), productCode: first('product.sku'), productImageUrl: { $arrayElemAt: [first('product.imageUrls'), 0] }, unit: first('product.baseUnit'), wholeBaseUnits: first('product.wholeBaseUnits') } }];
 const sourceProjection = { _id: '$items._id', documentId: '$_id', documentNo: 1, documentKind: 1, warehouseId: '$header.warehouseId', referenceNo: '$header.referenceNo', salesOrderId: 1, customerId: 1, customerName: { $ifNull: ['$header.customerName', '$customerName'] }, customerPhone: { $ifNull: ['$header.customerPhone', '$customerPhone'] }, supplierId: 1, lotId: '$items.lotId', productId: '$items.productId', name: '$items.productNameSnapshot', qtyBase: '$items.qtyBase', unit: '$items.baseUnitSnapshot', version: 1, sourceKind: 1, baseUnitsPerPackage: '$items.packagingSnapshot.baseUnitsPerPackage', enteredUnit: '$items.enteredUnit', baseUnitsPerUnit: '$items.baseUnitsPerUnit', baseUnitSnapshot: '$items.baseUnitSnapshot' };
 async function sourceLookup(user, query) {
   const purpose = query.purpose;
@@ -119,15 +119,14 @@ async function sourceLookup(user, query) {
           available = available.minus(delivered).minus(await s.claimTotal(row._id, 'FD'));
         }
       } else if (purpose === 'supplier-returns') {
-        const returns = await m.SupplierReturn.find({ 'items.details.originLineId': row._id, workflowStatus: { $nin: ['CANCELLED', 'REJECTED', 'DRAFT'] } });
+        const returns = await m.SupplierReturn.find({ 'items.details.originLineId': row._id, workflowStatus: { $nin: ['CANCELLED', 'REJECTED', 'REFUSED', 'DRAFT'] } });
         available = available.minus(s.sum(returns.flatMap(d => d.items.filter(i => same(i.details.originLineId, row._id)).map(i => ({ qtyBase: d.workflowStatus === 'COMPLETED' ? exact(i.details.agreedQty || '0').minus(String(i.details.shortClosedQty ?? '0')).toFixed() : i.qtyBase })))));
       }
     }
     row.availableQty = available.gt(0) ? available.toFixed() : '0';
     if (purpose === 'customer-returns' && row.documentKind === 'GI_SALE') {
       const issue = await m.SalesGoodsIssue.findById(row.documentId);
-      const standaloneSale = issue?.header.issueKind === 'SALE' && issue.header.referenceNo && !issue.header.salesOrderId && !issue.header.fulfillmentMode;
-      if (issue?.header.fulfillmentMode === 'DIRECT' || standaloneSale) {
+      if (issue) {
         row.sourceLots = await Promise.all((await s.postedIssueLots(issue, row._id)).map(async lot => {
           const committed = await s.committedCustomerReturnLot(row._id, lot.lotId);
           const remaining = exact(lot.quantityBase).minus(committed);
@@ -148,7 +147,8 @@ export async function lookup(user, query) {
   if (query.kind === 'document-lines') {
     if (!query.documentId) throw s.validationError('Chọn chứng từ nguồn trước');
     const doc = await parent(user, query.documentId);
-    return serialize(await page(doc.constructor, [{ $match: { _id: doc._id } }, { $unwind: '$items' }, { $project: { ...sourceProjection, name: '$items.productNameSnapshot' } }], query, ['name', 'documentNo']));
+    return serialize(await page(doc.constructor, [{ $match: { _id: doc._id } }, { $unwind: '$items' }, { $project: sourceProjection }, ...productContext,
+      { $unset: ['batch', 'product'] }], query, ['name', 'documentNo']));
   }
   if(query.kind==='evidence'){
     if(!query.documentId)throw s.validationError('Chọn chứng từ nguồn trước');

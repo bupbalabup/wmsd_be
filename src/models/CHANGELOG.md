@@ -1,3 +1,7 @@
+## 30/11/2026 - Chất lượng và bao bì trên phiếu kiểm hàng trả
+
+Phần kiểm khách trả thêm `qualityCode` tùy chọn và cho phép vắng tình trạng sử dụng và điều kiện thời hạn. Dòng và phần kiểm trả NCC thêm `qualityCode` và `packagingCondition` tùy chọn. Phiếu đã lưu tiếp tục đọc được theo các trường có sẵn. Không có migration.
+
 ## 30/11/2026 - Snapshot đơn vị giá PO
 
 `purchase_orders.items[]` lưu mã Uom `priceUnit` và hệ số Decimal128 `priceUnitsPerBase` bắt buộc. Seed ghi theo hợp đồng mới. PO hiện có cần migration trước khi phục vụ bằng phiên bản này. Xem [hướng dẫn migration](../../git_doc/docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md#migration-đơn-vị-giá-po).

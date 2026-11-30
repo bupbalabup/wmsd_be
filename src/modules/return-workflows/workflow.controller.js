@@ -34,8 +34,6 @@ export const decideDefect = command(service.decideDefect);
 export const executeDefect = command(service.executeDefect);
 export const inspectCustomerReturn = command(service.inspectCustomerReturn);
 export const reassessCustomerReturn = command((user, id, body) => service.inspectCustomerReturn(user, id, body, true));
-export const decideCustomerReturn = command(service.decideCustomerReturn);
-export const decideCustomerReturnException = command((user, id, body) => service.decideCustomerReturn(user, id, body, true));
 export const receiveCustomerReturn = command(service.receiveCustomerReturn);
 export const handBackCustomerReturn = command((user, id, body) => service.receiveCustomerReturn(user, id, body, true));
 export const inspectFailedDelivery = command(service.inspectFailedDelivery);
