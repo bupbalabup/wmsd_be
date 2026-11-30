@@ -1,6 +1,16 @@
 The workflow router applies authentication, permissions and validation before calling the [return workflow controller](../../../src/modules/return-workflows/workflow.controller.js). The controller calls the read or write service and formats the HTTP response.
 
 
+### Return requests and list filters
+
+Customer and supplier return details share one layout from draft to completion. The header keeps the document number and permitted actions in the same place. **Thông tin chung** sits next to **Theo dõi tình trạng**, which shows the status, inspection rounds and posted stock documents. Draft stock links appear when available. Customer inspection replacements keep their original round number.
+
+The first tab, **Tiến độ mặt hàng**, shows quantities in the main table. Customer lines show quantity received into stock and quantity not yet brought in. Supplier lines show the agreed, dispatched, confirmed and remaining quantities. The row expander shows additional quantities and the line return reason when available. **Chứng từ liên quan** shows inspection rounds, their linked receipts or issues, and the stock document register with supplier acknowledgements. **Lịch sử & chứng cứ** shows activity, actor snapshots when available, evidence and supplier agreement history.
+
+For editable drafts, **Sửa bản nháp** opens a separate `/returns/:id/edit` or `/supplier-returns/:id/edit` page. Save, submit or cancel returns to the request detail. The existing server permissions and draft commands also apply on the edit route.
+
+The lists at `/returns`, `/supplier-returns` and `/defective-goods` show a **Kho** filter using the existing `warehouseId` parameter and warehouse permissions. Users can combine it with text search, status and other filters on the screen. Changing the warehouse resets pagination. **Xóa bộ lọc** clears all active filters. Excel export uses the selected warehouse. The retired `/failed-deliveries` route uses the same filter component when enabled.
+
 ### Return inspection list
 
 Warehouse Staff can open **Hàng lỗi & trả hàng → Phiếu kiểm hàng trả** at `/return-inspections`. The menu opens a shared queue for customer returns, store stock returns to suppliers and supplier-owned custody returns. A supplier request spanning both ownership types appears once and matches either supplier flow filter.
@@ -42,6 +52,8 @@ Customer returns created with `arrivalMode: "MULTIPLE"` use repeated inspections
 Only one arrival can be processed at a time. After its receipt and handback are complete the request returns to `OPEN` if more goods are due, or becomes `COMPLETED`. Sales can call `POST /customer-returns/:id/short-close` with the expected version, idempotency key and reason in `note` after all arrivals are processed. It releases the remaining unarrived claims, stores the closure attribution and quantities, and creates no stock transaction. It rejects open inspection drafts or stock posting drafts. The receipt and handback permissions remain assigned to Warehouse. Reversal of the most recently checked arrival is supported through the existing preflight. Earlier arrivals require reconciliation.
 
 Warehouse can attach evidence while editing a customer-return inspection. The refreshed attachment list and document version preserve the quantities, assessments and notes currently entered in that form. Saving or cancelling an inspection draft refreshes the editor from the persisted draft state.
+
+Return evidence uploads read multipart filenames as UTF-8. The request history, saved inspection and lot trace download the protected file using the original name stored with its attachment. When a legacy attachment has no recorded name, the download uses `chung-cu` with the extension for its media type. The API still issues the same short-lived download link after verifying access to the attachment.
 
 ### Replace the latest customer-return inspection
 

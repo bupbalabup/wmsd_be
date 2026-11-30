@@ -1,5 +1,16 @@
 # Trungph — usable local demo data, 12 November 2026
 
+## Atlas supplier return link demo, 30 November 2026
+
+Both requests at `http://127.0.0.1:3498` use two batches of one piece each.
+
+| Source | Return request | Batch 1, posted | Batch 2, draft |
+|---|---|---|---|
+| Store stock, `PNM-K-GACH-01-261129-000004` | `ĐTNCC-K-GACH-01-261130-000001` | `PXNCC-K-GACH-01-261130-000001` | `PXNCC-K-GACH-01-261130-000002` |
+| Supplier custody, `PNGH-K-GACH-01-261113-000001` | `ĐTNCC-K-GACH-01-261130-000002` | `PXGH-K-GACH-01-261130-000001` | `PXGH-K-GACH-01-261130-000002` |
+
+Sign in as Warehouse, open **Chứng từ liên quan**, and compare the issue link in each inspection row with **Phiếu xuất** inside its saved inspection. Batch 2 is ready for a posting demo.
+
 ## Atlas customer return rehearsal, 29 November 2026
 
 The following synthetic requests use SKU `AP6601`, lot `AP6601-261001-A`, and source bin `STORAGE-02` in `K-GACH-01`.

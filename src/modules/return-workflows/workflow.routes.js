@@ -7,7 +7,7 @@ import * as v from './native.validation.js';
 import { resources, validationError } from './native.shared.js';
 import * as controller from './workflow.controller.js';
 
-const uploadSingleImage = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } }).single('file');
+const uploadSingleImage = multer({ storage: multer.memoryStorage(), defParamCharset: 'utf8', limits: { fileSize: 5 * 1024 * 1024, files: 1 } }).single('file');
 const router=Router();
 const multipart=(req,_res,next)=>{try{if(typeof req.body.payload==='string')req.body=JSON.parse(req.body.payload);next();}catch{next(validationError('Biá»ƒu máº«u khÃ´ng há»£p lá»‡'));}};
 router.get('/return-workflows/options',authenticate,validate(v.optionsSchema),controller.options);
