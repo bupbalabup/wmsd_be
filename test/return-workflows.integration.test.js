@@ -539,6 +539,9 @@ run('supplier-owned custody uses a custody release and embedded acknowledgement'
  assert.equal(await m.StockReservation.countDocuments({'demandRef.documentId':doc._id}),0);
  await service.changeReturnDraft(m.SupplierReturn,users.WAREHOUSE,doc.id,{...payload,idempotencyKey:key(),expectedVersion:doc.version},'submit');
  doc=await m.SupplierReturn.findById(doc.id);const ev=await attachment(doc,users.ACCOUNTANT);
+ // The four held pieces are committed to this supplier return, so no custody decision may claim them again.
+ const custodyService=await import('../src/modules/custody/custody.service.js');const held=await m.CustodyReceipt.findById(custodyReceipt._id),heldEvidence=await attachment(held,users.ACCOUNTANT);
+ await assert.rejects(custodyService.decideCustody(users.ACCOUNTANT,held.id,{operationKey:key(),expectedVersion:held.version,decision:'RETURN',reason:'Already committed',evidenceIds:[heldEvidence.id],lines:[{custodyItemId:sid(held.items[0]),qtyBase:'1'}]}),/chưa cam kết/);
  await service.supplierAgreement(users.ACCOUNTANT,doc.id,{...input(),expectedVersion:doc.version,evidenceIds:[ev.id],reference:'Supplier-owned handback',lines:[{lineId:sid(doc.items[0]),qtyBase:'4'}]});doc=await m.SupplierReturn.findById(doc.id);const send=async()=>{await service.dispatchSupplierReturn(users.WAREHOUSE,doc.id,{...input(),expectedVersion:doc.version,evidenceIds:[ev.id],recipientName:'Supplier recipient',lines:[{lineId:sid(doc.items[0]),qtyBase:'3'}]});doc=await m.SupplierReturn.findById(doc.id);};
  const inspect=async saveDraft=>{
   await returnCommandThroughApi('WAREHOUSE',`supplier-returns/${encodeURIComponent(doc.id)}/inspection`,{...input(),expectedVersion:doc.version,evidenceIds:[ev.id],...(saveDraft&&{saveDraft:true}),lines:[{lineId:sid(doc.items[0]),qtyBase:'3',condition:'Ready'}]});

@@ -94,6 +94,7 @@ export async function getPurchaseOrder(user,id){
         approvalId,
         enteredQty: String(item.enteredQty ?? item.qtyBase ?? '0'),
         enteredUomCode: item.enteredUnit || item.baseUnitSnapshot || null,
+        priceUnit: item.priceUnit,
         // Stripped by redactPrices for roles without financial scope.
         unitPurchasePrice: item.unitPurchasePrice != null ? String(item.unitPurchasePrice) : null,
         note: item.note ?? null,

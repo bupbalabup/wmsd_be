@@ -1,6 +1,7 @@
 import {
   ReplenishmentRequest,
   PurchaseOrder,
+  PurchaseReceipt,
   ApprovalHistory,
   Warehouse,
   User,
@@ -9,7 +10,8 @@ import {
   SalesOrder,
   Stocktake,
 } from "../../models/runtime.js";
-import { requirePermission } from "../../shared/utils/access.js";
+import { exact } from "../../models/model-utils.js";
+import { hasPermission, requirePermission } from "../../shared/utils/access.js";
 import { dto, serialize } from "../../shared/utils/persistence.js";
 import { notFoundError } from "../../shared/utils/ApiError.js";
 import { escapeRegex } from "../../shared/utils/domain.js";
@@ -17,26 +19,109 @@ import { replenishmentScope } from "./replenishment.access.js";
 import { readRequest } from "./replenishment.commands.js";
 import { creationDateRange } from "./replenishment.validation.js";
 
-// One aggregation returns the page and the total. Live POs are joined through the
-// unique replenishmentRequestId index (cancelled POs no longer hold it). Without a
-// PO filter the join runs only for the rows of the page. Submission snapshots are
-// detail-only and never leave the database for the list.
-async function pageWithPurchaseOrders(filter, { page = 1, limit = 10 }, hasPo) {
+function rrLineIdOf(item) {
+  return (
+    item.requestItemId ??
+    item.sources?.find(
+      (link) => link.subjectCollection === "replenishment_requests",
+    )?.itemId ??
+    null
+  );
+}
+
+function hasRemainingApprovedQty(rr, purchaseOrders = []) {
+  if (rr.workflowStatus !== "APPROVED") return false;
+  const orderedByLine = new Map();
+  for (const po of purchaseOrders) {
+    if (po.workflowStatus === "CANCELLED") continue;
+    for (const row of po.items || []) {
+      const lineId = rrLineIdOf(row);
+      if (!lineId) continue;
+      const key = String(lineId);
+      orderedByLine.set(
+        key,
+        (orderedByLine.get(key) ?? exact("0")).plus(String(row.qtyBase ?? "0")),
+      );
+    }
+  }
+  return (rr.items || []).some((item) => {
+    const approved = exact(String(item.approvedQtyBase ?? "0"));
+    if (approved.lte(0)) return false;
+    const ordered = orderedByLine.get(String(item._id)) ?? exact("0");
+    return approved.gt(ordered);
+  });
+}
+
+function stripPoItems(row) {
+  const hasRemainingForPo = hasRemainingApprovedQty(row, row.purchaseOrders);
+  const purchaseOrders = (row.purchaseOrders || []).map((po) => ({
+    _id: po._id,
+    documentNo: po.documentNo,
+    workflowStatus: po.workflowStatus,
+  }));
+  return { ...dto({ ...row, purchaseOrders }), hasRemainingForPo };
+}
+
+// Live POs are joined through the replenishmentRequestId index (cancelled POs no
+// longer hold it). Without a PO filter the join runs only for the rows of the page.
+// Submission snapshots are detail-only and never leave the database for the list.
+async function pageWithPurchaseOrders(
+  filter,
+  { page = 1, limit = 10 },
+  hasPo,
+  hasRemainingForPo,
+) {
   const lookup = {
     $lookup: {
       from: PurchaseOrder.collection.name,
       localField: "_id",
       foreignField: "replenishmentRequestId",
-      pipeline: [{ $project: { documentNo: 1, workflowStatus: 1 } }],
+      pipeline: [
+        {
+          $project: {
+            documentNo: 1,
+            workflowStatus: 1,
+            "items.requestItemId": 1,
+            "items.sources": 1,
+            "items.qtyBase": 1,
+          },
+        },
+      ],
       as: "purchaseOrders",
     },
   };
+  const baseMatch = {
+    $match: ReplenishmentRequest.find().cast(ReplenishmentRequest, filter),
+  };
+  if (hasRemainingForPo !== undefined) {
+    const rows = await ReplenishmentRequest.aggregate([
+      baseMatch,
+      { $sort: { createdAt: -1, _id: -1 } },
+      lookup,
+      ...(hasPo === undefined
+        ? []
+        : [{ $match: { "purchaseOrders.0": { $exists: hasPo } } }]),
+      { $project: { submissions: 0 } },
+    ]);
+    const matched = rows.filter(
+      (row) => hasRemainingApprovedQty(row, row.purchaseOrders) === hasRemainingForPo,
+    );
+    const pagedRows = matched.slice((page - 1) * limit, page * limit);
+    return {
+      items: pagedRows.map(stripPoItems),
+      total: matched.length,
+      page,
+      limit,
+    };
+  }
   const filtered = hasPo === undefined;
   const [result] = await ReplenishmentRequest.aggregate([
     // aggregate() does not cast like find(); reuse the model's query casting.
-    { $match: ReplenishmentRequest.find().cast(ReplenishmentRequest, filter) },
+    baseMatch,
     { $sort: { createdAt: -1, _id: -1 } },
-    ...(filtered ? [] : [lookup, { $match: { "purchaseOrders.0": { $exists: hasPo } } }]),
+    ...(filtered
+      ? []
+      : [lookup, { $match: { "purchaseOrders.0": { $exists: hasPo } } }]),
     {
       $facet: {
         items: [
@@ -49,7 +134,12 @@ async function pageWithPurchaseOrders(filter, { page = 1, limit = 10 }, hasPo) {
       },
     },
   ]);
-  return { items: result.items.map(dto), total: result.total[0]?.count ?? 0, page, limit };
+  return {
+    items: result.items.map(stripPoItems),
+    total: result.total[0]?.count ?? 0,
+    page,
+    limit,
+  };
 }
 
 export async function listReplenishments(user, query) {
@@ -64,9 +154,11 @@ export async function listReplenishments(user, query) {
   const dateRange = creationDateRange(query);
   if (dateRange) filter.createdAt = dateRange;
   const hasPo = query.hasPurchaseOrder ?? query.poCreated;
+  const hasRemainingForPo = query.hasRemainingForPo;
   if (query.approvalDecision) {
+    // A closed request was approved first, so it keeps matching APPROVE.
     const status = {
-      APPROVE: "APPROVED",
+      APPROVE: { $in: ["APPROVED", "CLOSED"] },
       REJECT: "REJECTED",
     }[query.approvalDecision];
     and.push(
@@ -76,7 +168,12 @@ export async function listReplenishments(user, query) {
     );
   }
   if (and.length) filter.$and = and;
-  const paged = await pageWithPurchaseOrders(filter, query, hasPo);
+  const paged = await pageWithPurchaseOrders(
+    filter,
+    query,
+    hasPo,
+    hasRemainingForPo,
+  );
   const warehouseIds = [
     ...new Set(
       paged.items.map((row) => row.header?.warehouseId).filter(Boolean),
@@ -85,7 +182,7 @@ export async function listReplenishments(user, query) {
   const userIds = [
     ...new Set(
       paged.items
-        .flatMap((row) => [row.createdBy, row.cancelledBy])
+        .flatMap((row) => [row.createdBy, row.cancelledBy, row.closedBy])
         .filter(Boolean),
     ),
   ];
@@ -122,6 +219,9 @@ export async function listReplenishments(user, query) {
     const cancelledByUser = item.cancelledBy
       ? userMap.get(String(item.cancelledBy))
       : undefined;
+    const closedByUser = item.closedBy
+      ? userMap.get(String(item.closedBy))
+      : undefined;
     const items = (item.items || []).map((line) => {
       const prod = productMap.get(String(line.productId));
       return {
@@ -145,6 +245,12 @@ export async function listReplenishments(user, query) {
           fullName: cancelledByUser.fullName,
         },
       }),
+      ...(closedByUser && {
+        closedByUser: {
+          id: String(item.closedBy),
+          fullName: closedByUser.fullName,
+        },
+      }),
     };
   });
   return paged;
@@ -165,8 +271,76 @@ export async function getReplenishment(user, id) {
       { sources: { $elemMatch: { subjectCollection: "replenishment_requests", documentId: document._id } } },
     ],
   })
-    .select("_id documentNo workflowStatus")
+    .select(
+      "_id documentNo workflowStatus items._id items.requestItemId items.sources items.qtyBase items.enteredQty items.enteredUnit items.baseUnitsPerUnit",
+    )
     .lean();
+
+  const activePurchaseOrders = purchaseOrders.filter(
+    (po) => po.workflowStatus !== "CANCELLED",
+  );
+  const activePoIds = activePurchaseOrders.map((po) => po._id);
+  const postedReceipts = activePoIds.length
+    ? await PurchaseReceipt.find({
+        "header.purchaseOrderId": { $in: activePoIds },
+        workflowStatus: "POSTED",
+      })
+        .select("header.purchaseOrderId items.purchaseOrderItemId items.qtyBase")
+        .lean()
+    : [];
+  const receivedByPoLine = new Map();
+  for (const receipt of postedReceipts) {
+    const poKey = String(receipt.header?.purchaseOrderId ?? "");
+    for (const row of receipt.items || []) {
+      if (!row.purchaseOrderItemId) continue;
+      const key = `${poKey}:${String(row.purchaseOrderItemId)}`;
+      receivedByPoLine.set(
+        key,
+        (receivedByPoLine.get(key) ?? exact("0")).plus(String(row.qtyBase ?? "0")),
+      );
+    }
+  }
+  const cartonUnits = new Set(await Uom.distinct("code", { isCarton: true }));
+  const poAccess = hasPermission(user, "purchase_order:read")
+    ? "READABLE"
+    : "UNAVAILABLE";
+  const purchaseLineLinks = [];
+  for (const po of activePurchaseOrders) {
+    const poId = String(po._id);
+    for (const row of po.items || []) {
+      const rrLineId = rrLineIdOf(row);
+      if (!rrLineId) continue;
+      const poLineId = String(row._id);
+      const received = receivedByPoLine.get(`${poId}:${poLineId}`) ?? exact("0");
+      purchaseLineLinks.push({
+        id: `${poId}:${poLineId}`,
+        replenishmentLineId: String(rrLineId),
+        purchaseLineId: poLineId,
+        linkedQtyBase: exact(String(row.qtyBase ?? "0")).toFixed(),
+        receivedQtyBase: received.toFixed(),
+        // BR-08: a whole-carton line lets the RR line total pass its approval by strictly less than one carton.
+        roundingAllowanceQtyBase:
+          cartonUnits.has(row.enteredUnit) && exact(String(row.enteredQty ?? "0")).isInteger()
+            ? exact(String(row.baseUnitsPerUnit ?? "0")).toFixed()
+            : "0",
+        purchaseOrder: {
+          id: poId,
+          documentKind: "PO",
+          access: poAccess,
+          documentNo: po.documentNo,
+          workflowStatus: po.workflowStatus,
+        },
+      });
+    }
+  }
+  const purchaseOrderSummaries = purchaseOrders.map((po) =>
+    dto({
+      _id: po._id,
+      documentNo: po.documentNo,
+      workflowStatus: po.workflowStatus,
+      access: poAccess,
+    }),
+  );
 
   const warehouseId = document.header?.warehouseId;
   const warehouse = warehouseId
@@ -190,6 +364,7 @@ export async function getReplenishment(user, id) {
     document.createdBy,
     document.header?.submittedBy,
     document.cancelledBy,
+    document.closedBy,
     ...approvals.map((a) => a.requestedBy),
     ...approvals.map((a) => a.decidedBy),
   ].filter(Boolean);
@@ -229,6 +404,9 @@ export async function getReplenishment(user, id) {
   const cancelledByUser = document.cancelledBy
     ? userMap.get(String(document.cancelledBy))
     : undefined;
+  const closedByUser = document.closedBy
+    ? userMap.get(String(document.closedBy))
+    : undefined;
 
   const mappedApprovals = approvals.map((approval) => {
     const appDto = dto(approval);
@@ -260,10 +438,14 @@ export async function getReplenishment(user, id) {
   });
 
   const baseDoc = dto(document);
+  const [areaUoms, cartonCodes] = await Promise.all([
+    Uom.find({ areaMm2: { $ne: null } }).select("code areaMm2").lean(),
+    Uom.distinct("code", { isCarton: true }),
+  ]);
   const areaByCode = new Map(
-    (await Uom.find({ areaMm2: { $ne: null } }).select("code areaMm2").lean())
-      .map((u) => [u.code, String(u.areaMm2)]),
+    areaUoms.map((u) => [u.code, String(u.areaMm2)]),
   );
+  const cartonCodeSet = new Set(cartonCodes);
   if (baseDoc.items) {
     baseDoc.items = baseDoc.items.map((item) => {
       const prod = productMap.get(String(item.productId));
@@ -293,6 +475,7 @@ export async function getReplenishment(user, id) {
         productImageUrl: prod?.imageUrls?.[0] || null,
         productWholeBaseUnits: prod?.wholeBaseUnits,
         enteredUomAreaMm2: areaByCode.get(item.enteredUnit) ?? null,
+        enteredUomIsCarton: cartonCodeSet.has(item.enteredUnit),
         details,
       };
     });
@@ -319,8 +502,15 @@ export async function getReplenishment(user, id) {
         fullName: cancelledByUser.fullName,
       },
     }),
+    ...(closedByUser && {
+      closedByUser: {
+        id: String(document.closedBy),
+        fullName: closedByUser.fullName,
+      },
+    }),
     approvals: mappedApprovals,
-    purchaseOrders: purchaseOrders.map(dto),
+    purchaseOrders: purchaseOrderSummaries,
+    purchaseLineLinks,
   };
 }
 export async function listReplenishmentSubmissions(user, id, query) {

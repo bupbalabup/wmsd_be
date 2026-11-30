@@ -5296,6 +5296,18 @@
         "target": ""
       },
       {
+        "path": "items[].priceUnit",
+        "type": "String",
+        "required": true,
+        "target": ""
+      },
+      {
+        "path": "items[].priceUnitsPerBase",
+        "type": "Decimal128",
+        "required": true,
+        "target": ""
+      },
+      {
         "path": "items[].unitPurchasePrice",
         "type": "Decimal128",
         "required": true,

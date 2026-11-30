@@ -12,8 +12,9 @@ import {
   isWholeUnit,
   normalizedEnteredQty,
   resolveConversion,
+  resolvePurchasePriceFactor,
   toBaseQuantity,
-  withinApproved,
+  groupWithinApproved,
 } from "../../shared/utils/conversions.js";
 import {
   notBeforeSaigonToday,
@@ -50,7 +51,63 @@ function checkExpectedOn(next, saved) {
   if (!notBeforeSaigonToday(next))
     throw validationError("Ngày dự kiến giao không được trước hôm nay");
 }
-async function draftItems(actor, input, session, previous = []) {
+function rrItemIdOf(item) {
+  return (
+    item.requestItemId ??
+    item.sources?.find(
+      (link) => link.subjectCollection === "replenishment_requests",
+    )?.itemId ??
+    null
+  );
+}
+async function orderedByRrLine(requestId, session, excludePoId = null) {
+  const query = {
+    replenishmentRequestId: requestId,
+    workflowStatus: { $ne: "CANCELLED" },
+    ...(excludePoId && { _id: { $ne: excludePoId } }),
+  };
+  const existing = await PurchaseOrder.find(query)
+    .select(
+      "items.requestItemId items.sources items.qtyBase items.enteredQty items.baseUnitsPerUnit items.enteredUnit",
+    )
+    .session(session)
+    .lean();
+  const cartonUnits = new Set(
+    await Uom.distinct("code", { isCarton: true }).session(session),
+  );
+  const byLine = new Map();
+  for (const po of existing) {
+    for (const row of po.items ?? []) {
+      const rrLineId = rrItemIdOf(row);
+      if (!rrLineId) continue;
+      const key = String(rrLineId);
+      if (!byLine.has(key)) byLine.set(key, []);
+      byLine
+        .get(key)
+        .push({ ...row, isCarton: cartonUnits.has(row.enteredUnit) });
+    }
+  }
+  return byLine;
+}
+const orderedTotal = (lines) =>
+  lines.reduce((sum, row) => sum.plus(String(row.qtyBase)), exact("0"));
+async function touchReplenishment(request, session) {
+  const updatedAt = new Date(
+    Math.max(Date.now(), (request.updatedAt?.getTime() ?? 0) + 1),
+  );
+  await ReplenishmentRequest.updateOne(
+    { _id: request._id },
+    { $set: { updatedAt } },
+    { session, timestamps: false },
+  );
+}
+async function draftItems(
+  actor,
+  input,
+  session,
+  previous = [],
+  excludePoId = null,
+) {
   requireWarehouseAccess(actor, input.warehouseId);
   const supplier = await Supplier.findOne({
     _id: input.supplierId,
@@ -64,8 +121,8 @@ async function draftItems(actor, input, session, previous = []) {
     }).session(session))
   )
     throw validationError("Kho hoặc nhà cung cấp không hoạt động");
-  // One PO line per RR line: lots are split later, at inspection and receipt.
-  let request;
+  // One PO line per RR line within a single PO; an RR may span multiple POs across suppliers.
+  let request, existingByLine;
   const items = [],
     seen = new Set();
   for (const [index, line] of input.lines.entries()) {
@@ -79,7 +136,10 @@ async function draftItems(actor, input, session, previous = []) {
       (request && !same(request._id, rr._id))
     )
       throw validationError("Một PO phải thuộc một RR đã duyệt và cùng kho");
-    request = rr;
+    if (!request) {
+      request = rr;
+      existingByLine = await orderedByRrLine(rr._id, session, excludePoId);
+    }
     const approval = await ApprovalHistory.findOne({
       _id: line.approvalId,
       subjectType: "replenishment_requests",
@@ -102,6 +162,7 @@ async function draftItems(actor, input, session, previous = []) {
     }).session(session);
     if (!product || !decision)
       throw validationError("Sản phẩm hoặc lượng PO vượt nguồn được duyệt");
+    const others = existingByLine.get(String(source._id)) ?? [];
     const old = line.id ? previous.find((row) => same(row._id, line.id)) : null;
     if (line.id && (!old || !same(old.requestItemId, source._id)))
       throw validationError("Không đổi nguồn của dòng đã lưu");
@@ -115,27 +176,43 @@ async function draftItems(actor, input, session, previous = []) {
           ? "Số thùng phải là số nguyên"
           : "Số lượng theo đơn vị gốc phải là số nguyên",
       );
-    // Same unit as the RR keeps its snapshot factor (a lot carton may differ from the product default).
+    // A kept unit keeps the saved factor; the RR unit keeps the RR snapshot (a lot carton may differ from the product default).
     const changedUnit = uomCode !== source.enteredUnit;
-    const factor = changedUnit
-      ? (await resolveConversion(product, null, uomCode, session)).toFixed()
-      : String(source.baseUnitsPerUnit);
+    const factor =
+      old && uomCode === old.enteredUnit
+        ? String(old.baseUnitsPerUnit)
+        : changedUnit
+          ? (await resolveConversion(product, null, uomCode, session)).toFixed()
+          : String(source.baseUnitsPerUnit);
     const amount = toBaseQuantity(line.enteredQty, factor, product, enteredUom);
     if (product.wholeBaseUnits && !amount.isInteger())
       throw validationError(
         "Số lượng sau quy đổi sang đơn vị gốc phải là số nguyên",
       );
+    const approved = exact(String(decision.approvedQtyBase));
+    const othersTotal = orderedTotal(others);
+    const isNewLine = !excludePoId || !old;
+    if (isNewLine && othersTotal.gte(approved))
+      throw validationError("Dòng yêu cầu bổ sung đã được lập đủ đơn mua");
     if (
-      !withinApproved(
-        amount,
-        line.enteredQty,
-        factor,
-        decision.approvedQtyBase,
-        enteredUom.isCarton,
-      ) ||
-      amount.lte(0) ||
-      amount.decimalPlaces() > 6
+      !enteredUom.isCarton &&
+      othersTotal.plus(amount).gt(approved) &&
+      (isNewLine || amount.gt(String(old.qtyBase)))
     )
+      throw validationError("Sản phẩm hoặc lượng PO vượt nguồn được duyệt");
+    const current = {
+      qtyBase: amount,
+      enteredQty: line.enteredQty,
+      baseUnitsPerUnit: factor,
+      isCarton: enteredUom.isCarton,
+    };
+    if (!groupWithinApproved([...others, current], decision.approvedQtyBase))
+      throw validationError(
+        othersTotal.gte(approved)
+          ? "Dòng yêu cầu bổ sung đã được lập đủ đơn mua"
+          : "Sản phẩm hoặc lượng PO vượt nguồn được duyệt",
+      );
+    if (amount.lte(0) || amount.decimalPlaces() > 6)
       throw validationError("Sản phẩm hoặc lượng PO vượt nguồn được duyệt");
     const enteredQty = normalizedEnteredQty(
       amount,
@@ -144,15 +221,15 @@ async function draftItems(actor, input, session, previous = []) {
       enteredUom,
       line.enteredQty,
     );
-    // Model amounts keep 6 decimals; round half up instead of failing on long products.
-    const value = exact(line.unitPurchasePrice)
-      .mul(enteredQty)
-      .toDecimalPlaces(6);
+    const priceFactor = await resolvePurchasePriceFactor(product, line.priceUnit, session);
+    const value = exact(line.unitPurchasePrice).mul(amount).mul(priceFactor).toDecimalPlaces(6);
     items.push(
       copyItem(source, amount.toFixed(), {
         _id: old?._id ?? newId(),
         lineNo: index + 1,
         requestItemId: source._id,
+        priceUnit: line.priceUnit,
+        priceUnitsPerBase: priceFactor.toFixed(),
         unitPurchasePrice: line.unitPurchasePrice,
         lineAmount: value.toFixed(),
         enteredUnit: uomCode,
@@ -186,24 +263,8 @@ export function createPurchaseOrder(user, input) {
     async (session, actor) => {
       checkExpectedOn(input.expectedOn);
       const prepared = await draftItems(actor, input, session);
-      // RR cancellation checks for a linked PO. Write the source in the same
-      // transaction so a concurrent cancel and PO creation cannot both commit.
-      const request = prepared.request;
-      // One PO per RR (unique index); answer 400 instead of a duplicate-key 500.
-      if (
-        await PurchaseOrder.exists({
-          replenishmentRequestId: request._id,
-        }).session(session)
-      )
-        throw validationError("Yêu cầu bổ sung đã có đơn mua");
-      const updatedAt = new Date(
-        Math.max(Date.now(), (request.updatedAt?.getTime() ?? 0) + 1),
-      );
-      await ReplenishmentRequest.updateOne(
-        { _id: request._id },
-        { $set: { updatedAt } },
-        { session, timestamps: false },
-      );
+      // Serialize concurrent PO creation/update/confirm and RR close/cancel on the same RR.
+      await touchReplenishment(prepared.request, session);
       const po = await newDocument(
         PurchaseOrder,
         "PO",
@@ -244,9 +305,10 @@ export function updatePurchaseOrder(user, id, input) {
       if (po.workflowStatus !== "DRAFT")
         throw validationError("Chỉ sửa trực tiếp PO nháp");
       checkExpectedOn(input.expectedOn, po.header.expectedOn);
-      const prepared = await draftItems(actor, input, session, po.items);
+      const prepared = await draftItems(actor, input, session, po.items, po._id);
       if (!same(prepared.request._id, po.replenishmentRequestId))
         throw validationError("Không đổi RR nguồn của PO");
+      await touchReplenishment(prepared.request, session);
       po.items = prepared.items;
       po.totalAmount = prepared.total;
       po.currency = input.currency;
@@ -299,24 +361,32 @@ export function confirmPurchaseOrder(user, id, input) {
           isCarton: true,
         }).session(session),
       );
+      await touchReplenishment(rr, session);
+      const existingByLine = await orderedByRrLine(rr._id, session, po._id);
       const seen = new Set();
       for (const item of po.items) {
-        const sourceId = String(item.requestItemId);
-        const source = rr.items.id(item.requestItemId),
+        if (!item.priceUnit || item.priceUnitsPerBase == null || !exact(item.priceUnitsPerBase).gt(0)) {
+          throw validationError("Dòng PO thiếu đơn vị hoặc hệ số tính giá hợp lệ");
+        }
+        const sourceId = String(rrItemIdOf(item));
+        const source = rr.items.id(sourceId),
           decision = approval?.itemDecisions.find((d) =>
-            same(d.itemId, item.requestItemId),
+            same(d.itemId, sourceId),
           );
+        const current = {
+          qtyBase: item.qtyBase,
+          enteredQty: item.enteredQty,
+          baseUnitsPerUnit: item.baseUnitsPerUnit,
+          isCarton: cartonUnits.has(item.enteredUnit),
+        };
         if (
           !source ||
           !decision ||
           seen.has(sourceId) ||
           !same(source.productId, item.productId) ||
-          !withinApproved(
-            item.qtyBase,
-            item.enteredQty,
-            item.baseUnitsPerUnit,
+          !groupWithinApproved(
+            [...(existingByLine.get(sourceId) ?? []), current],
             decision.approvedQtyBase,
-            cartonUnits.has(item.enteredUnit),
           )
         )
           throw validationError("Nguồn duyệt PO không còn hợp lệ");
@@ -511,22 +581,18 @@ export function cancelPurchaseOrder(user, id, input) {
       checkVersion(po, input.expectedVersion);
       const blocker = await cancelBlocker(po, session);
       if (blocker) throw validationError(blocker);
-      const requestId = po.replenishmentRequestId;
       // Same RR timestamp write as creation: a concurrent new PO or RR cancel
       // conflicts with this transaction instead of both committing.
-      if (requestId)
-        await ReplenishmentRequest.updateOne(
-          { _id: requestId },
-          { $currentDate: { updatedAt: true } },
-          { session, timestamps: false },
-        );
+      const rr = await ReplenishmentRequest.findById(
+        po.replenishmentRequestId,
+      ).session(session);
+      if (rr) await touchReplenishment(rr, session);
       po.workflowStatus = "CANCELLED";
       po.cancelReason = input.reason;
       po.cancelledBy = actor._id;
       po.cancelledAt = new Date();
       const saved = await saveVersion(po, input.expectedVersion, session);
-      // Releasing the link frees the RR for a new PO; the unique index only
-      // covers POs that still hold replenishmentRequestId. sources[] keeps history.
+      // A cancelled PO drops its RR link so the RR's linked-PO lookup skips it; sources[] keeps history.
       await PurchaseOrder.updateOne(
         { _id: po._id, version: saved.version },
         { $unset: { replenishmentRequestId: 1 } },

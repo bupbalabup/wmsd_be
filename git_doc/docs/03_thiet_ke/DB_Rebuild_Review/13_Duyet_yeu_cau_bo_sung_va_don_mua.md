@@ -140,7 +140,8 @@ Một PO được Accountant lập từ **một RR đã duyệt**, cho **một n
 | `productId`, `productSnapshot` | B04 và bản thông tin lúc đặt | Khớp sản phẩm được duyệt, giữ SKU hãng/tên/đơn vị gốc |
 | `enteredUnit`, `baseUnitSnapshot`, `baseUnitsPerUnit` | Dữ liệu nhúng trực tiếp trên dòng | Đơn vị đặt và hệ số của lần đặt. Giữ đơn vị RR thì dùng hệ số của dòng RR; đổi sang thùng thì dùng quy đổi cấp sản phẩm. Nhập hàng khác quy cách đối chiếu bằng lượng gốc. |
 | `enteredQty`, `qtyBase` | Decimal128 > 0 | Lượng đặt theo đơn vị được chọn và đơn vị gốc. Dòng diện tích của sản phẩm nguyên viên lưu lượng diện tích quy ngược từ lượng viên đã làm tròn. |
-| `unitPurchasePrice` | Decimal128 ≥ 0 | Giá mua đã chốt cho **một đơn vị đặt** của dòng, chẳng hạn một thùng; không tự hiểu là giá một viên |
+| `priceUnit`, `priceUnitsPerBase` | Mã Uom, Decimal128 > 0 | Đơn vị giá và hệ số trên một đơn vị gốc, chụp khi lưu nháp. |
+| `unitPurchasePrice` | Decimal128 ≥ 0 | Giá mua đã thỏa thuận cho một `priceUnit`. |
 | `lineAmount` | Decimal128 ≥ 0, phần mềm tính | `enteredQty × unitPurchasePrice`, dùng lượng đặt đã lưu và làm tròn đến 6 chữ số thập phân. |
 | `note` | Chuỗi tùy chọn, tối đa 2000 ký tự | Ghi chú dòng, ví dụ lô NCC báo giao. Kho chọn lô thực nhận độc lập với ghi chú. Quyết định của người dùng ngày 13/11/2026, phương án A; từ 14/11/2026 không còn tách dòng PO theo lô. |
 | `requiredBatchId`, `requiredTone`, `requiredCalibre` | Theo yêu cầu được duyệt, khi có | Điều kiện hàng nhà cung cấp cần đáp ứng; lô thực nhập xác định tại kiểm nhận |
@@ -152,7 +153,7 @@ Theo câu trả lời mới, giá mua và tổng tiền chỉ hiển thị cho *
 
 Bộ lọc quyền áp dụng cả chi tiết, danh sách, xuất file, thông báo, lịch sử, lỗi API và chứng từ đính kèm. Bản chứng từ có giá phải có quyền riêng; nếu Warehouse Staff cần nhận hàng thì cung cấp phần thông tin không có giá. Không chỉ ẩn cột ở giao diện trong khi API vẫn trả giá.
 
-**Cách tính v0.1 đã duyệt:** Accountant nhập giá mua cuối cùng đã thỏa thuận cho đơn vị trên dòng; tổng tiền bằng tổng `lineAmount`. Đóng thiếu không tự viết lại lượng đặt và tổng tiền của bản đã đặt; lượng không nhận được trình bày riêng để phân biệt với giá trị thực nhận. Không tự thêm cơ chế tính VAT, chiết khấu, phí vận chuyển hoặc thanh toán vào bảng này. Đây là giá trị của đơn đặt, không phải công nợ hay số tiền đã trả. Nếu cần tách các khoản thương mại đó, phải chốt cách tính trước khi mở rộng cấu trúc. Giá và lượng của mỗi bản đã đặt phải truy lại được.
+Theo quyết định của người dùng ngày 30/11/2026, Accountant nhập giá thỏa thuận theo đơn vị giá. Đơn vị giá là đơn vị gốc hoặc đơn vị diện tích đủ điều kiện. Thành tiền bằng đơn giá nhân lượng gốc và hệ số giá, làm tròn 6 chữ số thập phân. Tổng tiền bằng tổng `lineAmount`. Đóng thiếu không tự viết lại lượng đặt và tổng tiền của bản đã đặt; lượng không nhận được trình bày riêng để phân biệt với giá trị thực nhận. Không tự thêm cơ chế tính VAT, chiết khấu, phí vận chuyển hoặc thanh toán vào bảng này. Đây là giá trị của đơn đặt, không phải công nợ hay số tiền đã trả. Nếu cần tách các khoản thương mại đó, phải chốt cách tính trước khi mở rộng cấu trúc. Giá và lượng của mỗi bản đã đặt phải truy lại được.
 
 ### Đặt, nhận, sửa và đóng PO
 

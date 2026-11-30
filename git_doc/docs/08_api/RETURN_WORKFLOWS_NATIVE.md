@@ -274,6 +274,8 @@ Large choices open searchable, paginated record tables. Changing warehouse, part
 
 An active defect hold blocks its unresolved quantity, not automatically the entire balance. Reservations and pending tasks also reduce availability. Ordinary movements cannot consume held portions. Authorized defect execution and explicitly linked supplier returns consume only their selected hold. Existing multi-balance holds require explicit reconciliation before these execution commands; the API does not guess how a prior scalar resolution event should be allocated between balances.
 
+**Supplier-held custody and supplier returns (30 November 2026).** Purchase custody commands (reinspection, decision, resolution) now subtract the quantity committed by non-draft, non-cancelled, non-rejected supplier returns on the same custody line, and lock the same `ReturnSourceLock` as supplier-return creation. Open follow-up for the return-workflow owner: the supplier-return side (`effectivePosted`) does not yet subtract custody quantity that already has a custody decision.
+
 ## Historical-source decision and external results
 
 In this implementation session the user explicitly confirmed: **“Yes—Accountant verifies with evidence.”** This authorizes the historical CR source workflow, not a broader new-sales-order verification gate. Broader D07/D08 decisions outside this scope remain open.

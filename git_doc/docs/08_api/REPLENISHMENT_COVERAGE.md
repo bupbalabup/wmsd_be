@@ -84,6 +84,8 @@ Các lượng trong response là chuỗi thập phân theo đơn vị gốc. Hà
 
 `POST /api/replenishments/:id/submit` đánh giá lại. Có thể gửi `evaluations: [{ lineId, independentNeedConfirmed, independentNeedReason }]` để bổ sung xác nhận cho từng dòng. Trường bỏ qua lấy giá trị đã lưu. Snapshot gửi duyệt giữ nguồn, lượng khả dụng, lượng RR mở, lượng PO còn phải nhận, ngưỡng, mục tiêu và giải trình tại lúc gửi.
 
+FE dùng nguồn đã chọn theo ID dòng khi đánh giá và lưu, kể cả sau khi xác nhận cảnh báo. Nếu nguồn đổi phiên bản, `invalidLines[].reason` là `SOURCE_VERSION_CHANGED`. Mở **Xem lại bản nháp** từ lỗi trên chi tiết, kiểm tra gợi ý theo nguồn hiện tại rồi lưu bản nháp trước khi gửi lại. Nếu lần gửi mất phản hồi, **Thử lại gửi duyệt** vẫn xuất hiện trên màn hình đang mở sau khi làm mới dữ liệu và dùng lại khóa cùng payload lần đầu.
+
 Thiếu xác nhận khi có cảnh báo trả HTTP 409 `ERR-RR-409-004` kèm `details.requiresReview`, `latestEvaluations` và `invalidLines`. Giao dịch lưu toàn bộ hoặc rollback. Thử lại khi chưa rõ kết quả cần cùng key và payload. Sửa payload sau khi đã xác định kết quả dùng key mới.
 
 `POST /api/replenishments/:id/review` duyệt theo bản đã gửi. Người duyệt có thể gọi `POST /evaluate` để xem cảnh báo hiện tại. Khi duyệt cần người quyết định khác người lập, xét mọi dòng, đúng đơn vị gốc và lượng duyệt trong lượng đề nghị. PO tạo, sửa nháp và phát hành dựa trên RR `APPROVED`, bản và quyết định duyệt còn hiệu lực, sản phẩm/NCC hoạt động và lượng PO trong trần từng dòng.

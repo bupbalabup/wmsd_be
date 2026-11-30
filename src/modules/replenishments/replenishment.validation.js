@@ -81,7 +81,7 @@ export const listQuerySchema = z
     warehouseId: objectIdSchema.optional(),
     createdBy: objectIdSchema.optional(),
     status: z
-      .enum(["DRAFT", "SUBMITTED", "APPROVED", "REJECTED", "CANCELLED"])
+      .enum(["DRAFT", "SUBMITTED", "APPROVED", "CLOSED", "REJECTED", "CANCELLED"])
       .optional(),
     approvalDecision: z
       .enum(["APPROVE", "REJECT", "NONE"])
@@ -91,6 +91,10 @@ export const listQuerySchema = z
       .transform((v) => v === true || v === "true")
       .optional(),
     poCreated: z
+      .union([z.boolean(), z.enum(["true", "false"])])
+      .transform((v) => v === true || v === "true")
+      .optional(),
+    hasRemainingForPo: z
       .union([z.boolean(), z.enum(["true", "false"])])
       .transform((v) => v === true || v === "true")
       .optional(),
@@ -218,7 +222,6 @@ export const reviewReplenishmentSchema = z.object({
       expectedVersion,
       operationKey,
       decision: z.enum(["APPROVE", "REJECT"]),
-      evaluations,
       reason: z.string().trim().max(2000).optional().nullable(),
       lines: z.array(reviewLineSchema).max(100).optional().default([]),
     })
@@ -248,9 +251,13 @@ export const replenishmentOptionsSchema = z.object({
   query: z.object({
     mode: z.enum(["CREATE", "FILTER"]),
     requestId: documentIdentifier.optional(),
+    includePriceUnits: z.literal("true").optional(),
   }).strict().refine(query => !query.requestId || query.mode === "CREATE", {
     message: "requestId chỉ được hỗ trợ khi mode là CREATE",
     path: ["requestId"],
+  }).refine(query => !query.includePriceUnits || query.mode === "FILTER", {
+    message: "includePriceUnits chỉ được hỗ trợ khi mode là FILTER",
+    path: ["includePriceUnits"],
   }),
 });
 
@@ -290,6 +297,10 @@ export const suggestReplenishmentSchema = z.object({
   }).strict(),
 });
 export const cancelReplenishmentSchema = z.object({
+  params: z.object({ id: documentIdentifier }).strict(), query: emptyQuery,
+  body: z.object({ expectedVersion, operationKey, reason: reasonNote }).strict(),
+});
+export const closeReplenishmentSchema = z.object({
   params: z.object({ id: documentIdentifier }).strict(), query: emptyQuery,
   body: z.object({ expectedVersion, operationKey, reason: reasonNote }).strict(),
 });

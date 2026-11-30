@@ -178,6 +178,7 @@ suite('Replenishment (Report 5.1)', () => {
         approvalId: String(approved.header.latestDecisionId),
         uomCode: 'BOX',
         enteredQty: '2',
+        priceUnit: 'PIECE',
         unitPurchasePrice: '100000',
       }],
     }));

@@ -3,7 +3,7 @@ import { requirePermission } from '../../shared/utils/access.js';
 import { validationError } from '../../shared/utils/ApiError.js';
 import { command, checkVersion, saveVersion } from '../../shared/utils/document-command.js';
 import { sourceLink } from '../../shared/utils/document-copy.js';
-import { findPurchase, newDocument, evidenceFor, replayPurchase, activePo } from '../../shared/utils/purchase-core.js';
+import { findPurchase, newDocument, evidenceFor, replayPurchase, activePo, lockOpenPo } from '../../shared/utils/purchase-core.js';
 import { prepare, inspectionSource } from './goods-inspection.service.js';
 
 function blocker(document, action, message) {
@@ -87,6 +87,7 @@ export function replaceInspection(user, id, input) {
     if (blockers.length) throw validationError(`Cần xử lý ${blockers.length} chứng từ trước khi sửa kết quả kiểm`, blockers);
     await evidenceFor(actor, inspection, input.evidenceIds, session);
     const po = await activePo(actor, arrival.header.purchaseOrderId, input.expectedPoVersion, session);
+    await lockOpenPo(po, session);
     const newArrival = await newDocument(GoodsArrival, 'ARR', actor, {
       ...arrival.header.toObject(), recordedAt: undefined, arrivedAt: new Date(input.arrivedAt),
       deliveryReference: input.deliveryReference, deliveredBy: input.deliveredBy,

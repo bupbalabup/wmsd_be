@@ -41,6 +41,9 @@ export function createReplenishmentRequestSchema() {
       cancelledBy: ref("User", false),
       cancelledAt: date(false),
       cancelReason: opt(2000),
+      closedBy: ref("User", false),
+      closedAt: date(false),
+      closureReason: opt(2000),
     },
     options("replenishment_requests"),
   );

@@ -272,7 +272,8 @@ function estimateVolume(state, quantity, batch, product) {
   return dims.reduce((volume, dim) => volume.mul(String(dim)), units).toDecimalPlaces(3).toFixed();
 }
 
-export async function receiveStock(balance, item, portions, posting, user, session, condition) {
+// allowInactiveProduct: goods of an already issued PO are still received after the product is switched off.
+export async function receiveStock(balance, item, portions, posting, user, session, condition, { allowInactiveProduct = false } = {}) {
   const batch = await ProductBatch.findById(balance.batchId).session(session);
   const product = batch && await Product.findById(batch.productId).session(session);
   const amount = exact(item.qtyBase);
@@ -280,7 +281,7 @@ export async function receiveStock(balance, item, portions, posting, user, sessi
   if ((!batch || !product) && (!portions?.length || portions.some(lacksVolume))) {
     throw validationError(missingVolumeDimensions);
   }
-  if (!batch || batch.identificationStatus !== 'VERIFIED' || !product?.isActive || !same(batch.productId, item.productId) || (product.wholeBaseUnits && !amount.isInteger())) throw validationError('Lô hoặc lượng nhập không hợp lệ');
+  if (!batch || batch.identificationStatus !== 'VERIFIED' || !product || (!allowInactiveProduct && !product.isActive) || !same(batch.productId, item.productId) || (product.wholeBaseUnits && !amount.isInteger())) throw validationError('Lô hoặc lượng nhập không hợp lệ');
   let packaging = portions;
   if (!packaging?.length) {
     const cartonDims = [batch.cartonLengthMm, batch.cartonWidthMm, batch.cartonHeightMm];

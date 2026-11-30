@@ -85,6 +85,25 @@ export async function activePo(user, id, expectedVersion, session) {
   return po;
 }
 
+// Write the PO row so a concurrent cancel or short-close conflicts, without changing its public version token.
+export async function lockOpenPo(po, session) {
+  const updatedAt = new Date(
+    Math.max(Date.now(), (po.updatedAt?.getTime() ?? 0) + 1),
+  );
+  const locked = await PurchaseOrder.updateOne(
+    {
+      _id: po._id,
+      version: po.version,
+      workflowStatus: { $in: ['OPEN', 'PARTIAL'] },
+    },
+    { $set: { updatedAt } },
+    { session, timestamps: false },
+  );
+  if (locked.matchedCount !== 1) {
+    throw validationError('PO không còn mở để nhận hàng');
+  }
+}
+
 export function cancelDraft(user, id, kind, input) {
   return command(
     user,

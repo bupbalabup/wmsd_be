@@ -1,3 +1,35 @@
+## 30/11/2026 - Sửa lỗi rà soát luồng RR, PO, kiểm nhận, nhập mua và giữ hộ
+
+Lý do: các lỗi trong báo cáo rà soát luồng mua hàng đã đối chiếu với code. Quyết định người dùng: phần chốt thiếu không trả hạn mức cho RR; sản phẩm đã tắt vẫn nhận được cho PO đã phát hành; đóng RR kiểm theo quyền; B.4, B.8 (location-movements) loại khỏi đợt này.
+
+- Hạn mức BR-08 xét theo cả nhóm dòng PO của một dòng RR (`groupWithinApproved` thay `withinApproved`), dùng cho lập, sửa, phát hành và đối soát. Hệ số giá hình học làm tròn 12 chữ số.
+- PO nháp giữ hệ số quy đổi đã lưu. Sửa kết quả kiểm khóa PO (`lockOpenPo`); hủy PO dùng `touchReplenishment`.
+- Sản phẩm đã tắt: kiểm nhận, ghi nhập mua và giữ hộ vẫn chạy. Giữ hộ trừ lượng đã cam kết cho trả NCC.
+- Đọc dữ liệu: `approvalDecision=APPROVE` gồm `CLOSED`, danh sách trả `closedByUser`, `purchaseOrder.access` theo quyền, `receiving-operations` hết lỗi, ngày sản xuất so theo ngày Việt Nam. Đóng RR theo quyền ở BE và FE. Bỏ `evaluations` khỏi lệnh duyệt; đánh giá kiểm đúng kho của phiếu; lệnh sửa RR kiểm đầu phiếu trước dòng để giữ thông báo đổi kho.
+- File chính: `conversions.js`, `purchase-core.js`, `stock.js`, `document-items.js`, `purchase-order.commands.js`, `purchase-reconciliation.js`, `purchase-read.service.js`, `goods-inspection.*`, `purchase-receipt.service.js`, `custody.service.js`, `replenishment.*`; FE `ReplenishmentDetailPage.tsx`. Không đổi model, không migration. `migrate-po-price-unit.mjs` vẫn là bước triển khai bắt buộc.
+- Hợp đồng: [API native](docs/08_api/NATIVE_MODEL_RUNTIME.md), [hướng dẫn code](docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md), [trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md), [chuyển vị trí](docs/08_api/location-movements/README.md).
+- Đã chạy trên MongoDB local: 143/143 `node --test` ở 12 file liên quan, 66/66 Jest PO/RR, 68/68 vitest `src/features/replenishments`, `tsc --noEmit` và eslint thư mục detail đạt. Chưa kiểm trên trình duyệt, chưa chạy toàn bộ suite.
+- Form lập và sửa PO ở FE dùng cùng quy tắc nhóm BR-08. `GET /api/replenishments/:id` trả thêm `purchaseLineLinks[].roundingAllowanceQtyBase` (hệ số thùng nếu dòng PO đặt nguyên thùng, không thì `"0"`). `rrLineAllowance` và `maxEnteredQtyInGroup` trong `purchaseOrderLineUtils.ts` tính trần. Ví dụ RR 10 viên, PO khác đặt 2 thùng 4 viên: form sửa cho giữ 5 viên. Số điền sẵn khi đổi đơn vị vẫn là phần còn lại. Form tạo PO vẫn khóa dòng RR đã đặt đủ, chặt hơn BE. Form sửa xem trước bằng hệ số đã lưu khi giữ đơn vị. File: `replenishment.service.js`; FE `purchaseOrderLineUtils.ts`, `CreatePurchaseOrderModal.tsx`, `EditPurchaseOrderDraftModal.tsx`, `replenishmentTypes.ts`, `nativeReplenishmentMapping.ts`. Đã chạy: 8/8 test tích hợp PO/RR trong `native-api.integration.test.js`, 127/127 vitest `replenishments` cùng `purchase-orders/components` và `detail`, `tsc --noEmit`, eslint các file sửa. 3 test `PurchaseOrdersListPage.test.tsx` lỗi sẵn, vẫn lỗi khi bỏ phần sửa này.
+- Sau bản vá BE chặn dòng PO mới vượt trần (`draftItems`: dòng mới không được lập khi RR đã đủ; dòng không phải thùng mới hoặc tăng lượng không được mượn phần vượt của PO thùng; `groupWithinApproved` từ chối khi riêng dòng lẻ đã đủ duyệt), FE đồng bộ lại. `rrLineAllowance` trả thêm `looseCap`: dòng lẻ mới chỉ lấy phần còn lại, dòng đã lưu được giữ nhưng không tăng lượng vượt; dòng mới bị khóa khi RR đã đủ. Đã chạy lại: 10/10 `area-conversion.test.js`, 3 test BR-08/multi-PO/hệ số đã lưu trong `native-api.integration.test.js` (test BF03 lỗi khi chạy lọc riêng vì cần dữ liệu từ test trước), 130/130 vitest liên quan, `tsc --noEmit` và eslint. Còn tồn: dòng thùng mới vẫn dùng được phần vượt của một dòng thùng khác có hệ số lớn hơn (chỉ xảy ra khi cùng sản phẩm có hai quy cách thùng).
+- Còn tồn: B.4, B.8 và BF03 cho sản phẩm đã tắt (location-movements); phía trả NCC chưa trừ lượng giữ hộ đã có quyết định (return-workflows); `suggestLines` chưa kiểm kho của phiếu như `evaluateLines`.
+- Bổ sung hậu kiểm 30/11/2026: chặn lập thêm PO mới (hoặc tăng dòng không phải thùng) ăn ké quyền làm tròn của PO thùng đã có (`conversions.js`, `purchase-order.commands.js`); bổ sung fallback `purchaseReceiptAmount` cho bản ghi thiếu `priceUnitsPerBase` (`purchase-pricing.js`, `purchase-read.service.js`); so `manufacturedOn` bằng `saigonDateOnly(lot.manufacturedOn)` cho an toàn cả mốc `00:00Z` và `+07:00` (`goods-inspection.service.js`); trả thêm `purchaseOrders[].access` ở `getReplenishment` và nối `access: 'READABLE' | 'UNAVAILABLE'` vào `purchaseReferences` và `purchaseLineLinks` phía FE (`replenishment.service.js`, FE `replenishmentTypes.ts`, `nativeReplenishmentMapping.ts`). Đã chạy: BE `area-conversion.test.js` + `native-api.integration.test.js` (54/54 đạt), Jest PO/RR, FE `nativeReplenishmentMapping.test.ts` + `ReplenishmentDetailPage.test.tsx`, `pnpm typecheck` và `npm run docs:check`.
+
+## 30/11/2026 - Nguồn RR, thử lại thao tác và tìm phiếu kiểm
+
+- RR-02 và RR-07 giữ nguồn theo dòng khi đánh giá và lưu bản nháp. Chi tiết RR dẫn về bản nháp khi nguồn vừa đổi phiên bản. [Hợp đồng nguồn RR](docs/08_api/REPLENISHMENT_COVERAGE.md)
+- UI-04 phát lại cùng khóa và payload của lần gửi duyệt RR hoặc bước kiểm hàng chưa rõ kết quả. Nút thử lại vẫn dùng được khi đọc lại thấy trạng thái mới. [Hợp đồng kiểm hàng](docs/08_api/GOODS_RECEIPTS.md#kiểm-hàng-hàng-tạm-giữ-và-hàng-đợi-ghi-nhập)
+- UI-01 thêm `q` cho danh sách phiếu kiểm theo mã, số phiếu giao và tên người giao. Lọc trong phạm vi trước phân trang. Xuất Excel dùng cùng truy vấn. Thay đổi dùng dữ liệu hiện có và không cần migration. [Kiểm thử truy vấn](../test/native-api.integration.test.js)
+- Chromium và MongoDB local xác nhận 4 ca hồi quy cùng luồng RR → PO → kiểm hàng → nhập hàng. 38 test tích hợp BE và 126 test FE liên quan đã qua. Thử lại thao tác chưa rõ kết quả cần giữ màn hình đang mở.
+
+## 30/11/2026 - Tách đơn vị giá khỏi đơn vị đặt PO
+
+Theo quyết định của người dùng ngày 30/11/2026, PO lưu mã và hệ số đơn vị giá riêng. FE dùng options từ BE khi lập và sửa. Phiếu nhập dùng lượng gốc và snapshot PO. Dòng nhận đủ đọc thành tiền đã lưu.
+
+- Cập nhật [hợp đồng PO](docs/08_api/NATIVE_MODEL_RUNTIME.md), [phiếu nhận](docs/08_api/GOODS_RECEIPTS.md), MODEL_MAP, Data Dictionary, schema và quyết định H02.
+- [Migration](docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md#migration-đơn-vị-giá-po) đã kiểm dry-run, apply, apply lại và rollback trên localhost. Atlas test `wmsd_database` đã apply cho 47 PO và 94 dòng theo xác nhận ngày 30/11/2026. Hậu kiểm đủ 94 dòng, 0 blocker, 0 PO còn cần chuyển. Thành tiền đã lưu giữ nguyên. Đối soát còn 1 vấn đề đã có từ trước. BE/FE được deploy sau theo xác nhận của người dùng.
+- Options có `includePriceUnits=true` trả thêm `products[].defaultPriceUnit` (đơn vị diện tích nếu có, không thì đơn vị gốc). Form tạo PO lấy mặc định từ trường này, không còn dò cứng mã `Mét vuông`/`M2`/`m²` (quyết định người dùng 30/11/2026). Sửa [replenishment.commands.js](../src/modules/replenishments/replenishment.commands.js), `CreatePurchaseOrderModal.tsx`, `replenishmentTypes.ts` và test liên quan.
+- 66 test Jest PO/RR, 82 test API/quy đổi/hồi quy và 6 test migration/seed/model đã qua trên local. 62 test FE, typecheck và lint các file TS/TSX sửa đều qua. Chromium kiểm luồng tạo ở 1440/390 px và quyền thủ kho bằng API giả lập.
+
 ## 30/11/2026 - Incomplete audit actor no longer rejects authenticated requests
 
 `withAuditActor` threw when the authenticated user lacked a username or populated role code; `authenticate` caught that error and answered 401, so 27 backend tests failed (401 instead of 400/403/200, and document commands failed with "Audit requires a complete authorized actor"). An incomplete actor now runs without an actor scope, and audit writes fall back to the existing write-time lookup. Scoped identity mismatches still fail. Same delivery: `auditEvent` captures the scoped actor snapshot when the event is built (so `insertMany` bulk writers inside a request scope also store it), and role-permission updates run their reads, save and audit in one transaction. Affected code: `src/shared/utils/audit-actor-context.js`, `src/shared/utils/audit.js`, `src/modules/roles/role.service.js`. No model, index or data change. Validation: `npm test` 265 passed, 0 failed, 269 skipped (DB-backed suites skipped); `npm run docs:check`.
@@ -40,11 +72,29 @@ User request: while picking, a bin may give more than its planned quantity, but 
 
 Verified with test/WarehouseTransfer.workflow.integration.test.js (3/3 on isolated local MongoDB, updated to accept 3 from a bin planned at 2 and to reject only totals above the approval).
 
+## 29/11/2026 - Cho phép 1 RR lập nhiều PO, trả `purchaseLineLinks`, đóng RR (`CLOSED`), backfill seed `PO-202610-001` và sửa UX FE
+
+Theo quyết định người dùng ngày 29/11/2026 (Phương án A cho RR→PO, để trống ngày cần hàng mặc định RR, bổ sung đóng RR `APPROVED` → `CLOSED`, và backfill dữ liệu Atlas):
+
+- **BE & DB:**
+  - `src/models/purchase-order.model.js`: chuyển index `{ replenishmentRequestId: 1 }` sang non-unique partial index để 1 RR lập được nhiều PO theo dòng/NCC.
+  - `src/models/replenishment-request.model.js`: thêm `closedBy`, `closedAt`, `closureReason` tùy chọn và trạng thái `CLOSED`.
+  - `src/modules/purchase-orders/purchase-order.commands.js`, `src/modules/po-receiving/purchase-reconciliation.js`: tính hạn mức còn lại từng dòng RR trên tổng các PO chưa hủy trong cùng transaction (`draftItems`, `confirmPurchaseOrder`, `reconcilePurchasing`).
+  - `src/modules/replenishments/`: thêm `POST /api/replenishments/:id/close` (Owner `replenishment_request:approve` hoặc Accountant `purchase_order:create` + `replenishment_request:read`, chặn khi còn PO `DRAFT`, bắt buộc `reason`), bổ sung lọc `hasRemainingForPo` ở `listReplenishments`, trả `purchaseLineLinks` (gồm `linkedQtyBase` & `receivedQtyBase`) và `enteredUomIsCarton` ở `getReplenishment`, cập nhật `replenishment.evaluation.js` cộng nhiều PO trên cùng RR.
+  - Seed & migration: sửa `src/seeds/rebuild/data.js` & `validate.js` điền/kiểm `items[].purchaseOrderItemId` cho `PN-202610-001` (`PO-202610-001`), thêm script `scripts/migrate-multi-po-rr.mjs` (mặc định dry-run, `--apply` đổi index non-unique và backfill `purchaseOrderItemId`).
+- **FE:**
+  - Map `purchaseLineLinks`, `hasRemainingForPo`, `CLOSED` (`nativeReplenishmentMapping.ts`, `ReplenishmentLinesTab.tsx`, `ReplenishmentDetailPage.tsx`, `ReplenishmentsListPage.tsx`, `CreatePurchaseOrderModal.tsx`).
+  - Thêm modal xác nhận trước khi ghi sổ "Nhập kho" ở phiếu nhập mua (`ReceiptDetailPage.tsx`, `PurchaseReceiptReview.tsx`) và phiếu nhập khác (`OtherReceiptDetail.tsx`).
+  - Bỏ mặc định hôm nay cho ngày cần hàng RR (`neededOn: ''` trong `ReplenishmentDraftEditor.tsx`) và ổn định `Select` đơn vị trong `ReplenishmentProductTable.tsx` / `ReplenishmentDraftEditor.tsx`.
+- **Tài liệu cập nhật:** [MODEL_MAP](MODEL_MAP.md), [WMSD_Data_Dictionary](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_Data_Dictionary.md), [NATIVE_MODEL_RUNTIME](docs/08_api/NATIVE_MODEL_RUNTIME.md), [models CHANGELOG](../src/models/CHANGELOG.md).
+
 ## 29/11/2026 - Delete empty storage locations
 
 User request: a storage location can be deleted from its detail page after a confirmation dialog, and only when it holds no goods. Added `DELETE /warehouse-locations/:id` (permission `warehouse_location:update`, warehouse scope, version check, idempotency key). The server deletes only a location that never had a stock holding point and is not referenced by transfers, stocktakes, stocktake plans or opening stock; otherwise the location must be deactivated so history stays intact. Draft 3D slots linked to the location lose the link in the same transaction. Documented in git_doc/docs/08_api/HIEUDT_WAREHOUSE_SCOPE.md. No model or data migration.
 
 Verified with test/hieudt-scope.integration.test.js (10/10 on isolated local MongoDB) and the frontend DeleteLocationAction tests.
+
+The location deletion scenario now lives in [WarehouseLocation.workflow.integration.test.js](../test/WarehouseLocation.workflow.integration.test.js).
 
 ## 29/11/2026 - Compare return screens with purchasing and receiving
 

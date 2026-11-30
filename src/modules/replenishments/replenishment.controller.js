@@ -16,6 +16,10 @@ export const cancel = catchAsync(async (req, res) => {
   const data = await commands.cancelReplenishment(req.user, req.validated.params.id, req.validated.body);
   formatApiResponse(res, { message: 'Đã rút/hủy yêu cầu bổ sung', data });
 });
+export const close = catchAsync(async (req, res) => {
+  const data = await commands.closeReplenishment(req.user, req.validated.params.id, req.validated.body);
+  formatApiResponse(res, { message: 'Đã đóng đề nghị nhập hàng', data });
+});
 
 export const listReplenishments = catchAsync(async (req, res) => {
   const data = await service.listReplenishments(req.user, req.validated.query);
@@ -35,6 +39,7 @@ export const options = catchAsync(async (req, res) => {
     req.user,
     req.validated.query.mode,
     req.validated.query.requestId,
+    req.validated.query.includePriceUnits === "true",
   );
   formatApiResponse(res, { data });
 });

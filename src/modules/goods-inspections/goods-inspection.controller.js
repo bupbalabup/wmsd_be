@@ -5,7 +5,7 @@ import * as service from './goods-inspection.service.js';
 import * as correction from './goods-inspection.correction.js';
 
 export const listInspections = respondWithData(req =>
-  reads.listDocuments(req.user, 'INSPECTION', req.validated.query));
+  reads.listDocuments(req.user, 'INSPECTION', req.validated.query, { inspectionSearch: true }));
 export const getInspection = respondWithData(req =>
   reads.getDocument(req.user, req.validated.params.id, 'INSPECTION'));
 export const getReceivingHistory = respondWithData(req =>

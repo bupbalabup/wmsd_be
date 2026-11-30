@@ -1,92 +1,233 @@
-import { Conversion, OperationRecord, ProductBatch, Uom } from '../../models/runtime.js';
-import { exact, ExactDecimal, sameId } from '../../models/model-utils.js';
-import { duplicateError, validationError, versionConflict } from './ApiError.js';
-import { appendAudit } from './audit.js';
-import { hash } from './document-command.js';
-import { lockLotIdentity } from './lotIdentity.js';
+import {
+  Conversion,
+  OperationRecord,
+  ProductBatch,
+  Uom,
+} from "../../models/runtime.js";
+import { exact, ExactDecimal, sameId } from "../../models/model-utils.js";
+import {
+  duplicateError,
+  validationError,
+  versionConflict,
+} from "./ApiError.js";
+import { appendAudit } from "./audit.js";
+import { hash } from "./document-command.js";
+import { lockLotIdentity } from "./lotIdentity.js";
 
-export async function resolveConversion(product, batch, enteredUnit, session, { allowInactiveUom = false } = {}) {
-  const uom = await Uom.findOne({ code: enteredUnit, ...(!allowInactiveUom && { isActive: true }) }).session(session);
-  if (!uom) throw validationError(`Đơn vị ${enteredUnit} không tồn tại hoặc đã ngừng hoạt động`);
-  if (enteredUnit === product.baseUnit) return exact('1');
+export async function resolveConversion(
+  product,
+  batch,
+  enteredUnit,
+  session,
+  { allowInactiveUom = false } = {},
+) {
+  const uom = await Uom.findOne({
+    code: enteredUnit,
+    ...(!allowInactiveUom && { isActive: true }),
+  }).session(session);
+  if (!uom)
+    throw validationError(
+      `Đơn vị ${enteredUnit} không tồn tại hoặc đã ngừng hoạt động`,
+    );
+  if (enteredUnit === product.baseUnit) return exact("1");
 
-  const scope = { productId: product._id, uomId: uom._id, validFrom: { $lte: new Date() } };
-  const latest = productBatchId => Conversion.findOne({ ...scope, productBatchId }).sort({ validFrom: -1, _id: -1 }).session(session);
+  const scope = {
+    productId: product._id,
+    uomId: uom._id,
+    validFrom: { $lte: new Date() },
+  };
+  const latest = (productBatchId) =>
+    Conversion.findOne({ ...scope, productBatchId })
+      .sort({ validFrom: -1, _id: -1 })
+      .session(session);
   // Fallback both ways: a chosen lot falls back to the product level; no lot falls back to the newest lot conversion.
   const conversion = batch
-    ? await latest(batch._id) ?? await latest(null)
-    : await latest(null) ?? await latest({ $ne: null });
+    ? ((await latest(batch._id)) ?? (await latest(null)))
+    : ((await latest(null)) ?? (await latest({ $ne: null })));
   // A lot's cartons hold its verified piecesPerCarton; a different product-level factor would break the sealed-carton quantity.
-  if (batch && uom.isCarton && conversion && !sameId(conversion.productBatchId, batch._id) && !exact(conversion.basePerUnit).eq(batch.piecesPerCarton)) {
-    throw validationError(`Quy đổi thùng cấp sản phẩm (${exact(conversion.basePerUnit).toFixed()}) khác quy cách lô ${batch.manufacturerLot} (${batch.piecesPerCarton})`);
+  if (
+    batch &&
+    uom.isCarton &&
+    conversion &&
+    !sameId(conversion.productBatchId, batch._id) &&
+    !exact(conversion.basePerUnit).eq(batch.piecesPerCarton)
+  ) {
+    throw validationError(
+      `Quy đổi thùng cấp sản phẩm (${exact(conversion.basePerUnit).toFixed()}) khác quy cách lô ${batch.manufacturerLot} (${batch.piecesPerCarton})`,
+    );
   }
   if (!conversion) {
-    throw validationError(`Thiếu quy đổi cho sản phẩm ${product._id}, đơn vị ${enteredUnit}, lô ${batch?._id ?? 'chưa chọn'}`);
+    throw validationError(
+      `Thiếu quy đổi cho sản phẩm ${product._id}, đơn vị ${enteredUnit}, lô ${batch?._id ?? "chưa chọn"}`,
+    );
   }
   return exact(conversion.basePerUnit);
 }
 
-export const AREA_REFERENCE = 'Tự tính từ kích thước sản phẩm';
+export const AREA_REFERENCE = "Tự tính từ kích thước sản phẩm";
 
 // Pieces per 1 area unit. Null when the product has no size or its base unit is a carton/area unit.
 export async function areaFactor(uom, product, session) {
-  if (uom.areaMm2 == null || !product.lengthMm || !product.widthMm || uom.code === product.baseUnit) return null;
-  return areaFactorFor(uom, product, await Uom.findOne({ code: product.baseUnit }).session(session));
+  if (
+    uom.areaMm2 == null ||
+    !product.lengthMm ||
+    !product.widthMm ||
+    uom.code === product.baseUnit
+  )
+    return null;
+  return areaFactorFor(
+    uom,
+    product,
+    await Uom.findOne({ code: product.baseUnit }).session(session),
+  );
 }
 
 // Same factor with the product's base Uom already loaded (bulk catalogue import).
 export function areaFactorFor(uom, product, base) {
-  if (uom.areaMm2 == null || !product.lengthMm || !product.widthMm || uom.code === product.baseUnit) return null;
+  if (
+    uom.areaMm2 == null ||
+    !product.lengthMm ||
+    !product.widthMm ||
+    uom.code === product.baseUnit
+  )
+    return null;
   if (!base || base.isCarton || base.areaMm2 != null) return null;
-  return exact(uom.areaMm2).div(exact(product.lengthMm).mul(exact(product.widthMm)))
+  return exact(uom.areaMm2)
+    .div(exact(product.lengthMm).mul(exact(product.widthMm)))
     .toDecimalPlaces(12, ExactDecimal.ROUND_HALF_UP);
 }
 
+export function purchasePriceFactorFor(product, uom, base, productConversion) {
+  if (!uom || uom.isActive === false) return null;
+  if (uom.code === product.baseUnit) return exact("1");
+  if (uom.isCarton || uom.areaMm2 == null || exact(uom.areaMm2).lte(0) ||
+      product.lengthMm == null || exact(product.lengthMm).lte(0) ||
+      product.widthMm == null || exact(product.widthMm).lte(0)) return null;
+  const auto = areaFactorFor(uom, product, base);
+  if (!auto) return null;
+  const factor = (productConversion == null || exact(productConversion).eq(auto)
+    ? exact(product.lengthMm).mul(exact(product.widthMm)).div(exact(uom.areaMm2))
+    : exact("1").div(exact(productConversion))
+  ).toDecimalPlaces(12);
+  return factor.isFinite() && factor.gt(0) && factor.lt("1e12") ? factor : null;
+}
+
+export async function resolvePurchasePriceFactor(product, priceUnit, session) {
+  const uom = await Uom.findOne({ code: priceUnit, isActive: true }).session(session);
+  let base, conversion;
+  if (uom?.areaMm2 != null && uom.code !== product.baseUnit) {
+    base = await Uom.findOne({ code: product.baseUnit, isActive: true }).session(session);
+    conversion = await Conversion.findOne({
+      productId: product._id, uomId: uom._id, productBatchId: null,
+      validFrom: { $lte: new Date() },
+    }).sort({ validFrom: -1, _id: -1 }).session(session);
+  }
+  const factor = purchasePriceFactorFor(product, uom, base, conversion?.basePerUnit);
+  if (!factor) throw validationError("Đơn vị tính giá không hợp lệ hoặc thiếu quy đổi diện tích");
+  return factor;
+}
+
 const roundsArea = (product, uom) =>
-  uom?.areaMm2 != null && uom.code !== product.baseUnit && product.wholeBaseUnits;
+  uom?.areaMm2 != null &&
+  uom.code !== product.baseUnit &&
+  product.wholeBaseUnits;
 
 // Area units on whole-piece products round up to the next whole piece; everything else is exact.
 export function toBaseQuantity(enteredQty, factor, product, uom) {
   const quantity = exact(enteredQty).mul(factor);
-  return roundsArea(product, uom) ? quantity.toDecimalPlaces(6).ceil() : quantity;
+  return roundsArea(product, uom)
+    ? quantity.toDecimalPlaces(6).ceil()
+    : quantity;
 }
 
-export function normalizedEnteredQty(qtyBase, factor, product, uom, enteredQty) {
+export function normalizedEnteredQty(
+  qtyBase,
+  factor,
+  product,
+  uom,
+  enteredQty,
+) {
   if (!roundsArea(product, uom)) return enteredQty;
   const quantity = exact(qtyBase).div(factor).toDecimalPlaces(6);
   if (!toBaseQuantity(quantity, factor, product, uom).eq(qtyBase.toString())) {
-    throw validationError('Số lượng diện tích không thể biểu diễn chính xác lượng gốc với 6 chữ số thập phân');
+    throw validationError(
+      "Số lượng diện tích không thể biểu diễn chính xác lượng gốc với 6 chữ số thập phân",
+    );
   }
   return quantity.toFixed();
 }
 
 export function isWholeUnit(product, uom) {
-  return uom.isCarton || (uom.code === product.baseUnit && product.wholeBaseUnits);
+  return (
+    uom.isCarton || (uom.code === product.baseUnit && product.wholeBaseUnits)
+  );
 }
 
-// PO may round up to whole packages; over approved only when one unit fewer would fall short.
-export function withinApproved(qtyBase, enteredQty, factor, approvedBase, isPackage) {
-  if (exact(qtyBase).lte(approvedBase.toString())) return true;
-  if (!isPackage) return false;
-  const quantity = exact(enteredQty);
-  return quantity.isInteger() && quantity.minus(1).mul(factor.toString()).lt(approvedBase.toString());
+// BR-08 across every live PO line of one RR line: the total may pass the approval only by less than one carton of a whole-carton line,
+// and non-carton lines alone must stay strictly below the approved quantity when rounding is used.
+export function groupWithinApproved(lines, approvedBase) {
+  const total = lines.reduce(
+    (sum, line) => sum.plus(line.qtyBase.toString()),
+    exact("0"),
+  );
+  if (total.lte(approvedBase.toString())) return true;
+  const nonCartonTotal = lines
+    .filter((line) => !line.isCarton)
+    .reduce((sum, line) => sum.plus(line.qtyBase.toString()), exact("0"));
+  if (nonCartonTotal.gte(approvedBase.toString())) return false;
+  return lines.some(
+    (line) =>
+      line.isCarton &&
+      exact(line.enteredQty).isInteger() &&
+      total
+        .minus(String(line.baseUnitsPerUnit ?? "0"))
+        .lt(approvedBase.toString()),
+  );
 }
 
 // Appends a new auto-generated area conversion when none exists, or when the latest one is auto-generated and stale.
-export async function syncAreaConversions(product, user, session, { declared = new Set() } = {}) {
-  const uoms = await Uom.find({ areaMm2: { $ne: null }, isActive: true }).session(session);
+export async function syncAreaConversions(
+  product,
+  user,
+  session,
+  { declared = new Set() } = {},
+) {
+  const uoms = await Uom.find({
+    areaMm2: { $ne: null },
+    isActive: true,
+  }).session(session);
   const created = [];
   for (const uom of uoms) {
     if (declared.has(String(uom._id))) continue;
     const factor = await areaFactor(uom, product, session);
     if (!factor) continue;
-    const scope = { productId: product._id, productBatchId: null, uomId: uom._id };
-    const latest = await Conversion.findOne(scope).sort({ version: -1 }).session(session);
-    if (latest && (latest.verificationReference !== AREA_REFERENCE || exact(latest.basePerUnit).eq(factor))) continue;
-    const row = await appendConversion(scope, {
-      basePerUnit: factor.toFixed(), verificationReference: AREA_REFERENCE,
-      validFrom: new Date(Math.max(Date.now(), (latest?.validFrom.getTime() ?? 0) + 1)),
-    }, latest, user, session);
+    const scope = {
+      productId: product._id,
+      productBatchId: null,
+      uomId: uom._id,
+    };
+    const latest = await Conversion.findOne(scope)
+      .sort({ version: -1 })
+      .session(session);
+    if (
+      latest &&
+      (latest.verificationReference !== AREA_REFERENCE ||
+        exact(latest.basePerUnit).eq(factor))
+    )
+      continue;
+    const row = await appendConversion(
+      scope,
+      {
+        basePerUnit: factor.toFixed(),
+        verificationReference: AREA_REFERENCE,
+        validFrom: new Date(
+          Math.max(Date.now(), (latest?.validFrom.getTime() ?? 0) + 1),
+        ),
+      },
+      latest,
+      user,
+      session,
+    );
     created.push(conversionDto(row, uom, user, true));
   }
   return created;
@@ -103,87 +244,163 @@ export function conversionDto(row, uom, creator, isCurrent) {
     basePerUnit: exact(row.basePerUnit).toFixed(),
     validFrom: row.validFrom.toISOString(),
     verificationReference: row.verificationReference,
-    createdBy: creator ? { id: String(creator._id), fullName: creator.fullName || creator.username } : null,
+    createdBy: creator
+      ? {
+          id: String(creator._id),
+          fullName: creator.fullName || creator.username,
+        }
+      : null,
     isCurrent,
   };
 }
 
 async function appendConversion(scope, values, latest, user, session) {
   if (latest && values.validFrom <= latest.validFrom) {
-    throw versionConflict('Mốc hiệu lực phải sau phiên bản quy đổi mới nhất', latest.version);
+    throw versionConflict(
+      "Mốc hiệu lực phải sau phiên bản quy đổi mới nhất",
+      latest.version,
+    );
   }
   try {
     const row = await new Conversion({
-      ...scope, ...values, version: (latest?.version ?? 0) + 1, createdBy: user._id,
+      ...scope,
+      ...values,
+      version: (latest?.version ?? 0) + 1,
+      createdBy: user._id,
     }).save({ session });
     const operationKey = hash({ conversionId: String(row._id) });
     const operation = await new OperationRecord({
-      actorType: 'USER', actorId: user._id, operationCode: 'CREATE_PRODUCT_CONVERSION',
-      requestKey: operationKey, requestHash: hash({ scope, values }), operationKey,
-      subjectType: 'conversions', subjectId: row._id,
-      versionBefore: latest?.version ?? 0, versionAfter: row.version,
-      resultCode: 'CREATED', completedAt: new Date(),
+      actorType: "USER",
+      actorId: user._id,
+      operationCode: "CREATE_PRODUCT_CONVERSION",
+      requestKey: operationKey,
+      requestHash: hash({ scope, values }),
+      operationKey,
+      subjectType: "conversions",
+      subjectId: row._id,
+      versionBefore: latest?.version ?? 0,
+      versionAfter: row.version,
+      resultCode: "CREATED",
+      completedAt: new Date(),
     }).save({ session });
     await appendAudit({
-      operationId: operation._id, actorId: user._id, action: 'CREATE_PRODUCT_CONVERSION',
-      entityType: 'conversions', entityId: row._id, session,
-      changes: [{ field: 'basePerUnit', before: latest ? exact(latest.basePerUnit).toFixed() : null, after: values.basePerUnit }],
+      operationId: operation._id,
+      actorId: user._id,
+      action: "CREATE_PRODUCT_CONVERSION",
+      entityType: "conversions",
+      entityId: row._id,
+      session,
+      changes: [
+        {
+          field: "basePerUnit",
+          before: latest ? exact(latest.basePerUnit).toFixed() : null,
+          after: values.basePerUnit,
+        },
+      ],
     });
     return row;
   } catch (error) {
-    if (error.code === 11000) throw duplicateError('Phiên bản quy đổi đã tồn tại');
+    if (error.code === 11000)
+      throw duplicateError("Phiên bản quy đổi đã tồn tại");
     throw error;
   }
 }
 
 export async function configureConversion(product, input, user, session) {
-  if (!product.isActive) throw validationError('Sản phẩm đã ngừng sử dụng');
+  if (!product.isActive) throw validationError("Sản phẩm đã ngừng sử dụng");
   if (input.productId && !sameId(input.productId, product._id)) {
-    throw validationError('Sản phẩm trên yêu cầu không khớp đường dẫn');
+    throw validationError("Sản phẩm trên yêu cầu không khớp đường dẫn");
   }
-  const uom = await Uom.findOne({ _id: input.uomId, isActive: true }).session(session);
-  if (!uom) throw validationError('Đơn vị quy đổi không tồn tại hoặc đã ngừng hoạt động');
-  if (uom.code === product.baseUnit) throw validationError('Đơn vị quy đổi trùng đơn vị gốc');
+  const uom = await Uom.findOne({ _id: input.uomId, isActive: true }).session(
+    session,
+  );
+  if (!uom)
+    throw validationError(
+      "Đơn vị quy đổi không tồn tại hoặc đã ngừng hoạt động",
+    );
+  if (uom.code === product.baseUnit)
+    throw validationError("Đơn vị quy đổi trùng đơn vị gốc");
 
   const validFrom = input.validFrom ? new Date(input.validFrom) : new Date();
   const factor = exact(input.basePerUnit);
   if (uom.isCarton && product.wholeBaseUnits && !factor.isInteger()) {
-    throw validationError('Quy đổi thùng phải ra số nguyên đơn vị gốc');
+    throw validationError("Quy đổi thùng phải ra số nguyên đơn vị gốc");
   }
   if (input.productBatchId) {
     const batch = await ProductBatch.findOne({
-      _id: input.productBatchId, productId: product._id, identificationStatus: 'VERIFIED',
+      _id: input.productBatchId,
+      productId: product._id,
+      identificationStatus: "VERIFIED",
     }).session(session);
-    if (!batch) throw validationError('Lô chưa xác minh hoặc không thuộc sản phẩm');
-    if (uom.isCarton && (!factor.eq(batch.piecesPerCarton) || validFrom > new Date())) {
-      throw validationError('Quy đổi thùng của lô phải khớp quy cách đã xác minh và không đặt lịch trước');
+    if (!batch)
+      throw validationError("Lô chưa xác minh hoặc không thuộc sản phẩm");
+    if (
+      uom.isCarton &&
+      (!factor.eq(batch.piecesPerCarton) || validFrom > new Date())
+    ) {
+      throw validationError(
+        "Quy đổi thùng của lô phải khớp quy cách đã xác minh và không đặt lịch trước",
+      );
     }
     await lockLotIdentity(batch._id, session);
   }
 
-  const scope = { productId: product._id, productBatchId: input.productBatchId ?? null, uomId: uom._id };
-  const latest = await Conversion.findOne(scope).sort({ version: -1 }).session(session);
+  const scope = {
+    productId: product._id,
+    productBatchId: input.productBatchId ?? null,
+    uomId: uom._id,
+  };
+  const latest = await Conversion.findOne(scope)
+    .sort({ version: -1 })
+    .session(session);
   const defaultReference = scope.productBatchId
-    ? 'Quy cách gắn theo lô'
-    : (latest ? 'Cập nhật quy cách thủ công' : 'Khai báo khi tạo sản phẩm');
-  const row = await appendConversion(scope, {
-    basePerUnit: factor.toFixed(), validFrom,
-    verificationReference: input.verificationReference?.trim() || defaultReference,
-  }, latest, user, session);
+    ? "Quy cách gắn theo lô"
+    : latest
+      ? "Cập nhật quy cách thủ công"
+      : "Khai báo khi tạo sản phẩm";
+  const row = await appendConversion(
+    scope,
+    {
+      basePerUnit: factor.toFixed(),
+      validFrom,
+      verificationReference:
+        input.verificationReference?.trim() || defaultReference,
+    },
+    latest,
+    user,
+    session,
+  );
   return conversionDto(row, uom, user, row.validFrom <= new Date());
 }
 
 export async function syncLotConversions(batch, product, user, session) {
-  if (batch.identificationStatus !== 'VERIFIED') return;
-  const cartons = await Uom.find({ isCarton: true, code: { $ne: product.baseUnit } }).session(session);
+  if (batch.identificationStatus !== "VERIFIED") return;
+  const cartons = await Uom.find({
+    isCarton: true,
+    code: { $ne: product.baseUnit },
+  }).session(session);
   for (const uom of cartons) {
-    const scope = { productId: product._id, productBatchId: batch._id, uomId: uom._id };
-    const latest = await Conversion.findOne(scope).sort({ version: -1 }).session(session);
+    const scope = {
+      productId: product._id,
+      productBatchId: batch._id,
+      uomId: uom._id,
+    };
+    const latest = await Conversion.findOne(scope)
+      .sort({ version: -1 })
+      .session(session);
     if (latest && exact(latest.basePerUnit).eq(batch.piecesPerCarton)) continue;
-    await appendConversion(scope, {
-      basePerUnit: String(batch.piecesPerCarton),
-      validFrom: new Date(Math.max(Date.now(), (latest?.validFrom.getTime() ?? 0) + 1)),
-      verificationReference: `Quy cách đã xác minh của lô ${batch.manufacturerLot}`,
-    }, latest, user, session);
+    await appendConversion(
+      scope,
+      {
+        basePerUnit: String(batch.piecesPerCarton),
+        validFrom: new Date(
+          Math.max(Date.now(), (latest?.validFrom.getTime() ?? 0) + 1),
+        ),
+        verificationReference: `Quy cách đã xác minh của lô ${batch.manufacturerLot}`,
+      },
+      latest,
+      user,
+      session,
+    );
   }
 }
