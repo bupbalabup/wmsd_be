@@ -1,3 +1,20 @@
+## Main warehouse workflows
+
+Run these commands from the backend repository with the local MongoDB replica set `wireframe` on port 27326. Each test seeds and removes its own database.
+
+~~~powershell
+$env:RUN_HIEUDT_ITER1 = '1'
+node --test test/LocationMovement.integration.test.js test/WarehouseTransfer.integration.test.js
+$env:RUN_WAREHOUSE_SYSTEM_TESTS = '1'
+node --test test/LocationMovement.system.test.js test/WarehouseTransfer.system.test.js
+~~~
+
+The integration cases verify BF03 and BF04 through services and storage. The system cases log in through HTTP and read back the resulting stock as warehouse staff. Record them as API system evidence. Frontend presentation checks are tracked separately from backend UT.
+
+## Current integration suites by feature
+
+On the local MongoDB replica set at port 27018, set `RUN_HIEUDT_SCOPE_TESTS=1` for `node --test test/*.workflow.integration.test.js`. Set `RUN_HIEUDT_TESTS=1` for `node --test test/SalesExecution.integration.test.js test/Stocktake.integration.test.js test/OperationalReports.integration.test.js`. Earlier entries below use the filenames in effect on the recorded dates.
+
 ## Stocktake follow-up checks — 22/11/2026 (lot unit, lock-aware options, plan timezone, cancelled slips)
 
 Isolated `hieudt-mongo` (`mongo:8.0`, replica set `hieudt-test`, `127.0.0.1:27018`; Colima had to be restarted and the stopped container started). No test file was added. Proof script (not committed): a throw-away database created, indexed with `createIndexes()` for every model and dropped afterwards; 29 checks passed — `GET /lots` unit fields, locked vs unlocked location in the location-movement, transfer (stock and locations), sales, direct-sales and return-workflow options plus `lookup?kind=balances` for the Warehouse role, an all-permission role and Sales, lock release by cancelling the slip, Asia/Ho_Chi_Minh schedule anchors (840 occurrences identical to the old UTC results for the `08:00+07` payload), generate → cancel → regenerate the same period (replay, refusal, index backstop for PLANNED/COUNTING, extra CANCELLED allowed) and a misplaced lot pair (A 8→4, B 4→8) posted by `approve-differences` as a separate decrease and increase.

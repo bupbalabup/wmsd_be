@@ -6,7 +6,7 @@ Receiving fixes preserve source claims across CR reassessment, inspected packagi
 
 ## Phạm vi chức năng hiện hành
 
-Phạm vi hiện hành ngày 26/11/2026 có hai cách lập phiếu xuất bán: đơn bán mới dùng lịch giao và giữ tồn FIFO theo lịch; phiếu bán độc lập dùng mã tham chiếu ngoài, Sales gửi chờ duyệt và Kho vận chỉ soạn sau khi Owner khác duyệt. Cả hai đều cần phiếu xuất đã ghi sổ làm nguồn khách trả. Không có danh mục khách hàng; lưu tên/SĐT theo chứng từ. Hàng trả khách được kiểm, Sales quyết định, rồi Kho vận chỉ ghi nhập phần được chấp nhận. Trả nhà cung cấp vẫn theo thỏa thuận nguồn riêng: Kế toán ghi nhận phản hồi NCC, sau đó đối chiếu/đóng; ACK không ghi tồn lần nữa.
+Phạm vi hiện hành ngày 26/11/2026 có hai cách lập phiếu xuất bán: đơn bán mới dùng lịch giao và giữ tồn FIFO theo lịch; phiếu bán độc lập dùng mã tham chiếu ngoài, Sales gửi chờ duyệt và Kho vận chỉ soạn sau khi Owner khác duyệt. Cả hai đều cần phiếu xuất đã ghi sổ làm nguồn khách trả. Không có danh mục khách hàng; lưu tên/SĐT theo chứng từ. Với hàng khách trả nhiều đợt, kho chốt kiểm, nhập phần không hỏng và đủ điều kiện, rồi ghi bàn giao phần từ chối. Sales chốt thiếu phần khách xác nhận sẽ không mang đến. Trả nhà cung cấp vẫn theo thỏa thuận nguồn riêng: Kế toán ghi nhận phản hồi NCC, sau đó đối chiếu/đóng; ACK không ghi tồn lần nữa.
 
 Nguồn yêu cầu: [Report 3, phạm vi và BF-06/BF-07](docs/01_bao_cao/WMSD_Report3_Fix.docx.txt). Thiết kế tương ứng: [Report 4](docs/01_bao_cao/WMSD_Report4_Draft.md). Các mô tả WIR/OD/picking bán hàng/danh mục khách phía dưới là lịch sử hoặc tương thích runtime khi trái phạm vi này. Lượt cập nhật tài liệu không thay code, quyền, collection hay dữ liệu.
 
@@ -16,7 +16,7 @@ This dated snapshot records the then-current Sales Order → direct Goods Issue 
 
 ## Customer return source rules
 
-Customer Return may start from a posted SALE Goods Issue with or without a Sales Order. The source picker can search by issue number or external reference and shows the actual outbound lots and remaining quantity. A return can combine issues for the same request, warehouse and intake mode. Linked issue lines use recorded customer receipts less claims. Standalone issue lines use posted quantity less undelivered receipts and outstanding claims. A request may split quantities across source lots, with each lot cap rechecked by the backend. Warehouse inspection records facts without stock movement, Sales accepts/rejects, and Warehouse receipt posts only the accepted amount. See [current contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
+Customer Return may start from a posted SALE Goods Issue with or without a Sales Order. The source picker can search by issue number or external reference and shows the actual outbound lots and remaining quantity. A return can combine issues for the same request, warehouse and intake mode. Linked issue lines use recorded customer receipts less claims. Standalone issue lines use posted quantity less undelivered receipts and outstanding claims. A request may split quantities across source lots, with each lot cap rechecked by the backend. For multi-arrival customer returns, Warehouse confirms inspection and posts only eligible undamaged quantities. Refused quantities are recorded as handbacks. Sales can close the unarrived remainder. See [current contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
 
 17/11/2026 — Kho 3D [lớp pallet](docs/10_Kho3D/STAGE3_PALLET_LAYERS.md): nhập mã/lô/số thùng như phương án; không tạo balance/chứng từ. Cao đo phần hàng cộng đế; giữ nghĩa actualHeight lịch sử. Vượt giới hạn khu/kho chỉ cảnh báo, không chặn lưu/áp dụng theo quyết định trực tiếp người dùng.
 
@@ -53,6 +53,8 @@ The runtime uses one registry: `src/models/index.js` exports `registerModels(con
 [Hợp đồng runtime mới](docs/08_api/NATIVE_MODEL_RUNTIME.md) phân biệt API đã chuyển và phạm vi kiểm chứng. Việc có schema cho một nghiệp vụ không có nghĩa mọi màn hình demo đã thành chức năng vận hành.
 
 [Hợp đồng GoodsReceipt BE](docs/08_api/GOODS_RECEIPTS.md) là nguồn hiện hành cho năm loại phiếu nhập, quyền tách riêng khách trả/giao thất bại, phiếu `OTHER`, Bỏ ghi và API đã gỡ. FE dùng danh sách phiếu nhập gộp, chi tiết theo loại và form ghi tồn từ chứng từ nguồn. Kiểm hàng và tạm giữ có màn hình riêng. Nhập mua hoàn tất ở `POSTED`. Kho dùng Chuyển vị trí (BF03) để đưa hàng từ RECEIVING lên STORAGE, với quyền `stock_relocation:read/create/confirm` theo từng thao tác. Bán hàng chọn tồn tại STORAGE có `isPickable`. Xếp hàng điều chuyển liên kho thực hiện qua ITR (BF04).
+
+Dòng kiểm nhận **Hàng lẻ** dùng đơn vị gốc để đếm hàng rời, ví dụ **Viên**. [Quy tắc trên form Kiểm hàng](docs/08_api/GOODS_RECEIPTS.md#lựa-chọn-trên-form-kiểm-hàng).
 
 Warehouse có thể hủy phiếu giữ hộ nhà cung cấp còn nháp với quyền cập nhật kiểm nhận. Đảo phiếu giữ hộ đã ghi cần cả quyền đảo và ghi nhập tại kho. Đảo phiếu nhập hoặc giữ hộ dựa vào phần đóng gói của phiếu tại vị trí gốc. Khi kiểm nhận đã xác nhận cần sửa, preflight liệt kê phiếu nhập, phiếu giữ hộ và các chứng từ liên quan phải xử lý trước. [Điều kiện hủy, đảo và sửa kiểm nhận](docs/08_api/GOODS_RECEIPTS.md#hủy-nháp-và-đảo-phiếu).
 

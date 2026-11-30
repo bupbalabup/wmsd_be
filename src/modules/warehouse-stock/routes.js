@@ -22,6 +22,7 @@ router.put('/warehouse-catalogue/:id/layout',authenticate,catchAsync(async(req,r
 get('/warehouse-locations',(user,query)=>service.locations(user,query));
 get('/warehouse-locations/:id',(user,q,params)=>service.locationDetail(user,parse(v.oid,params.id)));
 router.post('/warehouse-locations',authenticate,catchAsync(async(req,res)=>formatApiResponse(res,{data:await service.saveLocation(req.user,null,parse(v.createBody,req.body))})));
+router.delete('/warehouse-locations/:id',authenticate,catchAsync(async(req,res)=>formatApiResponse(res,{data:await service.deleteLocation(req.user,parse(v.oid,req.params.id),parse(v.deleteBody,req.body))})));
 router.patch('/warehouse-locations/:id',authenticate,catchAsync(async(req,res)=>formatApiResponse(res,{data:await service.saveLocation(req.user,parse(v.oid,req.params.id),parse(v.editBody,req.body))})));
 router.post('/warehouse-catalogue',authenticate,catchAsync(async(req,res)=>formatApiResponse(res,{data:await service.saveWarehouse(req.user,null,parse(v.warehouseCreateBody,req.body))})));
 router.patch('/warehouse-catalogue/:id',authenticate,catchAsync(async(req,res)=>formatApiResponse(res,{data:await service.saveWarehouse(req.user,parse(v.oid,req.params.id),parse(v.warehouseEditBody,req.body))})));

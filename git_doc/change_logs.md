@@ -2,6 +2,142 @@
 
 `withAuditActor` threw when the authenticated user lacked a username or populated role code; `authenticate` caught that error and answered 401, so 27 backend tests failed (401 instead of 400/403/200, and document commands failed with "Audit requires a complete authorized actor"). An incomplete actor now runs without an actor scope, and audit writes fall back to the existing write-time lookup. Scoped identity mismatches still fail. Same delivery: `auditEvent` captures the scoped actor snapshot when the event is built (so `insertMany` bulk writers inside a request scope also store it), and role-permission updates run their reads, save and audit in one transaction. Affected code: `src/shared/utils/audit-actor-context.js`, `src/shared/utils/audit.js`, `src/modules/roles/role.service.js`. No model, index or data change. Validation: `npm test` 265 passed, 0 failed, 269 skipped (DB-backed suites skipped); `npm run docs:check`.
 
+## 30/11/2026 - Team-wide test classification and main warehouse workflows
+
+Aligned agent instructions and test plans for all contributors. Backend function tests count toward Report 5.1. BF03 and BF04 now have service integration and HTTP system workflows. See [local test commands](docs/09_phat_trien/HIEUDT_LOCAL_TESTS.md).
+
+## 30/11/2026 - Group integration and unit tests by report feature
+
+The warehouse test filenames follow the Report 5.1 and 5.2 tabs. The standalone workflow suites cover inventory, warehouse layout, transfers, stocktake, sales execution and operational reporting. See [the local test guide](docs/09_phat_trien/HIEUDT_LOCAL_TESTS.md) for their database settings and commands.
+
+## 30/11/2026 - "Bàn giao" button on the transfer detail page
+
+User request: a bottom-right "Bàn giao" button on the transfer detail page, asking for the recipient's name, vehicle plate and phone; Xác nhận saves. FE: new `src/features/transfers/live/HandoverDialog.tsx`, wired into `TransferFlowPage.tsx` when an open pick task exists. It confirms the pick task through the existing confirm endpoint (phone sent as `driverPhone`). Contract note in git_doc/docs/08_api/transfers/BF04_API.md. No backend change.
+
+Verified with FE src/features/transfers/live/TransferFlowPage.test.tsx (9/9: required fields, phone format, confirm body; no button without an open pick task).
+
+## 30/11/2026 - Fix: editing a draft dispatch refused with "không đủ tồn khả dụng"
+
+User report: editing a draft transfer dispatch whose pick task was open said "Ô G-01-2 không đủ tồn khả dụng cho số lượng mới". A draft takes no stock out of a bin, it only reserves it. The edit releases the draft's reservations first, but the free-stock check still counted the open pick task's lines as an unreserved hold, so the draft's own amount was subtracted a second time. `updateDraftDispatch` now leaves that pick task out of the check (`freeQuantity(balance, session, task._id)`). No API, model or data change.
+
+Verified with test/WarehouseTransfer.workflow.integration.test.js (3/3 on isolated local MongoDB; the new case re-saves the same quantities with an open pick task and failed before the fix).
+
+## 30/11/2026 - Edit quantities of a draft transfer dispatch
+
+User request: a draft dispatch can still change the quantity to issue. Added `PUT /warehouse-transfers/dispatches/:id` (`updateDraftDispatch` in src/modules/transfers/transfer.service.js, `updateDispatchBody` validation): creator only, DRAFT with an open or no pick task, approval cap and per-bin free stock enforced, reservations re-taken and pick task/requirement lines kept in step; 0 drops a line. The dispatch detail page has "Sửa số lượng" with carton inputs. Contract in git_doc/docs/08_api/transfers/BF04_API.md. No model or data change.
+
+Verified with test/WarehouseTransfer.workflow.integration.test.js (3/3 on isolated local MongoDB: cap, zero-total and permission refusals; edit without a task frees stock; edit with an open pick task moves task lines and reservations).
+
+## 30/11/2026 - Draft transfer dispatches cancelled from the tasks panel or Phiếu xuất kho
+
+User request: a draft transfer dispatch is cancelled only from the transfer's "Đơn phiếu" panel (Hủy đơn, number links to the detail) or from its detail page opened from "Phiếu xuất kho" (Hủy phiếu). `GET /warehouse-transfers/dispatches/:id` adds transferRequest and per-item lotLabel, piecesPerCarton and sourceLocationCode for the carton-based detail page. `GET /goods-issues` now lists transfer dispatches as issueKind TRANSFER (new src/modules/goods-issues/transfer-issue.read.js; validation accepts issueKind=TRANSFER). The cancel API is unchanged. Contract in git_doc/docs/08_api/GOODS_ISSUES.md. No model or data change.
+
+Verified with test/WarehouseTransfer.workflow.integration.test.js (3/3) and test/goods-issues.integration.test.js (4/4) on isolated local MongoDB.
+
+## 30/11/2026 - Transfer dispatch may exceed planned bin quantities
+
+User request: while picking, a bin may give more than its planned quantity, but never more than its stock. `createDispatch` in src/modules/transfers/transfer.service.js no longer rejects a planned bin with "vượt số lượng có thể xuất theo phân bổ và phần còn lại của yêu cầu"; the approved-total and free-stock checks are unchanged. The frontend Goods Issue form for transfers now takes a carton quantity per planned bin. Contract updated in git_doc/docs/08_api/transfers/BF04_API.md. No model or data change.
+
+Verified with test/WarehouseTransfer.workflow.integration.test.js (3/3 on isolated local MongoDB, updated to accept 3 from a bin planned at 2 and to reject only totals above the approval).
+
+## 29/11/2026 - Delete empty storage locations
+
+User request: a storage location can be deleted from its detail page after a confirmation dialog, and only when it holds no goods. Added `DELETE /warehouse-locations/:id` (permission `warehouse_location:update`, warehouse scope, version check, idempotency key). The server deletes only a location that never had a stock holding point and is not referenced by transfers, stocktakes, stocktake plans or opening stock; otherwise the location must be deactivated so history stays intact. Draft 3D slots linked to the location lose the link in the same transaction. Documented in git_doc/docs/08_api/HIEUDT_WAREHOUSE_SCOPE.md. No model or data migration.
+
+Verified with test/hieudt-scope.integration.test.js (10/10 on isolated local MongoDB) and the frontend DeleteLocationAction tests.
+
+## 29/11/2026 - Compare return screens with purchasing and receiving
+
+Aligned the customer and supplier return screens with [the purchasing comparison flow](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-inspection-and-stock-screens). The detail pages use a separate action toolbar, the two-column general information and status area, and lead with quantity progress, related documents and inspection batches. Stock posting actions appear above the lines on draft documents. A saved inspection opens the stock document for its own batch. Accounting sees the issue number for each supplier acknowledgement line.
+
+Chromium at 1440 px and 390 px checked the panel layout, toolbar order, document links and scrolling. With the local API and an isolated replica set, Warehouse inspected and posted a purchase receipt and Accounting closed the remaining quantity. Sales submitted a customer return draft with a planned date, then Warehouse posted two receipts and verified that uploading evidence preserved the inspection inputs. A separate customer scenario recorded a handback and Sales closed the remainder. Supplier return testing recorded the agreement, posted two batches before acknowledgement, then acknowledged each issue and reconciled the request. Purchasing setup and supplier source records were prepared as fixtures. Atlas was used to compare existing screens and source selection without stock posting.
+
+Backend contract and integration tests passed 79/79. The broader frontend run passed 289/290. The existing standalone goods-issue test for changing the warehouse still fails to find the product option. The purchase-order list tests now exercise their actual document links.
+
+## 29/11/2026 - Return planned dates and batch document tables
+
+Customer and supplier return requests can carry an optional planned date for customer arrival or supplier handover. Draft owners can set or clear the date and see the saved value on the request. Return details show inspection batches with their own receipt and dispatch links, plus an expandable related documents table modeled on purchasing. Existing historical links are shown when their source identifies the batch. See [the native return contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#planned-dates-and-batch-traceability) and [the model map](MODEL_MAP.md#return-planned-dates-and-inspection-links-29-november-2026).
+
+Chromium with the local API and isolated MongoDB posted two customer receipts (6 + 4 tiles) and two supplier dispatches (4 + 2 tiles), followed both batch links for each request, and expanded related document lines. The two create forms displayed a blank optional date. Draft dates were saved, reloaded and cleared in both workflows. The fixture used local isolated stock.
+
+## 29/11/2026 - Customer handback and supplier inspection agreement
+
+Under the confirmed return policy, Warehouse inspection generates a draft PNKT for eligible undamaged customer returns. Warehouse records damaged goods handed back on the original request. Sales can short-close the unarrived quantity. Old pending exception records can proceed through handback and historic decisions remain readable. Supplier inspection places agreed quantity, remaining quantity and return reason next to the batch quantity. Saved inspection pages use the same overview and status layout as the editors. No database migration is required. See [return workflows](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-inspection-and-stock-screens).
+
+Verified with 41 backend tests on isolated local MongoDB, 65 frontend return tests, TypeScript checks and lint on the modified frontend files. Chromium used the local API to confirm and hand back six damaged tiles, post the receipt for four undamaged tiles on the next arrival, and inspect, dispatch and acknowledge four damaged tiles against a supplier agreement for six.
+
+## 29/11/2026 - Rà soát và hoàn thiện quy đổi hai chiều & bỏ bắt buộc chọn lô thùng RR
+
+Sau lượt rà soát hai thay đổi ngày 29/11/2026:
+
+- **Khóa sắp xếp phụ `_id: -1` khi trùng `validFrom`:** bổ sung `_id: -1` vào `resolveConversion` (`src/shared/utils/conversions.js`) và `getReplenishmentOptions` (`src/modules/replenishments/replenishment.commands.js`) để hai truy vấn luôn chọn cùng một lô khi nhiều lô có chung mốc `validFrom` (ví dụ khi nhập hàng loạt từ `product-import.service.js`).
+- **Giữ thông báo lệch quy cách thùng ở tồn đầu kỳ:** `opening-stock/service.js` không còn nuốt lỗi 400 *“Quy đổi thùng cấp sản phẩm (x) khác quy cách lô L (y)”* thành thông báo chung *“Thiếu quy đổi…”* khi preview/lập phiếu tồn đầu kỳ.
+- **Đồng bộ tài liệu & nhật ký:** cập nhật [CONVERSIONS](docs/08_api/CONVERSIONS.md), [REPLENISHMENT_COVERAGE](docs/08_api/REPLENISHMENT_COVERAGE.md), [HUONG_DAN_CODE_RR_NHAP_CAT_HANG](docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md) (mục `resolveConversion`, `getReplenishmentOptions` và 2B.15), [BE AI Log](../docs/ai-log.md), [BE RTM](../docs/rtm.md), và phía FE (`docs/ai-log.md`, `docs/rtm.md`). Không đổi model, index, API hay quyền và không cần migration.
+
+Kiểm thử thực chạy trên MongoDB cục bộ `rs0`:
+
+- BE `test/jest/Replenishment/replenishment.jest.js` (`RUN_NATIVE_API_TESTS=1`): đạt **35/35**, bổ sung khẳng định trong `UTC-RR-035` cho tie-break cùng `validFrom` giữa `getReplenishmentOptions` và `resolveConversion`, sửa nháp RR xóa `lotId` trên dòng thùng tính lại bằng hệ số dự phòng và xóa `packagingSnapshot`, và tạo PO đổi đơn vị `PIECE → BOX` dùng hệ số dự phòng cấp lô.
+- BE `test/opening-stock.test.js` (`RUN_OPENING_TESTS=1`, `MONGODB_TEST_PORT=27017`, `MONGODB_TEST_REPLICA_SET=rs0`): đạt **2/2**, bổ sung khẳng định `preview` giữ nguyên thông báo `khác quy cách lô`.
+- BE `test/native-api.integration.test.js` (`RUN_NATIVE_API_TESTS=1`): đạt **38/38**.
+- FE: `pnpm typecheck` đạt, ESLint trên `ReplenishmentProductTable.tsx` và `ReplenishmentProductTable.test.tsx` đạt (0 lỗi), `pnpm vitest run src/features/replenishments/components/ReplenishmentProductTable.test.tsx` đạt **7/7**.
+- Không chạy full suite BE/FE và chưa kiểm tra trình duyệt trực tiếp.
+
+## 29/11/2026 - Bỏ bắt buộc chọn lô khi lập RR theo đơn vị thùng (FE)
+
+Theo yêu cầu ngày 29/11/2026, form tạo và sửa nháp RR không còn bắt buộc chọn **Lô / Quy cách** khi đơn vị là thùng (`ReplenishmentProductTable.tsx` trong repo FE bỏ rule `required` của `lotId`). Không chọn lô thì gợi ý quy đổi dùng `basePerUnit` từ `GET /api/replenishments/options`, và server tính bằng `resolveConversion`: cấp sản phẩm trước, nếu không có thì dùng cấp lô mới nhất (xem mục quy đổi hai chiều bên dưới). Trang chi tiết RR chia "thùng + viên" theo `conversionSnapshot` của dòng nên hiển thị đúng khi không có lô. Không đổi API, model hay quyền, và không cần migration. Cập nhật [RR options](docs/08_api/REPLENISHMENT_COVERAGE.md).
+
+Kiểm thử: FE `ReplenishmentProductTable.test.tsx` đạt 7/7, có thêm ca thùng không chọn lô vẫn qua validate và hiện quy đổi 3 thùng = 12 viên. BE `test/jest/Replenishment` trên MongoDB cục bộ `rs0` đạt 35/35, có thêm `UTC-RR-035`: thùng không lô dùng cấp sản phẩm (4 → 12 viên), sản phẩm chỉ có quy đổi cấp lô thì dùng lô có `validFrom` mới nhất (8 → 24 viên). Không chạy full suite và chưa kiểm tra trên trình duyệt.
+
+## 29/11/2026 - Quy đổi dự phòng hai chiều giữa cấp sản phẩm và cấp lô
+
+Theo yêu cầu ngày 29/11/2026: trước đây, sau khi tạo lô (hệ thống đã tự sinh quy đổi thùng của lô), người dùng vẫn phải khai báo thêm quy đổi thùng cấp sản phẩm thì RR/PO mới chọn được **Thùng**. Nay `resolveConversion` (`src/shared/utils/conversions.js`) tra theo hai chiều:
+
+- Đã chọn lô mà lô chưa có hệ số thì dùng cấp sản phẩm, kể cả đơn vị thùng. Hệ số thùng cấp sản phẩm phải bằng `piecesPerCarton` của lô; khác thì trả 400.
+- Chưa chọn lô mà chưa có cấp sản phẩm thì dùng hệ số lô mới nhất.
+
+`getReplenishmentOptions` (`src/modules/replenishments/replenishment.commands.js`) chọn hệ số theo cùng thứ tự. Ảnh hưởng tới RR, PO, `makeItem` (các chứng từ dùng dòng chung) và nhập tồn đầu kỳ. Dòng chứng từ cũ giữ snapshot hệ số.
+
+Không đổi model, index, API hay quyền, và không cần migration. Các danh mục xuất kho, bán hàng, chuyển kho, di chuyển vị trí và kiểm kê vẫn trả cả hai cấp cho frontend tự chọn; thay đổi này chưa áp dụng cho các danh mục đó. Cập nhật [hợp đồng quy đổi](docs/08_api/CONVERSIONS.md).
+
+Kiểm thử trên MongoDB cục bộ `rs0`:
+
+- `native-api.integration.test.js` đạt toàn bộ. Ca quy đổi được bổ sung: RR options hiện `BOX: 4` từ lô khi chưa có cấp sản phẩm; `makeItem` không lô dùng hệ số lô; lô thiếu hệ số dùng cấp sản phẩm; hệ số thùng lệch quy cách lô bị chặn.
+- `replenishment-warnings`, `replenishment-evaluation`, `product-conversion-validation`, `opening-stock` và `product-import` đều đạt, tổng 84 ca.
+- Không chạy full suite và không kiểm tra frontend.
+
+## 29/11/2026 - Bắt buộc dùng đơn vị gốc khi kiểm nhận hàng lẻ
+
+Theo yêu cầu ngày 29/11/2026, form Kiểm hàng báo lỗi trực tiếp tại cột **Đơn vị** (`status="error"`, `role="alert"`) khi dòng **Hàng lẻ** (`LOOSE`) dùng đơn vị thùng (`isCarton: true`) hoặc khác đơn vị gốc, kể cả khi chưa nhập số lượng hoặc thiếu `baseUnit` trong ngữ cảnh, và tự xóa lỗi ngay khi đổi sang đơn vị/bao bì hợp lệ. API kiểm quy tắc khi tạo, sửa nháp, tạo bản kiểm thay thế và chốt kiểm; với dòng `LOOSE` gửi số thùng thập phân, BE ưu tiên trả đúng thông báo đơn vị hàng lẻ trước kiểm số thùng nguyên. Bản nháp cũ có dòng sai đơn vị cần được sửa trước khi chốt. Cập nhật [hợp đồng Kiểm hàng](docs/08_api/GOODS_RECEIPTS.md#lựa-chọn-trên-form-kiểm-hàng), [hướng dẫn RR–PO–Kiểm nhận](docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md), [sơ đồ BF01](docs/04_so_do/WMSD_BF01_Diagrams_Review.md), [BE AI Log](../docs/ai-log.md) và [BE RTM](../docs/rtm.md). Không cần migration.
+
+Kiểm thử sau đợt hoàn thiện: 33/33 ca form và quy đổi trên FE (`inspectionQuantities.test.ts` 5/5, `InspectionFormPage.test.tsx` 28/28, gồm tạo mới chốt thành công sau khi đổi sang **Viên**, chặn chốt bản nháp cũ và chặn sửa kết quả kiểm), ESLint các file sửa và `pnpm typecheck` đạt, `impeccable detect` 0 cảnh báo; 4/4 ca tích hợp Kiểm hàng BE trên MongoDB cục bộ `rs0` đạt (gồm tạo/sửa, số thùng thập phân + `LOOSE`, chặn chốt bản nháp cũ, `baseUnit` gắn `isCarton`, chốt thành công sau khi đổi sang `PIECE`, và chặn trên `POST /corrections`); `npm run docs:check` đạt. Lượt tinh chỉnh này không chạy lại full suite, không chạy kiểm thử trình duyệt thực tế (`scripts/ui-check.sh` và skill `ui-visual-test` không tồn tại trong repo FE).
+
+## 29/11/2026 - Tinh gọn lựa chọn trên form Kiểm hàng
+
+Form tạo phiếu, sửa nháp và sửa kết quả kiểm dùng hai mức chất lượng, ba tình trạng bao bì và hai quyết định theo [hợp đồng Kiểm hàng](docs/08_api/GOODS_RECEIPTS.md#lựa-chọn-trên-form-kiểm-hàng). Chọn **Cần xử lý** tự đặt **Tạm giữ** và bỏ bãi tiếp nhận. Phiếu cũ giữ giá trị đã lưu. Dòng **Từ chối** cần được xử lý trước khi tách, chốt hoặc gửi bản sửa. Cập nhật [hướng dẫn RR–PO–Kiểm nhận](docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md). Giữ hợp đồng API hiện hành và không cần migration dữ liệu.
+
+Kiểm chứng đạt 28 ca Kiểm hàng trên FE, 6 ca quy tắc giữ hộ và 5 ca tích hợp trên MongoDB cục bộ. Các ca tích hợp xác nhận phiếu kiểm có hai quyết định sinh riêng phiếu nhập mua và phiếu giữ hộ, đồng thời kiểm quy tắc đóng gói và thể tích. Kiểm tra Chromium ở 1440 px và 390 px với API giả lập đạt thao tác chọn, lưu nháp và chặn truy cập khi thiếu quyền.
+
+Đã ghi nhận thay đổi và bằng chứng UC-37 trong AI Log và RTM của từng repo. Lần kiểm tra lại trên workspace FE hiện tại đạt 31/31 ca. [BE AI Log](../docs/ai-log.md) · [BE RTM](../docs/rtm.md)
+
+## 29/11/2026 - Gợi ý số lượng lazy trên màn hình đề nghị nhập hàng (BE + FE)
+
+Theo kế hoạch `PLAN_nhap_tu_chung_tu_de_nghi_nhap_hang.md`, bổ sung cơ chế quét gợi ý số lượng chỉ đọc (lazy) theo từng dòng trên màn hình tạo và sửa đề nghị nhập hàng (RR), không lưu xuống cơ sở dữ liệu và giữ nguyên hợp đồng `POST /api/replenishments/evaluate` khi bấm Lưu nháp / Lưu / Gửi duyệt.
+
+- **Backend**:
+  - Thêm endpoint `POST /api/replenishments/suggestions` (`replenishment.routes.js`, `replenishment.validation.js`, `replenishment.controller.js`, `replenishment.commands.js`, `replenishment.evaluation.js`).
+  - Quyền: `replenishment_request:create` khi tạo mới, `replenishment_request:read` + kiểm phạm vi phiếu khi sửa (`requestId`); kho nhận phải hoạt động và thuộc phạm vi `requireWarehouseAccess`.
+  - Hàm `suggestLines` gom truy vấn `Product`, tái sử dụng `availableStocks` (đã hỗ trợ truyền `session`) cho dòng không gắn đơn bán (`MIN_STOCK`: `max(0, minimumQty - availableQty)`) và cache `lineProgress(so, null)` theo từng `so._id` cho dòng gắn đơn bán (`SALES_SHORTAGE`, bỏ qua `DeliverySchedule`). Lỗi từng dòng (`PRODUCT_INACTIVE`, `SOURCE_UNAVAILABLE`, `NO_THRESHOLD`) trả `suggestedQtyBase: null` riêng dòng đó, không làm hỏng các dòng hợp lệ khác.
+  - Không thay đổi schema `replenishment-details.schema.js`, không có migration hay ghi dữ liệu remote.
+- **Frontend**:
+  - Thêm kiểu DTO (`replenishmentTypes.ts`) và mutation `useSuggestReplenishmentMutation` (`replenishmentsApi.ts`).
+  - `ReplenishmentDraftEditor.tsx`: tách state gợi ý độc lập khỏi `evaluate`, theo dõi chữ ký `(warehouseId, productId, source)` với debounce ~200 ms, gắn kết quả theo khóa dòng ổn định + chữ ký dòng + số thứ tự request để tránh lệch dòng khi xóa hoặc phản hồi về muộn; sửa lỗi `Form.useWatch('lines', form)` thiếu trường `source` chưa đăng ký `Form.Item` bằng cách hợp nhất với `form.getFieldValue('lines')`.
+  - `ReplenishmentProductTable.tsx`: hiển thị trạng thái gợi ý dưới ô Số lượng (`tabular-nums`, `--font-size-sm` 12 px) và nút **Áp dụng** điền `suggestedQtyBase` kèm chuyển đơn vị nhập về `product.baseUnit`.
+  - `ReplenishmentSidebarInfo.tsx`: khóa ô chọn kho khi `isInitialData === true` và đổi nhãn chờ đánh giá sang `"Đang kiểm tra tồn kho và cảnh báo..."`.
+- **Tài liệu cập nhật**: [REPLENISHMENT_COVERAGE.md](docs/08_api/REPLENISHMENT_COVERAGE.md), `git_doc/change_logs.md`.
+- **Kiểm chứng**:
+  - BE: `RUN_NATIVE_API_TESTS=1 node --test test/replenishment-evaluation.integration.test.js` trên MongoDB local replica set `rs0` đạt 17/17 ca (gồm schema validation, `MIN_STOCK`, `NO_THRESHOLD`, `SALES_SHORTAGE` một/nhiều dòng SO, cô lập lỗi sản phẩm ngừng hoạt động/nguồn hết hiệu lực và quyền kho/quyền đọc SO); `npm run docs:check` đạt.
+  - FE: `ReplenishmentProductTable.test.tsx` (6/6) và `ReplenishmentCreatePage.test.tsx` (11/11) đạt; ESLint trên các file sửa và `pnpm typecheck` đạt; quét `impeccable detect` không phát sinh cảnh báo mới trên phần code bổ sung. Chưa mở trình duyệt trực tiếp để chụp kiểm tra 1440 px / 390 px.
+
 ## 29/11/2026 - Exact permission confirmation and authorized audit actors
 
 Addressed the independent review findings for the pending administrator use cases. The role-permission confirmation lists each added/removed permission name and code. Audit snapshots use immutable actor identity captured during authentication; document commands establish a nested actor scope after transactional permission checks on every attempt, covering nested audit writes. Scoped identity mismatches fail instead of recording a later role. Legacy calls outside these scopes retain the write-time lookup. Existing bulk writers remain outside snapshot coverage. No collection, index, migration, seed or database mutation is introduced.

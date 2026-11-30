@@ -8,7 +8,7 @@ import { dto, serialize, page, transaction } from '../../shared/utils/persistenc
 import { command, checkVersion, same, saveVersion } from '../../shared/utils/document-command.js';
 import { remainingReservation, verifyCapacity, guardWarehouses } from '../../shared/utils/stock.js';
 import { stockQuantities } from '../../shared/utils/stock-availability-read.js';
-import { notFoundError, validationError } from '../../shared/utils/ApiError.js';
+import { ApiError, ERROR_CODES, notFoundError, validationError } from '../../shared/utils/ApiError.js';
 import { appendAudit } from '../../shared/utils/audit.js';
 const escape = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export const warehouseScope = user => isOwner(user) ? {} : { _id: { $in: user.warehouseIds || [] } };
@@ -288,6 +288,50 @@ export function saveLocation(user,id,input) {
     row.status=row.isActive?'ACTIVE':'INACTIVE';return {document:row,versionBefore:expectedVersion??0};
   });
 }
+// Delete an empty storage location (user decision 29/11/2026). Only a location that never held stock and is not named by
+// any document is removed, so stock history, stocktakes and transfer documents never point at a missing location.
+// A location with history stays and can only be switched off. Linked 3D slots lose their link and stay on the drawing.
+// Each refusal carries a one-line Vietnamese note (details.note) saying why, shown under the message on screen.
+const deleteRefusal = (code, reason, note, status = 400, errorCode = ERROR_CODES.VALIDATION) =>
+  new ApiError(status, `Không xóa được vị trí ${code}: ${reason}.`, { code: errorCode, details: { note } });
+export function deleteLocation(user, id, input) {
+  const replay = async (_subject, actor) => requirePermission(actor, 'warehouse_location:update');
+  return command(user, 'DELETE_STORAGE_LOCATION', 'warehouse_location:update', id, input, replay, async (session, actor) => {
+    const row = await getLocation(actor, id, session);
+    requireWarehouseAccess(actor, row.warehouseId);
+    await guardWarehouses([row.warehouseId], session);
+    if (row.version !== input.expectedVersion) throw deleteRefusal(row.code, 'thông tin vị trí vừa được cập nhật', 'Lưu ý: có người vừa sửa vị trí này sau khi bạn mở trang; tải lại trang để xem bản mới rồi xóa lại.', 409, ERROR_CODES.VERSION_CONFLICT);
+    // Contend with every stock command and stocktake activation on the same location.
+    await m.WarehouseLocation.updateOne({ _id: id, version: input.expectedVersion }, { $inc: { operationVersion: 1 } }, { session });
+    const points = await m.StockHoldingPoint.find({ locationId: id }).select('_id').session(session).lean();
+    const balances = await m.InventoryBalance.find({ holdingPointId: { $in: points.map(p => p._id) } }).select('quantityBase').session(session).lean();
+    if (balances.some(b => exact(b.quantityBase).gt(0))) throw deleteRefusal(row.code, 'vị trí còn hàng', 'Lưu ý: chỉ xóa được vị trí trống; hãy chuyển hết hàng sang vị trí khác trước khi xóa.');
+    if (points.length) throw deleteRefusal(row.code, 'vị trí đã từng chứa hàng', 'Lưu ý: lịch sử nhập, xuất tại vị trí này phải được giữ để tra cứu, nên chỉ có thể chọn Ngừng hoạt động thay vì xóa.');
+    const usedBy = [
+      [m.TransferOrder, { $or: [{ 'items.details.fromLocationId': id }, { 'items.details.toLocationId': id }] }, 'phiếu điều chuyển'],
+      [m.StocktakeLocationLock, { locationId: id }, 'đợt kiểm kê'],
+      [m.StocktakeSnapshot, { locationId: id }, 'đợt kiểm kê'],
+      [m.StocktakeCount, { locationId: id }, 'đợt kiểm kê'],
+      [m.Stocktake, { 'header.scope.locationIds': id }, 'đợt kiểm kê'],
+      [m.StocktakePlan, { 'header.scope.locationIds': id }, 'kế hoạch kiểm kê'],
+      [m.OpeningStock, { 'items.locationId': id }, 'phiếu tồn đầu kỳ'],
+    ];
+    for (const [Model, filter, label] of usedBy) {
+      if (Model && await Model.exists(filter).session(session)) throw deleteRefusal(row.code, `vị trí có trong ${label}`, `Lưu ý: ${label} vẫn ghi vị trí này, xóa sẽ làm chứng từ mất thông tin, nên chỉ có thể chọn Ngừng hoạt động thay vì xóa.`);
+    }
+    const warehouse = await m.Warehouse.findById(row.warehouseId).select('layout3d updatedAt').session(session);
+    const linked = slotsByLocation(warehouse?.layout3d).get(String(id)) ?? [];
+    if (linked.length) {
+      for (const { slot } of linked) delete slot.locationId;
+      const updatedAt = new Date(Math.max(Date.now(), warehouse.updatedAt.getTime() + 1));
+      await m.Warehouse.updateOne({ _id: warehouse._id }, { $set: { layout3d: warehouse.layout3d, updatedAt } }, { session, timestamps: false });
+    }
+    await m.WarehouseLocation.deleteOne({ _id: id }, { session });
+    row.status = 'DELETED';
+    return { document: row, versionBefore: input.expectedVersion, auditChanges: [{ field: 'code', before: row.code, after: null }] };
+  });
+}
+
 const inventoryFields = { _id:1, holdingPointId:1, batchId:1, quantityBase:1, qualityStatus:1, ownerType:1, version:1 };
 const inventoryJoins = () => [
   {$lookup:{from:m.ProductBatch.collection.name,localField:'batchId',foreignField:'_id',pipeline:[{$project:{_id:1,productId:1,manufacturerLot:1,identificationStatus:1}}],as:'batch'}},

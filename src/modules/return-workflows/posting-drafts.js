@@ -27,7 +27,9 @@ export async function prepareCustomerPosting(parent, actor, session, rows, input
   draft.items = rows.map((row, index) => {
     const item = parent.items.id(row.lineId);
     if (!item) throw validationError('Dòng không thuộc đề nghị trả');
+    const inspection = parent.inspections.findLast(record => same(record.returnLineId, item._id));
     return copy(item, row.qtyBase, index + 1, {
+      ...(inspection && { inspectionId: inspection._id }),
       ...(row.locationId && { destinationLocationId: row.locationId }),
       ...(row.qualityCode && { qualityCode: row.qualityCode }),
       sources: [source(parent, item, 'ACCEPTED_RETURN', row.qtyBase)],
@@ -43,6 +45,7 @@ export async function prepareCustomerPosting(parent, actor, session, rows, input
 export async function prepareSupplierPostings(parent, actor, session, rows, input = {}) {
   const [store, custody] = await supplierPostingDrafts(parent, session);
   const result = [];
+  const checked = parent.preDispatchInspections?.findLast(record => record.status === 'CONFIRMED');
   for (const ownerType of ['STORE', 'SUPPLIER']) {
     const lines = rows.filter(row => parent.items.id(row.lineId)?.details.ownerType === ownerType);
     if (!lines.length) continue;
@@ -53,7 +56,6 @@ export async function prepareSupplierPostings(parent, actor, session, rows, inpu
       ownerType === 'STORE' ? { warehouseId, supplierReturnId: parent._id }
         : { warehouseId, ownerType, ownerId: parent.header.supplierId }, [], 'DRAFT');
     draft.sources = [source(parent, null, 'SUPPLIER_RETURN')];
-    const checked = parent.preDispatchInspections?.findLast(record => record.status === 'CONFIRMED');
     draft.items = supplierDispatchParts(lines, checked).map((row, index) => {
       const item = parent.items.id(row.lineId);
       return copy(item, row.qtyBase, index + 1, { ...(row.condition && { note: row.condition }), sources: [source(parent, item, 'SUPPLIER_DISPATCH', row.qtyBase)] });
@@ -65,6 +67,9 @@ export async function prepareSupplierPostings(parent, actor, session, rows, inpu
       else draft.header.recipientName = input.recipientName || '';
     }
     result.push(prior ? await saveVersion(draft, draft.version, session) : await draft.save({ session }));
+  }
+  if (checked && result.length) {
+    checked.draftDispatchIds = [...new Set([...(checked.draftDispatchIds ?? []), ...result.map(draft => String(draft._id))])];
   }
   return result;
 }

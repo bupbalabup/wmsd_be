@@ -35,6 +35,82 @@ Validation performed / not performed:
 
 ## Log entries
 
+### 2026-11-29 - Review and harden two-way conversion fallback and optional RR carton lot (UC-03, UC-04, UC-09, UC-22)
+
+- **Tool and model:** Antigravity, Gemini 4.
+- **Prompt summary:** Review the recent uncommitted changes across BE and FE, then apply the recommended fixes.
+- **Result used:**
+  - Added deterministic `_id: -1` tie-breaking to both `resolveConversion` and `getReplenishmentOptions` so lots sharing the same `validFrom` (such as bulk catalogue imports) resolve identically between form options and document commands.
+  - Preserved the carton-mismatch validation error in `opening-stock/service.js` instead of masking it as a generic missing-conversion error.
+  - Expanded BE tests (`UTC-RR-035` in `replenishment.jest.js` and `opening-stock.test.js`) to assert same-`validFrom` tie-breaking, draft RR update clearing `lotId`/`packagingSnapshot`, PO unit switch (`PIECE → BOX`) via lot fallback, and opening-stock carton-mismatch reporting.
+  - Synchronized stale sections in `HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md`, updated `CONVERSIONS.md`, `REPLENISHMENT_COVERAGE.md`, `change_logs.md`, BE RTM, and FE AI log / RTM.
+- **Intervention:** Adopted.
+- **Human changes:** User approved applying the review findings.
+- **Files affected:** [conversions.js](../src/shared/utils/conversions.js), [replenishment.commands.js](../src/modules/replenishments/replenishment.commands.js), [opening-stock service](../src/modules/opening-stock/service.js), [replenishment.jest.js](../test/jest/Replenishment/replenishment.jest.js), [opening-stock.test.js](../test/opening-stock.test.js), [CONVERSIONS.md](../git_doc/docs/08_api/CONVERSIONS.md), [REPLENISHMENT_COVERAGE.md](../git_doc/docs/08_api/REPLENISHMENT_COVERAGE.md), [HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md](../git_doc/docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md), [change_logs.md](../git_doc/change_logs.md), [rtm.md](rtm.md), plus FE `docs/ai-log.md` and `docs/rtm.md`.
+- **Validation:**
+  - Local MongoDB `rs0`: `test/jest/Replenishment/replenishment.jest.js` passed 35/35 (`RUN_NATIVE_API_TESTS=1`), `test/opening-stock.test.js` passed 2/2 (`RUN_OPENING_TESTS=1`), `test/native-api.integration.test.js` passed 38/38 (`RUN_NATIVE_API_TESTS=1`).
+  - FE: `pnpm typecheck`, ESLint on changed files, and `ReplenishmentProductTable.test.tsx` (7/7) passed.
+  - `npm run docs:check` passed.
+  - Not run: full BE/FE test suites and live browser visual run.
+
+### 2026-11-29 - Optional lot on carton RR lines: BE test and contract update (UC-03, UC-04)
+
+- **Tool and model:** Claude Code, Claude Opus 5.5.
+- **Prompt summary:** Assess and plan removing the mandatory lot on carton lines of the RR form, defaulting to the product-level or newest lot-level conversion; then implement the FE change, tests and the detail-page check.
+- **Result used:**
+  - Analysis found no BE change was needed: `resolveConversion` and `getReplenishmentOptions` already fall back product level → newest lot conversion, and `lotId` is optional in the RR schema. The mandatory rule existed only in the FE form.
+  - Added `UTC-RR-035` to `replenishment.jest.js`: a carton line without a lot saves `baseUnitsPerUnit = 4`, `qtyBase = 12` from the product level; a lot-only product uses the lot with the newest `validFrom` (`8` → `24`). The later review extended this test.
+  - Updated the RR options contract: lot selection is optional for carton units, and `units[].basePerUnit` comes from the product level, else the newest lot conversion.
+- **Intervention:** Edited.
+- **Human changes:** The user dropped the proposed hint showing the default pieces per carton in the lot select. The detail-page fallback was dropped after the AI found the line breakdown already uses `conversionSnapshot`.
+- **Files affected:** [replenishment.jest.js](../test/jest/Replenishment/replenishment.jest.js), [REPLENISHMENT_COVERAGE.md](../git_doc/docs/08_api/REPLENISHMENT_COVERAGE.md), [change_logs.md](../git_doc/change_logs.md). FE work is in `fe/docs/ai-log.md`.
+- **Validation:**
+  - Local MongoDB `rs0`: `test/jest/Replenishment` passed 35/35 (`RUN_NATIVE_API_TESTS=1`).
+  - `npm run docs:check` passed.
+  - Not run: the full BE suite.
+
+### 2026-11-29 - Two-way fallback between product-level and lot-level conversions (UC-03, UC-09, UC-22)
+
+- **Tool and model:** Claude Code, Claude Opus 5.5.
+- **Prompt summary:** Plan auto-saving a conversion when a lot is created, with the affected areas. After the user's direction, implement a fallback instead: use the lot factor when there is no product-level factor, and the reverse.
+- **Result used:**
+  - Analysis found that creating a VERIFIED lot already saves its lot-level carton conversion (`syncLotConversions`). RR and PO resolve units without a lot, so they still needed a product-level carton conversion entered by hand.
+  - `resolveConversion` now falls back both ways. A chosen lot without its own factor uses the product level, carton units included. Without a lot, a missing product-level factor uses the newest lot conversion.
+  - A product-level carton factor that differs from the lot's `piecesPerCarton` is rejected with a clear 400. Without this check the line would save and then fail the sealed-carton quantity check at posting.
+  - `getReplenishmentOptions` picks factors in the same order, so **Thùng** appears as soon as the product has a lot.
+- **Intervention:** Edited.
+- **Human changes:**
+  - The user rejected the first plan (auto-creating a product-level conversion) in favour of the two-way fallback.
+  - The user limited follow-up to their purchasing flow: RR, PO, goods inspection and receiving.
+  - The carton-mismatch guard was added by the AI and is recorded in the contract.
+- **Files affected:** [conversions.js](../src/shared/utils/conversions.js), [replenishment.commands.js](../src/modules/replenishments/replenishment.commands.js), [native API integration tests](../test/native-api.integration.test.js), [CONVERSIONS contract](../git_doc/docs/08_api/CONVERSIONS.md), [change log](../git_doc/change_logs.md).
+- **Validation:**
+  - Ran on the local MongoDB `rs0` replica set. 84 tests passed: the full native API integration file, the RR warnings and evaluation suites, product conversion validation, opening stock and product import. Opening stock and product import ran with `MONGODB_TEST_PORT=27017` and `MONGODB_TEST_REPLICA_SET=rs0`.
+  - New assertions cover four cases: RR options show `BOX: 4` from the lot, `makeItem` without a lot uses the lot factor, a lot without a factor uses the product level, and a mismatched carton factor is rejected.
+  - One existing assertion changed on purpose: RR options now include `BOX`.
+  - `npm run docs:check` passed.
+  - Not run: the full BE suite, an inspection-specific test of the fallback, and FE or browser checks.
+
+### 2026-11-29 - Review and harden base-unit enforcement for loose goods inspections (UC-37)
+
+- **Tool and model:** Antigravity, Gemini 4.
+- **Prompt summary:** Review the FE/BE change blocking confirmation when carton unit and `LOOSE` packaging are combined on an inspection line, then apply the recommended improvements.
+- **Result used:** Prioritized the loose-unit validation error before the integer-carton check in `prepare` (avoiding misleading messages on fractional carton + `LOOSE`), added defensive optional chaining in `assertLooseBaseUnits`, added integration assertions for fractional carton + `LOOSE` and `POST /goods-inspections/:id/corrections`, and updated shifted line anchors in documentation.
+- **Intervention:** Adopted.
+- **Human changes:** User reviewed the findings and approved applying all proposed refinements.
+- **Files affected:** [Goods inspection service](../src/modules/goods-inspections/goods-inspection.service.js), [native API integration tests](../test/native-api.integration.test.js), [RR-to-receiving guide](../git_doc/docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md), [BF01 diagrams](../git_doc/docs/04_so_do/WMSD_BF01_Diagrams_Review.md), [change log](../git_doc/change_logs.md), and [BE RTM](rtm.md).
+- **Validation:** 4/4 focused inspection integration tests passed on an isolated database on the local MongoDB `rs0` replica set (mixed confirmation, loose-unit guard across create/update/confirm/correction, packaging/volume validation, and inspection correction). `npm run docs:check` passed. Full backend suite was not run.
+
+### 2026-11-29 - Verify the simplified Goods Inspection form (UC-37)
+
+- **Tool and model:** Codex, GPT-6 family.
+- **Prompt summary:** Implement the approved inspection choices and verify that the existing receiving API still handles the form payloads.
+- **Result used:** Added integration coverage for confirming one accepted line and one `PENDING` custody line in the same inspection. Confirmation creates separate purchase and supplier custody drafts. Added an assertion that a `SEALED` line rejects a count that is not a whole multiple of the carton size. Updated the receiving contract and the RR-to-receiving guide.
+- **Intervention:** Adopted.
+- **Human changes:** The user approved the reduced choices and the wording **Thùng mở/rách**. Backend work uses the existing inspection API and stored codes.
+- **Files affected:** [Native API integration tests](../test/native-api.integration.test.js), [receiving contract](../git_doc/docs/08_api/GOODS_RECEIPTS.md#lựa-chọn-trên-form-kiểm-hàng), [RR-to-receiving guide](../git_doc/docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md), [change log](../git_doc/change_logs.md), and [BE RTM](rtm.md).
+- **Validation:** Six custody policy tests and five selected native API integration tests passed. The integration run used an isolated database on the local MongoDB replica set and covered mixed confirmation, carton and loose-unit volumes, packaging validation, inspection correction, and the PO lifecycle. `npm run docs:check` passed. The full backend suite was outside the focused run.
+
 ### 2026-11-25 — Plan and review: split `po-receiving` by document type (UC-08, UC-15, UC-16, UC-37)
 
 - **Work item:** Pure refactor of `src/modules/po-receiving`. PO create, edit and cancel were already in `purchase-orders`. AI wrote the plan and reviewed the implementation; the user implemented it.

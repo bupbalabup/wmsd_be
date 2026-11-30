@@ -9,7 +9,7 @@ Tất cả API có tiền tố /api, yêu cầu xác thực và quyền thật t
 | UC | Màn hình FE | API |
 |---|---|---|
 | 38 | /warehouses | GET /warehouses; GET /warehouse-catalogue; GET /warehouse-locations |
-| 39 | /warehouses/locations/:id | GET /warehouse-locations/:id |
+| 39 | /warehouses/locations/:id | GET /warehouse-locations/:id; DELETE /warehouse-locations/:id (từ 29/11/2026) |
 | 40 | /warehouses/create; /warehouses/locations/create | POST /warehouse-catalogue; POST /warehouse-locations |
 | 41–42 | /warehouses/locations/:id/edit | PATCH /warehouse-locations/:id |
 | 43 | /inventory | GET /inventory/options; GET /inventory |
@@ -118,6 +118,23 @@ Xem [hướng dẫn kiểm thử local](../09_phat_trien/HIEUDT_LOCAL_TESTS.md).
 ## UI kho và vị trí theo từng kho — 12/11/2026
 Danh sách /warehouses chỉ liệt kê kho, không tải toàn bộ vị trí. /warehouses/:id dùng warehouse-catalogue/:id để đọc kho và warehouse-locations?warehouseId=:id để đọc vị trí phân trang theo kho đang xem. Các bộ lọc tìm kiếm/loại/trạng thái giữ warehouseId từ URL. Thêm vị trí chọn sẵn kho theo query warehouseId; BE vẫn kiểm quyền/phạm vi khi lưu. Không đổi API hoặc dữ liệu.
 
+## Xóa vị trí trống — 29/11/2026
+Theo yêu cầu của người dùng ngày 29/11/2026, trang chi tiết vị trí có nút "Xóa vị trí" và hộp thoại xác nhận; vị trí phải không còn hàng.
+
+`DELETE /warehouse-locations/:id`, body `{expectedVersion, idempotencyKey}` (strict). Mã lệnh `DELETE_STORAGE_LOCATION`, dùng quyền `warehouse_location:update` (không thêm quyền mới; hiện chỉ Chủ cửa hàng có quyền này) và phạm vi kho của vị trí. Lệnh chạy trong một transaction qua `command()` nên có OperationRecord, audit (`code` → null) và SystemEvent; gửi lại cùng khóa trả về biên nhận cũ với `workflowStatus: 'DELETED'`.
+
+Điều kiện, kiểm theo thứ tự:
+- Kho của vị trí đang hoạt động (`guardWarehouses`), `expectedVersion` khớp; lệnh tăng `operationVersion` để tranh chấp với lệnh tồn và kích hoạt kiểm kê trên cùng vị trí.
+- Không còn số dư dương: lỗi "Vị trí còn hàng…".
+- Chưa từng có điểm giữ hàng (StockHoldingPoint) tại vị trí: lỗi "Vị trí đã từng chứa hàng nên phải giữ lại lịch sử…". Lý do: sổ tồn và chứng từ cũ trỏ tới vị trí qua điểm giữ hàng, nên xóa sẽ làm mất nguồn của lịch sử.
+- Không có trong phiếu điều chuyển (mọi trạng thái), khóa/ảnh chụp/lần đếm kiểm kê, phạm vi đợt hoặc kế hoạch kiểm kê, phiếu tồn đầu kỳ: lỗi "Vị trí đã được dùng trong …".
+
+Mỗi lỗi từ chối có câu chính dạng `Không xóa được vị trí <mã>: <lý do>.` và một dòng lưu ý tiếng Việt giải thích vì sao trong `details.note` (bắt đầu bằng "Lưu ý:"); sai phiên bản trả 409 với `ERR-CORE-409-001`, các lỗi khác 400 với `ERR-CORE-400-001`. FE hiện câu chính và dòng lưu ý trong hộp thoại; nút bị tắt cũng có tooltip hai dòng cùng kiểu. Vị trí không xóa được thì dùng "Ngừng hoạt động" như trước. Khi xóa, mọi ô 3D trong `layout3d` (bản nháp) đang gắn vị trí được bỏ `locationId` và `updatedAt` của kho tăng trong cùng transaction; ô vẫn còn trên bản vẽ. Bản đã áp dụng (`layout3dApplied`) không đổi tới lần áp dụng thiết kế sau.
+
+FE: `DeleteLocationAction` trên /warehouses/locations/:id, nút tắt kèm lý do khi vị trí còn hàng, đang khóa kiểm kê hoặc còn nhiệm vụ mở; lỗi từ server hiện trong hộp thoại; xóa xong về /warehouses/:warehouseId?tab=locations.
+
+Kiểm chứng: `test/WarehouseLocation.workflow.integration.test.js` thêm ca xóa (Nhân viên bán hàng và Nhân viên kho bị từ chối, vị trí còn hàng/đã có lịch sử bị từ chối, sai phiên bản bị từ chối, vị trí trống bị xóa và ô 3D bỏ liên kết); FE `DeleteLocationAction.test.tsx`.
+
 ## Hàng trong kho theo sản phẩm — 29/11/2026
 Yêu cầu của người dùng: trang /warehouses/:id hiển thị cả các sản phẩm đang có trong kho, số lượng theo thùng. API mới `GET /warehouse-catalogue/:id/products?page&limit≤100&q` (inventory:read, kiểm phạm vi kho như GET /warehouse-catalogue/:id). Theo yêu cầu cùng ngày của người dùng, Nhân viên bán hàng cũng xem được, nhưng chỉ phần hàng bán được: chủ hàng cửa hàng, chất lượng GOOD, lô VERIFIED, sản phẩm đang hoạt động (cùng điều kiện với bộ lọc bán hàng của /inventory). Đọc số dư > 0 tại các vị trí của kho, không tính hàng đang chuyển; gộp theo sản phẩm và từng lô.
 
@@ -125,4 +142,4 @@ Yêu cầu của người dùng: trang /warehouses/:id hiển thị cả các s�
 - Mỗi dòng: productId, sku, product, unit (đơn vị gốc), packageUnit (đơn vị thùng ghi trên bao bì), cartons, looseQtyBase, quantityBase, custodyQtyBase (phần của chủ hàng không phải cửa hàng), locationCount, lots[{batchId, batch, cartons, looseQtyBase, quantityBase, locations[mã vị trí]}].
 - Trả thêm total (sau lọc q theo SKU/tên/lô), productCount và totalCartons (toàn kho, không theo q).
 
-FE /warehouses/:id được bố trí lại: tiêu đề phẳng với mã, địa chỉ, trạng thái; một dải bốn số liệu (thùng nguyên, sản phẩm, vị trí hoạt động, kích thước); mỗi sản phẩm một ô số lượng gồm thùng nguyên, phần lẻ và phần giữ hộ; hai tab Hàng trong kho và Vị trí lưu trữ (giữ `?tab=locations` trên URL). Hai bảng cho chọn 5/10/20/50 bản ghi mỗi trang. Bảng ô bản nháp chưa gán được thay bằng thông báo số ô chưa gán và nút mở bản vẽ. Kiểm thử: `test/hieudt-scope.integration.test.js` (MongoDB local 27018) thêm ca số thùng, lọc, phạm vi kho và phạm vi xem của vai trò bán hàng.
+FE /warehouses/:id được bố trí lại: tiêu đề phẳng với mã, địa chỉ, trạng thái; một dải bốn số liệu (thùng nguyên, sản phẩm, vị trí hoạt động, kích thước); mỗi sản phẩm một ô số lượng gồm thùng nguyên, phần lẻ và phần giữ hộ; hai tab Hàng trong kho và Vị trí lưu trữ (giữ `?tab=locations` trên URL). Hai bảng cho chọn 5/10/20/50 bản ghi mỗi trang. Bảng ô bản nháp chưa gán được thay bằng thông báo số ô chưa gán và nút mở bản vẽ. Kiểm thử: `test/InventoryMovement.workflow.integration.test.js` (MongoDB local 27018) thêm ca số thùng, lọc, phạm vi kho và phạm vi xem của vai trò bán hàng.

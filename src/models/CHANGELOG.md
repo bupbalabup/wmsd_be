@@ -15,6 +15,10 @@ Customer return receipt lines now accept the existing optional destination and q
 
 
 
+### 29 November 2026 — Return planned dates and inspection links
+
+Added optional calendar dates to customer and supplier return headers and draft dispatch IDs to supplier inspections. Customer receipt drafts use the existing inspection reference on receipt lines. Existing documents require no migration.
+
 ### 28 November 2026 — Return workflow additions
 
 Add optional pending inspection snapshot to customer returns. Add optional supplier inspection requirement, embedded inspection batches and short-closed quantity to supplier returns. Add optional dispatch packaging and reservation snapshots to stock movements. Customer return claims recognize a linked `RECEIPT_REVERSED` event. Existing records remain readable with no migration.

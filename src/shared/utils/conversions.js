@@ -11,11 +11,14 @@ export async function resolveConversion(product, batch, enteredUnit, session, { 
   if (enteredUnit === product.baseUnit) return exact('1');
 
   const scope = { productId: product._id, uomId: uom._id, validFrom: { $lte: new Date() } };
-  let conversion = batch && await Conversion.findOne({ ...scope, productBatchId: batch._id })
-    .sort({ validFrom: -1 }).session(session);
-  if (!conversion && (!batch || !uom.isCarton)) {
-    conversion = await Conversion.findOne({ ...scope, productBatchId: null })
-      .sort({ validFrom: -1 }).session(session);
+  const latest = productBatchId => Conversion.findOne({ ...scope, productBatchId }).sort({ validFrom: -1, _id: -1 }).session(session);
+  // Fallback both ways: a chosen lot falls back to the product level; no lot falls back to the newest lot conversion.
+  const conversion = batch
+    ? await latest(batch._id) ?? await latest(null)
+    : await latest(null) ?? await latest({ $ne: null });
+  // A lot's cartons hold its verified piecesPerCarton; a different product-level factor would break the sealed-carton quantity.
+  if (batch && uom.isCarton && conversion && !sameId(conversion.productBatchId, batch._id) && !exact(conversion.basePerUnit).eq(batch.piecesPerCarton)) {
+    throw validationError(`Quy đổi thùng cấp sản phẩm (${exact(conversion.basePerUnit).toFixed()}) khác quy cách lô ${batch.manufacturerLot} (${batch.piecesPerCarton})`);
   }
   if (!conversion) {
     throw validationError(`Thiếu quy đổi cho sản phẩm ${product._id}, đơn vị ${enteredUnit}, lô ${batch?._id ?? 'chưa chọn'}`);

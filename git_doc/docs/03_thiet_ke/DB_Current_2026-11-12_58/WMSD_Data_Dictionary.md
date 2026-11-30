@@ -5014,6 +5014,8 @@ Indexes:
 
 ## customer_returns
 
+The optional `header.plannedDate` stores the expected customer arrival as a calendar date (`YYYY-MM-DD`).
+
 The optional `pendingInspection` object stores the validated inspection form and the warehouse actor and timestamp until confirmation or cancellation.
 
 Model: [customer-return.model.js](../../../../src/models/customer-return.model.js).
@@ -5210,6 +5212,8 @@ Indexes:
 ```
 
 ## supplier_returns
+
+The optional `header.plannedDate` stores the expected handover as a calendar date (`YYYY-MM-DD`). Supplier inspection `draftDispatchIds` preserve references to the stock drafts generated for that batch.
 
 New requests set `header.inspectionRequired`. Optional `preDispatchInspections` store independent IDs, status, quantities, condition, evidence and linked dispatch IDs. Optional line `details.shortClosedQty` stores the portion closed by Kế toán. Supplier dispatch stock movements retain optional `dispatchPortions` and `dispatchReservations` for exact reversal.
 

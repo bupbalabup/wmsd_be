@@ -40,8 +40,9 @@ test.before(async()=>{
 });
 test.after(async()=>{if(enabled){if(!/^returns_test_[a-f\d]{24}$/.test(mongoose.connection.name))throw new Error('Unsafe test DB');await mongoose.connection.dropDatabase();await mongoose.disconnect();}});
 const run=(name,fn)=>test(name,{skip:!enabled},fn);
-for(const ending of ['normal','mixed','close','exception']){
+for(const ending of ['normal','mixed','close','supplier-damage']){
  const close=ending==='close';
+ const supplierDamage=ending==='supplier-damage';
  run(`customer receives 6 then handles the remaining 4 (${ending})`,async()=>{
   const external=await legacyHistoricalSource('10','Khách trả nhiều đợt');
   const created=await service.createCustomerReturn(users.SALES,{...input(),arrivalMode:'MULTIPLE',warehouseId:warehouse.id,
@@ -61,13 +62,27 @@ for(const ending of ['normal','mixed','close','exception']){
     evidenceIds:[photo.id],lines:view.receivableLines.map(line=>({lineId:line.lineId,qtyBase:line.remainingQtyBase,locationId:receiving.id,qualityCode:'GOOD'}))});
    doc=await load();
   };
-  await inspect([incoming(doc.items[0],'6')],true);
+  const firstArrival=supplierDamage?[incoming(doc.items[0],'5'),incoming(doc.items[0],'1','SUPPLIER')]:[incoming(doc.items[0],'6')];
+  await inspect(firstArrival,true);
   doc=await load();
   await assert.rejects(shortClose(users.SALES),{statusCode:400});
-  await inspect([incoming(doc.items[0],'6')]);
+  await inspect(firstArrival);
   doc=await load();
   assert.equal(doc.workflowStatus,'ACCEPTED');
   await assert.rejects(shortClose(users.SALES),{statusCode:400});
+  if(supplierDamage){
+   const draft=await m.CustomerReturnReceipt.findOne({'header.returnId':doc._id,workflowStatus:'DRAFT'});
+   assert.deepEqual(draft.items.map(line=>[String(line.qtyBase),line.qualityCode]),[['5','GOOD']]);
+   const refused=doc.inspections.at(-1);
+   assert.equal(refused.portions[0].eligibilityStatus,'INELIGIBLE');
+   await assert.rejects(service.saveCustomerPostingDraft(users.WAREHOUSE,doc.id,{
+    ...input(),expectedVersion:doc.version,lines:[{lineId:sid(refused.returnLineId),qtyBase:'1',qualityCode:'DAMAGED',locationId:quarantine.id}],
+   }),{statusCode:400});
+   await service.receiveCustomerReturn(users.WAREHOUSE,doc.id,{...input(),expectedVersion:doc.version,
+    evidenceIds:[photo.id],recipientName:'Khách nhận lại',lines:[{lineId:sid(refused.returnLineId),qtyBase:'1'}]},true);
+   doc=await load();
+   assert.equal(doc.workflowStatus,'PARTIAL');
+  }
   await post();
   assert.equal(doc.workflowStatus,'OPEN');
   const view=await reads.detail(users.WAREHOUSE,'customer-returns',doc.id);
@@ -82,25 +97,18 @@ for(const ending of ['normal','mixed','close','exception']){
    assert.equal(claim.events.at(-1).kind,'RELEASED');
   }else{
    await assert.rejects(inspect([incoming(remainder,'3'),incoming(remainder,'2')]),{statusCode:400});
-   await inspect(ending==='normal'?[incoming(remainder,'4')]:
-    [incoming(remainder,'3'),incoming(remainder,'1',ending==='exception'?'SUPPLIER':'CUSTOMER')]);
+   await inspect(ending==='mixed'?[incoming(remainder,'3'),incoming(remainder,'1','CUSTOMER')]:[incoming(remainder,'4')]);
    doc=await load();
    const draft=await m.CustomerReturnReceipt.findOne({'header.returnId':doc._id,workflowStatus:'DRAFT'});
-   assert.deepEqual(draft.items.map(line=>[String(line.qtyBase),line.qualityCode]),[[ending==='normal'?'4':'3','GOOD']]);
-   if(ending!=='normal')await assert.rejects(service.saveCustomerPostingDraft(users.WAREHOUSE,doc.id,{
+   assert.deepEqual(draft.items.map(line=>[String(line.qtyBase),line.qualityCode]),[[ending==='mixed'?'3':'4','GOOD']]);
+   if(ending==='mixed')await assert.rejects(service.saveCustomerPostingDraft(users.WAREHOUSE,doc.id,{
     ...input(),expectedVersion:doc.version,lines:[{lineId:sid(doc.inspections.at(-1).returnLineId),qtyBase:'1',qualityCode:'DAMAGED',locationId:quarantine.id}],
    }),{statusCode:400});
    await post();
-   if(ending!=='normal'){
+   if(ending==='mixed'){
     const refused=doc.inspections.at(-1);
-    assert.equal(doc.workflowStatus,ending==='exception'?'INSPECTED':'PARTIAL');
+    assert.equal(doc.workflowStatus,'PARTIAL');
     await assert.rejects(shortClose(users.SALES),{statusCode:400});
-    if(ending==='exception'){
-     const decision={...input(),reason:'Xử lý ngoại lệ',expectedVersion:doc.version,decision:'REJECT',lines:[{lineId:sid(refused.returnLineId),qtyBase:'0'}]};
-     await assert.rejects(service.decideCustomerReturn(users.SALES,doc.id,decision,true),{statusCode:403});
-     await service.decideCustomerReturn(users.OWNER,doc.id,decision,true);
-     doc=await load();
-    }
     await service.receiveCustomerReturn(users.WAREHOUSE,doc.id,{...input(),expectedVersion:doc.version,
      evidenceIds:[photo.id],recipientName:'Khách nhận lại',lines:[{lineId:sid(refused.returnLineId),qtyBase:'1'}]},true);
     doc=await load();
@@ -109,6 +117,40 @@ for(const ending of ['normal','mixed','close','exception']){
   }
   assert.equal(doc.workflowStatus,'COMPLETED');
   assert.equal(await m.CustomerReturnReceipt.countDocuments({'header.returnId':doc._id,workflowStatus:'POSTED'}),close?1:2);
+ });
+}
+for(const existing of [false,true]){
+ run(existing?'Warehouse can hand back an old pending customer exception':'Warehouse refuses an arrival containing only damaged customer goods',async()=>{
+  const external=await legacyHistoricalSource('10','Khách trả gạch hỏng');
+  const created=await service.createCustomerReturn(users.SALES,{...input(),arrivalMode:'MULTIPLE',warehouseId:warehouse.id,
+   lines:[{historicalExternalLineId:sid(external.items[0]),qtyBase:'10',reason:'Khách trả gạch'}]});
+  let doc=await m.CustomerReturn.findById(created.id);
+  const photo=await attachment(doc,users.WAREHOUSE);
+  await service.inspectCustomerReturn(users.WAREHOUSE,doc.id,{...input(),expectedVersion:doc.version,evidenceIds:[photo.id],
+   lines:[{returnLineId:sid(doc.items[0]),qtyReceived:'6',packagingCondition:'LOOSE',installationStatus:'UNUSED',
+    damageCause:'SUPPLIER',deadlineStatus:'WITHIN',deadlineReference:'Còn thời hạn',assessmentReason:'Gạch nứt'}]});
+  doc=await m.CustomerReturn.findById(doc.id);
+  const lineId=sid(doc.inspections.at(-1).returnLineId);
+  if(existing){
+   await m.CustomerReturn.updateOne({_id:doc._id},{$set:{workflowStatus:'INSPECTED',arrivalExceptionPending:true}});
+   doc=await m.CustomerReturn.findById(doc.id);
+  }else{
+   assert.equal(doc.workflowStatus,'REJECTED');
+   assert.ok(!doc.arrivalExceptionPending);
+  }
+  const decision={...input(),reason:'Attempted exception',expectedVersion:doc.version,decision:'APPROVE',lines:[{lineId,qtyBase:'6'}]};
+  await assert.rejects(service.decideCustomerReturn(users.OWNER,doc.id,decision,true),{statusCode:400});
+  const before=await m.StockTransaction.countDocuments();
+  await service.receiveCustomerReturn(users.WAREHOUSE,doc.id,{...input(),expectedVersion:doc.version,evidenceIds:[photo.id],
+   recipientName:'Khách nhận lại',lines:[{lineId,qtyBase:'6'}]},true);
+  doc=await m.CustomerReturn.findById(doc.id);
+  assert.ok(!doc.arrivalExceptionPending);
+  assert.equal(doc.workflowStatus,'OPEN');
+  assert.equal(await m.StockTransaction.countDocuments(),before);
+  assert.equal(await m.CustomerReturnReceipt.countDocuments({'header.returnId':doc._id}),0);
+  await service.shortCloseCustomerReturn(users.SALES,doc.id,{...input(),expectedVersion:doc.version});
+  doc=await m.CustomerReturn.findById(doc.id);
+  assert.equal(String(doc.shortClosure.lines[0].qtyBase),'4');
  });
 }
 const inspectionQueue = (doc, flow, status) => listReturnInspections(users.WAREHOUSE, {
@@ -295,6 +337,7 @@ run('standalone sale 8, customer return 4 and supplier return 4 use separate lot
  }), { statusCode: 403 });
  const receiptDraft=await m.CustomerReturnReceipt.findOne({...receiptQuery,workflowStatus:'DRAFT'});
  assert.ok(receiptDraft);assert.match(receiptDraft.documentNo,/^PNKT-/);
+ assert.equal(sid(receiptDraft.items[0].inspectionId),sid(customerReturn.inspections[0]));
  assert.equal(await stockTotal(saleBatch._id),beforeSale-8);
  await returnCommandThroughApi('WAREHOUSE',`customer-returns/${encodeURIComponent(customerReturn.id)}/posting-draft`,{
   ...input(),expectedVersion:customerReturn.version,evidenceIds:[sid(evidence)],
@@ -349,6 +392,7 @@ run('standalone sale 8, customer return 4 and supplier return 4 use separate lot
  assert.equal(draftDetail.header.issueKind,'SUPPLIER_RETURN');
  assert.ok(draftDetail.items[0].sourceLocations.length);
  assert.ok(storeDraft);assert.match(storeDraft.documentNo,/^PXNCC-/);
+ assert.deepEqual(supplierDoc.preDispatchInspections[0].draftDispatchIds,[storeDraft.id]);
  await returnCommandThroughApi('WAREHOUSE',`supplier-returns/${encodeURIComponent(supplierDoc.id)}/posting-draft`,{
   ...input(),expectedVersion:supplierDoc.version,recipientName:'Saved recipient',postingDraftId:storeDraft.id,
   lines:[{lineId:sid(supplierDoc.items[0]),qtyBase:'4'}],

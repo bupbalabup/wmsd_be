@@ -1,88 +1,229 @@
-import { GoodsArrival, GoodsInspection, PurchaseReceipt, CustodyReceipt, SupplierReturn, AuditLog, StockTransaction, Supplier, User, Warehouse, PurchaseOrder, InventoryBalance, StockHoldingPoint, WarehouseLocation, OperationRecord } from '../../models/runtime.js';
-import { freeQuantity } from '../../shared/utils/stock.js';
-import { requirePermission, hasPermission, canAccessWarehouse } from '../../shared/utils/access.js';
-import { currentRole } from '../../shared/utils/userRole.js';
-import { dto, serialize } from '../../shared/utils/persistence.js';
-import { escapeRegex } from '../../shared/utils/domain.js';
-import { exact } from '../../models/model-utils.js';
-import { same } from '../../shared/utils/document-command.js';
-import { enrichLineItems } from '../../shared/utils/document-items.js';
-import { findPurchase, purchaseModels, purchaseOrderRef, purchaseWarehouseFilter as warehouseFilter } from '../../shared/utils/purchase-core.js';
-import { getPurchaseOrder } from '../purchase-orders/purchase-order.service.js';
-import { redactPrices } from '../sales-orders/sales-read.service.js';
-const financial=u=>['OWNER','ACCOUNTANT'].includes(currentRole(u)?.code);
-const fromInspections = ids => ({ sources: { $elemMatch: {
-  subjectCollection: 'goods_inspections', documentId: { $in: ids },
-} } });
+import {
+  GoodsArrival,
+  GoodsInspection,
+  PurchaseReceipt,
+  CustodyReceipt,
+  SupplierReturn,
+  AuditLog,
+  StockTransaction,
+  Supplier,
+  User,
+  Warehouse,
+  PurchaseOrder,
+  InventoryBalance,
+  StockHoldingPoint,
+  WarehouseLocation,
+  OperationRecord,
+} from "../../models/runtime.js";
+import { freeQuantity } from "../../shared/utils/stock.js";
+import {
+  requirePermission,
+  hasPermission,
+  canAccessWarehouse,
+} from "../../shared/utils/access.js";
+import { currentRole } from "../../shared/utils/userRole.js";
+import { dto, serialize } from "../../shared/utils/persistence.js";
+import { escapeRegex } from "../../shared/utils/domain.js";
+import { exact } from "../../models/model-utils.js";
+import { same } from "../../shared/utils/document-command.js";
+import { enrichLineItems } from "../../shared/utils/document-items.js";
+import {
+  findPurchase,
+  purchaseModels,
+  purchaseOrderRef,
+  purchaseWarehouseFilter as warehouseFilter,
+} from "../../shared/utils/purchase-core.js";
+import { getPurchaseOrder } from "../purchase-orders/purchase-order.service.js";
+import { redactPrices } from "../sales-orders/sales-read.service.js";
+const financial = (u) => ["OWNER", "ACCOUNTANT"].includes(currentRole(u)?.code);
+const fromInspections = (ids) => ({
+  sources: {
+    $elemMatch: {
+      subjectCollection: "goods_inspections",
+      documentId: { $in: ids },
+    },
+  },
+});
 
 async function custodyMetadata(document, value) {
   const { warehouseId, ownerType, ownerId } = document.header;
-  const ref = document.sources?.find(ref => ref.subjectCollection === 'goods_inspections');
+  const ref = document.sources?.find(
+    (ref) => ref.subjectCollection === "goods_inspections",
+  );
   const [inspection, supplier, warehouse, posting] = await Promise.all([
-    ref && GoodsInspection.findOne({ _id: ref.documentId, 'header.warehouseId': warehouseId }).select('documentNo header.arrivalId'),
-    ownerType === 'SUPPLIER' && Supplier.findById(ownerId).select('name').lean(),
-    Warehouse.findById(warehouseId).select('name').lean(),
-    document.stockTransactionId && StockTransaction.findById(document.stockTransactionId).select('movements occurredAt').lean(),
+    ref &&
+      GoodsInspection.findOne({
+        _id: ref.documentId,
+        "header.warehouseId": warehouseId,
+      }).select("documentNo header.arrivalId"),
+    ownerType === "SUPPLIER" &&
+      Supplier.findById(ownerId).select("name").lean(),
+    Warehouse.findById(warehouseId).select("name").lean(),
+    document.stockTransactionId &&
+      StockTransaction.findById(document.stockTransactionId)
+        .select("movements occurredAt")
+        .lean(),
   ]);
-  const arrival = inspection?.header.arrivalId && await GoodsArrival.findOne({
-    _id: inspection.header.arrivalId, 'header.warehouseId': warehouseId,
-  }).select('header.purchaseOrderId').lean();
+  const arrival =
+    inspection?.header.arrivalId &&
+    (await GoodsArrival.findOne({
+      _id: inspection.header.arrivalId,
+      "header.warehouseId": warehouseId,
+    })
+      .select("header.purchaseOrderId")
+      .lean());
   const purchaseOrderId = arrival?.header.purchaseOrderId;
-  const po = purchaseOrderId && await PurchaseOrder.findById(purchaseOrderId).select('documentNo').lean();
-  Object.assign(value.header, serialize({
-    purchaseOrderId, purchaseOrderNo: po?.documentNo, supplierId: ownerType === 'SUPPLIER' ? ownerId : undefined, supplierName: supplier?.name, warehouseName: warehouse?.name,
-  }));
-  if (inspection) value.sourceInspection = { id: String(inspection._id), documentNo: inspection.documentNo };
+  const po =
+    purchaseOrderId &&
+    (await PurchaseOrder.findById(purchaseOrderId).select("documentNo").lean());
+  Object.assign(
+    value.header,
+    serialize({
+      purchaseOrderId,
+      purchaseOrderNo: po?.documentNo,
+      supplierId: ownerType === "SUPPLIER" ? ownerId : undefined,
+      supplierName: supplier?.name,
+      warehouseName: warehouse?.name,
+    }),
+  );
+  if (inspection)
+    value.sourceInspection = {
+      id: String(inspection._id),
+      documentNo: inspection.documentNo,
+    };
   if (!posting) return;
-  const balanceIds = posting.movements.map(row => row.toBalanceId).filter(Boolean);
+  const balanceIds = posting.movements
+    .map((row) => row.toBalanceId)
+    .filter(Boolean);
   const [balances, returns, stocktakes] = await Promise.all([
     InventoryBalance.find({ _id: { $in: balanceIds } }).lean(),
-    SupplierReturn.find({ 'items.details.originLineId': { $in: document.items.map(item => item._id) }, workflowStatus: { $nin: ['CANCELLED', 'REJECTED', 'DRAFT'] } }).lean(),
-    StockTransaction.find({ operation: 'STOCKTAKE_CLOSE', occurredAt: { $gte: posting.occurredAt },
-      $or: [{ 'movements.fromBalanceId': { $in: balanceIds } }, { 'movements.toBalanceId': { $in: balanceIds } }],
-    }).select('movements.fromBalanceId movements.toBalanceId movements.quantityBase').lean(),
+    SupplierReturn.find({
+      "items.details.originLineId": {
+        $in: document.items.map((item) => item._id),
+      },
+      workflowStatus: { $nin: ["CANCELLED", "REJECTED", "DRAFT"] },
+    }).lean(),
+    StockTransaction.find({
+      operation: "STOCKTAKE_CLOSE",
+      occurredAt: { $gte: posting.occurredAt },
+      $or: [
+        { "movements.fromBalanceId": { $in: balanceIds } },
+        { "movements.toBalanceId": { $in: balanceIds } },
+      ],
+    })
+      .select(
+        "movements.fromBalanceId movements.toBalanceId movements.quantityBase",
+      )
+      .lean(),
   ]);
-  const stocktakeDeltas = new Map(balances.map(balance => [String(balance._id), exact('0')]));
+  const stocktakeDeltas = new Map(
+    balances.map((balance) => [String(balance._id), exact("0")]),
+  );
   for (const { movements } of stocktakes) {
     for (const move of movements) {
-      const from = String(move.fromBalanceId), to = String(move.toBalanceId);
-      if (stocktakeDeltas.has(from)) stocktakeDeltas.set(from, stocktakeDeltas.get(from).minus(String(move.quantityBase)));
-      if (stocktakeDeltas.has(to)) stocktakeDeltas.set(to, stocktakeDeltas.get(to).plus(String(move.quantityBase)));
+      const from = String(move.fromBalanceId),
+        to = String(move.toBalanceId);
+      if (stocktakeDeltas.has(from))
+        stocktakeDeltas.set(
+          from,
+          stocktakeDeltas.get(from).minus(String(move.quantityBase)),
+        );
+      if (stocktakeDeltas.has(to))
+        stocktakeDeltas.set(
+          to,
+          stocktakeDeltas.get(to).plus(String(move.quantityBase)),
+        );
     }
   }
-  const points = await StockHoldingPoint.find({ _id: { $in: balances.map(row => row.holdingPointId) } }).select('locationId').lean();
-  const locationByLine = new Map(posting.movements.map(row => {
-    const balance = balances.find(balance => same(balance._id, row.toBalanceId));
-    return [String(row.sourceLineId), points.find(point => same(point._id, balance?.holdingPointId))?.locationId];
-  }));
-  const locations = await WarehouseLocation.find({ _id: { $in: [...locationByLine.values()].filter(Boolean) }, warehouseId }).select('code').lean();
+  const points = await StockHoldingPoint.find({
+    _id: { $in: balances.map((row) => row.holdingPointId) },
+  })
+    .select("locationId")
+    .lean();
+  const locationByLine = new Map(
+    posting.movements.map((row) => {
+      const balance = balances.find((balance) =>
+        same(balance._id, row.toBalanceId),
+      );
+      return [
+        String(row.sourceLineId),
+        points.find((point) => same(point._id, balance?.holdingPointId))
+          ?.locationId,
+      ];
+    }),
+  );
+  const locations = await WarehouseLocation.find({
+    _id: { $in: [...locationByLine.values()].filter(Boolean) },
+    warehouseId,
+  })
+    .select("code")
+    .lean();
   for (const item of value.items) {
-    const movement = posting.movements.find(row => same(row.sourceLineId, item._id));
-    const balance = balances.find(row => same(row._id, movement?.toBalanceId));
+    const movement = posting.movements.find((row) =>
+      same(row.sourceLineId, item._id),
+    );
+    const balance = balances.find((row) =>
+      same(row._id, movement?.toBalanceId),
+    );
     if (balance) {
       item.custodyBalanceId = String(balance._id);
       item.custodyBalanceQty = String(balance.quantityBase);
-      item.custodyStocktakeDeltaQty = stocktakeDeltas.get(item.custodyBalanceId).toFixed();
-      const committed = returns.reduce((total, request) => request.items.filter(row => same(row.details.originLineId, item._id)).reduce((n, row) => n.plus(String(request.workflowStatus === 'COMPLETED' ? exact(row.details.agreedQty ?? '0').minus(String(row.details.shortClosedQty ?? '0')).toFixed() : row.qtyBase)), total), exact('0'));
+      item.custodyStocktakeDeltaQty = stocktakeDeltas
+        .get(item.custodyBalanceId)
+        .toFixed();
+      const committed = returns.reduce(
+        (total, request) =>
+          request.items
+            .filter((row) => same(row.details.originLineId, item._id))
+            .reduce(
+              (n, row) =>
+                n.plus(
+                  String(
+                    request.workflowStatus === "COMPLETED"
+                      ? exact(row.details.agreedQty ?? "0")
+                          .minus(String(row.details.shortClosedQty ?? "0"))
+                          .toFixed()
+                      : row.qtyBase,
+                  ),
+                ),
+              total,
+            ),
+        exact("0"),
+      );
       const remaining = exact(item.qtyBase).minus(committed);
-      const free = document.workflowStatus === 'REVERSED' ? exact('0') : await freeQuantity(balance, null);
-      item.returnAvailableQty = remaining.gt(0) && free.gt(0) ? (remaining.lt(free) ? remaining : free).toFixed() : '0';
+      const free =
+        document.workflowStatus === "REVERSED"
+          ? exact("0")
+          : await freeQuantity(balance, null);
+      item.returnAvailableQty =
+        remaining.gt(0) && free.gt(0)
+          ? (remaining.lt(free) ? remaining : free).toFixed()
+          : "0";
     }
     const location = locationByLine.get(item._id);
     if (!location) continue;
     item.holdingLocationId = String(location);
-    item.holdingLocationCode = locations.find(row => same(row._id, location))?.code;
+    item.holdingLocationCode = locations.find((row) =>
+      same(row._id, location),
+    )?.code;
   }
 }
-async function enriched(user,document){
-  const value=dto(document),kind=document.documentKind;
+async function enriched(user, document) {
+  const value = dto(document),
+    kind = document.documentKind;
   await enrichLineItems(value.items);
   let warehouseId = document.header?.warehouseId;
-  if(kind==='INSPECTION'){
-    const arrivalId = document.header?.arrivalId ?? document.sources?.find(s => s.subjectCollection === 'goods_arrivals')?.documentId;
+  if (kind === "INSPECTION") {
+    const arrivalId =
+      document.header?.arrivalId ??
+      document.sources?.find((s) => s.subjectCollection === "goods_arrivals")
+        ?.documentId;
     const arrival = arrivalId ? await GoodsArrival.findById(arrivalId) : null;
     if (arrival) {
-      const poId = arrival.header?.purchaseOrderId ?? arrival.sources?.find(s => s.subjectCollection === 'purchase_orders')?.documentId;
+      const poId =
+        arrival.header?.purchaseOrderId ??
+        arrival.sources?.find((s) => s.subjectCollection === "purchase_orders")
+          ?.documentId;
       if (poId && !arrival.header?.purchaseOrderId) {
         arrival.header.purchaseOrderId = poId;
       }
@@ -90,84 +231,172 @@ async function enriched(user,document){
     value.arrival = arrival ? dto(arrival) : null;
     value.header = value.header || {};
     if (value.arrival) {
-      if (!value.header.arrivalId) value.header.arrivalId = String(value.arrival._id ?? value.arrival.id);
+      if (!value.header.arrivalId)
+        value.header.arrivalId = String(value.arrival._id ?? value.arrival.id);
       if (!value.header.warehouseId && value.arrival.header?.warehouseId) {
         value.header.warehouseId = String(value.arrival.header.warehouseId);
       }
-      if (!value.header.purchaseOrderId && value.arrival.header?.purchaseOrderId) {
-        value.header.purchaseOrderId = String(value.arrival.header.purchaseOrderId);
+      if (
+        !value.header.purchaseOrderId &&
+        value.arrival.header?.purchaseOrderId
+      ) {
+        value.header.purchaseOrderId = String(
+          value.arrival.header.purchaseOrderId,
+        );
       }
     }
     warehouseId = warehouseId ?? value.arrival?.header?.warehouseId;
-    value.receipts=(await PurchaseReceipt.find({'items.inspectionId':document._id})).map(dto).filter(Boolean);
-    value.custodyReceipts=(await CustodyReceipt.find({sources:{$elemMatch:{subjectCollection:'goods_inspections',documentId:document._id}}})).map(dto).filter(Boolean);
-    const replacement = await GoodsInspection.findOne({ 'header.previousInspectionId': document._id, workflowStatus: { $ne: 'CANCELLED' } })
-      .select('_id documentNo workflowStatus').lean();
+    value.receipts = (
+      await PurchaseReceipt.find({ "items.inspectionId": document._id })
+    )
+      .map(dto)
+      .filter(Boolean);
+    value.custodyReceipts = (
+      await CustodyReceipt.find({
+        sources: {
+          $elemMatch: {
+            subjectCollection: "goods_inspections",
+            documentId: document._id,
+          },
+        },
+      })
+    )
+      .map(dto)
+      .filter(Boolean);
+    const replacement = await GoodsInspection.findOne({
+      "header.previousInspectionId": document._id,
+      workflowStatus: { $ne: "CANCELLED" },
+    })
+      .select("_id documentNo workflowStatus")
+      .lean();
     value.replacedBy = replacement
-      ? { _id: String(replacement._id), documentNo: replacement.documentNo, workflowStatus: replacement.workflowStatus }
+      ? {
+          _id: String(replacement._id),
+          documentNo: replacement.documentNo,
+          workflowStatus: replacement.workflowStatus,
+        }
       : null;
   }
   const writeWarehouse = canAccessWarehouse(user, warehouseId);
-  const draft = document.workflowStatus === 'DRAFT';
-  const posted = document.workflowStatus === 'POSTED';
-  const canUpdate = writeWarehouse && hasPermission(user, 'goods_receipt_inspection:update');
-  const canPost = writeWarehouse && hasPermission(user, 'goods_receipt_inspection:post');
-  const supplierCustody = kind === 'CUSTODY_RECEIPT' && document.header?.ownerType === 'SUPPLIER';
-  if (kind === 'PURCHASE') {
+  const draft = document.workflowStatus === "DRAFT";
+  const posted = document.workflowStatus === "POSTED";
+  const canUpdate =
+    writeWarehouse && hasPermission(user, "goods_receipt_inspection:update");
+  const canPost =
+    writeWarehouse && hasPermission(user, "goods_receipt_inspection:post");
+  const supplierCustody =
+    kind === "CUSTODY_RECEIPT" && document.header?.ownerType === "SUPPLIER";
+  if (kind === "PURCHASE") {
     value.header.postedAt = value.postedAt;
-    value.reversed = document.workflowStatus === 'REVERSED' ||
-      Boolean(document.stockTransactionId && await StockTransaction.exists({ reversedTransactionId: document.stockTransactionId }));
+    value.reversed =
+      document.workflowStatus === "REVERSED" ||
+      Boolean(
+        document.stockTransactionId &&
+        (await StockTransaction.exists({
+          reversedTransactionId: document.stockTransactionId,
+        })),
+      );
     if (posted && !value.reversed && document.stockTransactionId) {
-      const posting = await StockTransaction.findById(document.stockTransactionId).select('movements.sourceLineId movements.toBalanceId').lean();
+      const posting = await StockTransaction.findById(
+        document.stockTransactionId,
+      )
+        .select("movements.sourceLineId movements.toBalanceId")
+        .lean();
       for (const item of value.items) {
-        const movement = posting?.movements.find(move => move.toBalanceId && same(move.sourceLineId, item._id));
+        const movement = posting?.movements.find(
+          (move) => move.toBalanceId && same(move.sourceLineId, item._id),
+        );
         if (movement) item.receivingBalanceId = String(movement.toBalanceId);
       }
     }
   }
   value.capabilities = {
-    createSupplierReturn: kind === 'CUSTODY_RECEIPT' && posted && document.header?.ownerType === 'SUPPLIER' && writeWarehouse && hasPermission(user, 'supplier_return:create'),
+    createSupplierReturn:
+      kind === "CUSTODY_RECEIPT" &&
+      posted &&
+      document.header?.ownerType === "SUPPLIER" &&
+      writeWarehouse &&
+      hasPermission(user, "supplier_return:create"),
     writeWarehouse,
     edit: draft && canUpdate,
-    confirm: kind === 'INSPECTION' && draft && canUpdate,
-    correct: kind === 'INSPECTION' && document.workflowStatus === 'CONFIRMED' && !value.replacedBy && canUpdate,
-    post: draft && canPost && (kind === 'PURCHASE'
-      ? (!document.custodyDecisionId || hasPermission(user, 'purchase_custody:execute'))
-      : supplierCustody),
-    cancel: draft && canUpdate && (kind !== 'CUSTODY_RECEIPT' || supplierCustody),
-    reversePreflight: (kind === 'PURCHASE' || supplierCustody) && posted && canPost && hasPermission(user, 'goods_receipt_inspection:reverse'),
-    relocate: kind === 'PURCHASE' && posted && writeWarehouse && !value.reversed && hasPermission(user, 'stock_relocation:create'),
+    confirm: kind === "INSPECTION" && draft && canUpdate,
+    correct:
+      kind === "INSPECTION" &&
+      document.workflowStatus === "CONFIRMED" &&
+      !value.replacedBy &&
+      canUpdate,
+    post:
+      draft &&
+      canPost &&
+      (kind === "PURCHASE"
+        ? !document.custodyDecisionId ||
+          hasPermission(user, "purchase_custody:execute")
+        : supplierCustody),
+    cancel:
+      draft && canUpdate && (kind !== "CUSTODY_RECEIPT" || supplierCustody),
+    reversePreflight:
+      (kind === "PURCHASE" || supplierCustody) &&
+      posted &&
+      canPost &&
+      hasPermission(user, "goods_receipt_inspection:reverse"),
+    relocate:
+      kind === "PURCHASE" &&
+      posted &&
+      writeWarehouse &&
+      !value.reversed &&
+      hasPermission(user, "stock_relocation:create"),
   };
-  if(['PURCHASE','CUSTODY_RECEIPT'].includes(kind)){
-    for(const item of value.items){
-      const ref=item.sources?.find(r=>r.subjectCollection==='goods_inspections');
-      const inspection=await GoodsInspection.findOne({_id:item.inspectionId??ref?.documentId,'header.warehouseId':document.header?.warehouseId});
-      const source=inspection?.items.id(item.inspectionResultId??ref?.itemId);
-      if(source)item.inspectionResult={...serialize(source.details),handlingNote:source.note};
+  if (["PURCHASE", "CUSTODY_RECEIPT"].includes(kind)) {
+    for (const item of value.items) {
+      const ref = item.sources?.find(
+        (r) => r.subjectCollection === "goods_inspections",
+      );
+      const inspection = await GoodsInspection.findOne({
+        _id: item.inspectionId ?? ref?.documentId,
+        "header.warehouseId": document.header?.warehouseId,
+      });
+      const source = inspection?.items.id(
+        item.inspectionResultId ?? ref?.itemId,
+      );
+      if (source)
+        item.inspectionResult = {
+          ...serialize(source.details),
+          handlingNote: source.note,
+        };
     }
   }
-  if (kind === 'CUSTODY_RECEIPT') await custodyMetadata(document, value);
-  return financial(user)?value:redactPrices(value);
+  if (kind === "CUSTODY_RECEIPT") await custodyMetadata(document, value);
+  return financial(user) ? value : redactPrices(value);
 }
 export async function getDocument(user, id, kind) {
-  requirePermission(user, 'goods_receipt_inspection:read');
+  requirePermission(user, "goods_receipt_inspection:read");
   const document = await findPurchase(id, user, null, { kind, readOnly: true });
-  if (document.documentKind !== 'PURCHASE') return enriched(user, document);
+  if (document.documentKind !== "PURCHASE") return enriched(user, document);
 
-  const { supplierId, warehouseId, arrivalId, purchaseOrderId } = document.header;
+  const { supplierId, warehouseId, arrivalId, purchaseOrderId } =
+    document.header;
   const [value, supplier, warehouse, poster, arrival, po] = await Promise.all([
     enriched(user, document),
-    supplierId && Supplier.findById(supplierId).select('name').lean(),
-    warehouseId && Warehouse.findById(warehouseId).select('name').lean(),
-    document.postedBy && User.findById(document.postedBy).select('fullName').lean(),
-    arrivalId && GoodsArrival.findOne({
-      _id: arrivalId,
-      'header.warehouseId': warehouseId,
-      ...(purchaseOrderId && { 'header.purchaseOrderId': purchaseOrderId }),
-    }).select('header.arrivedAt header.deliveredBy header.deliveryReference items._id items.lotId items.lotLabelSnapshot').lean(),
-    purchaseOrderId && PurchaseOrder.findById(purchaseOrderId)
-      .select('documentNo items._id items.unitPurchasePrice items.lineAmount items.enteredUnit items.enteredQty items.qtyBase items.baseUnitsPerUnit items.baseUnitSnapshot items.note')
-      .lean(),
+    supplierId && Supplier.findById(supplierId).select("name").lean(),
+    warehouseId && Warehouse.findById(warehouseId).select("name").lean(),
+    document.postedBy &&
+      User.findById(document.postedBy).select("fullName").lean(),
+    arrivalId &&
+      GoodsArrival.findOne({
+        _id: arrivalId,
+        "header.warehouseId": warehouseId,
+        ...(purchaseOrderId && { "header.purchaseOrderId": purchaseOrderId }),
+      })
+        .select(
+          "header.arrivedAt header.deliveredBy header.deliveryReference items._id items.lotId items.lotLabelSnapshot",
+        )
+        .lean(),
+    purchaseOrderId &&
+      PurchaseOrder.findById(purchaseOrderId)
+        .select(
+          "documentNo items._id items.unitPurchasePrice items.lineAmount items.enteredUnit items.enteredQty items.qtyBase items.baseUnitsPerUnit items.baseUnitSnapshot items.note",
+        )
+        .lean(),
   ]);
 
   value.header.supplierName = supplier?.name;
@@ -176,61 +405,123 @@ export async function getDocument(user, id, kind) {
   value.header.postedAt = value.postedAt;
   value.header.postedBy = value.postedBy;
   value.header.postedByName = poster?.fullName;
-  const poItems = new Map((po?.items ?? []).map(row => [String(row._id), row]));
+  const poItems = new Map(
+    (po?.items ?? []).map((row) => [String(row._id), row]),
+  );
   for (const item of value.items) {
-    const poItem = item.purchaseOrderItemId ? poItems.get(String(item.purchaseOrderItemId)) : null;
+    const poItem = item.purchaseOrderItemId
+      ? poItems.get(String(item.purchaseOrderItemId))
+      : null;
     if (!poItem) continue;
     item.poLineNote = poItem.note ?? null;
     if (financial(user) && poItem.unitPurchasePrice != null) {
       const unitPrice = exact(poItem.unitPurchasePrice);
       item.unitPurchasePrice = unitPrice.toFixed();
-      item.poEnteredUnit = poItem.enteredUnit ?? poItem.baseUnitSnapshot ?? null;
-      if (exact(item.qtyBase).eq(exact(poItem.qtyBase)) && poItem.lineAmount != null) {
+      item.poEnteredUnit =
+        poItem.enteredUnit ?? poItem.baseUnitSnapshot ?? null;
+      if (
+        exact(item.qtyBase).eq(exact(poItem.qtyBase)) &&
+        poItem.lineAmount != null
+      ) {
         item.receivedLineAmount = exact(poItem.lineAmount).toFixed();
-      } else if (poItem.baseUnitsPerUnit && exact(poItem.baseUnitsPerUnit).gt(0)) {
-        item.receivedLineAmount = unitPrice.mul(exact(item.qtyBase).div(exact(poItem.baseUnitsPerUnit))).toDecimalPlaces(6).toFixed();
+      } else if (
+        poItem.baseUnitsPerUnit &&
+        exact(poItem.baseUnitsPerUnit).gt(0)
+      ) {
+        item.receivedLineAmount = unitPrice
+          .mul(exact(item.qtyBase).div(exact(poItem.baseUnitsPerUnit)))
+          .toDecimalPlaces(6)
+          .toFixed();
       }
     }
   }
   if (arrival) {
     value.arrival = { header: serialize(arrival.header) };
-    const arrivalItems = new Map((arrival.items ?? []).map(item => [String(item._id), item]));
+    const arrivalItems = new Map(
+      (arrival.items ?? []).map((item) => [String(item._id), item]),
+    );
     for (const item of value.items) {
       const source = arrivalItems.get(item.arrivalItemId);
-      if (!item.lotLabelSnapshot && source?.lotLabelSnapshot && same(source.lotId, item.lotId)) {
+      if (
+        !item.lotLabelSnapshot &&
+        source?.lotLabelSnapshot &&
+        same(source.lotId, item.lotId)
+      ) {
         item.lotLabelSnapshot = source.lotLabelSnapshot;
       }
     }
   }
   return value;
 }
-export async function listDocuments(user,kind,query){
-  requirePermission(user,'goods_receipt_inspection:read');const filter={...warehouseFilter(user,query.warehouseId),...(query.status&&{workflowStatus:query.status})};
-  if (query.q) filter.documentNo = { $regex: escapeRegex(query.q), $options: 'i' };
-  if (kind === 'CUSTODY_RECEIPT') filter['header.ownerType'] = 'SUPPLIER';
+export async function listDocuments(user, kind, query) {
+  requirePermission(user, "goods_receipt_inspection:read");
+  const filter = {
+    ...warehouseFilter(user, query.warehouseId),
+    ...(query.status && { workflowStatus: query.status }),
+  };
+  if (query.q)
+    filter.documentNo = { $regex: escapeRegex(query.q), $options: "i" };
+  if (kind === "CUSTODY_RECEIPT") filter["header.ownerType"] = "SUPPLIER";
   if (query.purchaseOrderId) {
-    query = { ...query, purchaseOrderId: await purchaseOrderRef(query.purchaseOrderId) };
-    if (['INSPECTION', 'CUSTODY_RECEIPT'].includes(kind)) {
+    query = {
+      ...query,
+      purchaseOrderId: await purchaseOrderRef(query.purchaseOrderId),
+    };
+    if (["INSPECTION", "CUSTODY_RECEIPT"].includes(kind)) {
       const scope = warehouseFilter(user, query.warehouseId);
       const arrivals = await GoodsArrival.find({
         ...scope,
         $or: [
-          { 'header.purchaseOrderId': query.purchaseOrderId },
-          { sources: { $elemMatch: { subjectCollection: 'purchase_orders', documentId: query.purchaseOrderId } } },
+          { "header.purchaseOrderId": query.purchaseOrderId },
+          {
+            sources: {
+              $elemMatch: {
+                subjectCollection: "purchase_orders",
+                documentId: query.purchaseOrderId,
+              },
+            },
+          },
         ],
-      }).distinct('_id');
+      }).distinct("_id");
       const byArrival = {
         $or: [
-          { 'header.arrivalId': { $in: arrivals } },
-          { sources: { $elemMatch: { subjectCollection: 'goods_arrivals', documentId: { $in: arrivals } } } },
+          { "header.arrivalId": { $in: arrivals } },
+          {
+            sources: {
+              $elemMatch: {
+                subjectCollection: "goods_arrivals",
+                documentId: { $in: arrivals },
+              },
+            },
+          },
         ],
       };
-      if (kind === 'INSPECTION') Object.assign(filter, byArrival);
-      else Object.assign(filter, fromInspections(await GoodsInspection.find({ ...scope, ...byArrival }).distinct('_id')));
-    } else filter['header.purchaseOrderId'] = query.purchaseOrderId;
+      if (kind === "INSPECTION") Object.assign(filter, byArrival);
+      else
+        Object.assign(
+          filter,
+          fromInspections(
+            await GoodsInspection.find({ ...scope, ...byArrival }).distinct(
+              "_id",
+            ),
+          ),
+        );
+    } else filter["header.purchaseOrderId"] = query.purchaseOrderId;
   }
-  const Model=purchaseModels[kind];const [documents,total]=await Promise.all([Model.find(filter).sort({createdAt:-1,_id:-1}).skip((query.page-1)*query.limit).limit(query.limit),Model.countDocuments(filter)]);
-  return {items:await Promise.all(documents.map(d=>enriched(user,d))),total,page:query.page,limit:query.limit};
+  const Model = purchaseModels[kind];
+  const [documents, total] = await Promise.all([
+    Model.find(filter)
+      .sort({ createdAt: -1, _id: -1 })
+      .skip((query.page - 1) * query.limit)
+      .limit(query.limit),
+    Model.countDocuments(filter),
+  ]);
+  return {
+    items: await Promise.all(documents.map((d) => enriched(user, d))),
+    total,
+    page: query.page,
+    limit: query.limit,
+  };
 }
 function receivingDocument(kind, document, poLineId) {
   return serialize({
@@ -240,78 +531,176 @@ function receivingDocument(kind, document, poLineId) {
     workflowStatus: document.workflowStatus,
     occurredAt: document.occurredAt,
     createdAt: document.createdAt,
-    lines: document.items.map(item => ({ poLineId: poLineId(item) ?? null, qtyBase: item.qtyBase })),
+    lines: document.items.map((item) => ({
+      poLineId: poLineId(item) ?? null,
+      qtyBase: item.qtyBase,
+    })),
   });
 }
 export async function receivingSummary(user, id) {
   const po = await getPurchaseOrder(user, id);
-  const arrivals = await GoodsArrival.find({ 'header.purchaseOrderId': po.id }).select('items._id items.purchaseOrderItemId');
+  const arrivals = await GoodsArrival.find({
+    "header.purchaseOrderId": po.id,
+  }).select("items._id items.purchaseOrderItemId");
   const [inspections, receipts] = await Promise.all([
-    GoodsInspection.find({ 'header.arrivalId': { $in: arrivals.map(a => a._id) } }),
-    PurchaseReceipt.find({ 'header.purchaseOrderId': po.id }),
-  ]);
-  const arrivalsById = new Map(arrivals.map(arrival => [String(arrival._id), arrival]));
-  const custody = await CustodyReceipt.find({ ...fromInspections(inspections.map(d => d._id)), 'header.ownerType': 'SUPPLIER' });
-  const poLineByInspection = new Map(inspections.flatMap(inspection => inspection.items.map(item => [
-    String(item._id), arrivalsById.get(String(inspection.header.arrivalId))?.items.id(item.details?.inspectedSourceLineId)?.purchaseOrderItemId,
-  ])));
-  const documents = [
-    ...inspections.map(inspection => {
-      const arrival = arrivalsById.get(String(inspection.header.arrivalId));
-      return receivingDocument('INSPECTION', inspection, item =>
-        arrival?.items.id(item.details?.inspectedSourceLineId)?.purchaseOrderItemId);
+    GoodsInspection.find({
+      "header.arrivalId": { $in: arrivals.map((a) => a._id) },
     }),
-    ...receipts.map(receipt => receivingDocument('GR_PURCHASE', receipt, item => item.purchaseOrderItemId)),
-    ...custody.map(document => receivingDocument('CUSTODY_RECEIPT', document, item =>
-      poLineByInspection.get(String(item.sources?.find(ref => ref.subjectCollection === 'goods_inspections')?.itemId)))),
-  ].sort((a, b) => (b.occurredAt ?? b.createdAt ?? '').localeCompare(a.occurredAt ?? a.createdAt ?? '')
-    || b.id.localeCompare(a.id));
+    PurchaseReceipt.find({ "header.purchaseOrderId": po.id }),
+  ]);
+  const arrivalsById = new Map(
+    arrivals.map((arrival) => [String(arrival._id), arrival]),
+  );
+  const custody = await CustodyReceipt.find({
+    ...fromInspections(inspections.map((d) => d._id)),
+    "header.ownerType": "SUPPLIER",
+  });
+  const poLineByInspection = new Map(
+    inspections.flatMap((inspection) =>
+      inspection.items.map((item) => [
+        String(item._id),
+        arrivalsById
+          .get(String(inspection.header.arrivalId))
+          ?.items.id(item.details?.inspectedSourceLineId)?.purchaseOrderItemId,
+      ]),
+    ),
+  );
+  const documents = [
+    ...inspections.map((inspection) => {
+      const arrival = arrivalsById.get(String(inspection.header.arrivalId));
+      return receivingDocument(
+        "INSPECTION",
+        inspection,
+        (item) =>
+          arrival?.items.id(item.details?.inspectedSourceLineId)
+            ?.purchaseOrderItemId,
+      );
+    }),
+    ...receipts.map((receipt) =>
+      receivingDocument(
+        "GR_PURCHASE",
+        receipt,
+        (item) => item.purchaseOrderItemId,
+      ),
+    ),
+    ...custody.map((document) =>
+      receivingDocument("CUSTODY_RECEIPT", document, (item) =>
+        poLineByInspection.get(
+          String(
+            item.sources?.find(
+              (ref) => ref.subjectCollection === "goods_inspections",
+            )?.itemId,
+          ),
+        ),
+      ),
+    ),
+  ].sort(
+    (a, b) =>
+      (b.occurredAt ?? b.createdAt ?? "").localeCompare(
+        a.occurredAt ?? a.createdAt ?? "",
+      ) || b.id.localeCompare(a.id),
+  );
   const summary = {
-    purchaseOrder: { id: po.id, documentNo: po.documentNo, workflowStatus: po.workflowStatus, version: po.version },
+    purchaseOrder: {
+      id: po.id,
+      documentNo: po.documentNo,
+      workflowStatus: po.workflowStatus,
+      version: po.version,
+    },
     poVersion: po.version,
     computedAt: new Date().toISOString(),
-    quantities: po.quantities.map(q => ({ ...q, snapshot: po.items.find(i => same(i._id, q.lineId)) })),
+    quantities: po.quantities.map((q) => ({
+      ...q,
+      snapshot: po.items.find((i) => same(i._id, q.lineId)),
+    })),
     documents,
     tripCount: arrivals.length,
     openWork: {
-      draftInspections: inspections.filter(d => d.workflowStatus === 'DRAFT').length,
-      draftReceipts: receipts.filter(d => d.workflowStatus === 'DRAFT').length,
+      draftInspections: inspections.filter((d) => d.workflowStatus === "DRAFT")
+        .length,
+      draftReceipts: receipts.filter((d) => d.workflowStatus === "DRAFT")
+        .length,
     },
   };
   return financial(user) ? summary : redactPrices(summary);
 }
-export async function receivingTrips(user,id,query){const po=await findPurchase(id,user,null,{kind:'PO',readOnly:true});return listDocuments(user,'INSPECTION',{...query,purchaseOrderId:String(po._id)});}
-export async function receivingQueue(user,query){
-  const kind = query.stage === 'AWAITING_POST' ? 'GR_PURCHASE' : 'INSPECTION';
-  if (query.stage !== 'CORRECTION') {
-    return { ...await listDocuments(user, kind, { ...query, status: 'DRAFT' }), stage: query.stage };
-  }
-  const all = await listDocuments(user, kind, { ...query, status: 'DRAFT', page: 1, limit: Number.MAX_SAFE_INTEGER });
-  const rows = all.items.filter(d => d.header.previousInspectionId);
-  return {items:rows.slice((query.page-1)*query.limit,query.page*query.limit),total:rows.length,page:query.page,limit:query.limit,stage:query.stage};
+export async function receivingTrips(user, id, query) {
+  const po = await findPurchase(id, user, null, { kind: "PO", readOnly: true });
+  return listDocuments(user, "INSPECTION", {
+    ...query,
+    purchaseOrderId: String(po._id),
+  });
 }
-export async function receivingHistory(user,id,query){
-  requirePermission(user,'goods_receipt_inspection:read');const d=await findPurchase(id,user,null,{readOnly:true});const filter={subjectId:d._id,subjectType:d.constructor.collection.name};
-  const [events,total]=await Promise.all([AuditLog.find(filter).sort({occurredAt:-1,_id:-1}).skip((query.page-1)*query.limit).limit(query.limit).lean(),AuditLog.countDocuments(filter)]);const actors=await User.find({_id:{$in:events.map(e=>e.actorId)}}).select('_id fullName').lean();
-  const items=events.map(e=>({...dto(e),actorName:actors.find(u=>same(u._id,e.actorId))?.fullName??null}));return {items:financial(user)?items:redactPrices(items),total,page:query.page,limit:query.limit};
+export async function receivingQueue(user, query) {
+  const kind = query.stage === "AWAITING_POST" ? "GR_PURCHASE" : "INSPECTION";
+  if (query.stage !== "CORRECTION") {
+    return {
+      ...(await listDocuments(user, kind, { ...query, status: "DRAFT" })),
+      stage: query.stage,
+    };
+  }
+  const all = await listDocuments(user, kind, {
+    ...query,
+    status: "DRAFT",
+    page: 1,
+    limit: Number.MAX_SAFE_INTEGER,
+  });
+  const rows = all.items.filter((d) => d.header.previousInspectionId);
+  return {
+    items: rows.slice((query.page - 1) * query.limit, query.page * query.limit),
+    total: rows.length,
+    page: query.page,
+    limit: query.limit,
+    stage: query.stage,
+  };
+}
+export async function receivingHistory(user, id, query) {
+  requirePermission(user, "goods_receipt_inspection:read");
+  const d = await findPurchase(id, user, null, { readOnly: true });
+  const filter = {
+    subjectId: d._id,
+    subjectType: d.constructor.collection.name,
+  };
+  const [events, total] = await Promise.all([
+    AuditLog.find(filter)
+      .sort({ occurredAt: -1, _id: -1 })
+      .skip((query.page - 1) * query.limit)
+      .limit(query.limit)
+      .lean(),
+    AuditLog.countDocuments(filter),
+  ]);
+  const actors = await User.find({ _id: { $in: events.map((e) => e.actorId) } })
+    .select("_id fullName")
+    .lean();
+  const items = events.map((e) => ({
+    ...dto(e),
+    actorName: actors.find((u) => same(u._id, e.actorId))?.fullName ?? null,
+  }));
+  return {
+    items: financial(user) ? items : redactPrices(items),
+    total,
+    page: query.page,
+    limit: query.limit,
+  };
 }
 export async function receivingOperation(user, id, key) {
-  requirePermission(user, 'goods_receipt_inspection:read');
-  const po = await findPurchase(id, user, null, { kind: 'PO', readOnly: true });
+  requirePermission(user, "goods_receipt_inspection:read");
+  const po = await findPurchase(id, user, null, { kind: "PO", readOnly: true });
   const operations = await OperationRecord.find({
     actorId: user._id,
     requestKey: key,
   }).lean();
   for (const operation of operations) {
-    const subject = await findPurchase(operation.subjectId, user, null, { readOnly: true });
+    const subject = await findPurchase(operation.subjectId, user, null, {
+      readOnly: true,
+    });
     if (
       same(subject._id, po._id) ||
       same(subject.header.purchaseOrderId, po._id) ||
-      subject.sources?.some(link => same(link.documentId, po._id))
+      subject.sources?.some((link) => same(link.documentId, po._id))
     ) {
       return serialize(operation);
     }
   }
   return null;
 }
-

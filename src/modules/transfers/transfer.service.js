@@ -129,7 +129,7 @@ export async function getDispatch(user, id) {
   if(currentRole(user)?.code === 'SALES')throw notFoundError();
   const dispatch = await TransferDispatch.findOne({_id:id}).select(movementDetailFields).lean();
   if(!dispatch)throw notFoundError();
-  const request=await WarehouseTransferRequest.findOne({$and:[await scope(user),{_id:dispatch.header.requestId}]}).select('header.sourceWarehouseId header.destinationWarehouseId workflowStatus').lean();
+  const request=await WarehouseTransferRequest.findOne({$and:[await scope(user),{_id:dispatch.header.requestId}]}).select('documentNo header.sourceWarehouseId header.destinationWarehouseId workflowStatus').lean();
   if(!request)throw notFoundError();
   const [transfer]=await transferWarehouseDisplay([dto(request)]);
   const canReceive = hasPermission(user, 'stock_transfer:receive') && dispatch.workflowStatus === 'POSTED'
@@ -142,7 +142,25 @@ export async function getDispatch(user, id) {
     const balances=points.length?await InventoryBalance.find({holdingPointId:{$in:points.map(point=>point._id)}}).select('holdingPointId quantityBase').lean():[];
     receivableLines=transitProgress([dispatch],points,balances)[0].lines;
   }
-  return { ...value, header: { ...value.header, destinationWarehouseId: transfer.header.destinationWarehouseId },
+  // 30/11/2026: the dispatch detail page shows each line's lot code, carton size and source bin.
+  const [batches, balances] = await Promise.all([
+    ProductBatch.find({ _id: { $in: dispatch.items.map(item => item.lotId).filter(Boolean) } }).select('manufacturerLot piecesPerCarton').lean(),
+    InventoryBalance.find({ _id: { $in: dispatch.items.map(item => item.details?.sourceBalanceId).filter(Boolean) } }).select('holdingPointId').lean(),
+  ]);
+  const points = await StockHoldingPoint.find({ _id: { $in: balances.map(row => row.holdingPointId) } }).select('locationId').lean();
+  const locations = await WarehouseLocation.find({ _id: { $in: points.map(row => row.locationId) } }).select('code').lean();
+  const locationOf = balanceId => {
+    const balance = balances.find(row => String(row._id) === String(balanceId));
+    const point = balance && points.find(row => String(row._id) === String(balance.holdingPointId));
+    return point && locations.find(row => String(row._id) === String(point.locationId))?.code;
+  };
+  const items = value.items.map(item => {
+    const batch = batches.find(row => String(row._id) === String(item.lotId));
+    return { ...item, lotLabel: item.lotLabelSnapshot || batch?.manufacturerLot, piecesPerCarton: batch?.piecesPerCarton != null ? String(batch.piecesPerCarton) : undefined,
+      sourceLocationCode: locationOf(item.details?.sourceBalanceId) };
+  });
+  return { ...value, items, header: { ...value.header, destinationWarehouseId: transfer.header.destinationWarehouseId },
+    transferRequest: { id: String(request._id), documentNo: request.documentNo },
     sourceWarehouse: transfer.sourceWarehouse, destinationWarehouse: transfer.destinationWarehouse,
     receivableLines };
 }
@@ -402,16 +420,14 @@ export function createDispatch(user,id,input) {
     const request=await find(WarehouseTransferRequest,id,session);requireWarehouseAccess(actor,request.header.sourceWarehouseId);checkVersion(request,input.expectedVersion);
     if(request.workflowStatus!=='APPROVED')throw validationError('Yêu cầu chưa được duyệt hoặc đã đóng');
     const existing=await TransferDispatch.find({'header.requestId':id,workflowStatus:{$ne:'CANCELLED'}}).session(session);
-    const totals = new Map(), sourceTotals = new Map();
+    const totals = new Map();
     const addTotal = (map, key, qtyBase) => {
       const total = (map.get(key) ?? exact('0')).plus(String(qtyBase));
       map.set(key, total);
       return total;
     };
-    const sourceKey = (lineId, balanceId) => `${lineId}:${balanceId}`;
     for (const item of existing.flatMap(row => row.items)) {
       addTotal(totals, String(item.details.requestLineId), item.qtyBase);
-      addTotal(sourceTotals, sourceKey(item.details.requestLineId, item.details.sourceBalanceId), item.qtyBase);
     }
     const outbound=await document(TransferDispatch,'TD',actor,{requestId:request._id,dispatchedBy:actor._id,dispatchedAt:new Date(),approvedRevision:request.header.approvedRevision,sourceWarehouseId:request.header.sourceWarehouseId,destinationWarehouseId:request.header.destinationWarehouseId},session,[],'DRAFT');
     for(const [i,row]of input.lines.entries()){
@@ -423,16 +439,9 @@ export function createDispatch(user,id,input) {
       if (total.gt(approved)) throw validationError('Tổng các đợt vượt lượng duyệt');
       if (origin.sourceLocations?.length) {
         if (ctx.product.wholeBaseUnits && !exact(row.qtyBase).isInteger()) throw validationError(`Vị trí ${ctx.location.code} yêu cầu số lượng nguyên theo đơn vị gốc`);
-        addTotal(sourceTotals, sourceKey(origin._id, ctx.balance._id), row.qtyBase);
-        const unfilledPlan = origin.sourceLocations.reduce((sum, entry) => {
-          const sent = sourceTotals.get(sourceKey(origin._id, entry.sourceBalanceId)) ?? exact('0');
-          const remaining = exact(entry.qtyBase).minus(sent);
-          return remaining.gt(0) ? sum.plus(remaining) : sum;
-        }, exact('0'));
-        // Unplanned picking must leave room for quantities still planned at other bins.
-        if (total.plus(unfilledPlan).gt(approved)) {
-          throw validationError(`Vị trí ${ctx.location.code} vượt số lượng có thể xuất theo phân bổ và phần còn lại của yêu cầu`);
-        }
+        // User decision 30/11/2026: planned bin quantities are a guide only. A bin may give more than planned (the picker
+        // can change their mind on the floor) as long as the line stays within the approved total (checked above) and
+        // the bin's free stock (checked below). No room is held back for other planned bins.
       }
       await locationAt(row.stagingLocationId,request.header.sourceWarehouseId,['STAGING'],session);
       await guardLocations([ctx.location._id,row.stagingLocationId],session);
@@ -832,6 +841,60 @@ export function updateRequest(user,id,input) {
  });
 }
 
+// User decision 30/11/2026: while a transfer dispatch is still a draft its quantities can be changed from its detail page.
+// Same actor rule as cancelling (the creator, source warehouse); an open pick task and its requirement follow the new
+// quantities, and the stock reservations are released and taken again for the new amounts in the same transaction.
+export function updateDraftDispatch(user,id,input){
+ return command(user,'UPDATE_TRANSFER_DISPATCH','stock_transfer:dispatch',id,input,dispatchReplay,async(session,actor)=>{
+  const dispatch=await dispatchReplay(id,actor,session);checkVersion(dispatch,input.expectedVersion);
+  if(dispatch.workflowStatus!=='DRAFT'||!same(dispatch.createdBy,actor._id))throw validationError('Chỉ người lập được sửa phiếu xuất nháp chưa bàn giao');
+  const request=await find(WarehouseTransferRequest,dispatch.header.requestId,session);
+  if(request.workflowStatus!=='APPROVED')throw validationError('Yêu cầu chưa được duyệt hoặc đã đóng');
+  const requirements=await InternalTransferRequirement.find({'header.sourceDocumentId':id,workflowStatus:{$ne:'CANCELLED'}}).session(session);
+  const tasks=await TransferOrder.find({'header.requirementId':{$in:requirements.map(r=>r._id)},workflowStatus:{$ne:'CANCELLED'}}).session(session);
+  if(tasks.some(t=>t.workflowStatus!=='OPEN'))throw validationError('Nhiệm vụ lấy hàng đã thực hiện, không sửa được số lượng');
+  const wanted=new Map(input.lines.map(row=>[String(row.lineId),exact(row.qtyBase)]));
+  if(wanted.size!==dispatch.items.length||dispatch.items.some(item=>!wanted.has(String(item._id))))throw validationError('Nhập số lượng cho đúng các dòng của phiếu');
+  if(![...wanted.values()].some(qty=>qty.gt(0)))throw validationError('Phiếu cần ít nhất một dòng lớn hơn 0; nếu không xuất nữa hãy hủy phiếu');
+  // Approved cap per request line across every other non-cancelled dispatch.
+  const others=await TransferDispatch.find({'header.requestId':request._id,_id:{$ne:dispatch._id},workflowStatus:{$ne:'CANCELLED'}}).session(session);
+  const used=new Map();
+  const add=(key,qty)=>used.set(key,(used.get(key)??exact('0')).plus(String(qty)));
+  for(const item of others.flatMap(row=>row.items))add(String(item.details.requestLineId),item.qtyBase);
+  for(const item of dispatch.items)add(String(item.details.requestLineId),wanted.get(String(item._id)));
+  for(const origin of request.items)if((used.get(String(origin._id))??exact('0')).gt(exact(origin.approvedQtyBase??'0')))throw validationError(`${origin.productNameSnapshot||'Dòng hàng'} vượt lượng được duyệt`);
+  // Release what this dispatch (or its pick task) holds, then reserve the new amounts against free stock.
+  const holders=[{'executionRef.documentType':'transfer_dispatches','executionRef.documentId':id},{'executionRef.documentType':'transfer_orders','executionRef.documentId':{$in:tasks.map(t=>t._id)}}];
+  const reservations=await StockReservation.find({$or:holders}).session(session);
+  for(const reservation of reservations){reservation.releasedQty=exact(reservation.releasedQty).plus(remainingReservation(reservation)).toFixed();reservation.updatedBy=actor._id;await saveVersion(reservation,reservation.version,session);}
+  const task=tasks[0],requirement=requirements[0];
+  const setQty=(row,qty)=>{row.qtyBase=qty.toFixed();const entered=qty.div(String(row.baseUnitsPerUnit||'1'));row.enteredQty=(entered.decimalPlaces()>6?entered.toDecimalPlaces(6):entered).toFixed();};
+  const mirrors=(doc,item)=>doc?doc.items.filter(row=>row.sources?.some(link=>same(link.documentId,dispatch._id)&&same(link.itemId,item._id))):[];
+  const perBalance=new Map();
+  for(const [i,item] of dispatch.items.entries()){
+   const qty=wanted.get(String(item._id));
+   if(qty.isZero())continue;
+   const ctx=await sourceContext(item.details.sourceBalanceId,session);
+   if(ctx.product.wholeBaseUnits&&!qty.isInteger())throw validationError(`Vị trí ${ctx.location.code} yêu cầu số lượng nguyên theo đơn vị gốc`);
+   const total=(perBalance.get(String(ctx.balance._id))??exact('0')).plus(qty);perBalance.set(String(ctx.balance._id),total);
+   if(total.gt(await freeQuantity(ctx.balance,session,task?._id)))throw validationError(`Ô ${ctx.location.code} không đủ tồn khả dụng cho số lượng mới`);
+   await new StockReservation({demandRef:{documentType:'warehouse_transfer_requests',documentId:request._id,itemId:item.details.requestLineId},
+     executionRef:task?{documentType:'transfer_orders',documentId:task._id}:{documentType:'transfer_dispatches',documentId:dispatch._id},
+     balanceId:ctx.balance._id,reservedQty:qty.toFixed(),creationKey:hash({dispatch:String(dispatch._id),line:i,edit:input.idempotencyKey}),createdBy:actor._id}).save({session});
+  }
+  for(const balanceId of new Set([...reservations.map(r=>String(r.balanceId)),...perBalance.keys()]))await InventoryBalance.updateOne({_id:balanceId},{$inc:{version:1}},{session});
+  // Apply the quantities to the dispatch and its open pick task / requirement; a line set to 0 leaves all three.
+  for(const item of [...dispatch.items]){
+   const qty=wanted.get(String(item._id));
+   for(const doc of [task,requirement])for(const row of mirrors(doc,item)){if(qty.isZero())doc.items.pull(row._id);else setQty(row,qty);}
+   if(qty.isZero())dispatch.items.pull(item._id);else setQty(item,qty);
+  }
+  for(const doc of [task,requirement].filter(Boolean)){doc.updatedBy=actor._id;await saveVersion(doc,doc.version,session);}
+  dispatch.updatedBy=actor._id;await saveVersion(request,request.version,session);
+  return {document:await saveVersion(dispatch,input.expectedVersion,session),versionBefore:input.expectedVersion,
+    auditChanges:dispatch.items.map(item=>({field:'qtyBase:'+String(item._id),after:item.qtyBase}))};
+ });
+}
 export function cancelDraftDispatch(user,id,input){
  return command(user,'CANCEL_TRANSFER_DISPATCH','stock_transfer:dispatch',id,input,dispatchReplay,async(session,actor)=>{
   const dispatch=await dispatchReplay(id,actor,session);checkVersion(dispatch,input.expectedVersion);

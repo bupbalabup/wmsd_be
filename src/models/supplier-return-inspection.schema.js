@@ -9,6 +9,7 @@ export function createSupplierReturnInspectionSchema() {
     inspectedBy: ref('User'),
     inspectedAt: date(),
     note: text(2000),
+    draftDispatchIds: { type: [String], default: undefined },
     dispatchIds: {type:[String],default:undefined},
     reversedDispatchIds: {type:[String],default:undefined},
     evidenceIds: [ref('Attachment')],

@@ -48,6 +48,18 @@ This does not restore the retired purchase putaway routes or modify purchase rec
 
 Tham số `q` là chuỗi tùy chọn dài 1–100 ký tự sau khi bỏ khoảng trắng hai đầu. BE tìm đoạn mã khớp theo ký tự, không phân biệt hoa thường, và áp dụng cùng các bộ lọc trước khi tính `total` và phân trang. FE bỏ qua tham số khi ô tìm kiếm trống và gửi lại `page=1` khi từ khóa thay đổi.
 
+### Lựa chọn trên form Kiểm hàng
+
+| Trường | Lựa chọn và mã gửi từ form tạo, sửa nháp hoặc sửa kết quả |
+|---|---|
+| Chất lượng | **Đạt chuẩn** (`GOOD`), **Cần xử lý** (`PENDING`) |
+| Bao bì | **Nguyên thùng** (`SEALED`), **Thùng mở/rách** (`OPENED`), **Hàng lẻ** (`LOOSE`) |
+| Quyết định | **Nhận hàng** (`ACCEPT`), **Tạm giữ** (`CUSTODY`) |
+
+Mỗi dòng **Hàng lẻ** (`LOOSE`) phải nhập theo đơn vị gốc dùng để đếm hàng rời, ví dụ **Viên**. Đơn vị thùng (`isCarton: true`) bị chặn. Form báo lỗi tại dòng sai đơn vị. API trả `400` khi tạo, cập nhật hoặc tạo bản kiểm thay thế có dòng sai đơn vị. Khi chốt kiểm, API kiểm tra lại đơn vị trên dòng đã lưu, nên bản nháp cũ phải được sửa trước khi chốt.
+
+Chọn **Cần xử lý** tự đặt **Tạm giữ**. Mọi lần chuyển quyết định sang **Tạm giữ** đều bỏ bãi tiếp nhận. Người kiểm có thể ghi lý do vào `handlingNote`. API dùng các mã đã lưu để đọc và xử lý chứng từ cũ. Form cho lưu các chỉnh sửa khác trên nháp có dòng **Từ chối** (`REJECT`) và yêu cầu xử lý dòng đó trước khi tách dòng, chốt hoặc gửi bản sửa. Xem [quy tắc đóng gói và thể tích](NATIVE_MODEL_RUNTIME.md#mua-và-nhập) cho cách phân biệt thùng mở với viên rời.
+
 ## Chi tiết phiếu nhập mua
 
 `GET /goods-receipts/purchase/:id` bổ sung `header.supplierName` và `header.warehouseName` theo tên hiện tại của NCC và kho trên phiếu. BE lấy các tên sau khi kiểm quyền và phạm vi đọc phiếu. Màn chi tiết dùng trực tiếp dữ liệu này trong phần thông tin chung.

@@ -73,8 +73,13 @@ run('conversion versions use the right scope and preserve document snapshots', a
  const custom = await m.Uom.create({ code: 'PACK', name: 'Pack' });
  const pid = String(product._id);
  const lotId = String(batch._id);
+ const make = (enteredUnit, selectedLot, previous) => transaction(session =>
+   makeItem({ productId: pid, lotId: selectedLot, enteredUnit, enteredQty: '2' }, 1, session, { previous }));
+ // No product-level BOX yet: options and quantities fall back to lot B1's carton factor (4).
  const baseOnly = await rr.getReplenishmentOptions(worker, 'CREATE');
- assert.deepEqual(baseOnly.products.find(row => row.id === pid).units.map(row => row.code).sort(), ['M2', 'PIECE']);
+ assert.deepEqual(Object.fromEntries(baseOnly.products.find(row => row.id === pid).units.map(row => [row.code, row.basePerUnit])),
+   { PIECE: '1', M2: '2.777777777778', BOX: '4' });
+ assert.equal((await make('BOX')).qtyBase, '8');
  const payload = { uomId: String(box._id), basePerUnit: '6', validFrom: '2020-01-01', verificationReference: 'Supplier' };
  await productService.createConversion(owner, pid, payload);
  const withoutRef = await productService.createConversion(owner, pid, { uomId: String(box._id), basePerUnit: '9', validFrom: '2099-01-01' });
@@ -113,15 +118,21 @@ run('conversion versions use the right scope and preserve document snapshots', a
  assert.equal(records.total, 2);
  assert.equal(records.items[0].isCurrent, false);
  assert.equal((await productService.listConversions(owner, pid, { uomId: String(box._id), productBatchId: 'null', page: 2, limit: 1 })).items[0].isCurrent, true);
- const make = (enteredUnit, selectedLot, previous) => transaction(session =>
-   makeItem({ productId: pid, lotId: selectedLot, enteredUnit, enteredQty: '2' }, 1, session, { previous }));
  assert.equal((await make('BOX')).qtyBase, '12');
  assert.equal((await make('BOX', lotId)).qtyBase, '8');
  await assert.rejects(productService.createConversion(owner, pid, { ...payload, productBatchId: key() }), /không thuộc/);
- await m.ProductBatch.create({
+ const noConversion = await m.ProductBatch.create({
    productId: product._id, manufacturerLot: 'DETAIL-NO-CONVERSION', identificationStatus: 'VERIFIED',
    piecesPerCarton: 8, cartonLengthMm: '620', cartonWidthMm: '620', cartonHeightMm: '50',
  });
+ // A lot without its own conversion falls back to the product level; a carton factor must still match the lot's spec.
+ await assert.rejects(make('BOX', String(noConversion._id)), /khác quy cách lô DETAIL-NO-CONVERSION/);
+ assert.equal((await make('PACK', String(noConversion._id))).qtyBase, '6');
+ const sixPerCarton = await m.ProductBatch.create({
+   productId: product._id, manufacturerLot: 'DETAIL-SIX', identificationStatus: 'VERIFIED',
+   piecesPerCarton: 6, cartonLengthMm: '620', cartonWidthMm: '620', cartonHeightMm: '50',
+ });
+ assert.equal((await make('BOX', String(sixPerCarton._id))).qtyBase, '12');
  assert.deepEqual((await productService.getProduct(owner, pid)).currentConversions.map(row => row.basePerUnit).sort(), ['2.777777777778', '3', '6']);
  const concurrent = { ...payload, uomId: String(custom._id), validFrom: '2025-01-01' };
  const writes = await Promise.allSettled([
@@ -658,7 +669,7 @@ run('purchase and custody intake estimate occupied volume and retain measured ov
  }), 'LOOSE', '1234.567');
  await assert.deepEqual((await reconcilePurchasing()).issues, []);
 });
-async function draftPurchaseReceipt(condition, { location = receivingLocation, quantities = ['2'], custodyQty } = {}) {
+async function draftPurchaseReceipt(condition, { location = receivingLocation, quantities = ['2'], custodyQty, custodyQualityCode = 'GOOD' } = {}) {
   const requestInput={creationKey:key(),action:'SUBMIT',warehouseId:String(warehouse._id),neededOn:'2026-12-01',triggerReason:'Test',lines:[{productId:String(product._id),lotId:String(batch._id),enteredUnit:'BOX',enteredQty:'2',reasonNote:'Test'}]};
   await acknowledgeIndependentNeed(requestInput);const created=await rr.createReplenishment(worker,requestInput);let request=await m.ReplenishmentRequest.findById(created.id);
   await rr.reviewReplenishment(owner,created.id,{...input(),expectedVersion:request.version,decision:'APPROVE',reason:'Test',lines:request.items.map(i=>({lineId:String(i._id),approvedQtyBase:'8'}))});request=await m.ReplenishmentRequest.findById(created.id);
@@ -666,7 +677,7 @@ async function draftPurchaseReceipt(condition, { location = receivingLocation, q
   await po.confirmPurchaseOrder(accountant,order.id,{...input(),expectedVersion:1});let orderDoc=await m.PurchaseOrder.findById(order.id);
   const line = { poLineId: String(orderDoc.items[0]._id), lotId: String(batch._id), enteredUnit: 'BOX', qualityCode: 'GOOD', packagingCondition: condition };
   const lines = quantities.map(enteredQty => ({ ...line, enteredQty, ownershipDecision: 'ACCEPT' }));
-  if (custodyQty) lines.push({ ...line, enteredQty: custodyQty, ownershipDecision: 'CUSTODY' });
+  if (custodyQty) lines.push({ ...line, enteredQty: custodyQty, qualityCode: custodyQualityCode, ownershipDecision: 'CUSTODY' });
   const inspection=await receiving.createInspection(worker,order.id,{creationKey:key(),expectedPoVersion:orderDoc.version,arrivedAt:new Date().toISOString(),lines});
   const inspected=await m.GoodsInspection.findById(inspection.id);
   const destinations = inspected.items.filter(row => row.details.ownershipDecision === 'ACCEPT')
@@ -677,7 +688,102 @@ async function draftPurchaseReceipt(condition, { location = receivingLocation, q
   return {receipt,custodyId,post:{...input(),expectedVersion:1,expectedPoVersion:(await m.PurchaseOrder.findById(order.id)).version}};
 }
 
+run('confirming accepted and pending inspection lines creates separate purchase and custody drafts', async () => {
+ const { receipt, custodyId } = await draftPurchaseReceipt('OPENED', {
+  quantities: ['1'], custodyQty: '1', custodyQualityCode: 'PENDING',
+ });
+ const held = await m.CustodyReceipt.findById(custodyId);
+ const inspection = await m.GoodsInspection.findById(receipt.items[0].inspectionId);
+ assert.equal(inspection.workflowStatus, 'CONFIRMED');
+ assert.deepEqual(inspection.items.map(item => item.details.qualityCode), ['GOOD', 'PENDING']);
+ assert.deepEqual(inspection.items.map(item => item.details.ownershipDecision), ['ACCEPT', 'CUSTODY']);
+ assert.equal(receipt.workflowStatus, 'DRAFT');
+ assert.equal(held.workflowStatus, 'DRAFT');
+ assert.deepEqual(receipt.items.map(item => String(item.qtyBase)), ['4']);
+ assert.deepEqual(held.items.map(item => String(item.qtyBase)), ['4']);
+});
+
+run('purchase inspection requires the base unit for loose goods, including saved drafts', async t => {
+ const { receipt } = await draftPurchaseReceipt('SEALED', { quantities: ['1'] });
+ const order = await m.PurchaseOrder.findById(receipt.header.purchaseOrderId);
+ const api = await receivingApi(t);
+ const createPath = '/purchase-orders/' + encodeURIComponent(order.id) + '/inspections';
+ const form = { expectedPoVersion: order.version, arrivedAt: new Date().toISOString() };
+ const carton = {
+  poLineId: String(order.items[0]._id), lotId: String(batch._id), enteredUnit: 'BOX',
+  enteredQty: '1', qualityCode: 'GOOD', ownershipDecision: 'ACCEPT', packagingCondition: 'SEALED',
+ };
+ const looseCarton = { ...carton, packagingCondition: 'LOOSE' };
+ const unitError = /Hàng lẻ phải nhập theo đơn vị gốc/;
+ const rejected = await api('POST', createPath, { ...form, creationKey: key(), lines: [looseCarton] });
+ assert.equal(rejected.status, 400);
+ assert.match(rejected.body.message, unitError);
+ const rejectedFractional = await api('POST', createPath, {
+  ...form, creationKey: key(), lines: [{ ...looseCarton, enteredQty: '1.5' }],
+ });
+ assert.equal(rejectedFractional.status, 400);
+ assert.match(rejectedFractional.body.message, unitError);
+
+ const draft = await api('POST', createPath, { ...form, creationKey: key(), lines: [carton] });
+ assert.equal(draft.status, 200, draft.body.message);
+ const inspection = await m.GoodsInspection.findById(draft.body.data.id);
+ const path = '/goods-inspections/' + encodeURIComponent(inspection.id);
+ const itemId = String(inspection.items[0]._id);
+ const update = line => api('PUT', path, {
+  ...form, ...input(), expectedVersion: inspection.version, lines: [{ ...line, id: itemId }],
+ });
+ const invalidUpdate = await update(looseCarton);
+ assert.equal(invalidUpdate.status, 400);
+ assert.match(invalidUpdate.body.message, unitError);
+
+ // Simulate a draft saved before the packaging and unit check was introduced.
+ await m.GoodsInspection.collection.updateOne({ _id: inspection._id }, { $set: { 'items.0.details.packagingCondition': 'LOOSE' } });
+ await m.GoodsArrival.collection.updateOne({ _id: inspection.header.arrivalId }, { $set: { 'items.0.packagingCondition': 'LOOSE' } });
+ const confirm = expectedVersion => api('POST', path + '/confirm', {
+  ...input(), expectedVersion, expectedPoVersion: order.version,
+  destinations: [{ inspectionItemId: itemId, locationId: String(receivingLocation._id) }],
+ });
+ const blocked = await confirm(inspection.version);
+ assert.equal(blocked.status, 400);
+ assert.match(blocked.body.message, unitError);
+ assert.equal((await m.GoodsInspection.findById(inspection._id)).workflowStatus, 'DRAFT');
+ assert.equal(await m.PurchaseReceipt.countDocuments({ 'items.inspectionId': inspection._id }), 0);
+
+ const updated = await update({ ...looseCarton, enteredUnit: 'PIECE', enteredQty: '4' });
+ assert.equal(updated.status, 200, updated.body.message);
+ await m.Uom.updateOne({ code: 'PIECE' }, { $set: { isCarton: true } });
+ try {
+  const cartonBaseUnit = await confirm(updated.body.data.version);
+  assert.equal(cartonBaseUnit.status, 400);
+  assert.match(cartonBaseUnit.body.message, unitError);
+ } finally {
+  await m.Uom.updateOne({ code: 'PIECE' }, { $set: { isCarton: false } });
+ }
+ const confirmed = await confirm(updated.body.data.version);
+ assert.equal(confirmed.status, 200, confirmed.body.message);
+ assert.equal(confirmed.body.data.workflowStatus, 'CONFIRMED');
+ const saved = await m.GoodsInspection.findById(inspection._id);
+ assert.equal(saved.items[0].enteredUnit, 'PIECE');
+ assert.equal(saved.items[0].details.packagingCondition, 'LOOSE');
+ assert.equal(String(saved.items[0].qtyBase), '4');
+
+ const createdReceiptId = confirmed.body.data.resultRefs.find(ref => ref.documentType === 'goods_receipts')?.documentId;
+ assert.ok(createdReceiptId);
+ const poAfterConfirm = await m.PurchaseOrder.findById(order._id);
+ await cancelDraft(worker, createdReceiptId, 'GR_PURCHASE', {
+  ...input(), expectedVersion: 1, expectedPoVersion: poAfterConfirm.version, reason: 'Cancel draft receipt before correction check',
+ });
+ const poAfterCancel = await m.PurchaseOrder.findById(order._id);
+ const invalidCorrection = await api('POST', path + '/corrections', {
+  ...form, ...input(), expectedVersion: confirmed.body.data.version, expectedPoVersion: poAfterCancel.version,
+  reason: 'Verify correction rejects carton unit on loose goods', lines: [looseCarton],
+ });
+ assert.equal(invalidCorrection.status, 400);
+ assert.match(invalidCorrection.body.message, unitError);
+});
+
 run('purchase intake rejects declared volume for SEALED and SEALED-only packaging for opened goods',async()=>{
+ await assert.rejects(postedReceipt('SEALED', false, 'GOOD', { qtyBase: '3' }), /Dòng nguyên thùng phải đủ số viên/);
  const snapshot={packageUnit:'Thùng',baseUnitsPerPackage:'4',outerLengthMm:'620',outerWidthMm:'620',outerHeightMm:'50'};
  const sealed=await draftPurchaseReceipt('SEALED');
  await assert.rejects(purchaseReceipt.postReceipt(worker,sealed.receipt._id,{...sealed.post,packaging:[{lineId:String(sealed.receipt.items[0]._id),portions:[{packagingState:'SEALED',sealedPackCount:2,quantityBase:'8',measuredVolumeMm3:'1',packagingSnapshot:snapshot}]}]}),/không khai thể tích/);
