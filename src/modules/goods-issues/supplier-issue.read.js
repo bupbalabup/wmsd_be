@@ -1,6 +1,7 @@
 import * as m from '../../models/runtime.js';
 import { requireWarehouseAccess, hasPermission, isOwner, canAccessWarehouse } from '../../shared/utils/access.js';
 import { dto } from '../../shared/utils/persistence.js';
+import { enrichLineItems } from '../../shared/utils/document-items.js';
 import { escapeRegex } from '../../shared/utils/domain.js';
 import { redactPrices } from '../sales-orders/sales-read.service.js';
 
@@ -40,6 +41,7 @@ export async function presentSupplierIssue(issue, session, detail = false) {
       recipientName: custody ? header.recipientName : header.receivedByName },
   };
   if (!detail) return result;
+  await enrichLineItems(document.items);
   const supplier = parent?.header.supplierId && await m.Supplier.findById(parent.header.supplierId).select('name').session(session);
   const lotIds = issue.items.map(item => item.lotId).filter(Boolean);
   const lots = await m.ProductBatch.find({ _id: { $in: lotIds } }).select('manufacturerLot').session(session);

@@ -57,8 +57,7 @@ for(const ending of ['normal','mixed','close','supplier-damage']){
   assert.equal(doc.header.arrivalMode,'MULTIPLE');
   const photo=await attachment(doc,users.WAREHOUSE);
   const incoming=(line,quantity,damageCause='NONE')=>({returnLineId:sid(line),qtyReceived:quantity,
-   packagingCondition:'LOOSE',installationStatus:'UNUSED',damageCause,deadlineStatus:'WITHIN',
-   deadlineReference:'Xác nhận trong hạn',assessmentReason:'Đã đối chiếu tình trạng'});
+   packagingCondition:'LOOSE',qualityCode:damageCause==='NONE'?'GOOD':'DAMAGED',assessmentReason:'Đã đối chiếu tình trạng'});
   const inspect=async(lines,saveDraft=false)=>service.inspectCustomerReturn(users.WAREHOUSE,doc.id,
    {...input(),expectedVersion:doc.version,evidenceIds:[photo.id],lines,...(saveDraft&&{saveDraft:true})});
   const shortClose=actor=>service.shortCloseCustomerReturn(actor,doc.id,{...input(),expectedVersion:doc.version});
@@ -81,6 +80,8 @@ for(const ending of ['normal','mixed','close','supplier-damage']){
    assert.deepEqual(draft.items.map(line=>[String(line.qtyBase),line.qualityCode]),[['5','GOOD']]);
    const refused=doc.inspections.at(-1);
    assert.equal(refused.portions[0].eligibilityStatus,'INELIGIBLE');
+   assert.equal(refused.portions[0].qualityCode,'DAMAGED');
+   assert.equal(refused.portions[0].installationStatus,undefined);
    await assert.rejects(service.saveCustomerPostingDraft(users.WAREHOUSE,doc.id,{
     ...input(),expectedVersion:doc.version,lines:[{lineId:sid(refused.returnLineId),qtyBase:'1',qualityCode:'DAMAGED',locationId:quarantine.id}],
    }),{statusCode:400});
@@ -677,9 +678,11 @@ run('one supplier handover can post store stock and supplier custody without key
  doc=await m.SupplierReturn.findById(doc.id);
  await service.recordSupplierInspection(users.WAREHOUSE,doc.id,{...input(),expectedVersion:doc.version,evidenceIds:[ev.id],lines:[
   {lineId:storeLine,qtyBase:'2',condition:'Hàng tốt',parts:[{qtyBase:'1',condition:'Hàng tốt'},{qtyBase:'1',condition:'Trầy'}]},
-  {lineId:custodyLine,qtyBase:'4',condition:'Hàng tốt',parts:[{qtyBase:'3',condition:'Hàng tốt'},{qtyBase:'1',condition:'Hỏng'}]},
+  {lineId:custodyLine,qtyBase:'4',condition:'Hàng tốt',parts:[{qtyBase:'3',condition:'Hàng tốt'},{qtyBase:'1',condition:'Hỏng',qualityCode:'DAMAGED',packagingCondition:'TORN'}]},
  ]});
  doc=await m.SupplierReturn.findById(doc.id);
+ assert.equal(doc.preDispatchInspections.at(-1).lines[1].parts[1].qualityCode,'DAMAGED');
+ assert.equal(doc.preDispatchInspections.at(-1).lines[1].parts[1].packagingCondition,'TORN');
  const body={...input(),expectedVersion:doc.version,evidenceIds:[ev.id],recipientName:'Carrier received both',lines:[{lineId:storeLine,qtyBase:'2'},{lineId:custodyLine,qtyBase:'4'}]};
  const sent=await service.dispatchSupplierReturn(users.WAREHOUSE,doc.id,body);
  assert.equal((await service.dispatchSupplierReturn(users.WAREHOUSE,doc.id,body)).replayed,true);

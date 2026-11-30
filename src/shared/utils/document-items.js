@@ -145,7 +145,7 @@ export async function enrichLineItems(items = []) {
     productIds.length
       ? Product.find({ _id: { $in: productIds } })
           .select(
-            "sku name manufacturerCode material surface color lengthMm widthMm heightMm description baseUnit",
+            "sku name manufacturerCode material surface color lengthMm widthMm heightMm description baseUnit imageUrls",
           )
           .lean()
       : [],
@@ -186,6 +186,7 @@ export async function enrichLineItems(items = []) {
             prod.heightMm != null ? exact(prod.heightMm).toFixed() : null,
           description: prod.description ?? null,
           baseUnit: prod.baseUnit ?? null,
+          imageUrl: prod.imageUrls?.[0] ?? null,
         };
       }
     }
