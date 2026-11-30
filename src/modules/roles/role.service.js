@@ -3,6 +3,7 @@ import { ApiError, duplicateError } from '../../shared/utils/ApiError.js';
 import { appendAudit } from '../../shared/utils/audit.js';
 import { displayRoleName } from '../../shared/utils/roleNames.js';
 import { PERMISSION_CATALOGUE } from '../../seeds/data/permissions.data.js';
+import { transaction } from '../../shared/utils/persistence.js';
 
 // Only catalogue codes are offered or listed: a permission removed from the catalogue (e.g. sales_policy:*,
 // 25/11/2026) may still exist in older databases but grants nothing (see rolePermissions).
@@ -32,8 +33,8 @@ export const listRoles = async () => {
   }));
 };
 
-export const updateRolePermissions = async (roleCode, permissionCodes = [], actorId) => {
-  const role = await Role.findOne({ code: roleCode.toUpperCase() });
+export const updateRolePermissions = async (roleCode, permissionCodes = [], actorId) => transaction(async (session) => {
+  const role = await Role.findOne({ code: roleCode.toUpperCase() }).session(session);
   if (!role) {
     throw new ApiError(404, `Không tìm thấy vai trò ${roleCode}`);
   }
@@ -46,17 +47,17 @@ export const updateRolePermissions = async (roleCode, permissionCodes = [], acto
   }
 
   // Ensure every permission exists and is active in one query.
-  const permissionDocs = await Permission.find({ code: { $in: codes }, isActive: { $ne: false } });
+  const permissionDocs = await Permission.find({ code: { $in: codes }, isActive: { $ne: false } }).session(session);
   const found = new Set(permissionDocs.map((p) => p.code));
   const unknown = codes.filter((code) => !found.has(code));
   if (unknown.length) throw new ApiError(400, `Quyền không thuộc danh mục: ${unknown.join(', ')}`);
 
-  const before = (await Permission.find({ _id: { $in: role.permissionIds } }).select('code').lean()).map((p) => p.code).sort();
+  const before = (await Permission.find({ _id: { $in: role.permissionIds } }).select('code').session(session).lean()).map((p) => p.code).sort();
   role.permissionIds = permissionDocs.map((p) => p._id);
   if (!role.name) role.name = displayRoleName(role.code, role.name);
-  await role.save();
+  await role.save({ session });
   // Access changes are audited like account lock/unlock so the Administrator screen shows who changed which rights.
-  await appendAudit({ actorId, action: 'UPDATE_ROLE_PERMISSIONS', entityType: 'roles', entityId: role._id, changes: [{ field: 'permissions', before, after: [...codes].sort() }] });
+  await appendAudit({ session, actorId, action: 'UPDATE_ROLE_PERMISSIONS', entityType: 'roles', entityId: role._id, changes: [{ field: 'permissions', before, after: [...codes].sort() }] });
 
   return {
     id: role._id.toString(),
@@ -64,7 +65,7 @@ export const updateRolePermissions = async (roleCode, permissionCodes = [], acto
     roleKey: role.code.toLowerCase(),
     permissions: codes,
   };
-};
+});
 
 export async function createRole(input, actorId){
  const codes=[...new Set(input.permissionCodes)];const permissions=await Permission.find({code:{$in:codes},isActive:{$ne:false}});if(permissions.length!==codes.length)throw new ApiError(400,'Chỉ chọn quyền đang hoạt động trong danh mục');

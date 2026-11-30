@@ -61,6 +61,7 @@ const dto = (event, actors) => {
     result: event.result,
     actorType: event.actorType,
     actor: actor ? { id: String(actor._id), username: actor.username, fullName: actor.fullName } : null,
+    actorSnapshot: event.actorSnapshot?.username ? { username: event.actorSnapshot.username, roleCode: event.actorSnapshot.roleCode } : null,
     subjectType: event.subjectType,
     subjectLabel: SUBJECT_LABELS[event.subjectType] ?? event.subjectType,
     subjectId: String(event.subjectId),

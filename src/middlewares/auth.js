@@ -2,6 +2,7 @@ import jwt from "jsonwebtoken";
 import { ApiError, ERROR_CODES } from "../shared/utils/ApiError.js";
 import { User } from "../models/runtime.js";
 import { currentRole } from "../shared/utils/userRole.js";
+import { withAuditActor } from "../shared/utils/audit-actor-context.js";
 
 const unauthenticated = (message) =>
   new ApiError(401, message, { code: ERROR_CODES.UNAUTHENTICATED });
@@ -43,7 +44,7 @@ export const authenticate = async (req, _res, next) => {
 
     req.user = user;
     req[AUTHENTICATED] = true;
-    next();
+    return withAuditActor(user, () => next());
   } catch (_err) {
     next(unauthenticated("Phiên đăng nhập không hợp lệ hoặc đã hết hạn"));
   }
