@@ -29,8 +29,6 @@ for(const [path,permission,schema,handler] of [
  ['defects/:id/decision','defect:approve',v.decisionSchema,controller.decideDefect],['defects/:id/execute','defect:execute',v.executeSchema,controller.executeDefect],
  ['customer-returns/:id/inspect','customer_return:inspect',v.inspectionSchema,controller.inspectCustomerReturn],
  ['customer-returns/:id/reassess','customer_return:inspect',v.reassessSchema,controller.reassessCustomerReturn],
- ['customer-returns/:id/decision','customer_return:accept',v.decisionSchema,controller.decideCustomerReturn],
- ['customer-returns/:id/exception-decision','customer_return:approve_exception',v.decisionSchema,controller.decideCustomerReturnException],
  ['customer-returns/:id/receipt','customer_return:post',v.receiptSchema,controller.receiveCustomerReturn],
  ['customer-returns/:id/handback','customer_return:post',v.dispatchSchema,controller.handBackCustomerReturn],
  ['failed-deliveries/:id/inspect','failed_delivery:inspect',v.failedInspectionSchema,controller.inspectFailedDelivery],['failed-deliveries/:id/receipt','failed_delivery:post',v.receiptSchema,controller.receiveFailedDelivery],

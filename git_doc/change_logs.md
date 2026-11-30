@@ -1,3 +1,25 @@
+## 30/11/2026 - Validate combined allowances on customer return drafts
+
+Customer return draft creation and editing now validate the combined source limit before saving, including splits that individually fit. The draft editor loads the current source and lot allowances and flags overages as quantities change. It rechecks current data before submission. Regression cases cover rejecting invalid draft creation and edits, preserving the saved quantities after rejection, and clearing inline errors when the user reduces the combined quantity.
+
+Passed 81 frontend and 43 backend checks. Chromium on Atlas verified the over-limit guards for customer return creation and draft editing, supplier return from store stock, and supplier return from held stock. The presentation sources and balances matched their saved snapshots.
+
+## 30/11/2026 - Show remaining allowance while splitting customer returns
+
+The customer-return creation form recalculates the available quantity on each part as other rows change. It marks overages immediately and disables creating or saving a draft while the combined quantity exceeds the source or lot allowance. Chromium on Atlas verified that a two-carton source blocks 2 + 2 and allows 1 + 1. No return was submitted against the presentation source.
+
+## 30/11/2026 - Retire customer return approval steps
+
+Removed Sales acceptance and Owner exception commands and the corresponding decision form, permission and notifications. New customer requests and submitted drafts use direct inspection by arrival. Warehouse confirms the quantity and condition to create the eligible receipt draft. Sales can close outstanding arrivals. The customer list no longer offers the old inspection or receipt status tabs. Historical custody stock can still be settled by Warehouse from its saved inspection. See the [customer return lifecycle and routes](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-request-statuses).
+
+Passed 43 backend checks and 80 frontend checks. The backend tests cover both removed routes, multiple arrivals, short close, inspections and stock posting, and reassessment without duplicating a historical custody receipt. Chromium on Atlas verified the customer filters, the older Warehouse action and all three presentation entry points. A read-only snapshot matched the presentation records and balances. Full frontend lint reported an existing parse error in `.claude/hooks/agent-guard.mjs`. Lint passed for the changed frontend files.
+
+## 30/11/2026 - Verify supplier return agreements in one submission
+
+Accountant verification and revision require an explicit quantity for every line. An incomplete submission returns HTTP 400. A completed agreement with a positive quantity lets Warehouse inspect and dispatch the agreed portion. All-zero agreements end the request as NCC từ chối toàn bộ and release stock reservations and source allowance. The receipt and inspection paths for existing customer returns are unchanged. See the [return request statuses and agreement contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-request-statuses).
+
+Chromium on Atlas reproduced an incomplete agreement being saved before the fix. With separate test fixtures after the fix, incomplete agreements were rejected without saving any lines. A mixed 1/0 agreement exposed only the eligible line for inspection, followed by dispatch, acknowledgement and closure for one piece. All-zero agreements ended store-stock and supplier-custody requests, released all their reservations and created no issue. Presentation sources matched their snapshots. Existing documents were not backfilled.
+
 ## 30/11/2026 - Validate planned dates on customer and supplier returns
 
 New or changed planned dates use Vietnam calendar days. The return forms and API reject past dates, accept today and future dates, and allow an empty appointment. The rule covers the request creation screens, the supplier return action on a custody receipt and draft edits. Existing saved dates stay visible. See the [planned date contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#planned-dates-and-batch-traceability).

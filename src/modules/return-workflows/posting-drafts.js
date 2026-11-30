@@ -94,6 +94,9 @@ export async function cancelPostingDrafts(drafts, actor, note, session) {
 }
 
 export function validateCheckedDispatch(parent, inspection, lines, prior) {
+  if (parent.items.some(item => item.details.agreedQty == null)) {
+    throw validationError('Kế toán cần xác minh tất cả dòng trước khi xuất hàng');
+  }
   if (parent.header.inspectionRequired || inspection) {
     const checked = inspection?.lines.filter(row => exact(row.qtyBase).gt(0)) ?? [];
     if (!checked.length || checked.length !== lines.length ||
