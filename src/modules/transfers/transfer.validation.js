@@ -53,6 +53,8 @@ export const receiptBody = z.object({ idempotencyKey: key, expectedVersion: vers
 export const updateRequestBody = createRequestBody.safeExtend({ expectedVersion: version });
 
 export const cancelDispatchBody=z.object({idempotencyKey:key,expectedVersion:version,reason}).strict();
+// 30/11/2026: edit a draft dispatch's quantity per line (0 drops the line); every current line is listed once.
+export const updateDispatchBody=z.object({idempotencyKey:key,expectedVersion:version,lines:z.array(z.object({lineId:oid,qtyBase:approvedQty}).strict()).min(1).max(100).refine(unique('lineId'))}).strict();
 export const partialCloseBody=z.object({idempotencyKey:key,expectedVersion:version,reason}).strict();
 export const cancelRequestBody=z.object({idempotencyKey:key,expectedVersion:version,reason}).strict();
 

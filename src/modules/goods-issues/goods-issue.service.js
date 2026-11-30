@@ -15,6 +15,7 @@ import { stockQuantities } from '../../shared/utils/stock-availability-read.js';
 import { orderSource, redactPrices, effectiveQuantities } from '../sales-orders/sales-read.service.js';
 import { toBaseQuantity } from '../../shared/utils/conversions.js';
 import { findSupplierIssue, presentSupplierIssue, supplierIssueQueries } from './supplier-issue.read.js';
+import { presentTransferIssue, transferIssueQueries } from './transfer-issue.read.js';
 
 const active = doc => !['CANCELLED', 'CLOSED', 'COMPLETED', 'DELIVERED'].includes(doc.workflowStatus);
 const ref = (doc, item) => ({ documentType: doc.constructor.collection.name, documentId: doc._id, itemId: item._id });
@@ -376,8 +377,10 @@ export async function listIssues(user, query) {
       { 'header.deliveryOrderId': { $exists: false }, 'header.referenceNo': { $exists: false }, 'items.details.outboundDeliveryLineId': { $in: deliveries.flatMap(d => d.items.map(i => i._id)) } }, manualFilter] };
     const start = (query.page - 1) * query.limit;
     const stores = await supplierIssueQueries(user, query, common, session);
+    const transfers = !query.issueKind || query.issueKind === 'TRANSFER' ? await transferIssueQueries(user, query, common) : [];
     const kind = query.issueKind;
-    const sources = !kind ? [[m.SalesGoodsIssue, filter], ...stores]
+    const sources = !kind ? [[m.SalesGoodsIssue, filter], ...stores, ...transfers]
+      : kind === 'TRANSFER' ? transfers
       : kind === 'SUPPLIER_RETURN' ? stores.filter(([model]) => model === m.SupplierReturnIssue)
       : kind === 'SUPPLIER_CUSTODY_RELEASE' ? stores.filter(([model]) => model === m.CustodyRelease)
       : [[m.SalesGoodsIssue, { ...filter, 'header.issueKind': kind === 'SALE' ? { $ne: 'OTHER' } : kind }]];
@@ -404,6 +407,8 @@ export async function listIssues(user, query) {
       if (model === m.SalesGoodsIssue) {
         const context = await issueSource(user, _id, session);
         items.push(await present(context.issue, context, session));
+      } else if (model === m.TransferDispatch) {
+        items.push(await presentTransferIssue(await model.findById(_id).session(session), session));
       } else {
         items.push(await presentSupplierIssue(await model.findById(_id).session(session), session));
       }
