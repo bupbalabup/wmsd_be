@@ -42,6 +42,14 @@ User request: a storage location can be deleted from its detail page after a con
 
 Verified with test/hieudt-scope.integration.test.js (10/10 on isolated local MongoDB) and the frontend DeleteLocationAction tests.
 
+## 29/11/2026 - Compare return screens with purchasing and receiving
+
+Aligned the customer and supplier return screens with [the purchasing comparison flow](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-inspection-and-stock-screens). The detail pages use a separate action toolbar, the two-column general information and status area, and lead with quantity progress, related documents and inspection batches. Stock posting actions appear above the lines on draft documents. A saved inspection opens the stock document for its own batch. Accounting sees the issue number for each supplier acknowledgement line.
+
+Chromium at 1440 px and 390 px checked the panel layout, toolbar order, document links and scrolling. With the local API and an isolated replica set, Warehouse inspected and posted a purchase receipt and Accounting closed the remaining quantity. Sales submitted a customer return draft with a planned date, then Warehouse posted two receipts and verified that uploading evidence preserved the inspection inputs. A separate customer scenario recorded a handback and Sales closed the remainder. Supplier return testing recorded the agreement, posted two batches before acknowledgement, then acknowledged each issue and reconciled the request. Purchasing setup and supplier source records were prepared as fixtures. Atlas was used to compare existing screens and source selection without stock posting.
+
+Backend contract and integration tests passed 79/79. The broader frontend run passed 289/290. The existing standalone goods-issue test for changing the warehouse still fails to find the product option. The purchase-order list tests now exercise their actual document links.
+
 ## 29/11/2026 - Return planned dates and batch document tables
 
 Customer and supplier return requests can carry an optional planned date for customer arrival or supplier handover. Draft owners can set or clear the date and see the saved value on the request. Return details show inspection batches with their own receipt and dispatch links, plus an expandable related documents table modeled on purchasing. Existing historical links are shown when their source identifies the batch. See [the native return contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#planned-dates-and-batch-traceability) and [the model map](MODEL_MAP.md#return-planned-dates-and-inspection-links-29-november-2026).
