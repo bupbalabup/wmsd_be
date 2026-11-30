@@ -6,6 +6,12 @@ Moved the BF03/BF04 local checks, FE06 smoke check, Trung demo verification and 
 
 Frontend Vitest suites now mirror the source tree under NameUi/test. MSW fixtures, TypeScript and Vite aliases, the demo test command and documentation links use the new layout.
 
+## 01/12/2026 - Make return attachments optional
+
+Customer returns and supplier returns from store stock or custody allow staff to save, post, correct or reverse the applicable return documents without attachments. A supplied attachment must belong to the return. Existing reason and stock rules still apply. See the [return inspection and stock screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-inspection-and-stock-screens).
+
+Passed 95 frontend tests and 43 backend contract and integration tests. On Atlas, Chromium completed two customer receipts, two supplier dispatches from store stock and one supplier dispatch from custody without attachments. Both supplier returns reached completion after acknowledgement and reconciliation. The presentation data matched its saved snapshot.
+
 ## 01/12/2026 - "Thông tin người giao" on the transfer detail
 
 User request: show who carries the goods under the "Hàng hóa yêu cầu điều chuyển" table. FE only: src/features/transfers/live/api.ts (`TransferHandover`, `TransferDoc.handovers`), presentation.ts maps the dispatch `handovers` the BE already returns, new TransferHandoverInfo.tsx, TransferFlowPage.tsx places it under the table. Fields: Người giao hàng, Biển số xe, Số điện thoại, optional Tài xế and Ghi chú, Bàn giao lúc, Phiếu bàn giao. No BE or data change; contract note in git_doc/docs/08_api/transfers/BF04_API.md. Verified: src/features/transfers/live 26/26 (new presentation case for the mapping; new page case: hidden before the handover, all fields shown after it), tsc and eslint clean. Not checked in a browser.
