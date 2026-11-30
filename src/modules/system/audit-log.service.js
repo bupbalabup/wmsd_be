@@ -4,6 +4,7 @@ import { AuditLog, User } from "../../models/runtime.js";
 import { notFoundError } from "../../shared/utils/ApiError.js";
 import { requirePermission } from "../../shared/utils/access.js";
 import { escapeRegex } from "../../shared/utils/domain.js";
+import { isDocumentId } from "../../models/document-identity.js";
 
 // System audit log screen (user decision 23/11/2026): read-only search over every audit event.
 
@@ -35,7 +36,7 @@ export const listQuery = z.object({
 });
 
 // Credentials must never be readable from the audit screen, including events written before this rule existed.
-// Match whole words of a camelCase/snake_case key so `passwordHash` is hidden but `passed` or `tokenCount` are not.
+// Match whole words of a camelCase/snake_case key so `passwordHash` and `tokenCount` are hidden but `passed` or `bypass` are not.
 const SENSITIVE_WORDS = new Set(["password", "passwd", "pass", "hash", "token", "tokens", "otp", "secret", "salt"]);
 const isSensitiveKey = (key) => String(key).replace(/([a-z\d])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z\d]+/).some((word) => SENSITIVE_WORDS.has(word));
 export const REDACTED = "[ĐÃ ẨN]";
@@ -82,7 +83,9 @@ export async function listAuditLogs(user, query) {
   if (query.from || query.to) filter.occurredAt = { ...(query.from && { $gte: query.from }), ...(query.to && { $lte: query.to }) };
   if (query.search) {
     const pattern = new RegExp(escapeRegex(query.search), "i");
-    filter.$or = [{ reason: pattern }, { action: pattern }, { subjectType: pattern }, { subjectId: query.search }];
+    filter.$or = [{ reason: pattern }, { action: pattern }, { subjectType: pattern }];
+    // Free text that is not an ObjectId or document code cannot be cast to subjectId (was a 500).
+    if (mongoose.isObjectIdOrHexString(query.search) || isDocumentId(query.search)) filter.$or.push({ subjectId: query.search });
   }
   const [events, total] = await Promise.all([
     AuditLog.find(filter).sort({ occurredAt: -1, _id: -1 }).skip((query.page - 1) * query.limit).limit(query.limit).select("-changes.before -changes.after").lean(),
