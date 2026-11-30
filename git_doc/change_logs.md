@@ -1,3 +1,9 @@
+## 30/11/2026 - Select stock per supplier return line
+
+Supplier store-stock returns select the stock balance, lot and bin per row on create and draft edit. The warehouse and supplier apply to the request. Each row filters source receipts and defect holds to the selected balance. Draft review uses the saved set of source rows. See the [return request screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+Passed 84 frontend return checks and TypeScript checking. Chromium on Atlas submitted two distinct lots on one request and added a second lot to a saved draft before submission. Changing a selected balance cleared the source and quantity for that row only.
+
 ## 30/11/2026 - Align return inspection tables with purchase receiving
 
 Customer return and supplier return inspection editors show quantity, quality, packaging and notes on each row. Split parts use the same table. Warehouse sees the customer intake or handback decision inline. Supplier inspections show the agreed quantity and reason for return and can include damaged stock within the agreement. The saved inspection view uses the same fields. Linked receipt and issue screens provide a route back to the inspection when its reference is available. See the [return inspection and stock screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-inspection-and-stock-screens).
