@@ -43,6 +43,14 @@ test('the PO lines of one RR line are judged as a group, in any order', () => {
   assert.deepEqual(both(pieces(6), cartons(1)), [true, true]);
   assert.deepEqual(both(pieces(6), cartons(2)), [false, false]);
   assert.deepEqual(both(pieces(5), pieces(6)), [false, false]);
+  assert.deepEqual(both(pieces(10), cartons(1)), [false, false]);
+});
+
+test('purchaseReceiptAmount handles full, partial, and legacy fallback lines', async () => {
+  const { purchaseReceiptAmount } = await import('../src/shared/utils/purchase-pricing.js');
+  assert.equal(purchaseReceiptAmount({ qtyBase: '10', lineAmount: '360000', unitPurchasePrice: '100000', priceUnitsPerBase: '0.36' }, '10').toFixed(), '360000');
+  assert.equal(purchaseReceiptAmount({ qtyBase: '10', lineAmount: '360000', unitPurchasePrice: '100000', priceUnitsPerBase: '0.36' }, '5').toFixed(), '180000');
+  assert.equal(purchaseReceiptAmount({ qtyBase: '8', unitPurchasePrice: '400000', baseUnitsPerUnit: '4' }, '4').toFixed(), '400000');
 });
 
 test('normalized area must convert back to the same base quantity at six decimal places', () => {

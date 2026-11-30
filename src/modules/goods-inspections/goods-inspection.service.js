@@ -149,10 +149,10 @@ export async function prepare(po, input, actor, session, arrival, inspection) {
     const lot = await ProductBatch.findById(row.lotId)
       .select("manufacturedOn")
       .session(session);
-    // manufacturedOn is a calendar date stored at 00:00Z; compare days in Vietnam time.
+    // manufacturedOn is a calendar date (usually 00:00Z, or +07:00); compare calendar days in Vietnam time.
     if (
       lot?.manufacturedOn &&
-      lot.manufacturedOn.toISOString().slice(0, 10) >
+      saigonDateOnly(lot.manufacturedOn) >
         saigonDateOnly(new Date(input.arrivedAt))
     ) {
       throw validationError(

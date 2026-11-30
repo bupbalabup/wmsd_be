@@ -1999,6 +1999,13 @@ run('PO lines of one RR line share the BR-08 allowance whichever PO is issued fi
   const ids = [loose.id, cartons.id];
   assert.deepEqual((await reconcilePurchasing()).issues.filter(issue => ids.includes(issue.poId)), []);
  }
+ // A new PO line cannot piggyback on an existing carton PO's rounding allowance to exceed the approval.
+ const alreadyCovered = await approvedRequest(item, '10');
+ await alreadyCovered.order('3', 'RV_BOX');
+ await assert.rejects(alreadyCovered.order('1'), /đã được lập đủ đơn mua/);
+ const partialCarton = await approvedRequest(item, '10');
+ await partialCarton.order('1', 'RV_BOX');
+ await assert.rejects(partialCarton.order('9'), /vượt nguồn được duyệt/);
 });
 
 run('editing a draft PO keeps the saved conversion factor of a kept unit', async () => {

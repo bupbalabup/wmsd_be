@@ -189,6 +189,17 @@ async function draftItems(
       throw validationError(
         "Số lượng sau quy đổi sang đơn vị gốc phải là số nguyên",
       );
+    const approved = exact(String(decision.approvedQtyBase));
+    const othersTotal = orderedTotal(others);
+    const isNewLine = !excludePoId || !old;
+    if (isNewLine && othersTotal.gte(approved))
+      throw validationError("Dòng yêu cầu bổ sung đã được lập đủ đơn mua");
+    if (
+      !enteredUom.isCarton &&
+      othersTotal.plus(amount).gt(approved) &&
+      (isNewLine || amount.gt(String(old.qtyBase)))
+    )
+      throw validationError("Sản phẩm hoặc lượng PO vượt nguồn được duyệt");
     const current = {
       qtyBase: amount,
       enteredQty: line.enteredQty,
@@ -197,7 +208,7 @@ async function draftItems(
     };
     if (!groupWithinApproved([...others, current], decision.approvedQtyBase))
       throw validationError(
-        orderedTotal(others).gte(String(decision.approvedQtyBase))
+        othersTotal.gte(approved)
           ? "Dòng yêu cầu bổ sung đã được lập đủ đơn mua"
           : "Sản phẩm hoặc lượng PO vượt nguồn được duyệt",
       );

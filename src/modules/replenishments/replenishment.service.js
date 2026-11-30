@@ -301,6 +301,9 @@ export async function getReplenishment(user, id) {
     }
   }
   const cartonUnits = new Set(await Uom.distinct("code", { isCarton: true }));
+  const poAccess = hasPermission(user, "purchase_order:read")
+    ? "READABLE"
+    : "UNAVAILABLE";
   const purchaseLineLinks = [];
   for (const po of activePurchaseOrders) {
     const poId = String(po._id);
@@ -323,9 +326,7 @@ export async function getReplenishment(user, id) {
         purchaseOrder: {
           id: poId,
           documentKind: "PO",
-          access: hasPermission(user, "purchase_order:read")
-            ? "READABLE"
-            : "UNAVAILABLE",
+          access: poAccess,
           documentNo: po.documentNo,
           workflowStatus: po.workflowStatus,
         },
@@ -337,6 +338,7 @@ export async function getReplenishment(user, id) {
       _id: po._id,
       documentNo: po.documentNo,
       workflowStatus: po.workflowStatus,
+      access: poAccess,
     }),
   );
 

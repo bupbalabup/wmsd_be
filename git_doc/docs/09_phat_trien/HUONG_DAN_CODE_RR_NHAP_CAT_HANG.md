@@ -1074,7 +1074,8 @@ export function groupWithinApproved(lines, approvedBase) {
   - Chỉ chấp nhận UOM đang hoạt động là **đơn vị gốc** (`priceUnitsPerBase = 1`) hoặc **đơn vị diện tích không phải thùng** của sản phẩm có chiều dài, rộng dương.
   - Không có conversion cấp sản phẩm hoặc conversion khớp giá trị tự tính thì dùng hình học `(lengthMm × widthMm) / areaMm2`; ngược lại dùng `1 / productConversion`. Cả hai nhánh làm tròn 12 chữ số thập phân. Conversion cấp lô không tham gia tính giá.
   - Kết quả phải hữu hạn, dương, `< 10^12`; sai trả `null` (400 *"Đơn vị tính giá không hợp lệ hoặc thiếu quy đổi diện tích"*).
-- **`purchaseReceiptAmount(poItem, qtyBase)`:** nhận **đủ lượng đặt** ⇒ trả `poItem.lineAmount` đã lưu; nhận một phần ⇒ `unitPurchasePrice × qtyBase × priceUnitsPerBase` làm tròn 6 chữ số.
+- **`groupWithinApproved(lines, approvedBase)`** ([conversions.js:167](../../../src/shared/utils/conversions.js#L167)): cộng `qtyBase` toàn bộ dòng PO chưa hủy của cùng dòng RR. Nếu vượt `approvedBase`, yêu cầu tổng các dòng không phải thùng nhỏ hơn `approvedBase` và tồn tại dòng thùng nguyên sao cho `total − baseUnitsPerUnit < approvedBase`. Riêng khi tạo dòng PO mới trên `draftItems`, chặn lập thêm khi tổng PO khác đã đạt `approvedBase` và không cho dòng không phải thùng mới đẩy tổng vượt `approvedBase`.
+- **`purchaseReceiptAmount(poItem, qtyBase)`:** nhận **đủ lượng đặt** (và có `lineAmount`) ⇒ trả `poItem.lineAmount` đã lưu; nhận một phần ⇒ `unitPurchasePrice × qtyBase × priceUnitsPerBase` làm tròn 6 chữ số (có dự phòng chia `baseUnitsPerUnit` nếu gặp bản ghi chưa migrate thiếu `priceUnitsPerBase`).
 
 ### Hàm: `copyItem(source, quantity, overrides)` và `sourceLink(document, item, quantity, relationCode)`
 

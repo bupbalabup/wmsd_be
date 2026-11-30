@@ -163,13 +163,18 @@ export function isWholeUnit(product, uom) {
   );
 }
 
-// BR-08 across every live PO line of one RR line: the total may pass the approval only by less than one carton of a whole-carton line.
+// BR-08 across every live PO line of one RR line: the total may pass the approval only by less than one carton of a whole-carton line,
+// and non-carton lines alone must stay strictly below the approved quantity when rounding is used.
 export function groupWithinApproved(lines, approvedBase) {
   const total = lines.reduce(
     (sum, line) => sum.plus(line.qtyBase.toString()),
     exact("0"),
   );
   if (total.lte(approvedBase.toString())) return true;
+  const nonCartonTotal = lines
+    .filter((line) => !line.isCarton)
+    .reduce((sum, line) => sum.plus(line.qtyBase.toString()), exact("0"));
+  if (nonCartonTotal.gte(approvedBase.toString())) return false;
   return lines.some(
     (line) =>
       line.isCarton &&

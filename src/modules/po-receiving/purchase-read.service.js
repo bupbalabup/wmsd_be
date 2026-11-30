@@ -398,7 +398,7 @@ export async function getDocument(user, id, kind) {
     purchaseOrderId &&
       PurchaseOrder.findById(purchaseOrderId)
         .select(
-          "documentNo items._id items.unitPurchasePrice items.lineAmount items.qtyBase items.priceUnit items.priceUnitsPerBase items.note",
+          "documentNo items._id items.unitPurchasePrice items.lineAmount items.qtyBase items.priceUnit items.priceUnitsPerBase items.enteredUnit items.baseUnitsPerUnit items.note",
         )
         .lean(),
   ]);
@@ -420,7 +420,7 @@ export async function getDocument(user, id, kind) {
     item.poLineNote = poItem.note ?? null;
     if (financial(user) && poItem.unitPurchasePrice != null) {
       item.unitPurchasePrice = exact(poItem.unitPurchasePrice).toFixed();
-      item.poEnteredUnit = poItem.priceUnit;
+      item.poEnteredUnit = poItem.priceUnit ?? poItem.enteredUnit;
       item.receivedLineAmount = purchaseReceiptAmount(poItem, item.qtyBase).toFixed();
     }
   }
