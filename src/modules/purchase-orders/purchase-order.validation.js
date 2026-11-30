@@ -101,6 +101,7 @@ const form = {
           approvalId: objectIdString,
           enteredQty: qty,
           uomCode: z.string().trim().min(1).max(60).optional(),
+          priceUnit: z.string().trim().min(1).max(60),
           unitPurchasePrice: decimalStringSchema(),
           note: z.string().trim().min(1).max(2000).optional(),
         })

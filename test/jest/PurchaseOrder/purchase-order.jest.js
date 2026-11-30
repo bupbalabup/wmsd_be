@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, jest, test } from '@jest/globals';
 import * as models from '../../../src/models/runtime.js';
 import * as po from '../../../src/modules/purchase-orders/purchase-order.commands.js';
+import { getReplenishmentOptions } from '../../../src/modules/replenishments/replenishment.commands.js';
 import { purchaseOrderQuantities } from '../../../src/modules/purchase-orders/purchase-order.service.js';
 import { createInspection, confirmInspection } from '../../../src/modules/goods-inspections/goods-inspection.service.js';
 import { postReceipt } from '../../../src/modules/goods-receipts/purchase-receipt.service.js';
@@ -143,6 +144,40 @@ suite('PurchaseOrder (Report 5.1)', () => {
     await expect(create(request, { lines: [lineInput(request, { uomCode, enteredQty, unitPurchasePrice })] }))
       .rejects.toMatchObject({ statusCode: 400, message });
     expect(await models.PurchaseOrder.exists({ replenishmentRequestId: request._id })).toBeNull();
+  });
+
+  test('uses the same area price factor for options and writes, ignoring lot-only conversions', async () => {
+    const area = await models.Uom.findOne({ code: 'M2' });
+    const conversion = {
+      productId: fixture.product._id, uomId: area._id, basePerUnit: '4',
+      validFrom: new Date('2020-01-01'), version: 1, verificationReference: 'Test',
+    };
+    const priceFactor = async () => {
+      const options = await getReplenishmentOptions(fixture.accountant, 'FILTER', undefined, true);
+      return options.products.find(row => row.id === id(fixture.product)).priceUnits.find(unit => unit.code === 'M2');
+    };
+    expect(await priceFactor()).toMatchObject({ priceUnitsPerBase: '0.36' });
+    await models.Conversion.create({ ...conversion, productBatchId: new models.Conversion()._id });
+    expect(await priceFactor()).toMatchObject({ priceUnitsPerBase: '0.36' });
+    const request = await approveRequest(fixture);
+    const payload = purchaseInput(fixture, request, {
+      lines: [lineInput(request, { uomCode: 'BOX', enteredQty: '3', priceUnit: 'M2', unitPurchasePrice: '200000' })],
+    });
+    const created = await po.createPurchaseOrder(fixture.accountant, payload);
+    expect(String((await loadOrder(created.id)).totalAmount)).toBe('864000');
+    await expect(po.createPurchaseOrder(fixture.accountant, {
+      ...payload, lines: [{ ...payload.lines[0], priceUnit: 'PIECE' }],
+    })).rejects.toMatchObject({ statusCode: 409 });
+    await models.Conversion.create(conversion);
+    expect(await priceFactor()).toMatchObject({ priceUnitsPerBase: '0.25' });
+    const order = await loadOrder(created.id);
+    await expect(po.updatePurchaseOrder(fixture.accountant, created.id, editInput(order, request, [
+      lineInput(request, { id: id(order.items[0]), enteredQty: '10', priceUnit: 'BOX' }),
+    ]))).rejects.toMatchObject({ statusCode: 400 });
+    await po.updatePurchaseOrder(fixture.accountant, created.id, editInput(order, request, [
+      lineInput(request, { id: id(order.items[0]), enteredQty: '10', priceUnit: 'M2', unitPurchasePrice: '200000' }),
+    ]));
+    expect(String((await loadOrder(created.id)).totalAmount)).toBe('500000');
   });
 
   test('UTC-PO-005 rejects an unapproved source RR', async () => {

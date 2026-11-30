@@ -39,6 +39,7 @@ export const options = catchAsync(async (req, res) => {
     req.user,
     req.validated.query.mode,
     req.validated.query.requestId,
+    req.validated.query.includePriceUnits === "true",
   );
   formatApiResponse(res, { data });
 });

@@ -237,7 +237,7 @@ test('A1/A3/PO-200/replay MongoDB integration checks', { skip: !mongoEnabled, ti
     _id: poId, documentNo: poNo, workflowStatus: 'PARTIAL', version: 1, createdBy: accountant._id,
     currency: 'VND', totalAmount: '1000',
     header: { warehouseId: warehouse._id, supplierId: supplier._id, supplierSnapshot: { code: supplier.code, name: supplier.name, phone: supplier.phone } },
-    items: [{ _id: poLineId, lineNo: 1, lineKind: 'STANDARD', productId: product._id, productNameSnapshot: product.name, enteredUnit: 'PIECE', baseUnitSnapshot: 'PIECE', baseUnitsPerUnit: '1', enteredQty: '10', qtyBase: '10', unitPurchasePrice: '100', lineAmount: '1000' }],
+    items: [{ _id: poLineId, lineNo: 1, lineKind: 'STANDARD', productId: product._id, productNameSnapshot: product.name, enteredUnit: 'PIECE', baseUnitSnapshot: 'PIECE', baseUnitsPerUnit: '1', enteredQty: '10', qtyBase: '10', priceUnit: 'PIECE', priceUnitsPerBase: '1', unitPurchasePrice: '100', lineAmount: '1000' }],
     evidenceIds: [], createdAt: new Date(), updatedAt: new Date(),
   });
   await m.GoodsArrival.collection.insertOne({
@@ -360,7 +360,7 @@ test('A1/A3/PO-200/replay MongoDB integration checks', { skip: !mongoEnabled, ti
     warehouseId: String(warehouse._id),
     supplierId: String(supplier._id),
     currency: 'VND',
-    lines: [{ rrLineId: String(rrLineId), approvalId: String(approvalId), enteredQty: '10', unitPurchasePrice: '100' }],
+    lines: [{ rrLineId: String(rrLineId), approvalId: String(approvalId), enteredQty: '10', priceUnit: 'PIECE', unitPurchasePrice: '100' }],
   };
   const createdPo = await api('POST', '/purchase-orders', accountant, poCreateBody);
   assert.equal(createdPo.status, 200, JSON.stringify(createdPo.body));

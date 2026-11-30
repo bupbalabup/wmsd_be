@@ -1,3 +1,11 @@
+## 30/11/2026 - Tách đơn vị giá khỏi đơn vị đặt PO
+
+Theo quyết định của người dùng ngày 30/11/2026, PO lưu mã và hệ số đơn vị giá riêng. FE dùng options từ BE khi lập và sửa. Phiếu nhập dùng lượng gốc và snapshot PO. Dòng nhận đủ đọc thành tiền đã lưu.
+
+- Cập nhật [hợp đồng PO](docs/08_api/NATIVE_MODEL_RUNTIME.md), [phiếu nhận](docs/08_api/GOODS_RECEIPTS.md), MODEL_MAP, Data Dictionary, schema và quyết định H02.
+- [Migration](docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md#migration-đơn-vị-giá-po) đã kiểm dry-run, apply, apply lại và rollback trên localhost. Dry-run Atlas `wmsd_database` quét 47 PO, 94 dòng và 48 phiếu nhập, với 0 blocker. Chưa ghi dữ liệu Atlas.
+- 66 test Jest PO/RR, 82 test API/quy đổi/hồi quy và 6 test migration/seed/model đã qua trên local. 62 test FE, typecheck và lint các file TS/TSX sửa đều qua. Chromium kiểm luồng tạo ở 1440/390 px và quyền thủ kho bằng API giả lập.
+
 ## 29/11/2026 - Cho phép 1 RR lập nhiều PO, trả `purchaseLineLinks`, đóng RR (`CLOSED`), backfill seed `PO-202610-001` và sửa UX FE
 
 Theo quyết định người dùng ngày 29/11/2026 (Phương án A cho RR→PO, để trống ngày cần hàng mặc định RR, bổ sung đóng RR `APPROVED` → `CLOSED`, và backfill dữ liệu Atlas):
@@ -6,7 +14,7 @@ Theo quyết định người dùng ngày 29/11/2026 (Phương án A cho RR→PO
   - `src/models/purchase-order.model.js`: chuyển index `{ replenishmentRequestId: 1 }` sang non-unique partial index để 1 RR lập được nhiều PO theo dòng/NCC.
   - `src/models/replenishment-request.model.js`: thêm `closedBy`, `closedAt`, `closureReason` tùy chọn và trạng thái `CLOSED`.
   - `src/modules/purchase-orders/purchase-order.commands.js`, `src/modules/po-receiving/purchase-reconciliation.js`: tính hạn mức còn lại từng dòng RR trên tổng các PO chưa hủy trong cùng transaction (`draftItems`, `confirmPurchaseOrder`, `reconcilePurchasing`).
-  - `src/modules/replenishments/`: thêm `POST /api/replenishments/:id/close` (Owner `replenishment_request:approve` hoặc Accountant `purchase_order:create` + `replenishment_request:read`, chặn khi còn PO `DRAFT`, bắt buộc `reason`), bổ sung lọc `hasRemainingForPo` ở `listReplenishments`, trả `purchaseLineLinks` (gồm `linkedQtyBase` & `receivedQtyBase`) ở `getReplenishment`, cập nhật `replenishment.evaluation.js` cộng nhiều PO trên cùng RR.
+  - `src/modules/replenishments/`: thêm `POST /api/replenishments/:id/close` (Owner `replenishment_request:approve` hoặc Accountant `purchase_order:create` + `replenishment_request:read`, chặn khi còn PO `DRAFT`, bắt buộc `reason`), bổ sung lọc `hasRemainingForPo` ở `listReplenishments`, trả `purchaseLineLinks` (gồm `linkedQtyBase` & `receivedQtyBase`) và `enteredUomIsCarton` ở `getReplenishment`, cập nhật `replenishment.evaluation.js` cộng nhiều PO trên cùng RR.
   - Seed & migration: sửa `src/seeds/rebuild/data.js` & `validate.js` điền/kiểm `items[].purchaseOrderItemId` cho `PN-202610-001` (`PO-202610-001`), thêm script `scripts/migrate-multi-po-rr.mjs` (mặc định dry-run, `--apply` đổi index non-unique và backfill `purchaseOrderItemId`).
 - **FE:**
   - Map `purchaseLineLinks`, `hasRemainingForPo`, `CLOSED` (`nativeReplenishmentMapping.ts`, `ReplenishmentLinesTab.tsx`, `ReplenishmentDetailPage.tsx`, `ReplenishmentsListPage.tsx`, `CreatePurchaseOrderModal.tsx`).

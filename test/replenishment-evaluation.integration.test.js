@@ -66,7 +66,7 @@ async function request(qty = '10', target = warehouse, status = 'APPROVED') {
 async function purchase(rr, qty = '10', status = 'OPEN', expectedOn = date) {
   return m.PurchaseOrder.create({ documentNo: 'PO-' + id(), workflowStatus: status, version: 1, createdBy: user._id, replenishmentRequestId: rr._id,
     header: { warehouseId: rr.header.warehouseId, supplierId: id(), expectedOn: expectedOn ? new Date(expectedOn) : undefined },
-    items: [item(qty, { requestItemId: rr.items[0]._id, unitPurchasePrice: '0', lineAmount: '0' })], totalAmount: '0', currency: 'VND' });
+    items: [item(qty, { requestItemId: rr.items[0]._id, priceUnit: 'PIECE', priceUnitsPerBase: '1', unitPurchasePrice: '0', lineAmount: '0' })], totalAmount: '0', currency: 'VND' });
 }
 
 async function partialPurchase(expectedOn) {

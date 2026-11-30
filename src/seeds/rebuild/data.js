@@ -139,8 +139,10 @@ export async function buildReviewedDemo({ consolidate = true } = {}) {
     const supplier=context.byId('suppliers',po.header.supplierId);
     po.header.supplierSnapshot={code:supplier.code,name:supplier.name};
     for (const row of po.items) {
+      row.priceUnit=row.baseUnitSnapshot;
+      row.priceUnitsPerBase=decimalValue(1);
       row.unitPurchasePrice=decimalValue('35000');
-      row.lineAmount=decimalValue(exact(row.enteredQty).mul('35000'));
+      row.lineAmount=decimalValue(exact(row.qtyBase).mul('35000').toDecimalPlaces(6));
       row.requestItemId=row.sources.find(link => link.subjectCollection==='replenishment_requests')?.itemId;
     }
     po.totalAmount=decimalValue(po.items.reduce((sum,row)=>sum.plus(String(row.lineAmount)),exact(0)));

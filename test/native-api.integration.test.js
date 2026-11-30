@@ -44,7 +44,7 @@ test.before(async()=>{
   const indexes=Model.schema.indexes().map(([key,options])=>({key,...options}));
   if(indexes.length)await Model.collection.createIndexes(indexes);
  }));
- await m.Uom.create([{code:'PIECE',name:'Viên'},{code:'BOX',name:'Thùng',isCarton:true},{code:'M2',name:'Mét vuông'}]);
+ await m.Uom.create([{code:'PIECE',name:'Viên'},{code:'BOX',name:'Thùng',isCarton:true},{code:'M2',name:'Mét vuông',areaMm2:'1000000'}]);
  const permissions=await m.Permission.insertMany(PERMISSION_CATALOGUE.map(p=>({code:p.code,description:p.description,name:p.code})));
  const roles=[];for(const code of ['OWNER','WAREHOUSE','ACCOUNTANT'])roles.push(await m.Role.create({code,name:code,permissionIds:permissions.filter(p=>ROLE_PERMISSIONS[code].includes(p.code)).map(p=>p._id)}));
  warehouse=await m.Warehouse.create({code:'TEST',name:'Test warehouse',lengthMm:'10000',widthMm:'10000',clearHeightMm:'3000'});
@@ -225,7 +225,7 @@ run('planned PO conversion and actual lot conversion remain separate through rec
  request = await m.ReplenishmentRequest.findById(created.id);
  const order = await po.createPurchaseOrder(accountant, {
    creationKey: key(), warehouseId: String(warehouse._id), supplierId: String(supplier._id), expectedOn: '2026-12-01',
-   currency: 'VND', lines: [{ rrLineId: String(request.items[0]._id), approvalId: String(request.header.latestDecisionId), enteredQty: '10', unitPurchasePrice: '100000' }],
+   currency: 'VND', lines: [{ rrLineId: String(request.items[0]._id), approvalId: String(request.header.latestDecisionId), enteredQty: '10', priceUnit: 'M2', unitPurchasePrice: '100000' }],
  });
  await po.confirmPurchaseOrder(accountant, order.id, { ...input(), expectedVersion: 1 });
  let orderDoc = await m.PurchaseOrder.findById(order.id);
@@ -254,6 +254,10 @@ run('planned PO conversion and actual lot conversion remain separate through rec
  const receipt = await m.PurchaseReceipt.findById(receiptId);
  assert.equal(String(receipt.items[0].baseUnitsPerUnit), '8');
  assert.equal(String(receipt.items[0].qtyBase), '32');
+ const pricing = (await getDocument(accountant, receiptId, 'GR_PURCHASE')).items[0];
+ assert.equal(pricing.poEnteredUnit, 'M2');
+ assert.equal(pricing.receivedLineAmount, '1152000');
+ assert.equal((await getDocument(worker, receiptId, 'GR_PURCHASE')).items[0].receivedLineAmount, undefined);
  const [balance] = await purchaseOrderQuantities(await m.PurchaseOrder.findById(order.id));
  assert.equal(balance.outstandingQtyBase, '8');
  assert.equal(String(orderDoc.items[0].baseUnitsPerUnit), '4');
@@ -267,7 +271,7 @@ async function postedReceipt(packagingCondition='SEALED',custodyOnly=false,quali
  await assert.rejects(rr.reviewReplenishment(worker,created.id,{...input(),expectedVersion:request.version,decision:'APPROVE',reason:'Test',lines:request.items.map(i=>({lineId:String(i._id),approvedQtyBase:'8'}))}));
  await assert.rejects(rr.reviewReplenishment(owner,created.id,{...input(),expectedVersion:request.version,decision:'APPROVE',reason:'Test fractional approval',lines:request.items.map(i=>({lineId:String(i._id),approvedQtyBase:'1.5'}))}),/đơn vị gốc/);
  await rr.reviewReplenishment(owner,created.id,{...input(),expectedVersion:request.version,decision:'APPROVE',reason:'Test',lines:request.items.map(i=>({lineId:String(i._id),approvedQtyBase:'8'}))});request=await m.ReplenishmentRequest.findById(created.id);
- const order=await po.createPurchaseOrder(accountant,{creationKey:key(),warehouseId:String(warehouse._id),supplierId:String(supplier._id),expectedOn:'2026-12-01',currency:'VND',lines:[{rrLineId:String(request.items[0]._id),approvalId:String(request.header.latestDecisionId),uomCode:'PIECE',enteredQty:'8',unitPurchasePrice:'100000'}]});
+ const order=await po.createPurchaseOrder(accountant,{creationKey:key(),warehouseId:String(warehouse._id),supplierId:String(supplier._id),expectedOn:'2026-12-01',currency:'VND',lines:[{rrLineId:String(request.items[0]._id),approvalId:String(request.header.latestDecisionId),uomCode:'PIECE',enteredQty:'8',priceUnit: 'PIECE', unitPurchasePrice:'100000'}]});
  await po.confirmPurchaseOrder(accountant,order.id,{...input(),expectedVersion:1});let orderDoc=await m.PurchaseOrder.findById(order.id);
  const inspection=await receiving.createInspection(worker,order.id,{creationKey:key(),expectedPoVersion:orderDoc.version,arrivedAt:new Date().toISOString(),deliveredBy:'Người giao A - 0901234567',deliveryReference:'PG-001',lines:[{poLineId:String(orderDoc.items[0]._id),lotId:String(batch._id),enteredQty:qtyBase??'2',enteredUnit:qtyBase?'PIECE':'BOX',qualityCode,ownershipDecision:custodyOnly?'CUSTODY':'ACCEPT',packagingCondition}]});
  let inspected=await m.GoodsInspection.findById(inspection.id);
@@ -674,7 +678,7 @@ async function draftPurchaseReceipt(condition, { location = receivingLocation, q
   const requestInput={creationKey:key(),action:'SUBMIT',warehouseId:String(warehouse._id),neededOn:'2026-12-01',triggerReason:'Test',lines:[{productId:String(product._id),lotId:String(batch._id),enteredUnit:'BOX',enteredQty:'2',reasonNote:'Test'}]};
   await acknowledgeIndependentNeed(requestInput);const created=await rr.createReplenishment(worker,requestInput);let request=await m.ReplenishmentRequest.findById(created.id);
   await rr.reviewReplenishment(owner,created.id,{...input(),expectedVersion:request.version,decision:'APPROVE',reason:'Test',lines:request.items.map(i=>({lineId:String(i._id),approvedQtyBase:'8'}))});request=await m.ReplenishmentRequest.findById(created.id);
-  const order=await po.createPurchaseOrder(accountant,{creationKey:key(),warehouseId:String(warehouse._id),supplierId:String(supplier._id),expectedOn:'2026-12-01',currency:'VND',lines:[{rrLineId:String(request.items[0]._id),approvalId:String(request.header.latestDecisionId),uomCode:'PIECE',enteredQty:'8',unitPurchasePrice:'1'}]});
+  const order=await po.createPurchaseOrder(accountant,{creationKey:key(),warehouseId:String(warehouse._id),supplierId:String(supplier._id),expectedOn:'2026-12-01',currency:'VND',lines:[{rrLineId:String(request.items[0]._id),approvalId:String(request.header.latestDecisionId),uomCode:'PIECE',enteredQty:'8',priceUnit: 'PIECE', unitPurchasePrice:'1'}]});
   await po.confirmPurchaseOrder(accountant,order.id,{...input(),expectedVersion:1});let orderDoc=await m.PurchaseOrder.findById(order.id);
   const line = { poLineId: String(orderDoc.items[0]._id), lotId: String(batch._id), enteredUnit: 'BOX', qualityCode: 'GOOD', packagingCondition: condition };
   const lines = quantities.map(enteredQty => ({ ...line, enteredQty, ownershipDecision: 'ACCEPT' }));
@@ -1137,7 +1141,7 @@ run('PO keeps one line per RR line; area-unit lines round up to whole pieces', a
    lines: [{ lineId: rrLineId, approvedQtyBase: '278' }],
  });
  const form = { warehouseId: String(warehouse._id), supplierId: String(supplier._id), currency: 'VND' };
- const source = { rrLineId, approvalId: approval.decisionId, unitPurchasePrice: '1000' };
+ const source = { rrLineId, approvalId: approval.decisionId, priceUnit: 'M2', unitPurchasePrice: '1000' };
  // Lots are split at inspection and receipt, not on the PO.
  await assert.rejects(po.createPurchaseOrder(accountant, { ...form, creationKey: key(),
    lines: [{ ...source, enteredQty: '50' }, { ...source, enteredQty: '50' }] }), /Gộp lượng của cùng dòng RR/);
@@ -1180,7 +1184,7 @@ run('PO rounds up in the chosen unit and preserves it through edit, confirmation
    lines: [{ lineId: rrLineId, approvedQtyBase: '10' }],
  });
  const form = { warehouseId: String(warehouse._id), supplierId: String(supplier._id), currency: 'VND' };
- const line = { rrLineId, approvalId: approval.decisionId, uomCode: box.code, unitPurchasePrice: '1000' };
+ const line = { rrLineId, approvalId: approval.decisionId, uomCode: box.code, priceUnit: 'PIECE', unitPurchasePrice: '1000' };
  const create = (enteredQty, uomCode = box.code) => po.createPurchaseOrder(accountant, {
    ...form, creationKey: key(), lines: [{ ...line, enteredQty, uomCode }],
  });
@@ -1195,7 +1199,7 @@ run('PO rounds up in the chosen unit and preserves it through edit, confirmation
  const draft = await getPurchaseOrder(accountant, created.id);
  assert.equal(draft.draftEdit.lines[0].enteredUomCode, box.code);
  assert.deepEqual(draft.items.map(item => [item.enteredQty, item.baseUnitsPerUnit, item.qtyBase, item.lineAmount]),
-   [['4', '3', '12', '4000']]);
+   [['4', '3', '12', '12000']]);
  await assert.rejects(po.updatePurchaseOrder(accountant, created.id, {
    ...form, ...input(), expectedVersion: created.version,
    lines: [{ ...line, id: draft.items[0]._id, enteredQty: '1.5' }],
@@ -1208,7 +1212,7 @@ run('PO rounds up in the chosen unit and preserves it through edit, confirmation
  const saved = await getPurchaseOrder(accountant, created.id);
  assert.equal(saved.draftEdit.lines[0].enteredUomCode, box.code);
  assert.equal(saved.items[0].qtyBase, '12');
- assert.equal(saved.items[0].lineAmount, '4800');
+ assert.equal(saved.items[0].lineAmount, '14400');
  const opened = await po.confirmPurchaseOrder(accountant, created.id, { ...input(), expectedVersion: updated.version });
  assert.equal(opened.workflowStatus, 'OPEN');
  assert.equal((await reconcilePurchasing()).issues.some(issue => issue.poId === created.id), false);
@@ -1240,7 +1244,7 @@ run('HTTP PO lifecycle supports draft edits, expected-date changes, receiving hi
      });
      return { status: response.status, body: await response.json() };
    };
-   const line = { rrLineId, approvalId: approval.decisionId, enteredQty: '8', unitPurchasePrice: '1000', note: '  Lô NCC  ' };
+   const line = { rrLineId, approvalId: approval.decisionId, enteredQty: '8', priceUnit: 'PIECE', unitPurchasePrice: '1000', note: '  Lô NCC  ' };
    const expectedOn = '2026-11-30T00:00:00.000Z';
    const form = { warehouseId: String(warehouse._id), supplierId: String(supplier._id), currency: 'VND', expectedOn };
    assert.equal((await api('POST', '', { ...form, creationKey: key(), lines: [{ ...line, note: '' }] })).status, 400);
@@ -1620,7 +1624,7 @@ run('cancelling a PO frees its RR for a new PO and the RR list joins only live P
    lines: [{ lineId: String(req.items[0]._id), approvedQtyBase: '8' }] });
  req = await m.ReplenishmentRequest.findById(created.id);
  const orderBody = () => ({ creationKey: key(), warehouseId: String(warehouse._id), supplierId: String(supplier._id), currency: 'VND',
-   lines: [{ rrLineId: String(req.items[0]._id), approvalId: String(req.header.latestDecisionId), enteredQty: '8', unitPurchasePrice: '1000' }] });
+   lines: [{ rrLineId: String(req.items[0]._id), approvalId: String(req.header.latestDecisionId), enteredQty: '8', priceUnit: 'PIECE', unitPurchasePrice: '1000' }] });
  const listed = async hasPurchaseOrder => (await listReplenishments(owner, { page: 1, limit: 100, hasPurchaseOrder })).items.find(row => row.id === created.id);
 
  const first = await po.createPurchaseOrder(accountant, orderBody());
@@ -1789,7 +1793,7 @@ run('custody reinspection, stale decisions, wrong roles and concurrent claims ar
 
 run('one RR cannot create concurrent POs and freeze rolls back receipt posting',async()=>{
  const body={creationKey:key(),action:'SUBMIT',warehouseId:String(warehouse._id),neededOn:'2026-12-01',triggerReason:'Concurrency',lines:[{productId:String(product._id),enteredUnit:'PIECE',enteredQty:'8',reasonNote:'Test'}]};await acknowledgeIndependentNeed(body);const created=await rr.createReplenishment(worker,body);let req=await m.ReplenishmentRequest.findById(created.id);await rr.reviewReplenishment(owner,created.id,{...input(),expectedVersion:req.version,decision:'APPROVE',reason:'OK',lines:[{lineId:String(req.items[0]._id),approvedQtyBase:'8'}]});req=await m.ReplenishmentRequest.findById(created.id);
- const orderBody={creationKey:key(),warehouseId:String(warehouse._id),supplierId:String(supplier._id),currency:'VND',lines:[{rrLineId:String(req.items[0]._id),approvalId:String(req.header.latestDecisionId),enteredQty:'8',unitPurchasePrice:'1000'}]};
+ const orderBody={creationKey:key(),warehouseId:String(warehouse._id),supplierId:String(supplier._id),currency:'VND',lines:[{rrLineId:String(req.items[0]._id),approvalId:String(req.header.latestDecisionId),enteredQty:'8',priceUnit: 'PIECE', unitPurchasePrice:'1000'}]};
  const orders=await Promise.allSettled([po.createPurchaseOrder(accountant,orderBody),po.createPurchaseOrder(accountant,{...orderBody,creationKey:key()})]);assert.equal(orders.filter(r=>r.status==='fulfilled').length,1);assert.equal(await m.PurchaseOrder.countDocuments({replenishmentRequestId:req._id}),1);
  // A later PO for an already fully ordered RR line is a 400 validation answer, not a duplicate-key 500.
  await assert.rejects(po.createPurchaseOrder(accountant,{...orderBody,creationKey:key()}),e=>e.statusCode===400&&/đã được lập đủ đơn mua/.test(e.message));
@@ -1845,7 +1849,7 @@ run('multi-PO per RR tracks purchaseLineLinks, hasRemainingForPo and supports cl
 
  // PO 1 orders line 1 completely (10/10) from supplier 1.
  const po1=await po.createPurchaseOrder(accountant,{creationKey:key(),warehouseId:String(warehouse._id),supplierId:String(supplier._id),currency:'VND',lines:[
-  {rrLineId:line1Id,approvalId,enteredQty:'10',unitPurchasePrice:'1000'},
+  {rrLineId:line1Id,approvalId,enteredQty:'10',priceUnit: 'PIECE', unitPurchasePrice:'1000'},
  ]});
  // RR still appears in hasRemainingForPo=true because line 2 has 20 remaining.
  const remainingAfterPo1=await rrService.listReplenishments(accountant,{page:1,limit:50,status:'APPROVED',hasRemainingForPo:true});
@@ -1859,11 +1863,11 @@ run('multi-PO per RR tracks purchaseLineLinks, hasRemainingForPo and supports cl
 
  // PO 2 orders 1/2 of line 2 (10/20) from supplier 2.
  const po2=await po.createPurchaseOrder(accountant,{creationKey:key(),warehouseId:String(warehouse._id),supplierId:String(supplier2._id),currency:'VND',lines:[
-  {rrLineId:line2Id,approvalId,enteredQty:'10',unitPurchasePrice:'2000'},
+  {rrLineId:line2Id,approvalId,enteredQty:'10',priceUnit: 'PIECE', unitPurchasePrice:'2000'},
  ]});
  // Exceeding remaining 10 on line 2 is rejected.
  await assert.rejects(po.createPurchaseOrder(accountant,{creationKey:key(),warehouseId:String(warehouse._id),supplierId:String(supplier2._id),currency:'VND',lines:[
-  {rrLineId:line2Id,approvalId,enteredQty:'11',unitPurchasePrice:'2000'},
+  {rrLineId:line2Id,approvalId,enteredQty:'11',priceUnit: 'PIECE', unitPurchasePrice:'2000'},
  ]}),e=>e.statusCode===400);
 
  // Closing RR is blocked while DRAFT POs exist.
@@ -1883,7 +1887,7 @@ run('multi-PO per RR tracks purchaseLineLinks, hasRemainingForPo and supports cl
  const remainingAfterClose=await rrService.listReplenishments(accountant,{page:1,limit:50,hasRemainingForPo:true});
  assert.ok(!remainingAfterClose.items.some(row=>String(row.id)===String(req._id)));
  await assert.rejects(po.createPurchaseOrder(accountant,{creationKey:key(),warehouseId:String(warehouse._id),supplierId:String(supplier2._id),currency:'VND',lines:[
-  {rrLineId:line2Id,approvalId,enteredQty:'5',unitPurchasePrice:'2000'},
+  {rrLineId:line2Id,approvalId,enteredQty:'5',priceUnit: 'PIECE', unitPurchasePrice:'2000'},
  ]}),e=>e.statusCode===400);
  const closedDetail=await rrService.getReplenishment(accountant,String(req._id));
  assert.equal(closedDetail.closureReason,'Không cần đặt thêm 10 viên còn lại');

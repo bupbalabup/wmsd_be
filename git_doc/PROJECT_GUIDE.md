@@ -130,6 +130,8 @@ và [BF04](docs/08_api/transfers/BF04_API.md). FE build và 3 test presentation 
 
 Các API đang gắn router dùng registry mới. Ba kiểm thử tích hợp trên MongoDB replica set thử riêng đã qua: RR–PO–kiểm–nhập–xếp từng phần, đảo nhập với người duyệt độc lập, và chuyển kho đủ các bước. FE đã build nhưng toàn bộ kiểm thử giao diện còn lỗi do hợp đồng/kỳ vọng cũ; chưa xác nhận toàn project hoàn tất. D07/D08 vẫn chờ xác minh. Không tự ghi dữ liệu remote.
 
+PO dùng đơn vị giá đã thỏa thuận, độc lập với đơn vị đặt. Khi kiểm nhận, kho tiếp tục dùng số lượng gốc. Xem [hợp đồng giá và số lượng PO](docs/08_api/NATIVE_MODEL_RUNTIME.md) và [migration PO hiện có](docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md#migration-đơn-vị-giá-po).
+
 ## 7. Quy trình làm việc của nhóm
 
 Đọc [quy tắc tài liệu](DOCUMENTATION_RULES.md). Mỗi thay đổi code có ảnh hưởng model, API, quyền, nghiệp vụ, seed, cấu hình hoặc cách chạy phải sửa tài liệu hiện hành trong cùng lượt. Ghi quyết định chưa duyệt ở phần mở, không ghi thành đã chốt. Không đổi toàn bộ mã UC chỉ để khớp model đang làm.

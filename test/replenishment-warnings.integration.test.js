@@ -168,7 +168,7 @@ function purchaseForm(document, approvalId, enteredQty) {
     creationKey: key(),
     warehouseId: String(warehouse._id), supplierId: String(supplier._id), currency: "VND",
     expectedOn: "2026-12-15T00:00:00Z",
-    lines: [{ rrLineId: String(document.items[0]._id), approvalId, enteredQty, unitPurchasePrice: "10" }],
+    lines: [{ rrLineId: String(document.items[0]._id), approvalId, enteredQty, priceUnit: "PIECE", unitPurchasePrice: "10" }],
   };
 }
 
@@ -424,7 +424,7 @@ run("PO draft, edit and issue honor approved quantities with new RR warnings pre
   assert.equal(String(editedOrder.items[0]._id), String(savedOrder.items[0]._id));
   assert.equal(String(editedOrder.items[0].qtyBase), "10");
   assert.equal(String(editedOrder.items[0].enteredQty), "3.6");
-  assert.equal(String(editedOrder.items[0].lineAmount), "36");
+  assert.equal(String(editedOrder.items[0].lineAmount), "100");
   const issued = await api(poPath + "/confirm", accountant, {
     ...input(), expectedVersion: updated.body.data.version,
   });
@@ -452,7 +452,7 @@ run("PO overage is allowed only for whole cartons; area and base units stay with
   const [line] = (await m.PurchaseOrder.findById(created.body.data.id)).items;
   assert.equal(String(line.qtyBase), "32");
   assert.equal(String(line.enteredQty), "8");
-  assert.equal(String(line.lineAmount), "80");
+  assert.equal(String(line.lineAmount), "320");
 });
 
 run("PO kept in the RR carton unit reuses the RR lot factor", async () => {

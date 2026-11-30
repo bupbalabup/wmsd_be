@@ -1674,7 +1674,9 @@ Model: [purchase-order.model.js](../../../../src/models/purchase-order.model.js)
 | `items[].createdAt` | Date | false |  |
 | `items[].updatedAt` | Date | false |  |
 | `items[]._id` | ObjectId | false |  |
-| `items[].unitPurchasePrice` | Decimal128 | true |  |
+| `items[].priceUnit` | String | true | Mã Uom của giá mua, tối đa 60 ký tự. |
+| `items[].priceUnitsPerBase` | Decimal128 | true | Số đơn vị giá trong một đơn vị gốc tại lúc lưu, dương, precision 24, scale 12. |
+| `items[].unitPurchasePrice` | Decimal128 | true | Đơn giá trên một `priceUnit`. |
 | `items[].lineAmount` | Decimal128 | true |  |
 | `items[].note` | String | false |  |
 | `items[].evidenceIds` | Array | false |  |

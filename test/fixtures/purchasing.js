@@ -55,6 +55,7 @@ export async function startPurchasingDatabase() {
   [, carton] = await models.Uom.create([
     { code: 'PIECE', name: 'Viên' },
     { code: 'BOX', name: 'Thùng', isCarton: true },
+    { code: 'M2', name: 'Mét vuông', areaMm2: '1000000' },
   ]);
   category = await models.Category.create({ code: 'TILE', name: 'Tile' });
 }
@@ -184,6 +185,7 @@ export const purchaseInput = (fixture, request, fields = {}) => ({
     approvalId: String(request.header.latestDecisionId),
     uomCode: 'PIECE',
     enteredQty: '10',
+    priceUnit: 'PIECE',
     unitPurchasePrice: '50000',
   }],
   ...fields,

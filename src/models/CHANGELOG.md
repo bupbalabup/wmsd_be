@@ -1,3 +1,7 @@
+## 30/11/2026 - Snapshot đơn vị giá PO
+
+`purchase_orders.items[]` lưu mã Uom `priceUnit` và hệ số Decimal128 `priceUnitsPerBase` bắt buộc. Seed ghi theo hợp đồng mới. PO hiện có cần migration trước khi phục vụ bằng phiên bản này. Xem [hướng dẫn migration](../../git_doc/docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md#migration-đơn-vị-giá-po).
+
 ## 29/11/2026 - Cho phép 1 RR lập nhiều PO và bổ sung đóng RR (`CLOSED`)
 
 - `purchase_orders`: bỏ `unique: true` khỏi partial index `{ replenishmentRequestId: 1 }` để 1 RR có thể liên kết nhiều PO đang hiệu lực (mỗi PO một NCC, hạn mức kiểm theo tổng lượng từng dòng RR). DB cũ cần chạy `node scripts/migrate-multi-po-rr.mjs --apply` (thêm `--allow-remote` cho Atlas) để drop unique index cũ và tạo lại non-unique index.

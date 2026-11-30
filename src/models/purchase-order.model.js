@@ -42,7 +42,12 @@ export function createPurchaseOrderSchema() {
     options("purchase_orders"),
   );
   const item = createDocumentItemSchema();
-  item.add({ unitPurchasePrice: decimal(), lineAmount: decimal() });
+  item.add({
+    priceUnit: text(60),
+    priceUnitsPerBase: decimal({ positive: true, precision: 24, scale: 12 }),
+    unitPurchasePrice: decimal(),
+    lineAmount: decimal(),
+  });
   item.add({ note: opt(2000), evidenceIds: refs("Attachment") });
   item.add({
     requestItemId: id(false),

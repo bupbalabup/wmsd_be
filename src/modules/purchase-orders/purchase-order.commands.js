@@ -12,6 +12,7 @@ import {
   isWholeUnit,
   normalizedEnteredQty,
   resolveConversion,
+  resolvePurchasePriceFactor,
   toBaseQuantity,
   withinApproved,
 } from "../../shared/utils/conversions.js";
@@ -202,15 +203,15 @@ async function draftItems(
       enteredUom,
       line.enteredQty,
     );
-    // Model amounts keep 6 decimals; round half up instead of failing on long products.
-    const value = exact(line.unitPurchasePrice)
-      .mul(enteredQty)
-      .toDecimalPlaces(6);
+    const priceFactor = await resolvePurchasePriceFactor(product, line.priceUnit, session);
+    const value = exact(line.unitPurchasePrice).mul(amount).mul(priceFactor).toDecimalPlaces(6);
     items.push(
       copyItem(source, amount.toFixed(), {
         _id: old?._id ?? newId(),
         lineNo: index + 1,
         requestItemId: source._id,
+        priceUnit: line.priceUnit,
+        priceUnitsPerBase: priceFactor.toFixed(),
         unitPurchasePrice: line.unitPurchasePrice,
         lineAmount: value.toFixed(),
         enteredUnit: uomCode,
@@ -346,6 +347,9 @@ export function confirmPurchaseOrder(user, id, input) {
       const existingByLine = await orderedByRrLine(rr._id, session, po._id);
       const seen = new Set();
       for (const item of po.items) {
+        if (!item.priceUnit || item.priceUnitsPerBase == null || !exact(item.priceUnitsPerBase).gt(0)) {
+          throw validationError("Dòng PO thiếu đơn vị hoặc hệ số tính giá hợp lệ");
+        }
         const sourceId = String(rrItemIdOf(item));
         const source = rr.items.id(sourceId),
           decision = approval?.itemDecisions.find((d) =>

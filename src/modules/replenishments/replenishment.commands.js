@@ -10,7 +10,7 @@ import {
   ProductBatch,
 } from "../../models/runtime.js";
 import { exact } from "../../models/model-utils.js";
-import { normalizedEnteredQty } from "../../shared/utils/conversions.js";
+import { normalizedEnteredQty, purchasePriceFactorFor } from "../../shared/utils/conversions.js";
 import { saigonDateOnly } from "../../shared/utils/domain.js";
 import {
   requirePermission,
@@ -340,7 +340,7 @@ export async function requireEditableRequest(user, requestId) {
     throw validationError("Yêu cầu đã có đơn mua");
 }
 
-export async function getReplenishmentOptions(user, mode, requestId) {
+export async function getReplenishmentOptions(user, mode, requestId, includePriceUnits = false) {
   requirePermission(
     user,
     requestId
@@ -377,6 +377,7 @@ export async function getReplenishmentOptions(user, mode, requestId) {
       $group: {
         _id: { productId: "$productId", uomId: "$uomId" },
         basePerUnit: { $first: "$basePerUnit" },
+        ...(includePriceUnits && { fromLot: { $first: "$fromLot" } }),
       },
     },
   ]);
@@ -397,12 +398,28 @@ export async function getReplenishmentOptions(user, mode, requestId) {
       productUnits.push({ ...unit, basePerUnit: exact(basePerUnit).toFixed() });
     }
   }
+  const priceFactors = new Map();
+  const areaUnits = includePriceUnits ? units.filter(unit => unit.areaMm2 != null && !unit.isCarton) : [];
+  if (includePriceUnits) {
+    for (const { _id, basePerUnit, fromLot } of conversions) {
+      if (!fromLot) priceFactors.set(`${_id.productId}:${_id.uomId}`, basePerUnit);
+    }
+  }
   return {
     warehouses: warehouses.map(dto),
-    products: products.map((product) => ({
-      ...dto(product),
-      units: unitsByProduct.get(String(product._id)),
-    })),
+    products: products.map((product) => {
+      const value = { ...dto(product), units: unitsByProduct.get(String(product._id)) };
+      if (includePriceUnits) {
+        const base = unitByCode.get(product.baseUnit);
+        value.priceUnits = (base ? [base, ...areaUnits.filter(unit => unit.code !== base.code)] : [])
+          .flatMap(unit => {
+            const factor = purchasePriceFactorFor(product, unit, base,
+              priceFactors.get(`${product._id}:${unit._id ?? unit.id}`));
+            return factor ? [{ code: unit.code, name: unit.name, priceUnitsPerBase: factor.toFixed() }] : [];
+          });
+      }
+      return value;
+    }),
     sources: [],
   };
 }

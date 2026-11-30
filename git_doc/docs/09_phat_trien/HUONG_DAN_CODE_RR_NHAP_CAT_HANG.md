@@ -6,6 +6,17 @@
 >
 > [Sản phẩm và lô](#2b12-sản-phẩm-và-lô), [Nhà cung cấp](#2b13-nhà-cung-cấp), [Đơn vị tính](#2b14-đơn-vị-tính) và [Quy đổi, làm tròn số lượng](#2b15-quy-đổi-và-làm-tròn-số-lượng) đối chiếu ban đầu ở commit `4c359a4` và đã cập nhật quy đổi dự phòng hai chiều ngày 29/11/2026.
 
+## Migration đơn vị giá PO
+
+Migration chuẩn bị toàn bộ PO, gồm nháp, đã nhận đủ, chốt thiếu và đã hủy, cho hợp đồng đơn vị giá dùng chung. Tăng version mỗi PO đã chuyển. Giữ tổng PO và thành tiền đã lưu để đọc lại khi một dòng phiếu nhận đủ lượng. Kiểm tra mức lệch khi nhận một phần trước khi ghi.
+
+1. Từ repo BE, chạy `node --test test/po-price-unit-migration.test.js` với `RUN_NATIVE_API_TESTS=1` trên replica set localhost. Bộ test tạo database riêng, chạy thử, ghi, chạy lại và phục hồi.
+2. Với `MONGODB_URI` của database đã xác nhận, chạy `node scripts/migrate-po-price-unit.mjs`. Báo cáo dry-run nằm trong `db-backups/` và nêu số PO, phiếu nhận, nhóm chuyển đổi, các chênh lệch và các dòng cần xử lý.
+3. Khi đã được duyệt ghi Atlas, tạm dừng luồng PO/nhập mua, chuẩn bị bản sao, triển khai BE/FE và chạy lại dry-run. Chạy `node scripts/migrate-po-price-unit.mjs --apply --allow-remote` khi báo cáo có 0 blocker. Kiểm tra nháp, phiếu nhập và kết quả đối soát trước khi mở lại luồng.
+4. Để phục hồi, dùng `node scripts/migrate-po-price-unit.mjs --rollback <apply-report> --allow-remote` trong cửa sổ bảo trì. Rollback kiểm tra database, version và giá trị sau chuyển. Nếu phục hồi giá cũ, dùng lại bản BE/FE cũ trước khi mở luồng.
+
+Dry-run 30/11/2026 trên Atlas `wmsd_database` quét 47 PO với 94 dòng và 48 phiếu nhập. Kế hoạch chuyển 1 dòng M1, 11 M2, 71 M3 và 11 M4. Có 13 dòng nhận một phần trên 10 phiếu chênh trong ngưỡng, mức lớn nhất 0,000020 đồng. Có 0 blocker và chưa apply Atlas.
+
 ## 1. Thông tin quy trình nghiệp vụ
 
 - **Tên quy trình:** Bổ sung hàng qua mua hàng — RR → PO → Hàng đến & Kiểm nhận → Phiếu nhập mua (ghi tồn). Kho dùng Chuyển vị trí để đưa hàng lên kệ.
@@ -197,7 +208,7 @@ Các phiếu mua và nhận hàng lưu `sources[]` cấp chứng từ và cấp 
 
 // PO: src/models/purchase-order.model.js
 { header: { warehouseId, supplierId, expectedOn, approvedRequestRevision, issuedAt, supplierSnapshot },
-  items: [ DocumentItem + { unitPurchasePrice, lineAmount, requestItemId, cancelledRemainderQtyBase } ],
+  items: [ DocumentItem + { priceUnit, priceUnitsPerBase, unitPurchasePrice, lineAmount, requestItemId, cancelledRemainderQtyBase } ],
   replenishmentRequestId /*unique partial*/, totalAmount, currency }
 
 // INS dòng: lineKind 'INSPECTION', details = src/models/inspection-details.schema.js
@@ -1565,7 +1576,7 @@ return await InventoryBalance.findOne(fields).session(session) ??
   *Tại sao:* sau khi gỡ lệnh cất mua, phiếu nhập chỉ cần "chỉ đường" sang BF03. Phiếu đã đảo thì không cho chuyển. Lưu ý `receivingBalanceId` là số dư **dùng chung** theo (vị trí, lô, chất lượng, chủ hàng) nên có thể chứa cả hàng của phiếu khác; FE phải tự kiểm số lượng muốn chuyển.
 
 - **Dữ liệu dòng (từ 20/11/2026):** dòng đầu tiên của `enriched` gọi `enrichLineItems(value.items)` ([document-items.js:46](../../../src/shared/utils/document-items.js)). Hàm gắn thêm vào mỗi dòng, chỉ khi dòng chưa có: `productSkuSnapshot`, `productNameSnapshot`, `productSpec` (`sku`, `name`, `manufacturerCode`, `material`, `surface`, `color`, kích thước, `description`, `baseUnit`), `lotLabelSnapshot`, `lotSpec` (`manufacturerLot`, `tone`, `calibre`, `piecesPerCarton`), `destinationLocationCode`, `destinationLocationName` (vị trí lấy từ `destinationLocationId` hoặc `details.receivingLocationId`). Hàm này thay `addLotLabels` cũ và cũng được dùng ở chi tiết/danh sách PO, `inspectionContext` và chi tiết chung `GET /api/goods-receipts/:id`. Chỉ đọc, không ghi DB.
-- **Phiếu nhập mua ở `getDocument`** ([purchase-read.service.js:136](../../../src/modules/po-receiving/purchase-read.service.js)) thêm `header.purchaseOrderNo` và `items[].poLineNote`. Riêng Owner/Kế toán (`financial(user)`) có `items[].unitPurchasePrice`, `poEnteredUnit`, `receivedLineAmount` (bằng `lineAmount` của dòng PO khi nhận đủ, ngược lại `đơn giá × qtyBase ÷ baseUnitsPerUnit` làm tròn 6 chữ số).
+- **Phiếu nhập mua ở `getDocument`** ([purchase-read.service.js:136](../../../src/modules/po-receiving/purchase-read.service.js)) thêm `header.purchaseOrderNo` và `items[].poLineNote`. Riêng Owner/Kế toán (`financial(user)`) có `items[].unitPurchasePrice`, `poEnteredUnit`, `receivedLineAmount` (bằng `lineAmount` của dòng PO khi nhận đủ, ngược lại `unitPurchasePrice × qtyBase × priceUnitsPerBase` làm tròn 6 chữ số). `poEnteredUnit` đọc từ `priceUnit` của PO.
 - **Các `capabilities` khác** mà màn hình kiểm nhận, phiếu nhập và giữ hộ dùng:
 
 | Khả năng | Điều kiện |
@@ -2964,7 +2975,7 @@ Phần thập phân trong JSON dùng dấu chấm. `makeItem` yêu cầu lượn
 
 **Ví dụ trần thùng.** RR duyệt **10 viên** trên dòng tính theo viên. Đổi sang thùng **4 viên/thùng**, PO **3 thùng = 12 viên** được phép vì 2 thùng chỉ phủ 8 viên. PO **4 thùng** bị từ chối vì 3 thùng đã phủ đủ. PO **2,5 thùng** bị từ chối vì số thùng phải nguyên. Nếu chọn lô thực nhận **3 viên/thùng**, kiểm nhận **3 thùng** ghi **9 viên**. Với PO đặt 12 viên và chưa chốt thiếu, ghi nhập 9 viên để lại **3 viên** phải giao. [Lệnh RR](../../../src/modules/replenishments/replenishment.commands.js), [lệnh PO](../../../src/modules/purchase-orders/purchase-order.commands.js), [kiểm trần thùng](../../../src/shared/utils/conversions.js#L65), [kiểm nhận](../../../src/modules/goods-inspections/goods-inspection.service.js#L48).
 
-**Ví dụ trần diện tích.** RR duyệt **278 viên** gạch 600 × 600 mm. Đặt **100,08 m²** quy đổi ra 278 viên và nằm trong hạn mức. Đặt **100,09 m²** quy đổi ra 279 viên và bị từ chối. Đơn giá PO áp dụng trên lượng diện tích đã chuẩn hóa. [Lập dòng PO](../../../src/modules/purchase-orders/purchase-order.commands.js#L93).
+**Ví dụ trần diện tích.** RR duyệt **278 viên** gạch 600 × 600 mm. Đặt **100,08 m²** quy đổi ra 278 viên và nằm trong hạn mức. Đặt **100,09 m²** quy đổi ra 279 viên và bị từ chối. Khi giá tính theo m², lượng dùng tính tiền là lượng gốc nhân hệ số `priceUnitsPerBase`. [Lập dòng PO](../../../src/modules/purchase-orders/purchase-order.commands.js#L93).
 
 ### Ví dụ xuyên suốt từ RR theo m² đến nhập theo lô
 

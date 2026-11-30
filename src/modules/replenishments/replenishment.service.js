@@ -418,10 +418,14 @@ export async function getReplenishment(user, id) {
   });
 
   const baseDoc = dto(document);
+  const [areaUoms, cartonCodes] = await Promise.all([
+    Uom.find({ areaMm2: { $ne: null } }).select("code areaMm2").lean(),
+    Uom.distinct("code", { isCarton: true }),
+  ]);
   const areaByCode = new Map(
-    (await Uom.find({ areaMm2: { $ne: null } }).select("code areaMm2").lean())
-      .map((u) => [u.code, String(u.areaMm2)]),
+    areaUoms.map((u) => [u.code, String(u.areaMm2)]),
   );
+  const cartonCodeSet = new Set(cartonCodes);
   if (baseDoc.items) {
     baseDoc.items = baseDoc.items.map((item) => {
       const prod = productMap.get(String(item.productId));
@@ -451,6 +455,7 @@ export async function getReplenishment(user, id) {
         productImageUrl: prod?.imageUrls?.[0] || null,
         productWholeBaseUnits: prod?.wholeBaseUnits,
         enteredUomAreaMm2: areaByCode.get(item.enteredUnit) ?? null,
+        enteredUomIsCarton: cartonCodeSet.has(item.enteredUnit),
         details,
       };
     });

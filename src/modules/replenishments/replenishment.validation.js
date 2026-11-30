@@ -252,9 +252,13 @@ export const replenishmentOptionsSchema = z.object({
   query: z.object({
     mode: z.enum(["CREATE", "FILTER"]),
     requestId: documentIdentifier.optional(),
+    includePriceUnits: z.literal("true").optional(),
   }).strict().refine(query => !query.requestId || query.mode === "CREATE", {
     message: "requestId chỉ được hỗ trợ khi mode là CREATE",
     path: ["requestId"],
+  }).refine(query => !query.includePriceUnits || query.mode === "FILTER", {
+    message: "includePriceUnits chỉ được hỗ trợ khi mode là FILTER",
+    path: ["includePriceUnits"],
   }),
 });
 

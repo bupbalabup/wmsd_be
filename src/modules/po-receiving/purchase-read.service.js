@@ -25,6 +25,7 @@ import { currentRole } from "../../shared/utils/userRole.js";
 import { dto, serialize } from "../../shared/utils/persistence.js";
 import { escapeRegex } from "../../shared/utils/domain.js";
 import { exact } from "../../models/model-utils.js";
+import { purchaseReceiptAmount } from "../../shared/utils/purchase-pricing.js";
 import { same } from "../../shared/utils/document-command.js";
 import { enrichLineItems } from "../../shared/utils/document-items.js";
 import {
@@ -394,7 +395,7 @@ export async function getDocument(user, id, kind) {
     purchaseOrderId &&
       PurchaseOrder.findById(purchaseOrderId)
         .select(
-          "documentNo items._id items.unitPurchasePrice items.lineAmount items.enteredUnit items.enteredQty items.qtyBase items.baseUnitsPerUnit items.baseUnitSnapshot items.note",
+          "documentNo items._id items.unitPurchasePrice items.lineAmount items.qtyBase items.priceUnit items.priceUnitsPerBase items.note",
         )
         .lean(),
   ]);
@@ -415,24 +416,9 @@ export async function getDocument(user, id, kind) {
     if (!poItem) continue;
     item.poLineNote = poItem.note ?? null;
     if (financial(user) && poItem.unitPurchasePrice != null) {
-      const unitPrice = exact(poItem.unitPurchasePrice);
-      item.unitPurchasePrice = unitPrice.toFixed();
-      item.poEnteredUnit =
-        poItem.enteredUnit ?? poItem.baseUnitSnapshot ?? null;
-      if (
-        exact(item.qtyBase).eq(exact(poItem.qtyBase)) &&
-        poItem.lineAmount != null
-      ) {
-        item.receivedLineAmount = exact(poItem.lineAmount).toFixed();
-      } else if (
-        poItem.baseUnitsPerUnit &&
-        exact(poItem.baseUnitsPerUnit).gt(0)
-      ) {
-        item.receivedLineAmount = unitPrice
-          .mul(exact(item.qtyBase).div(exact(poItem.baseUnitsPerUnit)))
-          .toDecimalPlaces(6)
-          .toFixed();
-      }
+      item.unitPurchasePrice = exact(poItem.unitPurchasePrice).toFixed();
+      item.poEnteredUnit = poItem.priceUnit;
+      item.receivedLineAmount = purchaseReceiptAmount(poItem, item.qtyBase).toFixed();
     }
   }
   if (arrival) {
