@@ -10,7 +10,10 @@ import {
   ProductBatch,
 } from "../../models/runtime.js";
 import { exact } from "../../models/model-utils.js";
-import { normalizedEnteredQty, purchasePriceFactorFor } from "../../shared/utils/conversions.js";
+import {
+  normalizedEnteredQty,
+  purchasePriceFactorFor,
+} from "../../shared/utils/conversions.js";
 import { saigonDateOnly } from "../../shared/utils/domain.js";
 import {
   hasPermission,
@@ -143,6 +146,7 @@ async function items(input, actor, session, previous = [], requestId) {
       ))
     )
       throw validationError("Số thùng phải là số nguyên");
+    //verify items, đồng thời thêm các thông tin về đơn vị, quy đổi
     const value = await makeItem(line, index + 1, session, {
       previous: old,
       lineKind: "REPLENISHMENT",
@@ -342,7 +346,12 @@ export async function requireEditableRequest(user, requestId) {
     throw validationError("Yêu cầu đã có đơn mua");
 }
 
-export async function getReplenishmentOptions(user, mode, requestId, includePriceUnits = false) {
+export async function getReplenishmentOptions(
+  user,
+  mode,
+  requestId,
+  includePriceUnits = false,
+) {
   requirePermission(
     user,
     requestId
@@ -377,11 +386,21 @@ export async function getReplenishmentOptions(user, mode, requestId, includePric
     {
       $addFields: {
         fallback: {
-          $ne: ["$fromLot", { $in: ["$uomId", units.filter((unit) => unit.isCarton).map((unit) => unit._id)] }],
+          $ne: [
+            "$fromLot",
+            {
+              $in: [
+                "$uomId",
+                units.filter((unit) => unit.isCarton).map((unit) => unit._id),
+              ],
+            },
+          ],
         },
       },
     },
-    { $sort: { productId: -1, uomId: -1, fallback: 1, validFrom: -1, _id: -1 } },
+    {
+      $sort: { productId: -1, uomId: -1, fallback: 1, validFrom: -1, _id: -1 },
+    },
     {
       $group: {
         _id: { productId: "$productId", uomId: "$uomId" },
@@ -408,27 +427,51 @@ export async function getReplenishmentOptions(user, mode, requestId, includePric
     }
   }
   const priceFactors = new Map();
-  const areaUnits = includePriceUnits ? units.filter(unit => unit.areaMm2 != null && !unit.isCarton) : [];
+  const areaUnits = includePriceUnits
+    ? units.filter((unit) => unit.areaMm2 != null && !unit.isCarton)
+    : [];
   if (includePriceUnits) {
     for (const { _id, basePerUnit, fromLot } of conversions) {
-      if (!fromLot) priceFactors.set(`${_id.productId}:${_id.uomId}`, basePerUnit);
+      if (!fromLot)
+        priceFactors.set(`${_id.productId}:${_id.uomId}`, basePerUnit);
     }
   }
   return {
     warehouses: warehouses.map(dto),
     products: products.map((product) => {
-      const value = { ...dto(product), units: unitsByProduct.get(String(product._id)) };
+      const value = {
+        ...dto(product),
+        units: unitsByProduct.get(String(product._id)),
+      };
       if (includePriceUnits) {
         const base = unitByCode.get(product.baseUnit);
-        value.priceUnits = (base ? [base, ...areaUnits.filter(unit => unit.code !== base.code)] : [])
-          .flatMap(unit => {
-            const factor = purchasePriceFactorFor(product, unit, base,
-              priceFactors.get(`${product._id}:${unit._id ?? unit.id}`));
-            return factor ? [{ code: unit.code, name: unit.name, priceUnitsPerBase: factor.toFixed() }] : [];
-          });
+        value.priceUnits = (
+          base
+            ? [base, ...areaUnits.filter((unit) => unit.code !== base.code)]
+            : []
+        ).flatMap((unit) => {
+          const factor = purchasePriceFactorFor(
+            product,
+            unit,
+            base,
+            priceFactors.get(`${product._id}:${unit._id ?? unit.id}`),
+          );
+          return factor
+            ? [
+                {
+                  code: unit.code,
+                  name: unit.name,
+                  priceUnitsPerBase: factor.toFixed(),
+                },
+              ]
+            : [];
+        });
         // Every non-base entry above is an area unit: suppliers usually quote tiles per m², so prefer it.
         value.defaultPriceUnit =
-          (value.priceUnits.find(unit => unit.code !== product.baseUnit) ?? value.priceUnits[0])?.code ?? null;
+          (
+            value.priceUnits.find((unit) => unit.code !== product.baseUnit) ??
+            value.priceUnits[0]
+          )?.code ?? null;
       }
       return value;
     }),

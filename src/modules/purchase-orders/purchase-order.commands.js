@@ -160,8 +160,13 @@ async function draftItems(
       _id: source.productId,
       isActive: true,
     }).session(session);
-    if (!product || !decision)
-      throw validationError("Sản phẩm hoặc lượng PO vượt nguồn được duyệt");
+    if (!product) {
+      throw validationError("Sản phẩm không tồn tại hoặc đã ngừng hoạt động");
+    }
+
+    if (!decision) {
+      throw validationError("Không tìm thấy lượng duyệt cho dòng RR");
+    }
     const others = existingByLine.get(String(source._id)) ?? [];
     const old = line.id ? previous.find((row) => same(row._id, line.id)) : null;
     if (line.id && (!old || !same(old.requestItemId, source._id)))
@@ -184,7 +189,9 @@ async function draftItems(
         ? await resolvePurchaseConversion(product, null, uomCode, session)
         : null;
     const factor = String(
-      kept?.baseUnitsPerUnit ?? picked?.factor.toFixed() ?? source.baseUnitsPerUnit,
+      kept?.baseUnitsPerUnit ??
+        picked?.factor.toFixed() ??
+        source.baseUnitsPerUnit,
     );
     const amount = toBaseQuantity(line.enteredQty, factor, product, enteredUom);
     if (product.wholeBaseUnits && !amount.isInteger())
@@ -217,8 +224,15 @@ async function draftItems(
           ? "Dòng yêu cầu bổ sung đã được lập đủ đơn mua"
           : "Sản phẩm hoặc lượng PO vượt nguồn được duyệt",
       );
-    if (amount.lte(0) || amount.decimalPlaces() > 6)
-      throw validationError("Sản phẩm hoặc lượng PO vượt nguồn được duyệt");
+    if (amount.lte(0)) {
+      throw validationError("Số lượng sau quy đổi phải lớn hơn 0");
+    }
+
+    if (amount.decimalPlaces() > 6) {
+      throw validationError(
+        "Số lượng sau quy đổi không được vượt quá 6 chữ số thập phân",
+      );
+    }
     const enteredQty = normalizedEnteredQty(
       amount,
       factor,
@@ -226,8 +240,15 @@ async function draftItems(
       enteredUom,
       line.enteredQty,
     );
-    const priceFactor = await resolvePurchasePriceFactor(product, line.priceUnit, session);
-    const value = exact(line.unitPurchasePrice).mul(amount).mul(priceFactor).toDecimalPlaces(6);
+    const priceFactor = await resolvePurchasePriceFactor(
+      product,
+      line.priceUnit,
+      session,
+    );
+    const value = exact(line.unitPurchasePrice)
+      .mul(amount)
+      .mul(priceFactor)
+      .toDecimalPlaces(6);
     items.push(
       copyItem(source, amount.toFixed(), {
         _id: old?._id ?? newId(),
@@ -240,7 +261,10 @@ async function draftItems(
         enteredUnit: uomCode,
         baseUnitsPerUnit: factor,
         enteredQty,
-        ...(changedUnit && { lotId: undefined, packagingSnapshot: (kept ?? picked).packagingSnapshot }),
+        ...(changedUnit && {
+          lotId: undefined,
+          packagingSnapshot: (kept ?? picked).packagingSnapshot,
+        }),
         ...(line.note && { note: line.note }),
         sources: [
           sourceLink(rr, source, amount.toFixed(), "REPLENISHMENT_PURCHASE"),
@@ -310,7 +334,13 @@ export function updatePurchaseOrder(user, id, input) {
       if (po.workflowStatus !== "DRAFT")
         throw validationError("Chỉ sửa trực tiếp PO nháp");
       checkExpectedOn(input.expectedOn, po.header.expectedOn);
-      const prepared = await draftItems(actor, input, session, po.items, po._id);
+      const prepared = await draftItems(
+        actor,
+        input,
+        session,
+        po.items,
+        po._id,
+      );
       if (!same(prepared.request._id, po.replenishmentRequestId))
         throw validationError("Không đổi RR nguồn của PO");
       await touchReplenishment(prepared.request, session);
@@ -370,8 +400,14 @@ export function confirmPurchaseOrder(user, id, input) {
       const existingByLine = await orderedByRrLine(rr._id, session, po._id);
       const seen = new Set();
       for (const item of po.items) {
-        if (!item.priceUnit || item.priceUnitsPerBase == null || !exact(item.priceUnitsPerBase).gt(0)) {
-          throw validationError("Dòng PO thiếu đơn vị hoặc hệ số tính giá hợp lệ");
+        if (
+          !item.priceUnit ||
+          item.priceUnitsPerBase == null ||
+          !exact(item.priceUnitsPerBase).gt(0)
+        ) {
+          throw validationError(
+            "Dòng PO thiếu đơn vị hoặc hệ số tính giá hợp lệ",
+          );
         }
         const sourceId = String(rrItemIdOf(item));
         const source = rr.items.id(sourceId),

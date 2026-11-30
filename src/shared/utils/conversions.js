@@ -22,16 +22,35 @@ export const lotPackaging = (batch) => ({
   outerHeightMm: batch.cartonHeightMm,
 });
 
-export async function resolveConversion(product, batch, enteredUnit, session, options) {
-  return (await findConversion(product, batch, enteredUnit, session, options)).factor;
+export async function resolveConversion(
+  product,
+  batch,
+  enteredUnit,
+  session,
+  options,
+) {
+  return (await findConversion(product, batch, enteredUnit, session, options))
+    .factor;
 }
 
 // RR/PO rule (30/11/2026): factor plus the carton spec to store. Without a lot, a carton takes both from the newest lot conversion, else the product-level factor with no sizes.
-export async function resolvePurchaseConversion(product, batch, enteredUnit, session, options) {
-  const { factor, uom, source } = await findConversion(product, batch, enteredUnit, session, {
-    ...options,
-    lotFirstCarton: true,
-  });
+export async function resolvePurchaseConversion(
+  product,
+  batch,
+  enteredUnit,
+  session,
+  options,
+) {
+  const { factor, uom, source } = await findConversion(
+    product,
+    batch,
+    enteredUnit,
+    session,
+    {
+      ...options,
+      lotFirstCarton: true,
+    },
+  );
   if (batch) return { factor, packagingSnapshot: lotPackaging(batch) };
   if (!uom.isCarton || !source) return { factor };
   const sourceBatch =
@@ -134,30 +153,57 @@ export function areaFactorFor(uom, product, base) {
 export function purchasePriceFactorFor(product, uom, base, productConversion) {
   if (!uom || uom.isActive === false) return null;
   if (uom.code === product.baseUnit) return exact("1");
-  if (uom.isCarton || uom.areaMm2 == null || exact(uom.areaMm2).lte(0) ||
-      product.lengthMm == null || exact(product.lengthMm).lte(0) ||
-      product.widthMm == null || exact(product.widthMm).lte(0)) return null;
+  if (
+    uom.isCarton ||
+    uom.areaMm2 == null ||
+    exact(uom.areaMm2).lte(0) ||
+    product.lengthMm == null ||
+    exact(product.lengthMm).lte(0) ||
+    product.widthMm == null ||
+    exact(product.widthMm).lte(0)
+  )
+    return null;
   const auto = areaFactorFor(uom, product, base);
   if (!auto) return null;
-  const factor = (productConversion == null || exact(productConversion).eq(auto)
-    ? exact(product.lengthMm).mul(exact(product.widthMm)).div(exact(uom.areaMm2))
-    : exact("1").div(exact(productConversion))
+  const factor = (
+    productConversion == null || exact(productConversion).eq(auto)
+      ? exact(product.lengthMm)
+          .mul(exact(product.widthMm))
+          .div(exact(uom.areaMm2))
+      : exact("1").div(exact(productConversion))
   ).toDecimalPlaces(12);
   return factor.isFinite() && factor.gt(0) && factor.lt("1e12") ? factor : null;
 }
 
 export async function resolvePurchasePriceFactor(product, priceUnit, session) {
-  const uom = await Uom.findOne({ code: priceUnit, isActive: true }).session(session);
+  const uom = await Uom.findOne({ code: priceUnit, isActive: true }).session(
+    session,
+  );
   let base, conversion;
   if (uom?.areaMm2 != null && uom.code !== product.baseUnit) {
-    base = await Uom.findOne({ code: product.baseUnit, isActive: true }).session(session);
+    base = await Uom.findOne({
+      code: product.baseUnit,
+      isActive: true,
+    }).session(session);
     conversion = await Conversion.findOne({
-      productId: product._id, uomId: uom._id, productBatchId: null,
+      productId: product._id,
+      uomId: uom._id,
+      productBatchId: null,
       validFrom: { $lte: new Date() },
-    }).sort({ validFrom: -1, _id: -1 }).session(session);
+    })
+      .sort({ validFrom: -1, _id: -1 })
+      .session(session);
   }
-  const factor = purchasePriceFactorFor(product, uom, base, conversion?.basePerUnit);
-  if (!factor) throw validationError("Đơn vị tính giá không hợp lệ hoặc thiếu quy đổi diện tích");
+  const factor = purchasePriceFactorFor(
+    product,
+    uom,
+    base,
+    conversion?.basePerUnit,
+  );
+  if (!factor)
+    throw validationError(
+      "Đơn vị tính giá không hợp lệ hoặc thiếu quy đổi diện tích",
+    );
   return factor;
 }
 
