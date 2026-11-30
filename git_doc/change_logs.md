@@ -1,3 +1,41 @@
+## 30/11/2026 - Team-wide test classification and main warehouse workflows
+
+Aligned agent instructions and test plans for all contributors. Backend function tests count toward Report 5.1. BF03 and BF04 now have service integration and HTTP system workflows. See [local test commands](docs/09_phat_trien/HIEUDT_LOCAL_TESTS.md).
+
+## 30/11/2026 - Group integration and unit tests by report feature
+
+The warehouse test filenames follow the Report 5.1 and 5.2 tabs. The standalone workflow suites cover inventory, warehouse layout, transfers, stocktake, sales execution and operational reporting. See [the local test guide](docs/09_phat_trien/HIEUDT_LOCAL_TESTS.md) for their database settings and commands.
+
+## 30/11/2026 - Fix: editing a draft dispatch refused with "không đủ tồn khả dụng"
+
+User report: editing a draft transfer dispatch whose pick task was open said "Ô G-01-2 không đủ tồn khả dụng cho số lượng mới". A draft takes no stock out of a bin, it only reserves it. The edit releases the draft's reservations first, but the free-stock check still counted the open pick task's lines as an unreserved hold, so the draft's own amount was subtracted a second time. `updateDraftDispatch` now leaves that pick task out of the check (`freeQuantity(balance, session, task._id)`). No API, model or data change.
+
+Verified with test/WarehouseTransfer.workflow.integration.test.js (3/3 on isolated local MongoDB; the new case re-saves the same quantities with an open pick task and failed before the fix).
+
+## 30/11/2026 - Edit quantities of a draft transfer dispatch
+
+User request: a draft dispatch can still change the quantity to issue. Added `PUT /warehouse-transfers/dispatches/:id` (`updateDraftDispatch` in src/modules/transfers/transfer.service.js, `updateDispatchBody` validation): creator only, DRAFT with an open or no pick task, approval cap and per-bin free stock enforced, reservations re-taken and pick task/requirement lines kept in step; 0 drops a line. The dispatch detail page has "Sửa số lượng" with carton inputs. Contract in git_doc/docs/08_api/transfers/BF04_API.md. No model or data change.
+
+Verified with test/WarehouseTransfer.workflow.integration.test.js (3/3 on isolated local MongoDB: cap, zero-total and permission refusals; edit without a task frees stock; edit with an open pick task moves task lines and reservations).
+
+## 30/11/2026 - Draft transfer dispatches cancelled from the tasks panel or Phiếu xuất kho
+
+User request: a draft transfer dispatch is cancelled only from the transfer's "Đơn phiếu" panel (Hủy đơn, number links to the detail) or from its detail page opened from "Phiếu xuất kho" (Hủy phiếu). `GET /warehouse-transfers/dispatches/:id` adds transferRequest and per-item lotLabel, piecesPerCarton and sourceLocationCode for the carton-based detail page. `GET /goods-issues` now lists transfer dispatches as issueKind TRANSFER (new src/modules/goods-issues/transfer-issue.read.js; validation accepts issueKind=TRANSFER). The cancel API is unchanged. Contract in git_doc/docs/08_api/GOODS_ISSUES.md. No model or data change.
+
+Verified with test/WarehouseTransfer.workflow.integration.test.js (3/3) and test/goods-issues.integration.test.js (4/4) on isolated local MongoDB.
+
+## 30/11/2026 - Transfer dispatch may exceed planned bin quantities
+
+User request: while picking, a bin may give more than its planned quantity, but never more than its stock. `createDispatch` in src/modules/transfers/transfer.service.js no longer rejects a planned bin with "vượt số lượng có thể xuất theo phân bổ và phần còn lại của yêu cầu"; the approved-total and free-stock checks are unchanged. The frontend Goods Issue form for transfers now takes a carton quantity per planned bin. Contract updated in git_doc/docs/08_api/transfers/BF04_API.md. No model or data change.
+
+Verified with test/WarehouseTransfer.workflow.integration.test.js (3/3 on isolated local MongoDB, updated to accept 3 from a bin planned at 2 and to reject only totals above the approval).
+
+## 29/11/2026 - Delete empty storage locations
+
+User request: a storage location can be deleted from its detail page after a confirmation dialog, and only when it holds no goods. Added `DELETE /warehouse-locations/:id` (permission `warehouse_location:update`, warehouse scope, version check, idempotency key). The server deletes only a location that never had a stock holding point and is not referenced by transfers, stocktakes, stocktake plans or opening stock; otherwise the location must be deactivated so history stays intact. Draft 3D slots linked to the location lose the link in the same transaction. Documented in git_doc/docs/08_api/HIEUDT_WAREHOUSE_SCOPE.md. No model or data migration.
+
+Verified with test/hieudt-scope.integration.test.js (10/10 on isolated local MongoDB) and the frontend DeleteLocationAction tests.
+
 ## 29/11/2026 - Return planned dates and batch document tables
 
 Customer and supplier return requests can carry an optional planned date for customer arrival or supplier handover. Draft owners can set or clear the date and see the saved value on the request. Return details show inspection batches with their own receipt and dispatch links, plus an expandable related documents table modeled on purchasing. Existing historical links are shown when their source identifies the batch. See [the native return contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#planned-dates-and-batch-traceability) and [the model map](MODEL_MAP.md#return-planned-dates-and-inspection-links-29-november-2026).

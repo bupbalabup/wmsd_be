@@ -4,7 +4,7 @@
 
 ## Test strategy
 
-Choose test scope from the changed behavior and risk. Unit/component tests are the normal minimum for local logic and UI behavior. Use API/database integration tests for authorization, warehouse scope, transactions, inventory effects, persistence, and concurrency. Use end-to-end tests for critical user workflows where an E2E harness is available. Passing unit tests alone does not prove a cross-layer workflow.
+Use the team-wide test classification in [AGENTS.md](../AGENTS.md). Report 5.1 covers backend functions. Report 5.2 covers workflows across integrated components. Report 5.3 covers complete workflows through the running system. Start with the main successful workflow. Record frontend presentation checks separately.
 
 Use synthetic fixtures only. Isolate integration data from shared or production databases. Record which checks ran, which could not run, why, and what the missing check leaves unverified. Link evidence to the UC in the repository's RTM.
 
