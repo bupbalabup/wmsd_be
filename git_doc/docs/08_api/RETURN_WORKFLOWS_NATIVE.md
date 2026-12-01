@@ -118,6 +118,8 @@ Create a customer or supplier request with `saveDraft: true` to save a versioned
 
 Customer return creation, draft editing and draft submission accept optional `customerPhone`, a string trimmed to at most 30 characters. Omission uses the existing draft value when present, then the source contact. Send an empty string to clear the return contact. Other types, including null, fail validation. Detail returns the value as `header.customerPhone` when stored. It is local to the return, so a write has no effect on the source order or issue.
 
+The customer return create, draft edit and detail screens label this field **Số điện thoại liên hệ cho lần trả hàng (không bắt buộc)**. When the source supplies a customer name, the return uses that name and the create form locks it.
+
 Customer return creation, draft editing and draft submission accept optional `note`, a string trimmed to at most 2,000 characters. Omission preserves the draft note on edit or submission. An empty string clears it. Detail returns it as `note`. The separate `lines[].reason` still records the reason for each line.
 
 Supplier return detail includes `sourceDocuments[]` with `id`, `documentNo` and `kind` (`PURCHASE` or `CUSTODY_RECEIPT`) for same-warehouse source receipts when the reader has `goods_receipt_inspection:read`. Each agreement retains `verifiedBy` and adds `verifiedByName` when the user record is available. Acknowledgements link to the dispatch line through `items[].details.dispatchLineId`.
