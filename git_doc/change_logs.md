@@ -1,3 +1,7 @@
+## 01/12/2026 - Code guide for the BF04 transfer pages
+
+User request: a guide for the `/transfers` pages that follows a request from the FE page to the API and back. New git_doc/docs/09_phat_trien/HUONG_DAN_CODE_BF04_CHUYEN_KHO.md (Vietnamese): FE routes and components (TransferFlowPage, TransferCreatePage, TransferPutawayPage and the forms borrowed from goods-issues and receipts); RTK Query endpoints in api.ts and the reshaping in presentation.ts; BE route table showing where each permission and zod schema is checked (write permissions inside `command()`, schemas inside the controller); each service function with its checks and writes; the models and collections; the stock path from source bin through staging and in-transit to the destination; one walk-through per action; states and related tests. Listed in git_doc/README.md. Docs only, no code change; it describes the current code and no tests were run for it.
+
 ## 01/12/2026 - Customer return contact label
 
 The create, draft edit and detail screens use **Số điện thoại liên hệ cho lần trả hàng (không bắt buộc)**. See the [return request screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
