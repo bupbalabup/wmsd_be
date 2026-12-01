@@ -11,7 +11,7 @@ import { vnDay, vnMidnight } from '../../shared/utils/vn-date.js';
 import { beginStock, sourceContext, freeQuantity, remainingReservation } from '../../shared/utils/stock.js';
 import { escapeRegex } from '../../shared/utils/domain.js';
 import { settle } from '../sales-orders/sales-schedule.service.js';
-import { syncAllocationChain } from '../sales-orders/reservation-tree.js';
+import { syncAllocationChain, releaseReservationTree } from '../sales-orders/reservation-tree.js';
 import { takeForDelivery, deductForIssueReport, reserveReplacementPick } from './delivery-stock.js';
 import { createInAppNotification } from './delivery-notifications.js';
 
@@ -67,21 +67,34 @@ export async function createDeliveryOrder(user, input) {
     if (vnDay() < from) throw validationError(`Chỉ được tạo DO từ ngày ${from} (trước ngày giao tối đa ${WINDOW_DAYS} ngày)`);
     const order = await m.SalesOrder.findById(schedule.salesOrderId).session(session);
     if (!order || order.workflowStatus !== 'OPEN') throw validationError('SO không còn mở');
+    for (const pick of input.picks ?? []) if (!delivery.lines.some(l => same(l.soLineId, pick.soLineId))) throw validationError('Có dòng hàng được chọn vị trí nhưng không thuộc lần giao này');
     const doc = new m.DeliveryOrder({ ...await nextDocumentFields(m.DeliveryOrder, 'OD', delivery.warehouseId, session), workflowStatus: 'CREATED', version: 1, createdBy: actor._id,
       header: { warehouseId: delivery.warehouseId, salesOrderId: order._id, scheduleId: schedule._id, deliveryId: delivery._id, plannedOn: delivery.plannedOn,
         recipientName: order.header.recipientName ?? order.header.customerName, recipientPhone: order.header.recipientPhone ?? order.header.customerPhone, deliveryAddress: order.header.deliveryAddressSnapshot }, items: [] });
     for (const line of delivery.lines) {
       const soLine = order.items.id(line.soLineId);
       if (!soLine) throw validationError('Dòng SO của lần giao không còn tồn tại');
-      // Phương án A: follow any moved reservation chain before checking/creating DO.
-      const synced = [];
-      let changed = false;
-      for (const allocation of line.allocations) {
-        const res = await syncAllocationChain(allocation.toObject ? allocation.toObject() : allocation, session);
-        if (res.changed) changed = true;
-        synced.push(...res.allocations);
+      // Warehouse staff chose where to pick this line: give back the hold made at order time (FIFO) and hold the chosen locations.
+      // All inside this transaction, so a location that turns out to be short rolls the whole choice back.
+      const chosen = (input.picks ?? []).filter(p => same(p.soLineId, line.soLineId));
+      if (chosen.length) {
+        const total = chosen.reduce((sum, p) => sum.plus(exact(p.qty)), exact('0'));
+        if (!total.eq(exact(line.qtyBase))) throw validationError(`${soLine.productNameSnapshot}: tổng số lượng đã chọn (${total.toFixed()}) khác số lượng cần lấy (${exact(line.qtyBase).toFixed()})`);
+        for (const allocation of line.allocations) await releaseReservationTree(allocation.reservationId, null, actor, session);
+        const next = [];
+        for (const pick of chosen) next.push((await reserveReplacementPick({ pick, doc: { header: { warehouseId: delivery.warehouseId } }, order, schedule, soLine, lotId: line.lotId, actor, session })).allocation);
+        line.allocations = next;
+      } else {
+        // Phương án A: follow any moved reservation chain before checking/creating DO.
+        const synced = [];
+        let changed = false;
+        for (const allocation of line.allocations) {
+          const res = await syncAllocationChain(allocation.toObject ? allocation.toObject() : allocation, session);
+          if (res.changed) changed = true;
+          synced.push(...res.allocations);
+        }
+        if (changed) line.allocations = synced;
       }
-      if (changed) line.allocations = synced;
       let allocated = exact('0');
       for (const allocation of line.allocations) {
         await checkAllocation(delivery, line, allocation, session);
