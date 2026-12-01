@@ -6,6 +6,10 @@ Moved the BF03/BF04 local checks, FE06 smoke check, Trung demo verification and 
 
 Frontend Vitest suites now mirror the source tree under NameUi/test. MSW fixtures, TypeScript and Vite aliases, the demo test command and documentation links use the new layout.
 
+## 01/12/2026 - Code guide for the BF03 relocation pages
+
+User request: a guide for the `/location-moves` pages that follows a request from the FE page to the API and back. New git_doc/docs/09_phat_trien/HUONG_DAN_CODE_BF03_CHUYEN_VI_TRI.md (Vietnamese): routes and components in FE pages.tsx, MoveForm.tsx and MoveActions.tsx; RTK Query endpoints in api.ts and the reshaping in presentation.ts; apiClient token refresh and useRetryableCommand; BE route table with permission and zod schema; controller and response format; each service function, the `command()` wrapper, `relocationItems` and the stock move on confirm; the models and collections read or written by each action; one walk-through per action. Listed in git_doc/README.md. Docs only, no code change; it describes the current code and no tests were run for it.
+
 ## 01/12/2026 - "Thông tin người giao" on the transfer detail
 
 User request: show who carries the goods under the "Hàng hóa yêu cầu điều chuyển" table. FE only: src/features/transfers/live/api.ts (`TransferHandover`, `TransferDoc.handovers`), presentation.ts maps the dispatch `handovers` the BE already returns, new TransferHandoverInfo.tsx, TransferFlowPage.tsx places it under the table. Fields: Người giao hàng, Biển số xe, Số điện thoại, optional Tài xế and Ghi chú, Bàn giao lúc, Phiếu bàn giao. No BE or data change; contract note in git_doc/docs/08_api/transfers/BF04_API.md. Verified: src/features/transfers/live 26/26 (new presentation case for the mapping; new page case: hidden before the handover, all fields shown after it), tsc and eslint clean. Not checked in a browser.
