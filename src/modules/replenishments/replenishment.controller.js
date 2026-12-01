@@ -5,20 +5,34 @@ import * as commands from "./replenishment.commands.js";
 import { getReplenishmentSourceOptions } from "./replenishment.sources.js";
 
 export const evaluate = catchAsync(async (req, res) => {
-  const data = await commands.evaluateReplenishment(req.user, req.validated.body);
+  const data = await commands.evaluateReplenishment(
+    req.user,
+    req.validated.body,
+  );
   formatApiResponse(res, { data });
 });
 export const suggestions = catchAsync(async (req, res) => {
-  const data = await commands.suggestReplenishment(req.user, req.validated.body);
+  const data = await commands.suggestReplenishment(
+    req.user,
+    req.validated.body,
+  );
   formatApiResponse(res, { data });
 });
 export const cancel = catchAsync(async (req, res) => {
-  const data = await commands.cancelReplenishment(req.user, req.validated.params.id, req.validated.body);
-  formatApiResponse(res, { message: 'Đã rút/hủy yêu cầu bổ sung', data });
+  const data = await commands.cancelReplenishment(
+    req.user,
+    req.validated.params.id,
+    req.validated.body,
+  );
+  formatApiResponse(res, { message: "Đã rút/hủy yêu cầu bổ sung", data });
 });
 export const close = catchAsync(async (req, res) => {
-  const data = await commands.closeReplenishment(req.user, req.validated.params.id, req.validated.body);
-  formatApiResponse(res, { message: 'Đã đóng đề nghị nhập hàng', data });
+  const data = await commands.closeReplenishment(
+    req.user,
+    req.validated.params.id,
+    req.validated.body,
+  );
+  formatApiResponse(res, { message: "Đã đóng đề nghị nhập hàng", data });
 });
 
 export const listReplenishments = catchAsync(async (req, res) => {
@@ -45,20 +59,23 @@ export const options = catchAsync(async (req, res) => {
 });
 
 export const lotOptions = catchAsync(async (req, res) => {
-  const data = await commands.getReplenishmentLotOptions(req.user, req.validated.query);
+  const data = await commands.getReplenishmentLotOptions(
+    req.user,
+    req.validated.query,
+  );
   formatApiResponse(res, { data });
 });
 
 export const sourceOptions = catchAsync(async (req, res) => {
-  const data = await getReplenishmentSourceOptions(req.user, req.validated.query);
+  const data = await getReplenishmentSourceOptions(
+    req.user,
+    req.validated.query,
+  );
   formatApiResponse(res, { data });
 });
 
 export const create = catchAsync(async (req, res) => {
-  const data = await commands.createReplenishment(
-    req.user,
-    req.validated.body,
-  );
+  const data = await commands.createReplenishment(req.user, req.validated.body);
   formatApiResponse(res, {
     statusCode: data.replayed ? 200 : 201,
     message: data.replayed

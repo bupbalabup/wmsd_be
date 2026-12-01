@@ -456,7 +456,7 @@ async function previewQuantity(line, product, previous, session) {
     String(previous.lotId ?? "") === String(batch?._id ?? "");
   const factor = reuseSnapshot
     ? number(previous.baseUnitsPerUnit)
-    : await resolveConversion(product, batch, enteredUnit, session);
+    : await resolveConversion(product, batch, enteredUnit, session, { lotFirstCarton: true });
   const uom = await m.Uom.findOne({ code: enteredUnit }).session(session);
   const quantity = toBaseQuantity(line.enteredQty, factor, product, uom);
   if (

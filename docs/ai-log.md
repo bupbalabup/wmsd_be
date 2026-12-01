@@ -35,6 +35,16 @@ Validation performed / not performed:
 
 ## Log entries
 
+### 2026-11-30 - Lot-first carton conversion and packaging snapshot for RR/PO (UC-03, UC-04, UC-09)
+
+- **Tool and model:** Claude Code (plan: Claude Opus 5.5; implementation: Claude Sonnet 5.5).
+- **Prompt summary (sanitized):** Plan, then implement the user's four-step change to carton factor lookup, stored packaging, RR-to-PO factor retention, tests and docs.
+- **Result used:** Backend lookup, snapshot and options changes; RR edit form keeps saved factors; new Jest and Vitest cases; documentation updates.
+- **Intervention:** Adopted (pending user review).
+- **Human changes:** The user supplied the business rules and chose to implement without merging `main` into the backend branch.
+- **Files affected:** `src/shared/utils/conversions.js`, `src/shared/utils/document-items.js`, RR and PO command/evaluation services, `test/fixtures/purchasing.js`, RR/PO Jest suites, `test/native-api.integration.test.js`, `git_doc` and `docs/rtm.md`.
+- **Validation performed / not performed:** See the 30/11/2026 entry in `git_doc/change_logs.md`. No full suite. Browser check of the RR edit form on an isolated local database is recorded there.
+
 ### 2026-11-29 - Review and harden two-way conversion fallback and optional RR carton lot (UC-03, UC-04, UC-09, UC-22)
 
 - **Tool and model:** Antigravity, Gemini 4.

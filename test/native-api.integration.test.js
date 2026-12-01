@@ -158,7 +158,8 @@ run('conversion versions use the right scope and preserve document snapshots', a
    const options = await rr.getReplenishmentOptions(worker, mode);
    const option = options.products.find(row => row.id === pid);
    assert.deepEqual(Object.fromEntries(option.units.map(row => [row.code, row.basePerUnit])), {
-     PIECE: '1', M2: '2.777777777778', BOX: '6', PACK: '3',
+     // Options follow the RR/PO rule: lot B1's conversion is the newest, so it wins over the product-level 6.
+     PIECE: '1', M2: '2.777777777778', BOX: '4', PACK: '3',
    });
    assert.equal(option.units.find(row => row.code === 'BOX').name, 'Thùng');
    assert.equal(option.units.find(row => row.code === 'BOX').isCarton, true);
@@ -2006,6 +2007,20 @@ run('PO lines of one RR line share the BR-08 allowance whichever PO is issued fi
  const partialCarton = await approvedRequest(item, '10');
  await partialCarton.order('1', 'RV_BOX');
  await assert.rejects(partialCarton.order('9'), /vượt nguồn được duyệt/);
+});
+
+run('a new or raised carton line rounds up by its own carton, not a bigger carton of another PO', async () => {
+ const { item, convert } = await cartonFixture('RV-OWN-CARTON');
+ const { order, line, form } = await approvedRequest(item, '100');
+ await convert('60');
+ await order('1', 'RV_BOX');
+ await convert('10');
+ await assert.rejects(order('9', 'RV_BOX'), /vượt nguồn được duyệt/);
+ await assert.rejects(order('5', 'RV_BOX'), /vượt nguồn được duyệt/);
+ const created = await order('4', 'RV_BOX');
+ const draft = await m.PurchaseOrder.findById(created.id);
+ await assert.rejects(po.updatePurchaseOrder(accountant, created.id, { ...form, ...input(), expectedVersion: draft.version, expectedOn: '2026-12-20',
+  lines: [{ ...line, id: String(draft.items[0]._id), uomCode: 'RV_BOX', enteredQty: '5' }] }), /vượt nguồn được duyệt/);
 });
 
 run('editing a draft PO keeps the saved conversion factor of a kept unit', async () => {
