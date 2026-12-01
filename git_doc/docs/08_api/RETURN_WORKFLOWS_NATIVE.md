@@ -15,6 +15,12 @@ The supplier agreement popup shows every request line with its item, lot, reques
 
 For editable drafts, **Sửa bản nháp** opens a separate `/returns/:id/edit` or `/supplier-returns/:id/edit` page. Save, submit or cancel returns to the request detail. The existing server permissions and draft commands also apply on the edit route.
 
+The customer return creation and draft edit screens let Sales enter an optional contact number. The detail shows it under **Thông tin chung**. In the draft line table, **Lý do trả** aligns with **Số lượng đề nghị** and wraps longer reasons.
+
+Customer return detail shows the general note under **Lý do / chứng từ nguồn**. The cancellation dialog collects its own reason. **Thu hồi đề nghị** is in the request toolbar whenever the current user can withdraw the request.
+
+Supplier return detail shows the current agreement reference and links to readable purchase and custody receipts. Expanded dispatch rows in **Chứng từ liên quan** show each acknowledgement with its dispatch line, time, quantity, outcome, and note. The agreement history shows the verifier's display name when available.
+
 The lists at `/returns`, `/supplier-returns` and `/defective-goods` show a **Kho** filter using the existing `warehouseId` parameter and warehouse permissions. Users can combine it with text search, status and other filters on the screen. Changing the warehouse resets pagination. **Xóa bộ lọc** clears all active filters. Excel export uses the selected warehouse. The retired `/failed-deliveries` route uses the same filter component when enabled.
 
 ### Return inspection list
@@ -109,6 +115,12 @@ New inspection parts record their originating request line. During replacement, 
 Supplier inspection rows may carry a `parts` array of positive quantities and condition notes. The row and each part accept optional `qualityCode` (`GOOD` or `DAMAGED`) and `packagingCondition` (`SEALED`, `LOOSE`, `OPENED`, `TORN` or `UNKNOWN`). These fields describe the checked goods and do not change their inventory quality. The parts must sum to the reported `qtyBase`, and the total is bounded by the agreement and current source stock. Each part becomes a separate draft and posted issue line linked to the original request line. This applies to store-owned stock and supplier-owned stock in custody.
 
 Create a customer or supplier request with `saveDraft: true` to save a versioned draft. The creator can edit, submit or cancel at `POST /{return-resource}/:id/draft/{edit|submit|cancel}`. Edits and submission use the creation body plus `expectedVersion`. Cancellation takes `expectedVersion`, `idempotencyKey` and `note`. Draft saves create no claims or reservations. Submission revalidates source, warehouse, quantity and stock in the same transaction that creates claims or reservations.
+
+Customer return creation, draft editing and draft submission accept optional `customerPhone`, a string trimmed to at most 30 characters. Omission uses the existing draft value when present, then the source contact. Send an empty string to clear the return contact. Other types, including null, fail validation. Detail returns the value as `header.customerPhone` when stored. It is local to the return, so a write has no effect on the source order or issue.
+
+Customer return creation, draft editing and draft submission accept optional `note`, a string trimmed to at most 2,000 characters. Omission preserves the draft note on edit or submission. An empty string clears it. Detail returns it as `note`. The separate `lines[].reason` still records the reason for each line.
+
+Supplier return detail includes `sourceDocuments[]` with `id`, `documentNo` and `kind` (`PURCHASE` or `CUSTODY_RECEIPT`) for same-warehouse source receipts when the reader has `goods_receipt_inspection:read`. Each agreement retains `verifiedBy` and adds `verifiedByName` when the user record is available. Acknowledgements link to the dispatch line through `items[].details.dispatchLineId`.
 
 `GET /{return-resource}/:id/draft/review` gives the draft creator a fresh per-line view of the source allowance or physical stock, existing claims or reservations and available quantity. Defect-linked rows rely on the hold-specific validation at submission. `POST /{return-resource}/:id/withdraw` takes `expectedVersion`, `idempotencyKey` and a reason in `note`. Only the creator can withdraw. Customer returns must be open without an inspection or saved inspection draft. Supplier returns must await the first agreement and have no inspection. The transaction releases outstanding claims or reservations and records cancellation. Neither withdrawal moves stock.
 

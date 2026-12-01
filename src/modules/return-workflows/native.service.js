@@ -101,9 +101,10 @@ async function buildCustomerReturn(input,session,actor,operationId,existing){
  const doc=existing??await envelope(m.CustomerReturn,actor,{warehouseId:input.warehouseId,openedBy:actor._id,openedAt:new Date(),...(input.salesOrderReference&&{salesOrderReference:input.salesOrderReference})},[],input.saveDraft?'DRAFT':'OPEN');let sourceGroup;const requestedByLot=new Map(),remainingBySource=new Map();
  if(existing){
   if(!same(doc.header.warehouseId,input.warehouseId))throw validationError('Không thể đổi kho của phiếu nháp');
-  doc.items.splice(0);doc.note=input.note;
+  doc.items.splice(0);
   doc.header.salesOrderReference=input.salesOrderReference;
  }
+ if(input.note!==undefined)doc.note=input.note;
  applyPlannedDate(doc,input.plannedDate);
  for(const row of input.lines){const c=await returnSource(row,actor,session);await s.assertWholeQuantity(c.item.productId,row.qtyBase,session);if(!same(c.warehouseId,input.warehouseId))throw validationError('Nguồn sai kho');
   if(row.salesIssueLineId && c.doc.workflowStatus!=='POSTED')throw validationError('Phiếu xuất chưa ghi sổ');
@@ -113,7 +114,7 @@ async function buildCustomerReturn(input,session,actor,operationId,existing){
   if(sourceGroup && sourceGroup!==group)throw validationError('Các dòng phải cùng yêu cầu mua hàng hoặc cùng một chứng từ nguồn độc lập');
   sourceGroup=group;
   const customerName=c.customerName||input.customerName;if(!customerName)throw validationError('Nhập tên khách hàng cho phiếu xuất chưa có thông tin khách');
-  doc.header.customerId=c.customerId;doc.header.customerName=customerName;doc.header.customerPhone=c.customerPhone||input.customerPhone;
+  doc.header.customerId=c.customerId;doc.header.customerName=customerName;doc.header.customerPhone=input.customerPhone??existing?.header.customerPhone??c.customerPhone;
   const sourceKey=String(c.item._id);
   const remaining=remainingBySource.get(sourceKey)??exact(c.allowance).minus(await s.claimTotal(c.item._id,'CR',session));
   if(exact(row.qtyBase).gt(remaining))throw validationError('Vượt lượng khách đã nhận còn được trả');

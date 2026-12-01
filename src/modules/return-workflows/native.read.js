@@ -95,6 +95,22 @@ async function customerReturnLinks(user, doc) {
  }
  return { sourceIssues: issues, sourceOrders: [...orders.values()] };
 }
+async function supplierReturnReferences(user, doc) {
+ const sources = doc.items.flatMap(item => item.sources ?? []);
+ const [store, custody, people] = await Promise.all([
+  ...[m.PurchaseReceipt, m.CustodyReceipt].map(Model => hasPermission(user, 'goods_receipt_inspection:read')
+   ? Model.find({_id:{$in:sources.filter(link=>link.subjectCollection===Model.collection.name).map(link=>link.documentId)},
+     'header.warehouseId':doc.header.warehouseId}).select('documentNo').lean() : []),
+  m.User.find({_id:{$in:doc.agreements.map(row=>row.verifiedBy).filter(Boolean)}}).select('fullName username').lean(),
+ ]);
+ const names = new Map(people.map(person => [String(person._id), person.fullName || person.username]));
+ const sourceDocuments = [
+  ...store.map(source => ({id:String(source._id),documentNo:source.documentNo,kind:'PURCHASE'})),
+  ...custody.map(source => ({id:String(source._id),documentNo:source.documentNo,kind:'CUSTODY_RECEIPT'})),
+ ];
+ const agreements = doc.agreements.map(row => ({...serialize(row),verifiedByName:names.get(String(row.verifiedBy))}));
+ return { sourceDocuments, agreements };
+}
 export async function detail(user,resource,id){
  const [Model,permission]=s.resources[resource],doc=await scoped(Model,id,user,undefined,permission);
  const related=[];for(const Related of [m.StockScrapRecord,m.StockQualityChange,m.CustomerReturnReceipt,m.FailedDeliveryReceipt,m.SupplierReturnIssue,m.CustodyReceipt,m.CustodyRelease,m.GoodsInspection]){
@@ -157,7 +173,9 @@ export async function detail(user,resource,id){
   return {productSku:product?.sku,productImageUrl:product?.imageUrls?.[0],lotCode:lot?.manufacturerLot};
  };
  for(const document of related) for(const item of document.items??[]) Object.assign(item,itemDisplay(item));
- const result={...serialize(doc),canEditDraft:doc.workflowStatus==='DRAFT'&&same(doc.createdBy,user._id)&&hasPermission(user,resource==='supplier-returns'?'supplier_return:create':'customer_return:create'),...(resource==='customer-returns' && await customerReturnLinks(user,doc)),warehouseName:warehouse?.name,counterpartyName:doc.header.customerName || party?.name || supplier?.name,items:doc.items.map(item=>{
+ const references=resource==='supplier-returns' ? await supplierReturnReferences(user,doc)
+  : resource==='customer-returns' ? await customerReturnLinks(user,doc) : {};
+ const result={...serialize(doc),...references,canEditDraft:doc.workflowStatus==='DRAFT'&&same(doc.createdBy,user._id)&&hasPermission(user,resource==='supplier-returns'?'supplier_return:create':'customer_return:create'),warehouseName:warehouse?.name,counterpartyName:doc.header.customerName || party?.name || supplier?.name,items:doc.items.map(item=>{
   const lot=lotById.get(String(item.lotId));
   const product=productById.get(String(item.productId));
   return {...serialize(item),...itemDisplay(item),sourceBinCode:supplierBins.get(String(item.details?.sourceBalanceId)),

@@ -1,3 +1,15 @@
+## 01/12/2026 - Return notes, acknowledgement details and toolbar
+
+Customer requests persist a general note independently of line and cancellation reasons. Both supplier return flows show source receipt links, the current agreement reference, verifier names and acknowledgements by dispatch line. Supplier inspection forms align row controls and saved inspection tables wrap text. The request toolbar contains the withdraw action. See the [return request screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+Verified with 97 frontend tests, 44 backend contract and integration tests, and TypeScript checking. Chromium on Atlas submitted an edited customer draft and posted two receipts. It posted and reconciled two stock dispatches and one custody release, checked the source and stock document links, and verified individual acknowledgement rows. The protected presentation records matched their saved snapshot.
+
+## 01/12/2026 - Customer return contact and draft line alignment
+
+Sales can edit the optional phone number when creating or editing a customer return draft. The return detail shows the saved number. The draft table aligns the return reason with the quantity input and wraps long reasons. See the [return request screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+Verified with 96 frontend tests, 11 backend contract and integration tests, and TypeScript checking. Chromium on Atlas confirmed the two inputs align, and the saved contact can be changed or cleared after reload. The source order retained its original contact number.
+
 ## 01/12/2026 - Backend test folder
 
 Moved the BF03/BF04 local checks, FE06 smoke check, Trung demo verification and the local-model and return-workflow test launchers into test/. Updated the npm scripts and local verification guides.

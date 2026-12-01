@@ -283,6 +283,9 @@ run('supplier proposal, agreement, dispatch, acknowledgement and close do not do
  const created=await service.createSupplierReturn(users.WAREHOUSE,body);let doc=await m.SupplierReturn.findById(created.id);const ev=await attachment(doc,users.ACCOUNTANT);
  assert.equal((await reads.detail(users.WAREHOUSE,'supplier-returns',doc.id)).counterpartyName,supplier.name);
  await service.supplierAgreement(users.ACCOUNTANT,doc.id,{...input(),expectedVersion:doc.version,evidenceIds:[ev.id],reference:'Supplier confirmed four',lines:[{lineId:sid(doc.items[0]),qtyBase:'4'}]});doc=await m.SupplierReturn.findById(doc.id);
+ const presentation=await reads.detail(users.WAREHOUSE,'supplier-returns',doc.id);
+ assert.deepEqual(presentation.sourceDocuments,[{id:receipt.id,documentNo:receipt.documentNo,kind:'PURCHASE'}]);
+ assert.equal(presentation.agreements[0].verifiedByName,users.ACCOUNTANT.fullName);
  await assert.rejects(service.withdrawReturn(m.SupplierReturn,users.WAREHOUSE,doc.id,{...input(),expectedVersion:doc.version}),{statusCode:400});
  const stockBeforeDispatch=Number((await m.InventoryBalance.findById(balance._id)).quantityBase);
  const dispatch={...input(),expectedVersion:doc.version,evidenceIds:[ev.id],recipientName:'Actual carrier',lines:[{lineId:sid(doc.items[0]),qtyBase:'4'}]};await service.dispatchSupplierReturn(users.WAREHOUSE,doc.id,dispatch);await service.dispatchSupplierReturn(users.WAREHOUSE,doc.id,dispatch);
@@ -560,6 +563,8 @@ run('supplier-owned custody uses a custody release and embedded acknowledgement'
  await service.changeReturnDraft(m.SupplierReturn,users.WAREHOUSE,doc.id,{...payload,idempotencyKey:key(),expectedVersion:doc.version},'submit');
  doc=await m.SupplierReturn.findById(doc.id);
  // The four held pieces are committed to this supplier return, so no custody decision may claim them again.
+ assert.deepEqual((await reads.detail(users.WAREHOUSE,'supplier-returns',doc.id)).sourceDocuments,
+  [{id:custodyReceipt.id,documentNo:custodyReceipt.documentNo,kind:'CUSTODY_RECEIPT'}]);
  const custodyService=await import('../src/modules/custody/custody.service.js');const held=await m.CustodyReceipt.findById(custodyReceipt._id),heldEvidence=await attachment(held,users.ACCOUNTANT);
  await assert.rejects(custodyService.decideCustody(users.ACCOUNTANT,held.id,{operationKey:key(),expectedVersion:held.version,decision:'RETURN',reason:'Already committed',evidenceIds:[heldEvidence.id],lines:[{custodyItemId:sid(held.items[0]),qtyBase:'1'}]}),/chưa cam kết/);
  await service.supplierAgreement(users.ACCOUNTANT,doc.id,{...input(),expectedVersion:doc.version,reference:'Supplier-owned handback',lines:[{lineId:sid(doc.items[0]),qtyBase:'4'}]});doc=await m.SupplierReturn.findById(doc.id);const send=async()=>{await service.dispatchSupplierReturn(users.WAREHOUSE,doc.id,{...input(),expectedVersion:doc.version,recipientName:'Supplier recipient',lines:[{lineId:sid(doc.items[0]),qtyBase:'3'}]});doc=await m.SupplierReturn.findById(doc.id);};

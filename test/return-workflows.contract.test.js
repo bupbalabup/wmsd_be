@@ -5,6 +5,12 @@ import { eligibility } from '../src/modules/return-workflows/native.service.js';
 import { heldOnBalance } from '../src/shared/utils/stock.js';
 import { createCustomerReturnHeaderSchema } from '../src/models/customer-return-header.schema.js';
 const id='a'.repeat(24),base={expectedVersion:1,idempotencyKey:'operation-test-000001',note:'Verified actual facts'};
+test('customer return create and draft commands accept a separate general note',()=>{
+ const body={idempotencyKey:base.idempotencyKey,warehouseId:id,lines:[{salesIssueLineId:id,qtyBase:'2',reason:'Line reason'}]};
+ assert.equal(v.customerCreateSchema.parse({body:{...body,note:' General note '}}).body.note,'General note');
+ assert.equal(v.customerDraftSchema.parse({params:{id},body:{...body,expectedVersion:1,note:''}}).body.note,'');
+ assert.equal(v.customerCreateSchema.safeParse({body:{...body,note:'x'.repeat(2001)}}).success,false);
+});
 test('return requests accept optional calendar dates and reject invalid dates',()=>{
  const customer={idempotencyKey:base.idempotencyKey,warehouseId:id,lines:[{salesIssueLineId:id,qtyBase:'2',reason:base.note}]};
  const supplier={idempotencyKey:base.idempotencyKey,warehouseId:id,supplierId:id,note:base.note,lines:[{originLineId:id,balanceId:id,qtyBase:'2'}]};
