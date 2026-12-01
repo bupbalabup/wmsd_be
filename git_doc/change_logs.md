@@ -1,3 +1,229 @@
+## 01/12/2026 - Code guide for the BF04 transfer pages
+
+User request: a guide for the `/transfers` pages that follows a request from the FE page to the API and back. New git_doc/docs/09_phat_trien/HUONG_DAN_CODE_BF04_CHUYEN_KHO.md (Vietnamese): FE routes and components (TransferFlowPage, TransferCreatePage, TransferPutawayPage and the forms borrowed from goods-issues and receipts); RTK Query endpoints in api.ts and the reshaping in presentation.ts; BE route table showing where each permission and zod schema is checked (write permissions inside `command()`, schemas inside the controller); each service function with its checks and writes; the models and collections; the stock path from source bin through staging and in-transit to the destination; one walk-through per action; states and related tests. Listed in git_doc/README.md. Docs only, no code change; it describes the current code and no tests were run for it.
+
+## 01/12/2026 - Supplier return allowance updates while typing
+
+**Còn đề nghị** now updates on supplier returns from stock and from custody. Ordinary stock rows sharing a lot and location balance show the remaining shared allowance. Customer return inspections identify the limit used for their quantity comparison. See the [return request screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+All 94 return and custody frontend tests and TypeScript checking passed. Tests cover shared stock limits, separately selected balances, and entering the full custody allowance.
+
+## 01/12/2026 - Customer return allowance updates while typing
+
+**Còn đề nghị** on customer return creation reflects all current form parts against the source line and lot limits. See the [return request screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+Chromium on Atlas verified entering and clearing all eight pieces, splitting the quantity between two parts, blocking an overage and restoring allowance after deleting a part. The browser check stopped before saving or submitting.
+
+## 01/12/2026 - Customer return contact label
+
+The create, draft edit and detail screens use **Số điện thoại liên hệ cho lần trả hàng (không bắt buộc)**. See the [return request screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+All 86 frontend return workflow tests passed. Chromium on Atlas verified the label on all three screens, saved and reloaded two contact values on a separate test draft, and confirmed that the source order kept its original name and phone.
+
+## 01/12/2026 - Return notes, acknowledgement details and toolbar
+
+Customer requests persist a general note independently of line and cancellation reasons. Both supplier return flows show source receipt links, the current agreement reference, verifier names and acknowledgements by dispatch line. Supplier inspection forms align row controls and saved inspection tables wrap text. The request toolbar contains the withdraw action. See the [return request screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+Verified with 97 frontend tests, 44 backend contract and integration tests, and TypeScript checking. Chromium on Atlas submitted an edited customer draft and posted two receipts. It posted and reconciled two stock dispatches and one custody release, checked the source and stock document links, and verified individual acknowledgement rows. The protected presentation records matched their saved snapshot.
+
+## 01/12/2026 - Customer return contact and draft line alignment
+
+Sales can edit the optional phone number when creating or editing a customer return draft. The return detail shows the saved number. The draft table aligns the return reason with the quantity input and wraps long reasons. See the [return request screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+Verified with 96 frontend tests, 11 backend contract and integration tests, and TypeScript checking. Chromium on Atlas confirmed the two inputs align, and the saved contact can be changed or cleared after reload. The source order retained its original contact number.
+
+## 01/12/2026 - Backend test folder
+
+Moved the BF03/BF04 local checks, FE06 smoke check, Trung demo verification and the local-model and return-workflow test launchers into test/. Updated the npm scripts and local verification guides.
+
+## 01/12/2026 - Frontend test folder
+
+Frontend Vitest suites now mirror the source tree under NameUi/test. MSW fixtures, TypeScript and Vite aliases, the demo test command and documentation links use the new layout.
+
+## 01/12/2026 - Code guide for the BF03 relocation pages
+
+User request: a guide for the `/location-moves` pages that follows a request from the FE page to the API and back. New git_doc/docs/09_phat_trien/HUONG_DAN_CODE_BF03_CHUYEN_VI_TRI.md (Vietnamese): routes and components in FE pages.tsx, MoveForm.tsx and MoveActions.tsx; RTK Query endpoints in api.ts and the reshaping in presentation.ts; apiClient token refresh and useRetryableCommand; BE route table with permission and zod schema; controller and response format; each service function, the `command()` wrapper, `relocationItems` and the stock move on confirm; the models and collections read or written by each action; one walk-through per action. Listed in git_doc/README.md. Docs only, no code change; it describes the current code and no tests were run for it.
+
+## 01/12/2026 - Make return attachments optional
+
+Customer returns and supplier returns from store stock or custody allow staff to save, post, correct or reverse the applicable return documents without attachments. A supplied attachment must belong to the return. Existing reason and stock rules still apply. See the [return inspection and stock screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-inspection-and-stock-screens).
+
+Passed 95 frontend tests and 43 backend contract and integration tests. On Atlas, Chromium completed two customer receipts, two supplier dispatches from store stock and one supplier dispatch from custody without attachments. Both supplier returns reached completion after acknowledgement and reconciliation. The presentation data matched its saved snapshot.
+
+## 01/12/2026 - "Thông tin người giao" on the transfer detail
+
+User request: show who carries the goods under the "Hàng hóa yêu cầu điều chuyển" table. FE only: src/features/transfers/live/api.ts (`TransferHandover`, `TransferDoc.handovers`), presentation.ts maps the dispatch `handovers` the BE already returns, new TransferHandoverInfo.tsx, TransferFlowPage.tsx places it under the table. Fields: Người giao hàng, Biển số xe, Số điện thoại, optional Tài xế and Ghi chú, Bàn giao lúc, Phiếu bàn giao. No BE or data change; contract note in git_doc/docs/08_api/transfers/BF04_API.md. Verified: src/features/transfers/live 26/26 (new presentation case for the mapping; new page case: hidden before the handover, all fields shown after it), tsc and eslint clean. Not checked in a browser.
+
+Before this change latest main was pulled into HieuDT in both repositories (fast-forward); the BE changelog conflict from the stash was resolved by keeping both sides. The stash entry `hieudt-wip-before-pull` is kept in the BE repository as a backup.
+
+## 01/12/2026 - Transfer approval shows source availability in cartons
+
+User request: under "SL duyệt" the owner saw "Khả dụng kho nguồn: 186 Viên" while entering the approval in cartons. FE src/features/transfers/live/TransferReviewLines.tsx: new `sourceFreeLabel` formats the free source stock with the shared `formatCartons` (e.g. "31 Thùng", or "16 Thùng + 4 Viên" when pieces are left over); the "chỉ còn … khả dụng tại kho nguồn" approval error uses the same text. Lines requested in pieces still show pieces. No API change. Verified: TransferFlowPage.test.tsx 16/16 with a new case (186 Viên shown as 31 Thùng; 100 Viên as 16 Thùng + 4 Viên and the over-approval error in cartons), tsc and eslint clean. Not checked in a browser.
+
+## 01/12/2026 - Transfer create page: no "Tồn kho nguồn" summary table
+
+User request: hide the "Tồn kho nguồn, Lô …" table (Đơn vị / Tồn trong kho / Có thể chuyển, with its note on converted quantities) under the line editor. FE src/features/transfers/live/TransferCreatePage.tsx no longer renders it; stock per bin is still shown in "Vị trí lấy hàng". `transferStockSummary` in stockSummary.ts is kept but unused by this page. No API or data change. Verified: TransferCreatePage.test.tsx 4/4 (the bin-stock case now also asserts the table is absent), tsc and eslint clean. Not checked in a browser.
+
+## 01/12/2026 - Transfer create page without "Chiều yêu cầu"; even section spacing
+
+User request: remove the "Chiều yêu cầu" select and make the sections of the create transfer page sit evenly. Follow-up user decision the same day (a storekeeper of Kho gạch số 2 and Kho Phụ could pick any warehouse as the source): "Kho nguồn" lists only the warehouses the user is in charge of and "Kho đích" any other warehouse, so asking another warehouse for goods is no longer offered in the UI; an older request of that kind still shows its source while being edited. FE src/features/transfers/live/TransferCreatePage.tsx. The three step headers share one shape (title and one-line hint, no icon on step 1 only), step 3 uses the same 16px inner rhythm as steps 1 and 2, hints and inline errors use one small text size, and the alert block before the footer is only rendered when it shows an alert, so the empty block no longer doubled the gap above the footer. No API change; BF04_API.md UI note updated.
+
+Verified: TransferCreatePage.test.tsx 4/4 with a new case (no direction select; the source offers only the user's warehouse, the destination every other warehouse), tsc and eslint clean. After pulling main (fast-forward, 3 commits), src/features/receipts/create and src/features/transfers/live 32/33: "retries a partial customer return receipt with uploaded evidence" fails the same way on clean main (upload in jsdom), not caused by this change. Not checked in a browser.
+
+## 30/11/2026 - Hệ số thùng RR/PO ưu tiên lô và lưu quy cách
+
+Lý do và quyết định người dùng: khi để trống lô, RR/PO phải dùng quy cách thùng mới nhất của lô thay vì hệ số cấp sản phẩm. Quyết định này thay thứ tự 29/11/2026 cho đơn vị thùng của RR/PO; đơn vị khác và các module bán, chuyển kho, tồn đầu giữ thứ tự cũ.
+
+- BE: thêm `resolvePurchaseConversion` và `lotPackaging`; `makeItem` có cờ `purchasing` (RR); xem trước RR, `draftItems` của PO và `GET /api/replenishments/options` dùng cùng thứ tự.
+- Dòng thùng RR lưu `packagingSnapshot` kể cả khi trống lô; hệ số cấp sản phẩm thì không có kích thước. PO đổi sang thùng lưu quy cách và giữ khi sửa nháp. `lotId` không tự điền.
+- FE: form sửa RR dùng hệ số đã lưu khi sản phẩm, lô và đơn vị chưa đổi (số quy đổi, kiểm số lượng, cảnh báo).
+- Dữ liệu: không đổi schema, không migration; dòng đã lưu giữ hệ số cũ và không được bổ sung quy cách.
+- Tài liệu: CONVERSIONS, NATIVE_MODEL_RUNTIME, REPLENISHMENT_COVERAGE, hướng dẫn đọc code RR/PO, số dòng liên kết trong sơ đồ BF01, RTM, AI log.
+- Kiểm tra trên Mongo local: Jest `PurchaseOrder` và `Replenishment` 71/71; `native-api.integration.test.js` 45/45; `area-conversion`, `replenishment-evaluation`, `replenishment-warnings`, `replenishment-review-decision`, `product-conversion-validation`, `conversion-backfill`, `location-movements`, `goods-receipt` 55/55; `opening-stock` 2/2 với `MONGODB_TEST_PORT=27017`, `MONGODB_TEST_REPLICA_SET=rs0`; ca chính chạy qua HTTP đạt. FE Vitest `features/replenishments` và `features/purchase-orders` 164/165 trong lượt chạy chung (một ca cũ hết giờ 15 giây), chạy riêng file đó 9/9; `typecheck` và ESLint `features/replenishments` đạt.
+- Trình duyệt (database local riêng, đã xóa sau khi chạy): chi tiết và form sửa RR cũ hiện 10 thùng = 40 viên; dòng mới thêm trên form hiện 10 thùng = 50 viên; chưa lưu từ giao diện, chưa kiểm quyền bị từ chối và màn hình hẹp.
+- Còn mở: chưa chạy full suite; nhánh `minhtd` của BE chưa gộp `main` (chậm 10 commit, theo lựa chọn của người dùng).
+
+## 30/11/2026 - PO chỉ làm tròn thùng theo thùng của chính dòng đặt
+
+Lý do và quyết định người dùng: khi các PO của cùng dòng RR dùng cỡ thùng khác nhau, PO sau mượn được thùng lớn của PO trước (duyệt 100 viên, đã đặt 1 thùng 60 viên, thùng 10 viên đặt được 9 thùng, tổng 150). Người dùng yêu cầu mỗi PO chỉ làm tròn theo thùng của chính nó.
+
+- BE `draftItems`: dòng thùng mới hoặc tăng lượng phải thỏa `tổng PO chưa hủy − thùng của dòng < lượng duyệt`. Phép kiểm nhóm khi phát hành và đối soát (`groupWithinApproved`) không đổi. Dòng đã lưu được giữ hoặc giảm lượng. Không migration.
+- FE `rrLineAllowance`/`maxEnteredQtyInGroup`: trần của dòng thùng theo cùng điều kiện; sửa hiển thị trần thùng số lẻ (ví dụ "Tối đa 9.9 Thùng").
+- Giới hạn còn lại: nếu PO thùng nhỏ lập trước, PO sau dùng thùng lớn vẫn được làm tròn phần còn lại bằng thùng lớn của nó.
+- Tài liệu: NATIVE_MODEL_RUNTIME, hướng dẫn đọc code RR/PO, số dòng liên kết trong sơ đồ BF01.
+- Kiểm tra: Jest `PurchaseOrder` và `Replenishment` 66/66; `native-api.integration.test.js` 45/45; `area-conversion.test.js` 10/10 trên Mongo local; FE Vitest `features/purchase-orders` 94/94, `typecheck` và ESLint trên file đã sửa. Chưa kiểm trên giao diện chạy thật.
+
+## 30/11/2026 - Đối chiếu hướng dẫn RR, PO và nhận hàng với mã nguồn
+
+- Cập nhật [hướng dẫn đọc code](docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md) theo BE `cc640d5` và FE `a9626ca`. Mục BR-08 phân biệt điều kiện lưu PO nháp với kiểm tra cả nhóm khi phát hành. Ví dụ 10 viên minh họa trường hợp thứ tự lập ảnh hưởng kết quả.
+- Bổ sung khóa gửi lệnh và phiên bản theo schema, dữ liệu giá dự phòng cho PO cũ, cờ quyền đọc PO trên chi tiết RR và snapshot người thao tác trong audit. Cập nhật số dòng và đích liên kết trong hướng dẫn.
+- Rà lại mô tả kiểm nhóm trong đối soát `RR_ALLOWANCE`, điều kiện của chỉ mục PO và phạm vi tìm kiếm phiếu kiểm nhận. Chỉnh các liên kết tới đoạn kiểm số lượng, sửa đơn vị, đổi trạng thái sản phẩm và đọc giá phiếu nhập.
+- Kiểm tra bằng `npm run docs:check`, `git diff --check` và đối chiếu đích tham chiếu với mã nguồn. Cả hai thay đổi thuộc tài liệu.
+
+## 30/11/2026 - Select stock per supplier return line
+
+Supplier store-stock returns select the stock balance, lot and bin per row on create and draft edit. The warehouse and supplier apply to the request. Each row filters source receipts and defect holds to the selected balance. Draft review uses the saved set of source rows. See the [return request screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+Passed 84 frontend return checks and TypeScript checking. Chromium on Atlas submitted two distinct lots on one request and added a second lot to a saved draft before submission. Changing a selected balance cleared the source and quantity for that row only.
+
+## 30/11/2026 - Align return inspection tables with purchase receiving
+
+Customer return and supplier return inspection editors show quantity, quality, packaging and notes on each row. Split parts use the same table. Warehouse sees the customer intake or handback decision inline. Supplier inspections show the agreed quantity and reason for return and can include damaged stock within the agreement. The saved inspection view uses the same fields. Linked receipt and issue screens provide a route back to the inspection when its reference is available. See the [return inspection and stock screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-inspection-and-stock-screens).
+
+Passed 123 targeted frontend checks and 42 backend checks. Chromium on Atlas verified two customer receipt batches, two split store-stock dispatch batches and one damaged custody dispatch. All five stock documents linked back to the correct inspection. The protected presentation sources matched their saved snapshot. A sales-issue product search test also fails on the unchanged frontend baseline.
+
+## 30/11/2026 - Compact the supplier agreement popup
+
+The supplier agreement popup now shows one row per requested item and lot, with the requested quantity and the supplier's accepted quantity side by side. A submission requires an explicit quantity for every row, including zero for a refused line. Supplier acknowledgements can still be saved in installments against posted issue lines.
+
+## 30/11/2026 - Show catalog thumbnails on return item rows
+
+Return source selection and linked stock documents now provide catalog image URLs to item rows. The request, inspection, receipt, dispatch and supplier acknowledgement screens use a shared thumbnail with a SKU fallback for absent or unavailable images. The supplier acknowledgement popup presents one row per posted issue line with its lot, quantity and outcome. See the [return screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+Passed 122 frontend checks and 41 backend checks. Chromium on Atlas loaded the catalog photo for KGL-3619 in the return form, request progress, inspection history, inspection detail, dispatch, and acknowledgement popup. AP6601 has no catalog photo and uses the SKU fallback. Verification only read the presentation sources.
+
+## 30/11/2026 - Compact the supplier acknowledgement popup
+
+The supplier acknowledgement popup places posted issue lines, quantities and outcomes in a scrollable table. Evidence and notes share a row on wider screens. The correction selector appears when a previous acknowledgement exists. The acknowledgement API and the closure rules are unchanged. See the [return screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+Passed 82 frontend return-workflow checks. Chromium on Atlas verified two partial submissions against separate store-stock dispatches, a damaged custody acknowledgement and its correction with the same quantity, and the popup at a 390 px viewport. Presentation references and balances matched their saved snapshots.
+
+## 30/11/2026 - Validate combined allowances on customer return drafts
+
+Customer return draft creation and editing now validate the combined source limit before saving, including splits that individually fit. The draft editor loads the current source and lot allowances and flags overages as quantities change. It rechecks current data before submission. Regression cases cover rejecting invalid draft creation and edits, preserving the saved quantities after rejection, and clearing inline errors when the user reduces the combined quantity.
+
+Passed 81 frontend and 43 backend checks. Chromium on Atlas verified the over-limit guards for customer return creation and draft editing, supplier return from store stock, and supplier return from held stock. The presentation sources and balances matched their saved snapshots.
+
+## 30/11/2026 - Show remaining allowance while splitting customer returns
+
+The customer-return creation form recalculates the available quantity on each part as other rows change. It marks overages immediately and disables creating or saving a draft while the combined quantity exceeds the source or lot allowance. Chromium on Atlas verified that a two-carton source blocks 2 + 2 and allows 1 + 1. No return was submitted against the presentation source.
+
+## 30/11/2026 - Retire customer return approval steps
+
+Removed Sales acceptance and Owner exception commands and the corresponding decision form, permission and notifications. New customer requests and submitted drafts use direct inspection by arrival. Warehouse confirms the quantity and condition to create the eligible receipt draft. Sales can close outstanding arrivals. The customer list no longer offers the old inspection or receipt status tabs. Historical custody stock can still be settled by Warehouse from its saved inspection. See the [customer return lifecycle and routes](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-request-statuses).
+
+Passed 43 backend checks and 80 frontend checks. The backend tests cover both removed routes, multiple arrivals, short close, inspections and stock posting, and reassessment without duplicating a historical custody receipt. Chromium on Atlas verified the customer filters, the older Warehouse action and all three presentation entry points. A read-only snapshot matched the presentation records and balances. Full frontend lint reported an existing parse error in `.claude/hooks/agent-guard.mjs`. Lint passed for the changed frontend files.
+
+## 30/11/2026 - Verify supplier return agreements in one submission
+
+Accountant verification and revision require an explicit quantity for every line. An incomplete submission returns HTTP 400. A completed agreement with a positive quantity lets Warehouse inspect and dispatch the agreed portion. All-zero agreements end the request as NCC từ chối toàn bộ and release stock reservations and source allowance. The receipt and inspection paths for existing customer returns are unchanged. See the [return request statuses and agreement contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-request-statuses).
+
+Chromium on Atlas reproduced an incomplete agreement being saved before the fix. With separate test fixtures after the fix, incomplete agreements were rejected without saving any lines. A mixed 1/0 agreement exposed only the eligible line for inspection, followed by dispatch, acknowledgement and closure for one piece. All-zero agreements ended store-stock and supplier-custody requests, released all their reservations and created no issue. Presentation sources matched their snapshots. Existing documents were not backfilled.
+
+## 30/11/2026 - Validate planned dates on customer and supplier returns
+
+New or changed planned dates use Vietnam calendar days. The return forms and API reject past dates, accept today and future dates, and allow an empty appointment. The rule covers the request creation screens, the supplier return action on a custody receipt and draft edits. Existing saved dates stay visible. See the [planned date contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#planned-dates-and-batch-traceability).
+
+Chromium on Atlas passed 24 cases across the three entry paths, covering all four date choices on creation and draft edit. Six direct API submissions rejected past dates with HTTP 400 and retained the prior value on edit. The presentation documents, balances, claims and reservations matched their snapshots.
+
+## 30/11/2026 - Confirm returns immediately after attaching evidence
+
+Customer inspection and receipt forms and supplier agreement, inspection, issue and acknowledgement forms use the parent revision from a successful inline upload. Form entries remain available and other changes still use the existing version check. The evidence endpoint and persistence model are unchanged. See the [return evidence contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
+
+Chromium on Atlas completed customer returns in two batches, supplier returns from store stock in two batches, and a supplier custody return. Fourteen upload and confirmation sequences succeeded on the first submission, including a separate customer receipt upload. Compared the presentation source documents, claims, reservations and balances before and after the run. The 82 return and navigation tests, 9 receipt creation tests and 17 receipt detail tests passed. A purchase receipt reversal test failed intermittently during the receipt detail checks, including on the original checkout.
+
+## 30/11/2026 - Original filenames on return evidence downloads
+
+Return history, saved inspections and lot trace save evidence under its recorded name. The return upload route preserves UTF-8 filenames. Verified 66 frontend tests and Chromium on Atlas for customer returns and both supplier return sources, including the exact file bytes and a Vietnamese filename. See the [return evidence notes](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
+
+## 30/11/2026 - Atlas supplier return demo data
+
+Created two labeled demo requests, one from store stock and one from supplier custody. Each has a posted first batch and a draft second batch. Chromium verified the distinct issue for all four batches from both the parent table and the inspection detail. See the [demo requests and issue numbers](docs/09_phat_trien/TRUNG_DEMO_LOCAL.md#atlas-supplier-return-link-demo-30-november-2026).
+
+## 30/11/2026 - Unified customer and supplier return details
+
+Used the approved three-tab detail layout from draft to completion. The line table shows progress directly, the documents tab groups inspections and stock documents, and the history tab pairs audit entries with evidence. See the [return detail layout](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+Passed 42 frontend tests and Chromium checks on Atlas at desktop and 390px. Opened a customer inspection and its linked receipt, a supplier goods issue, and a completed supplier request. Atlas did not expose a supplier inspection with a paired issue to the demo warehouse account, so the supplier batch pairing was verified with the two frontend fixtures for store stock and custody stock.
+
+## 30/11/2026 - Return detail layouts for drafts and submitted requests
+
+Drafts use the replenishment detail pattern. Submitted customer and supplier returns use the purchase order detail pattern and show the key quantity columns in the main table. Verified the draft, open customer request and ready supplier request in Chromium with Atlas. See the [return detail layouts](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+## 30/11/2026 - Three tabs and a separate return draft editor
+
+Moved customer and supplier draft editing to dedicated pages with the product table beside request information. Return details now group line progress, related stock and inspection records, and history with evidence into three tabs. The existing quantity, permissions and stock commands apply. See the [return screens and filter contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+Passed 55 frontend tests. Verified the Atlas customer draft editor, review dialog, and both return details in Chromium at desktop and 390px. Verified the supplier issue link and non-draft edit guard. The demo warehouse account had no editable supplier draft, so the editable supplier layout was checked with the frontend fixture.
+
+## 30/11/2026 - Return request detail layout and list warehouse filter
+
+Customer and supplier return details now follow the replenishment header, overview and tabs. Added a warehouse filter to the shared workflow lists. See the [return screens and filter contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+Verified 38 frontend tests, type checking and lint. Chromium with Atlas verified customer, supplier and defective-goods warehouse filtering, plus desktop and 390px tabs on both return details. The retired failed-delivery list was exercised in the frontend component tests.
+
+## 30/11/2026 - Sửa lỗi rà soát luồng RR, PO, kiểm nhận, nhập mua và giữ hộ
+
+Lý do: các lỗi trong báo cáo rà soát luồng mua hàng đã đối chiếu với code. Quyết định người dùng: phần chốt thiếu không trả hạn mức cho RR; sản phẩm đã tắt vẫn nhận được cho PO đã phát hành; đóng RR kiểm theo quyền; B.4, B.8 (location-movements) loại khỏi đợt này.
+
+- Hạn mức BR-08 xét theo cả nhóm dòng PO của một dòng RR (`groupWithinApproved` thay `withinApproved`), dùng cho lập, sửa, phát hành và đối soát. Hệ số giá hình học làm tròn 12 chữ số.
+- PO nháp giữ hệ số quy đổi đã lưu. Sửa kết quả kiểm khóa PO (`lockOpenPo`); hủy PO dùng `touchReplenishment`.
+- Sản phẩm đã tắt: kiểm nhận, ghi nhập mua và giữ hộ vẫn chạy. Giữ hộ trừ lượng đã cam kết cho trả NCC.
+- Đọc dữ liệu: `approvalDecision=APPROVE` gồm `CLOSED`, danh sách trả `closedByUser`, `purchaseOrder.access` theo quyền, `receiving-operations` hết lỗi, ngày sản xuất so theo ngày Việt Nam. Đóng RR theo quyền ở BE và FE. Bỏ `evaluations` khỏi lệnh duyệt; đánh giá kiểm đúng kho của phiếu; lệnh sửa RR kiểm đầu phiếu trước dòng để giữ thông báo đổi kho.
+- File chính: `conversions.js`, `purchase-core.js`, `stock.js`, `document-items.js`, `purchase-order.commands.js`, `purchase-reconciliation.js`, `purchase-read.service.js`, `goods-inspection.*`, `purchase-receipt.service.js`, `custody.service.js`, `replenishment.*`; FE `ReplenishmentDetailPage.tsx`. Không đổi model, không migration. `migrate-po-price-unit.mjs` vẫn là bước triển khai bắt buộc.
+- Hợp đồng: [API native](docs/08_api/NATIVE_MODEL_RUNTIME.md), [hướng dẫn code](docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md), [trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md), [chuyển vị trí](docs/08_api/location-movements/README.md).
+- Đã chạy trên MongoDB local: 143/143 `node --test` ở 12 file liên quan, 66/66 Jest PO/RR, 68/68 vitest `src/features/replenishments`, `tsc --noEmit` và eslint thư mục detail đạt. Chưa kiểm trên trình duyệt, chưa chạy toàn bộ suite.
+- Form lập và sửa PO ở FE dùng cùng quy tắc nhóm BR-08. `GET /api/replenishments/:id` trả thêm `purchaseLineLinks[].roundingAllowanceQtyBase` (hệ số thùng nếu dòng PO đặt nguyên thùng, không thì `"0"`). `rrLineAllowance` và `maxEnteredQtyInGroup` trong `purchaseOrderLineUtils.ts` tính trần. Ví dụ RR 10 viên, PO khác đặt 2 thùng 4 viên: form sửa cho giữ 5 viên. Số điền sẵn khi đổi đơn vị vẫn là phần còn lại. Form tạo PO vẫn khóa dòng RR đã đặt đủ, chặt hơn BE. Form sửa xem trước bằng hệ số đã lưu khi giữ đơn vị. File: `replenishment.service.js`; FE `purchaseOrderLineUtils.ts`, `CreatePurchaseOrderModal.tsx`, `EditPurchaseOrderDraftModal.tsx`, `replenishmentTypes.ts`, `nativeReplenishmentMapping.ts`. Đã chạy: 8/8 test tích hợp PO/RR trong `native-api.integration.test.js`, 127/127 vitest `replenishments` cùng `purchase-orders/components` và `detail`, `tsc --noEmit`, eslint các file sửa. 3 test `PurchaseOrdersListPage.test.tsx` lỗi sẵn, vẫn lỗi khi bỏ phần sửa này.
+- Sau bản vá BE chặn dòng PO mới vượt trần (`draftItems`: dòng mới không được lập khi RR đã đủ; dòng không phải thùng mới hoặc tăng lượng không được mượn phần vượt của PO thùng; `groupWithinApproved` từ chối khi riêng dòng lẻ đã đủ duyệt), FE đồng bộ lại. `rrLineAllowance` trả thêm `looseCap`: dòng lẻ mới chỉ lấy phần còn lại, dòng đã lưu được giữ nhưng không tăng lượng vượt; dòng mới bị khóa khi RR đã đủ. Đã chạy lại: 10/10 `area-conversion.test.js`, 3 test BR-08/multi-PO/hệ số đã lưu trong `native-api.integration.test.js` (test BF03 lỗi khi chạy lọc riêng vì cần dữ liệu từ test trước), 130/130 vitest liên quan, `tsc --noEmit` và eslint. Còn tồn: dòng thùng mới vẫn dùng được phần vượt của một dòng thùng khác có hệ số lớn hơn (chỉ xảy ra khi cùng sản phẩm có hai quy cách thùng).
+- Còn tồn: B.4, B.8 và BF03 cho sản phẩm đã tắt (location-movements); phía trả NCC chưa trừ lượng giữ hộ đã có quyết định (return-workflows); `suggestLines` chưa kiểm kho của phiếu như `evaluateLines`.
+- Bổ sung hậu kiểm 30/11/2026: chặn lập thêm PO mới (hoặc tăng dòng không phải thùng) ăn ké quyền làm tròn của PO thùng đã có (`conversions.js`, `purchase-order.commands.js`); bổ sung fallback `purchaseReceiptAmount` cho bản ghi thiếu `priceUnitsPerBase` (`purchase-pricing.js`, `purchase-read.service.js`); so `manufacturedOn` bằng `saigonDateOnly(lot.manufacturedOn)` cho an toàn cả mốc `00:00Z` và `+07:00` (`goods-inspection.service.js`); trả thêm `purchaseOrders[].access` ở `getReplenishment` và nối `access: 'READABLE' | 'UNAVAILABLE'` vào `purchaseReferences` và `purchaseLineLinks` phía FE (`replenishment.service.js`, FE `replenishmentTypes.ts`, `nativeReplenishmentMapping.ts`). Đã chạy: BE `area-conversion.test.js` + `native-api.integration.test.js` (54/54 đạt), Jest PO/RR, FE `nativeReplenishmentMapping.test.ts` + `ReplenishmentDetailPage.test.tsx`, `pnpm typecheck` và `npm run docs:check`.
+
+## 30/11/2026 - Nguồn RR, thử lại thao tác và tìm phiếu kiểm
+
+- RR-02 và RR-07 giữ nguồn theo dòng khi đánh giá và lưu bản nháp. Chi tiết RR dẫn về bản nháp khi nguồn vừa đổi phiên bản. [Hợp đồng nguồn RR](docs/08_api/REPLENISHMENT_COVERAGE.md)
+- UI-04 phát lại cùng khóa và payload của lần gửi duyệt RR hoặc bước kiểm hàng chưa rõ kết quả. Nút thử lại vẫn dùng được khi đọc lại thấy trạng thái mới. [Hợp đồng kiểm hàng](docs/08_api/GOODS_RECEIPTS.md#kiểm-hàng-hàng-tạm-giữ-và-hàng-đợi-ghi-nhập)
+- UI-01 thêm `q` cho danh sách phiếu kiểm theo mã, số phiếu giao và tên người giao. Lọc trong phạm vi trước phân trang. Xuất Excel dùng cùng truy vấn. Thay đổi dùng dữ liệu hiện có và không cần migration. [Kiểm thử truy vấn](../test/native-api.integration.test.js)
+- Chromium và MongoDB local xác nhận 4 ca hồi quy cùng luồng RR → PO → kiểm hàng → nhập hàng. 38 test tích hợp BE và 126 test FE liên quan đã qua. Thử lại thao tác chưa rõ kết quả cần giữ màn hình đang mở.
+
+## 30/11/2026 - Tách đơn vị giá khỏi đơn vị đặt PO
+
+Theo quyết định của người dùng ngày 30/11/2026, PO lưu mã và hệ số đơn vị giá riêng. FE dùng options từ BE khi lập và sửa. Phiếu nhập dùng lượng gốc và snapshot PO. Dòng nhận đủ đọc thành tiền đã lưu.
+
+- Cập nhật [hợp đồng PO](docs/08_api/NATIVE_MODEL_RUNTIME.md), [phiếu nhận](docs/08_api/GOODS_RECEIPTS.md), MODEL_MAP, Data Dictionary, schema và quyết định H02.
+- [Migration](docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md#migration-đơn-vị-giá-po) đã kiểm dry-run, apply, apply lại và rollback trên localhost. Atlas test `wmsd_database` đã apply cho 47 PO và 94 dòng theo xác nhận ngày 30/11/2026. Hậu kiểm đủ 94 dòng, 0 blocker, 0 PO còn cần chuyển. Thành tiền đã lưu giữ nguyên. Đối soát còn 1 vấn đề đã có từ trước. BE/FE được deploy sau theo xác nhận của người dùng.
+- Options có `includePriceUnits=true` trả thêm `products[].defaultPriceUnit` (đơn vị diện tích nếu có, không thì đơn vị gốc). Form tạo PO lấy mặc định từ trường này, không còn dò cứng mã `Mét vuông`/`M2`/`m²` (quyết định người dùng 30/11/2026). Sửa [replenishment.commands.js](../src/modules/replenishments/replenishment.commands.js), `CreatePurchaseOrderModal.tsx`, `replenishmentTypes.ts` và test liên quan.
+- 66 test Jest PO/RR, 82 test API/quy đổi/hồi quy và 6 test migration/seed/model đã qua trên local. 62 test FE, typecheck và lint các file TS/TSX sửa đều qua. Chromium kiểm luồng tạo ở 1440/390 px và quyền thủ kho bằng API giả lập.
+
 ## 30/11/2026 - BachHM integration tests for stocktake reasons, reports and system administration
 
 Added `test/bachhm-iter2-round1.integration.test.js`: 31 Report 5.2 cases `ITC-BH-169`–`ITC-BH-199` for UC-135 (Report3 UC-136) difference reason, UC-164 operational reports, UC-167/168 audit log list and details, UC-169 error logs, UC-170 API endpoint catalogue and UC-171 system monitor (DB-ping DEGRADED path with a stubbed ping). Each run creates a temporary `wmsd_bachhm_it2_<hex>` database on the server given by `BACHHM_IT_MONGO` and drops it afterwards; it never writes `wmsd_database`. Run (opt-in): `RUN_BACHHM_IT_ITER2=1 node --test --test-concurrency=1 test/bachhm-iter2-round1.integration.test.js` with `BACHHM_IT_MONGO` set as in the file header. Result 30/11/2026 on the shared dev cluster (user-approved temporary database): 31 pass, 0 fail, twice, including the audit free-text search fix; `npm test` 271 pass, 0 fail.
@@ -21,6 +247,50 @@ Aligned agent instructions and test plans for all contributors. Backend function
 ## 30/11/2026 - Group integration and unit tests by report feature
 
 The warehouse test filenames follow the Report 5.1 and 5.2 tabs. The standalone workflow suites cover inventory, warehouse layout, transfers, stocktake, sales execution and operational reporting. See [the local test guide](docs/09_phat_trien/HIEUDT_LOCAL_TESTS.md) for their database settings and commands.
+
+## 30/11/2026 - Đơn phiếu panel in cartons; "Nhận hàng" only for destination staff
+
+User request: the transfer's "Đơn phiếu" panel showed dispatch and receipt lines in pieces ("114 Viên"); they now use cartons ("19 Thùng"), taking the pack size from the request line (direct link, or through the dispatch line for receipts). The header "Nhận hàng" button shows only to a user with `stock_transfer:receive` who is assigned to the destination warehouse (previously any user whose warehouse catalogue listed it, e.g. an owner). FE only: src/features/transfers/live/TransferFlowPage.tsx. The backend receive command is unchanged (it still checks destination warehouse access and separation from the dispatcher).
+
+Verified with FE src/features/transfers/live/TransferFlowPage.test.tsx (12/12).
+
+## 30/11/2026 - No "Bước hiện tại" box on finished documents
+
+User request: hide the "Bước hiện tại: Đã hoàn thành…" box once a document is finished. FE only: src/shared/components/MovementDocumentHeader.tsx drops the stage notes for CONFIRMED and COMPLETED, so every movement detail header using it (transfers, relocations, tasks) shows no box in those states. Verified with FE TransferFlowPage.test.tsx (15/15), tsc and eslint. Not checked in a browser.
+
+## 30/11/2026 - Dispatch lines of one lot merged at the handover
+
+User decision: once goods of one lot reach the staging area they are one item, so the handover, transport and later steps must not keep two lines; the user chose a real data merge over a display-only merge. BE (src/modules/transfers/transfer.service.js): new exported `mergeDispatchLines` runs in `confirmTask` for PICK tasks before stock moves; `getDispatch` derives `sourceLocationCode` from the PICK TO lines. No schema or index change; existing posted dispatches are not migrated. Contract in git_doc/docs/08_api/transfers/BF04_API.md.
+
+Verified on isolated local MongoDB 127.0.0.1:27018: new subtest "UC54 dispatch lines of one lot from two bins are merged at the handover" in test/WarehouseTransfer.workflow.integration.test.js (two 4-piece bins: one posted line of 8, one handover line, one in-transit point holding 8, one draft receipt line, both TO lines linked to the kept line, "MERGE-1, MERGE-2", receipt of the merged line), whole file 4/4; test/WarehouseTransfer.integration.test.js 10/10; WarehouseTransfer.unit.test.js and transfer-read-performance.test.js pass. WarehouseTransfer.system.test.js and goods-issue suites not run. No FE change was needed.
+
+## 30/11/2026 - Putaway dialog merges lot rows and can split goods across bins
+
+User report: the receipt merged one product/lot into one row but the putaway dialog split it into two, and goods could not be spread over several bins. BE (src/modules/transfers/transfer.validation.js, transfer.service.js): putaway `destinations` accept an optional `qtyBase` and repeated receipt lines; new exported `putawayParts` checks the parts add up to each line; `planPutaway` creates one task item per part; `getPutawayTask` returns `productId`, `lotId`, `receivingLocationId` and `placements`. No model or data change. FE: src/features/transfers/live/PutawayDialog.tsx groups rows by product, lot and receiving bin and supports "Chia thêm vị trí"; api.ts type. Contract in git_doc/docs/08_api/transfers/BF04_API.md.
+
+Verified on isolated local MongoDB 127.0.0.1:27018: BE test/WarehouseTransfer.workflow.integration.test.js and WarehouseTransfer.unit.test.js 13/13 (wrong split total refused, a split that would open the only carton refused, one-bin putaway with placements; putawayParts unit cases) and test/WarehouseTransfer.integration.test.js 10/10. The split itself was persisted only up to the stock move in these suites, because the fixture's received goods are a single carton. FE TransferFlowPage.test.tsx and the transfers/live folder 21/21 (merged row 30 Thùng, one-bin and 20 + 10 carton split payloads), tsc and eslint. Not checked in a browser; WarehouseTransfer.system.test.js not run.
+
+## 30/11/2026 - Transfers show "Đã nhập kho" after receipt; "Cất hàng" dialog on the detail page
+
+User request: after receiving, YCĐC-KG1-261130-000001 should show "Đã nhập kho" rather than only creating a putaway task, and a bottom-right "Cất hàng" button should open a dialog with the goods and storage-bin choice. BE (src/modules/transfers/transfer.service.js): `listTransfers` adds `received` through `requestsReceived`; `getPutawayTask` adds `lines[].piecesPerCarton` (all lots are now loaded). Stored `workflowStatus` unchanged, no model or data change. FE: display status `RECEIVED` in src/shared/components/MovementList.tsx and MovementDocumentHeader.tsx, the list presenter (presentation.ts), the detail header (TransferFlowPage.tsx) and the new src/features/transfers/live/PutawayDialog.tsx. Contract in git_doc/docs/08_api/transfers/BF04_API.md.
+
+Verified with BE test/WarehouseTransfer.workflow.integration.test.js (3/3 on isolated local MongoDB 127.0.0.1:27018: `received` true after the receipt) and FE TransferFlowPage.test.tsx, presentation.test.ts, MovementList.test.tsx and ReceiptCreatePage.test.tsx (30/30), tsc and eslint. Not checked in a browser.
+
+## 30/11/2026 - Transfer receipt form by lot and in cartons, damaged goods in their own section
+
+User request: move "Nhận hàng" to the bottom right of the transfer detail page; show the lot code in a "Lô" column; show every quantity in cartons; rename "Vị trí nhận hàng tốt" to "Vị trí nhận hàng"; merge rows of the same product and lot; move damaged goods to an expandable section with product and lot search, cartons or pieces, quarantine location and a note instead of a damage reason. FE only: src/features/receipts/create/TransferReceiptLines.tsx (new), SourceReceiptForm.tsx, SourceReceiptLinesGrid.tsx (transfer columns removed), src/features/transfers/live/api.ts (`lotLabel`, `piecesPerCarton` on dispatch items) and TransferFlowPage.tsx. API payload unchanged; contract note in git_doc/docs/08_api/transfers/BF04_API.md. Verified with FE ReceiptCreatePage.test.tsx and TransferFlowPage.test.tsx (21/21), tsc and eslint. Not checked in a browser.
+
+## 30/11/2026 - Transfers show "Đang vận chuyển" after the handover
+
+User request: after "Bàn giao", tick "Xuất kho nguồn", add a "Đang vận chuyển" step and show the transfer's status as "Đang vận chuyển". BE: `listTransfers` (src/modules/transfers/transfer.service.js) adds `inTransit` per item through `requestsInTransit` (POSTED dispatch lines whose IN_TRANSIT holding point holds stock). Stored `workflowStatus` is unchanged (APPROVED). FE: display status `IN_TRANSIT` in src/shared/components/MovementList.tsx and MovementDocumentHeader.tsx, the list presenter (src/features/transfers/live/presentation.ts) and the detail header and six-step progress bar (TransferFlowPage.tsx). Contract in git_doc/docs/08_api/transfers/BF04_API.md. No model or data change.
+
+Verified with BE test/WarehouseTransfer.workflow.integration.test.js (3/3 on isolated local MongoDB: inTransit true after the pick handover, false once the dispatch is fully received) and FE TransferFlowPage.test.tsx, presentation.test.ts (14/14) and MovementList.test.tsx (1/1).
+
+## 30/11/2026 - Transfer success messages as a green top-right toast
+
+User report: after "Bàn giao" the page showed "Đã bàn giao hàng." as a red error alert. The transfer detail page colours every message other than "Đã lưu thay đổi." as an error. Handover and draft-dispatch cancel now show a green toast in the top-right corner. FE: new shared `notification` helper in src/shared/ui/message.ts (bridged to the themed antd App like `message`), used in src/features/transfers/live/TransferFlowPage.tsx. No API change.
+
+Verified with FE TransferFlowPage.test.tsx (9/9), CustodyDetailPage.test.tsx and router.session.test.tsx (20/20).
 
 ## 30/11/2026 - "Bàn giao" button on the transfer detail page
 
@@ -52,11 +322,29 @@ User request: while picking, a bin may give more than its planned quantity, but 
 
 Verified with test/WarehouseTransfer.workflow.integration.test.js (3/3 on isolated local MongoDB, updated to accept 3 from a bin planned at 2 and to reject only totals above the approval).
 
+## 29/11/2026 - Cho phép 1 RR lập nhiều PO, trả `purchaseLineLinks`, đóng RR (`CLOSED`), backfill seed `PO-202610-001` và sửa UX FE
+
+Theo quyết định người dùng ngày 29/11/2026 (Phương án A cho RR→PO, để trống ngày cần hàng mặc định RR, bổ sung đóng RR `APPROVED` → `CLOSED`, và backfill dữ liệu Atlas):
+
+- **BE & DB:**
+  - `src/models/purchase-order.model.js`: chuyển index `{ replenishmentRequestId: 1 }` sang non-unique partial index để 1 RR lập được nhiều PO theo dòng/NCC.
+  - `src/models/replenishment-request.model.js`: thêm `closedBy`, `closedAt`, `closureReason` tùy chọn và trạng thái `CLOSED`.
+  - `src/modules/purchase-orders/purchase-order.commands.js`, `src/modules/po-receiving/purchase-reconciliation.js`: tính hạn mức còn lại từng dòng RR trên tổng các PO chưa hủy trong cùng transaction (`draftItems`, `confirmPurchaseOrder`, `reconcilePurchasing`).
+  - `src/modules/replenishments/`: thêm `POST /api/replenishments/:id/close` (Owner `replenishment_request:approve` hoặc Accountant `purchase_order:create` + `replenishment_request:read`, chặn khi còn PO `DRAFT`, bắt buộc `reason`), bổ sung lọc `hasRemainingForPo` ở `listReplenishments`, trả `purchaseLineLinks` (gồm `linkedQtyBase` & `receivedQtyBase`) và `enteredUomIsCarton` ở `getReplenishment`, cập nhật `replenishment.evaluation.js` cộng nhiều PO trên cùng RR.
+  - Seed & migration: sửa `src/seeds/rebuild/data.js` & `validate.js` điền/kiểm `items[].purchaseOrderItemId` cho `PN-202610-001` (`PO-202610-001`), thêm script `scripts/migrate-multi-po-rr.mjs` (mặc định dry-run, `--apply` đổi index non-unique và backfill `purchaseOrderItemId`).
+- **FE:**
+  - Map `purchaseLineLinks`, `hasRemainingForPo`, `CLOSED` (`nativeReplenishmentMapping.ts`, `ReplenishmentLinesTab.tsx`, `ReplenishmentDetailPage.tsx`, `ReplenishmentsListPage.tsx`, `CreatePurchaseOrderModal.tsx`).
+  - Thêm modal xác nhận trước khi ghi sổ "Nhập kho" ở phiếu nhập mua (`ReceiptDetailPage.tsx`, `PurchaseReceiptReview.tsx`) và phiếu nhập khác (`OtherReceiptDetail.tsx`).
+  - Bỏ mặc định hôm nay cho ngày cần hàng RR (`neededOn: ''` trong `ReplenishmentDraftEditor.tsx`) và ổn định `Select` đơn vị trong `ReplenishmentProductTable.tsx` / `ReplenishmentDraftEditor.tsx`.
+- **Tài liệu cập nhật:** [MODEL_MAP](MODEL_MAP.md), [WMSD_Data_Dictionary](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_Data_Dictionary.md), [NATIVE_MODEL_RUNTIME](docs/08_api/NATIVE_MODEL_RUNTIME.md), [models CHANGELOG](../src/models/CHANGELOG.md).
+
 ## 29/11/2026 - Delete empty storage locations
 
 User request: a storage location can be deleted from its detail page after a confirmation dialog, and only when it holds no goods. Added `DELETE /warehouse-locations/:id` (permission `warehouse_location:update`, warehouse scope, version check, idempotency key). The server deletes only a location that never had a stock holding point and is not referenced by transfers, stocktakes, stocktake plans or opening stock; otherwise the location must be deactivated so history stays intact. Draft 3D slots linked to the location lose the link in the same transaction. Documented in git_doc/docs/08_api/HIEUDT_WAREHOUSE_SCOPE.md. No model or data migration.
 
 Verified with test/hieudt-scope.integration.test.js (10/10 on isolated local MongoDB) and the frontend DeleteLocationAction tests.
+
+The location deletion scenario now lives in [WarehouseLocation.workflow.integration.test.js](../test/WarehouseLocation.workflow.integration.test.js).
 
 ## 29/11/2026 - Compare return screens with purchasing and receiving
 

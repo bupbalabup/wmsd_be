@@ -24,13 +24,13 @@
     "db:local:status": "node scripts/local-mongo.mjs status",
     "db:local:seed": "node scripts/local-mongo.mjs seed",
     "db:local:verify": "node scripts/local-mongo.mjs verify",
-    "test:db:local": "node scripts/test-local-models.mjs",
+    "test:db:local": "node test/test-local-models.mjs",
     "docs:check": "node scripts/check-docs.mjs",
     "db:deploy": "node scripts/deploy-reviewed-db.mjs",
     "db:categories": "node scripts/add-product-categories.mjs",
     "rr:drop-revision": "node scripts/replenishment-drop-revision.mjs",
     "demo:returns": "node scripts/demo-return-workflows.mjs",
-    "test:returns": "node scripts/test-return-workflows.mjs",
+    "test:returns": "node test/test-return-workflows.mjs",
     "dev:hieudt-local": "node scripts/start-hieudt-review.mjs"
   },
   "dependencies": {

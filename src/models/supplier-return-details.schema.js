@@ -29,7 +29,7 @@ export function createSupplierReturnDetailsSchema() {
   );
   rules(schema, function () {
     if (this.phase === "VERIFIED") {
-      for (const key of ["agreedQty", "agreementVersion", "agreementVerifiedBy", "agreementVerifiedAt", "agreementEvidenceId"]) {
+      for (const key of ["agreedQty", "agreementVersion", "agreementVerifiedBy", "agreementVerifiedAt"]) {
         if (this[key] == null) this.invalidate(key, "Verified agreement requires its actual facts");
       }
     }

@@ -157,7 +157,7 @@ export function buildTileShopScenario(data) {
       if(doc.documentKind==='PO') {
         // Seeded cartons have only lot-level conversions, so purchase in the base unit.
         Object.assign(item, { enteredUnit: spec.baseUnit, baseUnitsPerUnit: decimalValue(1), enteredQty: item.qtyBase,
-          unitPurchasePrice: decimalValue(spec.buy), lineAmount: decimalValue(q.mul(spec.buy)) });
+          priceUnit: spec.baseUnit, priceUnitsPerBase: decimalValue(1), unitPurchasePrice: decimalValue(spec.buy), lineAmount: decimalValue(q.mul(spec.buy)) });
         delete item.lotId;
         delete item.packagingSnapshot;
       }

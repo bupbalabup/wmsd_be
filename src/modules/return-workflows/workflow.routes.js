@@ -7,7 +7,7 @@ import * as v from './native.validation.js';
 import { resources, validationError } from './native.shared.js';
 import * as controller from './workflow.controller.js';
 
-const uploadSingleImage = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } }).single('file');
+const uploadSingleImage = multer({ storage: multer.memoryStorage(), defParamCharset: 'utf8', limits: { fileSize: 5 * 1024 * 1024, files: 1 } }).single('file');
 const router=Router();
 const multipart=(req,_res,next)=>{try{if(typeof req.body.payload==='string')req.body=JSON.parse(req.body.payload);next();}catch{next(validationError('Biá»ƒu máº«u khÃ´ng há»£p lá»‡'));}};
 router.get('/return-workflows/options',authenticate,validate(v.optionsSchema),controller.options);
@@ -29,11 +29,9 @@ for(const [path,permission,schema,handler] of [
  ['defects/:id/decision','defect:approve',v.decisionSchema,controller.decideDefect],['defects/:id/execute','defect:execute',v.executeSchema,controller.executeDefect],
  ['customer-returns/:id/inspect','customer_return:inspect',v.inspectionSchema,controller.inspectCustomerReturn],
  ['customer-returns/:id/reassess','customer_return:inspect',v.reassessSchema,controller.reassessCustomerReturn],
- ['customer-returns/:id/decision','customer_return:accept',v.decisionSchema,controller.decideCustomerReturn],
- ['customer-returns/:id/exception-decision','customer_return:approve_exception',v.decisionSchema,controller.decideCustomerReturnException],
  ['customer-returns/:id/receipt','customer_return:post',v.receiptSchema,controller.receiveCustomerReturn],
  ['customer-returns/:id/handback','customer_return:post',v.dispatchSchema,controller.handBackCustomerReturn],
- ['failed-deliveries/:id/inspect','failed_delivery:inspect',v.failedInspectionSchema,controller.inspectFailedDelivery],['failed-deliveries/:id/receipt','failed_delivery:post',v.receiptSchema,controller.receiveFailedDelivery],
+ ['failed-deliveries/:id/inspect','failed_delivery:inspect',v.failedInspectionSchema,controller.inspectFailedDelivery],['failed-deliveries/:id/receipt','failed_delivery:post',v.failedReceiptSchema,controller.receiveFailedDelivery],
  ['supplier-returns/:id/agreement','supplier_return:record_agreement',v.agreementSchema,controller.supplierAgreement],['supplier-returns/:id/dispatch','supplier_return:dispatch',v.dispatchSchema,controller.dispatchSupplierReturn],
  ['supplier-returns/:id/acknowledgement','supplier_return:record_agreement',v.ackSchema,controller.acknowledgeSupplierReturn],['supplier-returns/:id/close','supplier_return:close',v.closeSchema,controller.closeSupplierReturn],
 ])router.post(`/${path}`,authenticate,checkPermission(permission),validate(schema),handler);

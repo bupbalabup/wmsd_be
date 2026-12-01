@@ -139,8 +139,10 @@ export async function buildReviewedDemo({ consolidate = true } = {}) {
     const supplier=context.byId('suppliers',po.header.supplierId);
     po.header.supplierSnapshot={code:supplier.code,name:supplier.name};
     for (const row of po.items) {
+      row.priceUnit=row.baseUnitSnapshot;
+      row.priceUnitsPerBase=decimalValue(1);
       row.unitPurchasePrice=decimalValue('35000');
-      row.lineAmount=decimalValue(exact(row.enteredQty).mul('35000'));
+      row.lineAmount=decimalValue(exact(row.qtyBase).mul('35000').toDecimalPlaces(6));
       row.requestItemId=row.sources.find(link => link.subjectCollection==='replenishment_requests')?.itemId;
     }
     po.totalAmount=decimalValue(po.items.reduce((sum,row)=>sum.plus(String(row.lineAmount)),exact(0)));
@@ -219,19 +221,34 @@ export async function buildReviewedDemo({ consolidate = true } = {}) {
   }
   // Historical demo receipts predate the source-specific header fields. Resolve
   // their existing document chain rather than creating replacement IDs.
+  const same = (a, b) => a != null && b != null && String(a) === String(b);
   const byId = collection => new Map((result[collection] ?? []).map(row => [String(row._id), row]));
   const inspections = byId('goods_inspections');
   const arrivals = byId('goods_arrivals');
+  const purchaseOrders = byId('purchase_orders');
   const custody = byId('custody_receipts');
   for (const receipt of result.goods_receipts) {
     const inspection = inspections.get(String(receipt.sources?.[0]?.documentId));
     const source = inspection?.sources?.[0];
     if (receipt.documentKind === 'PURCHASE') {
       const arrival = arrivals.get(String(source?.documentId));
+      const po = purchaseOrders.get(String(arrival?.sources?.[0]?.documentId));
       receipt.header.arrivalId = arrival?._id;
       receipt.header.purchaseOrderId = arrival?.sources?.[0]?.documentId;
       receipt.header.supplierId = arrival?.header?.supplierId;
       receipt.header.receivedAt = receipt.postedAt;
+      for (const item of receipt.items ?? []) {
+        const inspItemId = item.sources?.find(s => s.subjectCollection === 'goods_inspections')?.itemId;
+        const inspItem = inspection?.items?.find(row => same(row._id, inspItemId)) ?? inspection?.items?.find(row => same(row.productId, item.productId));
+        const arrItemId = inspItem?.sources?.find(s => s.subjectCollection === 'goods_arrivals')?.itemId;
+        const arrItem = arrival?.items?.find(row => same(row._id, arrItemId)) ?? arrival?.items?.find(row => same(row.productId, item.productId));
+        const poItemId = arrItem?.sources?.find(s => s.subjectCollection === 'purchase_orders')?.itemId;
+        const matchedPoItems = po?.items?.filter(row => (poItemId ? same(row._id, poItemId) : same(row.productId, item.productId))) ?? [];
+        if (matchedPoItems.length === 1) item.purchaseOrderItemId ??= matchedPoItems[0]._id;
+        if (arrItem) item.arrivalItemId ??= arrItem._id;
+        if (inspection) item.inspectionId ??= inspection._id;
+        if (inspItem) item.inspectionResultId ??= inspItem._id;
+      }
     } else if (receipt.documentKind === 'CUSTOMER_RETURN') {
       const custodyReceipt = custody.get(String(source?.documentId));
       receipt.header.returnId = custodyReceipt?.sources?.[0]?.documentId;

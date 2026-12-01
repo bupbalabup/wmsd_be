@@ -46,7 +46,9 @@ This does not restore the retired purchase putaway routes or modify purchase rec
 - `GET /purchase-receiving/queue` dùng `goods_receipt_inspection:read`. `stage` nhận `DRAFT_INSPECTION`, `AWAITING_POST` hoặc `CORRECTION`. Bộ lọc gồm `warehouseId`, `purchaseOrderId`, `page`, `limit` và `q` theo mã chứng từ của stage tương ứng.
 - `GET /purchase-orders/:id/receiving-summary` trả `documents` gồm `INSPECTION`, `GR_PURCHASE` và `CUSTODY_RECEIPT`. `openWork` đếm `draftInspections` và `draftReceipts`. Lượng đã nhận trên PO tăng ngay khi phiếu nhập mua được ghi sổ.
 
-Tham số `q` là chuỗi tùy chọn dài 1–100 ký tự sau khi bỏ khoảng trắng hai đầu. BE tìm đoạn mã khớp theo ký tự, không phân biệt hoa thường, và áp dụng cùng các bộ lọc trước khi tính `total` và phân trang. FE bỏ qua tham số khi ô tìm kiếm trống và gửi lại `page=1` khi từ khóa thay đổi.
+`GET /goods-inspections` cần `goods_receipt_inspection:read`. Danh sách nhận `status=DRAFT|CONFIRMED|CANCELLED`, `warehouseId`, `purchaseOrderId`, `page`, `limit` và `q` tùy chọn dài 1–100 ký tự sau khi trim. `q` tìm đoạn chữ theo mã phiếu kiểm, số phiếu giao hoặc tên người giao từ hồ sơ hàng đến cùng kho. Phiếu cũ có số phiếu giao hoặc tên người giao trực tiếp trên header vẫn tìm được. Tìm kiếm không phân biệt hoa thường và coi ký tự regex là ký tự thường. Bộ lọc phạm vi được áp trước khi tính `total` và phân trang theo `createdAt DESC, _id DESC`. FE về trang 1 khi đổi từ khóa hoặc trạng thái, và dùng cùng bộ lọc để xuất Excel. `q` của hàng đợi ghi nhập tiếp tục tìm theo mã chứng từ của stage tương ứng.
+
+Nếu mất phản hồi khi lưu nháp hoặc chốt kiểm, giữ màn hình đang mở và chọn **Thử lại**. FE gửi lại đúng payload và khóa ở bước còn chờ. Khi đã lưu nháp thành công, lần thử lại chốt kiểm chỉ gửi lệnh chốt. Dùng `resultRefs` từ biên nhận để mở lại đúng phiếu nhập hoặc phiếu tạm giữ.
 
 ### Lựa chọn trên form Kiểm hàng
 
@@ -68,7 +70,7 @@ Chọn **Cần xử lý** tự đặt **Tạm giữ**. Mọi lần chuyển quy�
 
 Nếu có chứng từ hàng đến liên kết cùng kho và cùng PO của phiếu, `arrival.header` trả `arrivedAt`, `deliveredBy` và `deliveryReference`. FE tách số điện thoại đã lưu trong `deliveredBy` theo định dạng `tên - số điện thoại` của form kiểm nhận, hoặc hiển thị riêng số điện thoại nếu chỉ có số. Tên người giao không kèm số được hiển thị nguyên văn.
 
-Mỗi dòng trả `inspectionResult` từ dòng kiểm nhận nguồn, cùng dữ liệu đọc bổ sung từ danh mục hiện hành (`productSkuSnapshot`, `productSpec`, `lotSpec`, `destinationLocationCode`, `destinationLocationName`, `poLineNote`). Nếu phiếu thiếu `lotLabelSnapshot`, API dùng nhãn trên dòng hàng đến liên kết khi ID lô khớp. `header.purchaseOrderNo` trả mã đơn mua hàng gốc; riêng vai trò `OWNER` và `ACCOUNTANT` nhận thêm `items[].unitPurchasePrice`, `items[].poEnteredUnit` và `items[].receivedLineAmount` để đối chiếu giá với hóa đơn nhà cung cấp (`WAREHOUSE` bị ẩn các trường giá qua `redactPrices`).
+Mỗi dòng trả `inspectionResult` từ dòng kiểm nhận nguồn, cùng dữ liệu đọc bổ sung từ danh mục hiện hành (`productSkuSnapshot`, `productSpec`, `lotSpec`, `destinationLocationCode`, `destinationLocationName`, `poLineNote`). Nếu phiếu thiếu `lotLabelSnapshot`, API dùng nhãn trên dòng hàng đến liên kết khi ID lô khớp. `header.purchaseOrderNo` trả mã đơn mua hàng gốc; riêng vai trò `OWNER` và `ACCOUNTANT` nhận thêm `items[].unitPurchasePrice`, `items[].poEnteredUnit` và `items[].receivedLineAmount` để đối chiếu giá với hóa đơn nhà cung cấp (`WAREHOUSE` bị ẩn các trường giá qua `redactPrices`). `poEnteredUnit` trả đơn vị tính giá của PO. Khi một dòng nhận đủ đúng lượng của dòng PO, API đọc `lineAmount` đã lưu. Dòng nhận một phần tính `HALF_UP(unitPurchasePrice × qtyBase thực nhận × priceUnitsPerBase, 6)`.
 
 | Trường | Kiểu | Điều kiện trả về |
 | --- | --- | --- |

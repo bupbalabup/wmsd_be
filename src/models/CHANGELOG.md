@@ -1,3 +1,21 @@
+## 01/12/2026 - Chứng cứ thỏa thuận trả NCC tùy chọn
+
+Dòng đã xác minh giữ số lượng thỏa thuận, phiên bản, người xác minh và thời điểm xác minh. `agreementEvidenceId` chỉ lưu khi có tệp được chọn. Dữ liệu cũ vẫn đọc được và không cần migration.
+
+## 30/11/2026 - Chất lượng và bao bì trên phiếu kiểm hàng trả
+
+Phần kiểm khách trả thêm `qualityCode` tùy chọn và cho phép vắng tình trạng sử dụng và điều kiện thời hạn. Dòng và phần kiểm trả NCC thêm `qualityCode` và `packagingCondition` tùy chọn. Phiếu đã lưu tiếp tục đọc được theo các trường có sẵn. Không có migration.
+
+## 30/11/2026 - Snapshot đơn vị giá PO
+
+`purchase_orders.items[]` lưu mã Uom `priceUnit` và hệ số Decimal128 `priceUnitsPerBase` bắt buộc. Seed ghi theo hợp đồng mới. PO hiện có cần migration trước khi phục vụ bằng phiên bản này. Xem [hướng dẫn migration](../../git_doc/docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md#migration-đơn-vị-giá-po).
+
+## 29/11/2026 - Cho phép 1 RR lập nhiều PO và bổ sung đóng RR (`CLOSED`)
+
+- `purchase_orders`: bỏ `unique: true` khỏi partial index `{ replenishmentRequestId: 1 }` để 1 RR có thể liên kết nhiều PO đang hiệu lực (mỗi PO một NCC, hạn mức kiểm theo tổng lượng từng dòng RR). DB cũ cần chạy `node scripts/migrate-multi-po-rr.mjs --apply` (thêm `--allow-remote` cho Atlas) để drop unique index cũ và tạo lại non-unique index.
+- `replenishment_requests`: thêm 3 trường tùy chọn `closedBy`, `closedAt`, `closureReason` và trạng thái `CLOSED`. Dữ liệu cũ không cần migration.
+- Seed `src/seeds/rebuild/data.js`: bổ sung điền `items[].purchaseOrderItemId` cho phiếu nhập mua (`PURCHASE`, như `PN-202610-001` của `PO-202610-001`); DB cũ có thể backfill an toàn bằng cùng script `migrate-multi-po-rr.mjs`.
+
 ## 29/11/2026 - Thay kết quả kiểm khách trả và tham chiếu kiểm kê NCC
 
 `customer_returns` lưu lịch sử thay kết quả và liên kết dòng/phiên kiểm đã thay. `supplier_returns.header.relatedStocktakeId` là tham chiếu tùy chọn cùng kho. Các trường mới đều có thể vắng trên dữ liệu cũ. Không có collection mới hoặc yêu cầu migration.

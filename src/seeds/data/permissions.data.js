@@ -146,8 +146,7 @@ export const PERMISSION_CATALOGUE = [
 
   { code: 'customer_return:read', description: 'Xem phiếu khách trả theo phạm vi', uc: ['UC-68', 'UC-69'], roles: BUSINESS_ROLES },
   { code: 'customer_return:create', description: 'Tạo yêu cầu khách trả hàng (CR)', uc: ['UC-70'], roles: [SALES] },
-  { code: 'customer_return:accept', description: 'Chấp nhận/từ chối CR thông thường sau kiểm (được là người lập)', uc: ['UC-71'], roles: [SALES] },
-  { code: 'customer_return:approve_exception', description: 'Duyệt CR ngoại lệ (không phải người lập)', uc: ['UC-71'], roles: [OWNER] },
+  { code: 'customer_return:accept', description: 'Chốt thiếu đề nghị khách trả hàng', uc: ['UC-71'], roles: [SALES] },
   { code: 'customer_return:inspect', description: 'Kiểm tra hàng khách trả', uc: ['UC-72'], roles: [WAREHOUSE] },
   { code: 'customer_return:post', description: 'Ghi nhận hàng khách trả', uc: ['UC-73'], roles: [WAREHOUSE] },
   { code: 'failed_delivery:read', description: 'Xem phiếu giao thất bại', uc: ['UC-68', 'UC-69'], roles: BUSINESS_ROLES },

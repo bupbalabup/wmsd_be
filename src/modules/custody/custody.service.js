@@ -5,6 +5,7 @@ import {
   GoodsArrival,
   ApprovalHistory,
   Product,
+  SupplierReturn,
 } from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
 import { command, checkVersion, saveVersion, same, hash } from '../../shared/utils/document-command.js';
@@ -23,6 +24,7 @@ import { findPurchase, newDocument, evidenceFor, replayPurchase, activePo } from
 import { intakePortions, checkPackagingLines } from '../../shared/utils/intake-packaging.js';
 import { purchaseOrderQuantities } from '../purchase-orders/purchase-order.service.js';
 import { custody, origin, allocations, transferCustodyStock } from './custody-stock.js';
+import { lockSource } from '../return-workflows/native.shared.js';
 
 async function consumed(d, item, session) {
   let total = exact('0');
@@ -39,10 +41,25 @@ async function consumed(d, item, session) {
       }
     }
   }
+  // Supplier returns commit the same held goods; their releases source the return, not this receipt, so nothing counts twice.
+  const returns = await SupplierReturn.find({
+    'items.details.originLineId': item._id,
+    workflowStatus: { $nin: ['CANCELLED', 'REJECTED', 'DRAFT'] },
+  }).session(session);
+  for (const doc of returns) {
+    for (const row of doc.items) {
+      if (!same(row.details.originLineId, item._id)) continue;
+      total = total.plus(doc.workflowStatus === 'COMPLETED'
+        ? exact(row.details.agreedQty ?? '0').minus(String(row.details.shortClosedQty ?? '0'))
+        : String(row.qtyBase));
+    }
+  }
   return total;
 }
 
 async function available(d, item, quantity, session) {
+  // Same lock as supplier-return creation, so the two commitments cannot both pass concurrently.
+  await lockSource(d, item, session);
   const product = await Product.findById(item.productId).session(session);
   if (!product || (product.wholeBaseUnits && !exact(quantity).isInteger())) {
     throw validationError('Lượng giữ hộ phải đúng đơn vị gốc của sản phẩm');
@@ -115,7 +132,7 @@ export function postCustodyReceipt(user, id, input) {
           input.packaging?.find(r => same(r.lineId, item._id))?.portions,
           session,
         );
-        await receiveStock(target, item, portions, posting, actor, session, inspectedOrigin.details.packagingCondition);
+        await receiveStock(target, item, portions, posting, actor, session, inspectedOrigin.details.packagingCondition, { allowInactiveProduct: true });
       }
       await verifyCapacity(locations, session);
       await posting.save({ session });

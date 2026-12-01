@@ -1,5 +1,16 @@
 # Trungph — usable local demo data, 12 November 2026
 
+## Atlas supplier return link demo, 30 November 2026
+
+Both requests at `http://127.0.0.1:3498` use two batches of one piece each.
+
+| Source | Return request | Batch 1, posted | Batch 2, draft |
+|---|---|---|---|
+| Store stock, `PNM-K-GACH-01-261129-000004` | `ĐTNCC-K-GACH-01-261130-000001` | `PXNCC-K-GACH-01-261130-000001` | `PXNCC-K-GACH-01-261130-000002` |
+| Supplier custody, `PNGH-K-GACH-01-261113-000001` | `ĐTNCC-K-GACH-01-261130-000002` | `PXGH-K-GACH-01-261130-000001` | `PXGH-K-GACH-01-261130-000002` |
+
+Sign in as Warehouse, open **Chứng từ liên quan**, and compare the issue link in each inspection row with **Phiếu xuất** inside its saved inspection. Batch 2 is ready for a posting demo.
+
 ## Atlas customer return rehearsal, 29 November 2026
 
 The following synthetic requests use SKU `AP6601`, lot `AP6601-261001-A`, and source bin `STORAGE-02` in `K-GACH-01`.
@@ -169,7 +180,7 @@ Preparation stores one synthetic PNG through the existing authenticated evidence
 
 - All four business demo logins and relevant lists returned 200 through the frontend proxy; failed-delivery access now works for Warehouse.
 - Prepared defect detail and paginated lot movements returned 200. Native services executed completed defect, CR, FD and SR examples while leaving independent intermediate cases untouched.
-- Every stored document was validated against its current model. Exact ledger reconciliation is checked by `node scripts/verify-trung-demo.mjs`.
+- Every stored document was validated against its current model. Exact ledger reconciliation is checked by `node test/verify-trung-demo.mjs`.
 - The return/customer contract and local transaction suite passed **23/23**, including the new multiple-custody-arrivals regression. Two pre-existing supplier-custody fixtures needed `await` for the now-async document envelope; they then passed.
 - A live fixture exposed Mongoose recasting retained packaging subdocuments by shifted array index. Return-workflow stock consumption now keeps retained subdocument identities, validates the balance, and persists it with the same version guard while preserving portion timestamps. Quantity/evidence/scope/idempotency rules are unchanged. See [the native contract](../08_api/RETURN_WORKFLOWS_NATIVE.md).
 - This does not certify every browser action or unrelated module. Fresh creations still require correct source, capacity, evidence and remaining quantity; no business guard is bypassed.

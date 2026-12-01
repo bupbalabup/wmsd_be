@@ -46,7 +46,10 @@ const form = {
   lines: z.array(line).min(1).max(100),
 };
 
-export const listInspectionsSchema = schema(empty, empty, documentListQuery(['DRAFT', 'CONFIRMED', 'CANCELLED']));
+export const listInspectionsSchema = schema(empty, empty, documentListQuery(
+  ['DRAFT', 'CONFIRMED', 'CANCELLED'],
+  { q: optionalText(100) },
+));
 export const updateInspectionSchema = schema(z.object({ ...form, ...commandBody }).strict());
 export const confirmInspectionSchema = schema(z.object({
   ...commandBody,

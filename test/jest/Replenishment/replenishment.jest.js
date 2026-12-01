@@ -4,7 +4,7 @@ import * as rr from '../../../src/modules/replenishments/replenishment.commands.
 import { getReplenishment, listReplenishments } from '../../../src/modules/replenishments/replenishment.service.js';
 import { createPurchaseOrder } from '../../../src/modules/purchase-orders/purchase-order.commands.js';
 import {
-  approveRequest, commandInput, createProduct, createPurchasingFixture, createPurchasingUser,
+  approveRequest, commandInput, createCartonLot, createProduct, createPurchasingFixture, createPurchasingUser,
   createRequest, createWarehouse, dateInSaigon, decisionLine, id, key, purchaseInput,
   purchasingEnabled, requestInput, requestLine, reviewInput, startPurchasingDatabase,
   stopPurchasingDatabase,
@@ -95,7 +95,7 @@ suite('Replenishment (Report 5.1)', () => {
       .rejects.toMatchObject({ statusCode: 400, message: 'Số thùng phải là số nguyên' });
   });
 
-  test('UTC-RR-035 converts a carton line without a lot by the product level, else the newest lot conversion', async () => {
+  test('UTC-RR-035 converts a carton line without a lot by the newest lot conversion, else the product level', async () => {
     const request = await create({ lines: [requestLine(fixture, { enteredUnit: 'BOX', enteredQty: '3' })] });
     expect(request.items[0].lotId).toBeUndefined();
     expect(String(request.items[0].baseUnitsPerUnit)).toBe('4');
@@ -137,7 +137,7 @@ suite('Replenishment (Report 5.1)', () => {
     expect(String(tieRequest.items[0].baseUnitsPerUnit)).toBe('10');
     expect(String(tieRequest.items[0].qtyBase)).toBe('20');
 
-    // Updating a draft to clear lotId on a carton line drops packagingSnapshot and recalculates with the fallback factor.
+    // Updating a draft to clear lotId on a carton line recalculates the factor and spec from the newest lot conversion.
     const sixLot = await models.ProductBatch.create({
       productId: fixture.product._id, manufacturerLot: 'LOT-CLEAR-6', identificationStatus: 'VERIFIED',
       piecesPerCarton: 6, cartonLengthMm: '620', cartonWidthMm: '620', cartonHeightMm: '50',
@@ -161,9 +161,10 @@ suite('Replenishment (Report 5.1)', () => {
     }));
     const cleared = await reload(withLot);
     expect(cleared.items[0].lotId).toBeUndefined();
-    expect(cleared.items[0].packagingSnapshot).toBeUndefined();
-    expect(String(cleared.items[0].baseUnitsPerUnit)).toBe('4');
-    expect(String(cleared.items[0].qtyBase)).toBe('12');
+    expect(String(cleared.items[0].packagingSnapshot.baseUnitsPerPackage)).toBe('6');
+    expect(String(cleared.items[0].packagingSnapshot.outerLengthMm)).toBe('620');
+    expect(String(cleared.items[0].baseUnitsPerUnit)).toBe('6');
+    expect(String(cleared.items[0].qtyBase)).toBe('18');
 
     // A PO switching from PIECE to BOX on a lot-only product resolves BOX via the newest lot fallback.
     const approved = await approveRequest(fixture, {
@@ -178,6 +179,7 @@ suite('Replenishment (Report 5.1)', () => {
         approvalId: String(approved.header.latestDecisionId),
         uomCode: 'BOX',
         enteredQty: '2',
+        priceUnit: 'PIECE',
         unitPurchasePrice: '100000',
       }],
     }));
@@ -422,5 +424,68 @@ suite('Replenishment (Report 5.1)', () => {
     await expect(getReplenishment(fixture.worker, id(request))).rejects.toMatchObject({
       statusCode: 404, message: 'Không tìm thấy dữ liệu',
     });
+  });
+
+  test('UTC-RR-036 keeps a saved carton factor and gives a new blank-lot line the newest lot factor and spec', async () => {
+    const carton = { enteredUnit: 'BOX', enteredQty: '10' };
+    const saved = await create({ lines: [requestLine(fixture, carton)] });
+    await createCartonLot(fixture, 'LOT-OLDER', 6, { validFrom: new Date(1000) });
+    await createCartonLot(fixture, 'LOT-NEWEST', 5, { validFrom: new Date(2000), outerLengthMm: '630' });
+
+    await rr.updateReplenishment(fixture.worker, id(saved), updateInput(saved, {
+      lines: [requestLine(fixture, {
+        ...carton, id: id(saved.items[0]), independentNeedConfirmed: true, independentNeedReason: 'Keep saved factor',
+      })],
+    }));
+    const kept = await reload(saved);
+    expect(String(kept.items[0].baseUnitsPerUnit)).toBe('4');
+    expect(String(kept.items[0].qtyBase)).toBe('40');
+    expect(String(kept.items[0].packagingSnapshot.baseUnitsPerPackage)).toBe('4');
+    expect(kept.items[0].packagingSnapshot.outerLengthMm).toBeUndefined();
+
+    const options = await rr.getReplenishmentOptions(fixture.worker, 'CREATE');
+    expect(options.products.find((p) => p.id === id(fixture.product)).units.find((u) => u.code === 'BOX').basePerUnit).toBe('5');
+
+    const added = await create({ lines: [requestLine(fixture, {
+      ...carton, independentNeedConfirmed: true, independentNeedReason: 'Second need',
+    })] });
+    const [line] = added.items;
+    expect(line.lotId).toBeUndefined();
+    expect(String(line.baseUnitsPerUnit)).toBe('5');
+    expect(String(line.qtyBase)).toBe('50');
+    expect(line.packagingSnapshot.packageUnit).toBe('Thùng');
+    expect(['baseUnitsPerPackage', 'outerLengthMm', 'outerWidthMm', 'outerHeightMm']
+      .map((field) => String(line.packagingSnapshot[field]))).toEqual(['5', '630', '610', '50']);
+  });
+
+  test('UTC-RR-037 ignores a future lot conversion and stores a product-level carton without sizes', async () => {
+    await createCartonLot(fixture, 'LOT-FUTURE', 9, { validFrom: new Date(Date.now() + 86_400_000) });
+    const options = await rr.getReplenishmentOptions(fixture.worker, 'CREATE');
+    expect(options.products.find((p) => p.id === id(fixture.product)).units.find((u) => u.code === 'BOX').basePerUnit).toBe('4');
+
+    const request = await create({ lines: [requestLine(fixture, { enteredUnit: 'BOX', enteredQty: '10' })] });
+    const { packagingSnapshot } = request.items[0];
+    expect(String(request.items[0].qtyBase)).toBe('40');
+    expect(packagingSnapshot.packageUnit).toBe('Thùng');
+    expect(String(packagingSnapshot.baseUnitsPerPackage)).toBe('4');
+    expect([packagingSnapshot.outerLengthMm, packagingSnapshot.outerWidthMm, packagingSnapshot.outerHeightMm])
+      .toEqual([undefined, undefined, undefined]);
+  });
+
+  test('UTC-RR-038 uses the chosen lot, else the product level only when it matches that lot', async () => {
+    await createCartonLot(fixture, 'LOT-NEWEST', 5, { validFrom: new Date(2000) });
+    const own = await createCartonLot(fixture, 'LOT-OWN', 6, { validFrom: new Date(1000) });
+    const matching = await createCartonLot(fixture, 'LOT-MATCH', 4);
+    const mismatched = await createCartonLot(fixture, 'LOT-MISMATCH', 7);
+    const withLot = (lot) => create({ lines: [requestLine(fixture, {
+      enteredUnit: 'BOX', enteredQty: '2', lotId: id(lot),
+      independentNeedConfirmed: true, independentNeedReason: 'Lot check',
+    })] });
+
+    expect(String((await withLot(own)).items[0].qtyBase)).toBe('12');
+    const fallback = await withLot(matching);
+    expect(String(fallback.items[0].qtyBase)).toBe('8');
+    expect(String(fallback.items[0].packagingSnapshot.outerWidthMm)).toBe('610');
+    await expect(withLot(mismatched)).rejects.toMatchObject({ statusCode: 400 });
   });
 });

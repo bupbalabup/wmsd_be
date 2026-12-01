@@ -1422,6 +1422,9 @@ Model: [replenishment-request.model.js](../../../../src/models/replenishment-req
 | `cancelledBy` | ObjectId | false | User |
 | `cancelledAt` | Date | false |  |
 | `cancelReason` | String | false |  |
+| `closedBy` | ObjectId | false | User |
+| `closedAt` | Date | false |  |
+| `closureReason` | String | false |  |
 | `createdAt` | Date | false |  |
 | `updatedAt` | Date | false |  |
 | `items` | Array | false |  |
@@ -1671,7 +1674,9 @@ Model: [purchase-order.model.js](../../../../src/models/purchase-order.model.js)
 | `items[].createdAt` | Date | false |  |
 | `items[].updatedAt` | Date | false |  |
 | `items[]._id` | ObjectId | false |  |
-| `items[].unitPurchasePrice` | Decimal128 | true |  |
+| `items[].priceUnit` | String | true | Mã Uom của giá mua, tối đa 60 ký tự. |
+| `items[].priceUnitsPerBase` | Decimal128 | true | Số đơn vị giá trong một đơn vị gốc tại lúc lưu, dương, precision 24, scale 12. |
+| `items[].unitPurchasePrice` | Decimal128 | true | Đơn giá trên một `priceUnit`. |
 | `items[].lineAmount` | Decimal128 | true |  |
 | `items[].note` | String | false |  |
 | `items[].evidenceIds` | Array | false |  |
@@ -1745,7 +1750,6 @@ Indexes:
       "replenishmentRequestId": 1
     },
     {
-      "unique": true,
       "partialFilterExpression": {
         "replenishmentRequestId": {
           "$type": [

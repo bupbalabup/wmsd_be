@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, jest, test } from '@jest/globals';
 import * as models from '../../../src/models/runtime.js';
 import * as po from '../../../src/modules/purchase-orders/purchase-order.commands.js';
+import { getReplenishmentOptions } from '../../../src/modules/replenishments/replenishment.commands.js';
 import { purchaseOrderQuantities } from '../../../src/modules/purchase-orders/purchase-order.service.js';
 import { createInspection, confirmInspection } from '../../../src/modules/goods-inspections/goods-inspection.service.js';
 import { postReceipt } from '../../../src/modules/goods-receipts/purchase-receipt.service.js';
@@ -8,6 +9,7 @@ import { reverseReceipt } from '../../../src/modules/stock-reversals/stock-rever
 import {
   approveRequest, commandInput, createProduct, createPurchasingFixture, createRequest,
   dateInSaigon, id, key, purchaseInput, purchasingEnabled, requestLine,
+  createCartonLot,
   startPurchasingDatabase, stopPurchasingDatabase,
 } from '../../fixtures/purchasing.js';
 
@@ -145,6 +147,42 @@ suite('PurchaseOrder (Report 5.1)', () => {
     expect(await models.PurchaseOrder.exists({ replenishmentRequestId: request._id })).toBeNull();
   });
 
+  test('uses the same area price factor for options and writes, ignoring lot-only conversions', async () => {
+    const area = await models.Uom.findOne({ code: 'M2' });
+    const conversion = {
+      productId: fixture.product._id, uomId: area._id, basePerUnit: '4',
+      validFrom: new Date('2020-01-01'), version: 1, verificationReference: 'Test',
+    };
+    const priceFactor = async () => {
+      const options = await getReplenishmentOptions(fixture.accountant, 'FILTER', undefined, true);
+      return options.products.find(row => row.id === id(fixture.product)).priceUnits.find(unit => unit.code === 'M2');
+    };
+    expect(await priceFactor()).toMatchObject({ priceUnitsPerBase: '0.36' });
+    const options = await getReplenishmentOptions(fixture.accountant, 'FILTER', undefined, true);
+    expect(options.products.find(row => row.id === id(fixture.product)).defaultPriceUnit).toBe('M2');
+    await models.Conversion.create({ ...conversion, productBatchId: new models.Conversion()._id });
+    expect(await priceFactor()).toMatchObject({ priceUnitsPerBase: '0.36' });
+    const request = await approveRequest(fixture);
+    const payload = purchaseInput(fixture, request, {
+      lines: [lineInput(request, { uomCode: 'BOX', enteredQty: '3', priceUnit: 'M2', unitPurchasePrice: '200000' })],
+    });
+    const created = await po.createPurchaseOrder(fixture.accountant, payload);
+    expect(String((await loadOrder(created.id)).totalAmount)).toBe('864000');
+    await expect(po.createPurchaseOrder(fixture.accountant, {
+      ...payload, lines: [{ ...payload.lines[0], priceUnit: 'PIECE' }],
+    })).rejects.toMatchObject({ statusCode: 409 });
+    await models.Conversion.create(conversion);
+    expect(await priceFactor()).toMatchObject({ priceUnitsPerBase: '0.25' });
+    const order = await loadOrder(created.id);
+    await expect(po.updatePurchaseOrder(fixture.accountant, created.id, editInput(order, request, [
+      lineInput(request, { id: id(order.items[0]), enteredQty: '10', priceUnit: 'BOX' }),
+    ]))).rejects.toMatchObject({ statusCode: 400 });
+    await po.updatePurchaseOrder(fixture.accountant, created.id, editInput(order, request, [
+      lineInput(request, { id: id(order.items[0]), enteredQty: '10', priceUnit: 'M2', unitPurchasePrice: '200000' }),
+    ]));
+    expect(String((await loadOrder(created.id)).totalAmount)).toBe('500000');
+  });
+
   test('UTC-PO-005 rejects an unapproved source RR', async () => {
     const approved = await approveRequest(fixture);
     const product = await createProduct();
@@ -157,10 +195,10 @@ suite('PurchaseOrder (Report 5.1)', () => {
     ] })).rejects.toMatchObject({ statusCode: 400, message: 'Một PO phải thuộc một RR đã duyệt và cùng kho' });
   });
 
-  test('UTC-PO-006 rejects a second PO from the same RR with a fresh creation key', async () => {
+  test('UTC-PO-006 rejects a second PO exceeding the approved quantity of an already-ordered RR line', async () => {
     const request = await approveRequest(fixture);
     await draftOrder(request);
-    await expect(create(request)).rejects.toMatchObject({ statusCode: 400, message: 'Yêu cầu bổ sung đã có đơn mua' });
+    await expect(create(request)).rejects.toMatchObject({ statusCode: 400, message: 'Dòng yêu cầu bổ sung đã được lập đủ đơn mua' });
     expect(await models.PurchaseOrder.countDocuments({ replenishmentRequestId: request._id })).toBe(1);
   });
 
@@ -366,5 +404,34 @@ suite('PurchaseOrder (Report 5.1)', () => {
     await expect(cancel(order)).rejects.toMatchObject({
       statusCode: 400, message: 'Chỉ hủy PO nháp hoặc PO đã phát hành chưa nhận hàng',
     });
+  });
+
+  test('UTC-PO-031 inherits the RR carton factor and spec when the PO keeps the RR unit', async () => {
+    const request = await approveRequest(fixture, { lines: [requestLine(fixture, { enteredUnit: 'BOX', enteredQty: '10' })] });
+    await createCartonLot(fixture, 'LOT-AFTER-RR', 5, { validFrom: new Date(2000) });
+    const created = await create(request, { lines: [lineInput(request, { uomCode: 'BOX', enteredQty: '10' })] });
+    const [line] = (await loadOrder(created.id)).items;
+    expect(String(line.baseUnitsPerUnit)).toBe('4');
+    expect(String(line.qtyBase)).toBe('40');
+    expect(String(line.packagingSnapshot.baseUnitsPerPackage)).toBe('4');
+    expect(line.packagingSnapshot.outerLengthMm).toBeUndefined();
+  });
+
+  test('UTC-PO-032 stores the newest lot carton when the unit changes and keeps it on later edits', async () => {
+    const request = await approveRequest(fixture, { lines: [requestLine(fixture, { enteredQty: '20' })] });
+    await createCartonLot(fixture, 'LOT-AT-ORDER', 5, { validFrom: new Date(2000), outerLengthMm: '630' });
+    const carton = { uomCode: 'BOX', enteredQty: '4' };
+    const created = await create(request, { lines: [lineInput(request, carton)] });
+    const order = await loadOrder(created.id);
+    await createCartonLot(fixture, 'LOT-LATER', 10, { validFrom: new Date(3000) });
+    await po.updatePurchaseOrder(fixture.accountant, created.id, editInput(order, request, [
+      lineInput(request, { ...carton, id: id(order.items[0]) }),
+    ]));
+    const [line] = (await loadOrder(created.id)).items;
+    expect(line.lotId).toBeUndefined();
+    expect(String(line.baseUnitsPerUnit)).toBe('5');
+    expect(String(line.qtyBase)).toBe('20');
+    expect(String(line.packagingSnapshot.baseUnitsPerPackage)).toBe('5');
+    expect(String(line.packagingSnapshot.outerLengthMm)).toBe('630');
   });
 });

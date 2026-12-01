@@ -85,7 +85,28 @@ export async function listTransfers(user,query){
   const castQuery = { ...query };
   for (const field of ['sourceWarehouseId', 'destinationWarehouseId']) if (query[field]) castQuery[field] = databaseId(query[field]);
   const result = await movementList(WarehouseTransferRequest, await scope(user), castQuery, ['header.sourceWarehouseId', 'header.destinationWarehouseId'], 'COMPLETED');
-  return { ...result, items: await transferWarehouseDisplay(result.items) };
+  const approved = result.items.filter(row => row.workflowStatus === 'APPROVED').map(row => row._id);
+  const [moving, received] = await Promise.all([requestsInTransit(approved), requestsReceived(approved)]);
+  const items = await transferWarehouseDisplay(result.items);
+  return { ...result, items: items.map(row => ({ ...row, inTransit: moving.has(String(row._id)), received: received.has(String(row._id)) })) };
+}
+/** Approved requests with at least one posted transfer receipt (30/11/2026: shown as "Đã nhập kho" when nothing is still on the road). */
+async function requestsReceived(requestIds) {
+  if (!requestIds.length) return new Set();
+  const dispatches = await TransferDispatch.find({ 'header.requestId': { $in: requestIds }, workflowStatus: 'POSTED' }).select('_id header.requestId').lean();
+  if (!dispatches.length) return new Set();
+  const receivedDispatches = new Set((await TransferReceipt.find({ 'header.dispatchId': { $in: dispatches.map(d => d._id) }, workflowStatus: 'POSTED' }).distinct('header.dispatchId')).map(String));
+  return new Set(dispatches.filter(d => receivedDispatches.has(String(d._id))).map(d => String(d.header.requestId)));
+}
+/** Approved requests with goods still on the road: a posted dispatch line whose in-transit holding point holds stock (30/11/2026). */
+async function requestsInTransit(requestIds) {
+  if (!requestIds.length) return new Set();
+  const dispatches = await TransferDispatch.find({ 'header.requestId': { $in: requestIds }, workflowStatus: 'POSTED' }).select('header.requestId items._id').lean();
+  const requestByLine = new Map(dispatches.flatMap(d => d.items.map(item => [String(item._id), String(d.header.requestId)])));
+  if (!requestByLine.size) return new Set();
+  const points = await StockHoldingPoint.find({ dispatchLineId: { $in: [...requestByLine.keys()] }, type: 'IN_TRANSIT' }).select('dispatchLineId').lean();
+  const stocked = new Set((await InventoryBalance.find({ holdingPointId: { $in: points.map(point => point._id) }, quantityBase: { $gt: 0 } }).distinct('holdingPointId')).map(String));
+  return new Set(points.filter(point => stocked.has(String(point._id))).map(point => requestByLine.get(String(point.dispatchLineId))));
 }
 const dispatchWarehouseFields = ['header.sourceWarehouseId', 'header.destinationWarehouseId'];
 
@@ -154,10 +175,17 @@ export async function getDispatch(user, id) {
     const point = balance && points.find(row => String(row._id) === String(balance.holdingPointId));
     return point && locations.find(row => String(row._id) === String(point.locationId))?.code;
   };
+  // 30/11/2026: a line merged at the handover was picked from several bins; they are read from the PICK TO lines linked to it.
+  const pickLines = (await TransferOrder.find({ 'header.taskKind': 'PICK', 'items.sources.documentId': dispatch._id }).select('items.sources.documentId items.sources.itemId items.details.fromLocationId').lean())
+    .flatMap(task => task.items ?? []);
+  const pickBins = await WarehouseLocation.find({ _id: { $in: pickLines.map(row => row.details?.fromLocationId).filter(Boolean) } }).select('code').lean();
+  const binsOf = item => [...new Set(pickLines.filter(row => row.sources?.some(link => String(link.documentId) === String(dispatch._id) && String(link.itemId) === String(item._id)))
+    .map(row => pickBins.find(bin => String(bin._id) === String(row.details?.fromLocationId))?.code).filter(Boolean))];
   const items = value.items.map(item => {
     const batch = batches.find(row => String(row._id) === String(item.lotId));
+    const bins = binsOf(item);
     return { ...item, lotLabel: item.lotLabelSnapshot || batch?.manufacturerLot, piecesPerCarton: batch?.piecesPerCarton != null ? String(batch.piecesPerCarton) : undefined,
-      sourceLocationCode: locationOf(item.details?.sourceBalanceId) };
+      sourceLocationCode: bins.length ? bins.join(', ') : locationOf(item.details?.sourceBalanceId) };
   });
   return { ...value, items, header: { ...value.header, destinationWarehouseId: transfer.header.destinationWarehouseId },
     transferRequest: { id: String(request._id), documentNo: request.documentNo },
@@ -201,28 +229,31 @@ export async function getTransfer(user,id){
 
 export async function getPutawayTask(user,id) {
   requirePermission(user,'stock_transfer:read');requirePermission(user,'stock_transfer:receive');
-  const task=await TransferOrder.findById(id).select('_id documentNo workflowStatus version header.warehouseId header.taskKind header.requirementId items.details.toLocationId items.sources.documentId items.sources.itemId').lean();
+  const task=await TransferOrder.findById(id).select('_id documentNo workflowStatus version header.warehouseId header.taskKind header.requirementId items.qtyBase items.details.toLocationId items.sources.documentId items.sources.itemId').lean();
   if(!task||task.header.taskKind!=='PUTAWAY'||!task.header.requirementId)throw notFoundError();
   requireWarehouseAccess(user,task.header.warehouseId);
   const requirement=await InternalTransferRequirement.findById(task.header.requirementId).select('_id header.sourceDocumentId header.taskKind header.warehouseId').lean();
-  const receipt=requirement&&await TransferReceipt.findById(requirement.header.sourceDocumentId).select('_id documentNo header.dispatchId header.warehouseId items._id items.productNameSnapshot items.lotId items.lotLabelSnapshot items.qtyBase items.baseUnitSnapshot items.details.qualityCode items.details.receivingLocationId').lean();
+  const receipt=requirement&&await TransferReceipt.findById(requirement.header.sourceDocumentId).select('_id documentNo header.dispatchId header.warehouseId items._id items.productId items.productNameSnapshot items.lotId items.lotLabelSnapshot items.qtyBase items.baseUnitSnapshot items.details.qualityCode items.details.receivingLocationId').lean();
   const dispatch=receipt&&await TransferDispatch.findById(receipt.header.dispatchId).select('header.requestId').lean();
   const request=dispatch&&await WarehouseTransferRequest.findById(dispatch.header.requestId).select('workflowStatus header.destinationWarehouseId').lean();
   if(!receipt||!request||String(request.header.destinationWarehouseId)!==String(task.header.warehouseId)||String(receipt.header.warehouseId)!==String(task.header.warehouseId)||String(requirement.header.warehouseId)!==String(task.header.warehouseId))throw notFoundError();
   const locationIds=[...task.items.map(item=>item.details?.toLocationId),...receipt.items.map(item=>item.details?.receivingLocationId)].filter(Boolean);
-  const missingLots=receipt.items.filter(item=>!item.lotLabelSnapshot&&item.lotId).map(item=>item.lotId);
+  // 30/11/2026: every lot is loaded so the putaway dialog can show cartons (piecesPerCarton).
+  const missingLots=receipt.items.filter(item=>item.lotId).map(item=>item.lotId);
   const [locations,warehouse,batches]=await Promise.all([
     locationIds.length?WarehouseLocation.find({_id:{$in:locationIds},warehouseId:task.header.warehouseId}).select('_id code name').lean():[],
     Warehouse.findById(task.header.warehouseId).select('code name').lean(),
-    missingLots.length?ProductBatch.find({_id:{$in:missingLots}}).select('_id manufacturerLot').lean():[],
+    missingLots.length?ProductBatch.find({_id:{$in:missingLots}}).select('_id manufacturerLot piecesPerCarton').lean():[],
   ]);
   return {id:String(task._id),documentNo:task.documentNo,status:task.workflowStatus,version:task.version,warehouseId:String(task.header.warehouseId),warehouseLabel:warehouse?.name||warehouse?.code||null,requestId:String(request._id),requestStatus:request.workflowStatus,receiptId:String(receipt._id),receiptNo:receipt.documentNo,
     lines:receipt.items.filter(item=>item.details.qualityCode!=='DAMAGED').map(item=>{
-      const planned=task.items.find(row=>row.sources?.some(link=>String(link.documentId)===String(receipt._id)&&String(link.itemId)===String(item._id)));
+      const plannedRows=task.items.filter(row=>row.sources?.some(link=>String(link.documentId)===String(receipt._id)&&String(link.itemId)===String(item._id))),planned=plannedRows[0];
       const target=locations.find(row=>String(row._id)===String(planned?.details.toLocationId));
       const source=locations.find(row=>String(row._id)===String(item.details.receivingLocationId));
       const batch=batches.find(row=>String(row._id)===String(item.lotId));
-      return {receiptLineId:String(item._id),productName:item.productNameSnapshot,lotLabel:item.lotLabelSnapshot||batch?.manufacturerLot||null,fromLocationLabel:source?.name||source?.code||null,qtyBase:String(item.qtyBase),baseUnit:item.baseUnitSnapshot,toLocationId:planned?.details.toLocationId?String(planned.details.toLocationId):null,toLocationLabel:target?.name||target?.code||null};
+      return {receiptLineId:String(item._id),productId:String(item.productId),lotId:item.lotId?String(item.lotId):null,receivingLocationId:item.details.receivingLocationId?String(item.details.receivingLocationId):null,productName:item.productNameSnapshot,lotLabel:item.lotLabelSnapshot||batch?.manufacturerLot||null,fromLocationLabel:source?.name||source?.code||null,qtyBase:String(item.qtyBase),baseUnit:item.baseUnitSnapshot,piecesPerCarton:batch?.piecesPerCarton!=null?String(batch.piecesPerCarton):null,toLocationId:planned?.details.toLocationId?String(planned.details.toLocationId):null,toLocationLabel:target?.name||target?.code||null,
+        // 30/11/2026: every bin of a split putaway with its quantity.
+        placements:plannedRows.map(row=>{const bin=locations.find(loc=>String(loc._id)===String(row.details.toLocationId));return {locationId:String(row.details.toLocationId),locationLabel:bin?.name||bin?.code||null,qtyBase:String(row.qtyBase)};})};
     })};
 }
 
@@ -302,9 +333,25 @@ async function automaticPutaway(receipt,actor,session) {
   requirement.sources=[sourceLink(receipt)];task.sources=[sourceLink(requirement)];
   await requirement.save({session});await task.save({session});return {requirement,task};
 }
+/** 30/11/2026: each good receipt line goes to one bin (no qtyBase) or is split across bins whose qtyBase add up to the line. */
+export function putawayParts(rows,destinations){
+  if(destinations.some(row=>!rows.some(item=>same(item._id,row.receiptLineId))))throw validationError('Dòng cất hàng không khớp phiếu nhận');
+  return rows.map(row=>{
+    const chosen=destinations.filter(value=>same(value.receiptLineId,row._id));
+    if(!chosen.length)throw validationError('Chọn vị trí đích cho tất cả dòng hàng tốt');
+    if(chosen.length===1&&!chosen[0].qtyBase)return {row,parts:[{locationId:chosen[0].locationId,qtyBase:String(row.qtyBase)}]};
+    if(chosen.some(value=>!value.qtyBase))throw validationError('Nhập số lượng cho từng vị trí khi chia một dòng ra nhiều ô');
+    const total=chosen.reduce((sum,value)=>sum.plus(value.qtyBase),exact('0'));
+    if(!total.eq(String(row.qtyBase)))throw validationError(`${row.productNameSnapshot||'Dòng hàng'}: tổng số lượng cất phải bằng ${exact(String(row.qtyBase)).toFixed()} ${row.baseUnitSnapshot||''}`.trim());
+    return {row,parts:chosen.map(value=>({locationId:value.locationId,qtyBase:exact(value.qtyBase).toFixed()}))};
+  });
+}
 async function planPutaway(task,requirement,receipt,destinations,session) {
   const rows=receipt.items.filter(item=>item.details.qualityCode!=='DAMAGED');
-  if(destinations.length!==rows.length||new Set(destinations.map(row=>String(row.receiptLineId))).size!==rows.length||destinations.some(row=>!rows.some(item=>same(item._id,row.receiptLineId))))throw validationError('Chọn vị trí đích cho tất cả dòng hàng tốt');
+  const plan=putawayParts(rows,destinations);
+  const split=plan.some(entry=>entry.parts.length>1);
+  // A split replaces any earlier one-bin plan of this task.
+  if(split&&task.items.length){task.items.splice(0,task.items.length);requirement.items.splice(0,requirement.items.length);}
   if(task.items.length){
     for(const item of task.items){
       const source=item.sources.find(link=>same(link.documentId,receipt._id));
@@ -315,14 +362,18 @@ async function planPutaway(task,requirement,receipt,destinations,session) {
     }
     return;
   }
-  for(const [i,row]of rows.entries()){
+  let lineNo=0;
+  for(const {row,parts} of plan){
     const ctx=await sourceContext(row.details.destinationBalanceId,session);
     if(ctx.balance.qualityStatus!=='GOOD'||ctx.balance.ownerType!=='STORE'||!same(ctx.batch._id,row.lotId)||!same(ctx.product._id,row.productId)||ctx.location?.locationType!=='RECEIVING')throw validationError('Tồn cất hàng không khớp phiếu nhận hàng tốt');
-    const selected=destinations.find(value=>same(value.receiptLineId,row._id));
-    const target=await locationAt(selected.locationId,task.header.warehouseId,['STORAGE'],session);
-    if(!ctx.location||!same(ctx.location.warehouseId,task.header.warehouseId)||same(ctx.location._id,target._id))throw validationError('Vị trí nguồn hoặc đích không hợp lệ');
-    const fields={lineNo:i+1,lineKind:'WAREHOUSE_TASK',sources:[sourceLink(receipt,row,row.qtyBase)],details:{sourceBalanceId:ctx.balance._id,sourceBalanceVersion:ctx.balance.version,fromLocationId:ctx.location._id,toLocationId:target._id,qualityCode:ctx.balance.qualityStatus}};
-    requirement.items.push(copyItem(row,row.qtyBase,fields));task.items.push(copyItem(row,row.qtyBase,fields));
+    for(const part of parts){
+      const target=await locationAt(part.locationId,task.header.warehouseId,['STORAGE'],session);
+      if(!ctx.location||!same(ctx.location.warehouseId,task.header.warehouseId)||same(ctx.location._id,target._id))throw validationError('Vị trí nguồn hoặc đích không hợp lệ');
+      if(ctx.product.wholeBaseUnits&&!exact(part.qtyBase).isInteger())throw validationError(`${row.productNameSnapshot||'Dòng hàng'}: số lượng phải là số nguyên ${row.baseUnitSnapshot||''}`.trim());
+      lineNo+=1;
+      const fields={lineNo,lineKind:'WAREHOUSE_TASK',sources:[sourceLink(receipt,row,part.qtyBase)],details:{sourceBalanceId:ctx.balance._id,sourceBalanceVersion:ctx.balance.version,fromLocationId:ctx.location._id,toLocationId:target._id,qualityCode:ctx.balance.qualityStatus}};
+      requirement.items.push(copyItem(row,part.qtyBase,fields));task.items.push(copyItem(row,part.qtyBase,fields));
+    }
   }
 }
 function isTransferSource(ctx, item, warehouseId) {
@@ -581,6 +632,30 @@ async function reallocatePick({task,requirement,outbound,source,request,input,ac
   if(!task.items.length)throw validationError('Cần lấy ít nhất một dòng; nếu không hãy hủy phiếu xuất');
   if(short)outbound.header.shortPickReason=input.shortReason;
 }
+/**
+ * 30/11/2026 (user decision): at the handover, dispatch lines with the same request line and lot become one line before any stock moves,
+ * so the handover, the in-transit stock, the receipt and the putaway all carry one line. The first line (lowest lineNo) keeps its ID;
+ * its sourceBalanceId stays that of its first bin, and the per-bin picks remain on the TO and ITR lines, now linked to the kept line.
+ */
+export function mergeDispatchLines(outbound,task,requirement,request){
+  const groups=new Map();
+  for(const item of [...outbound.items].sort((x,y)=>x.lineNo-y.lineNo)){
+    const key=String(item.details?.requestLineId)+':'+String(item.lotId??'');
+    groups.set(key,[...(groups.get(key)??[]),item]);
+  }
+  for(const rows of groups.values()){
+    if(rows.length<2)continue;
+    const [kept,...merged]=rows,ids=new Set(merged.map(row=>String(row._id)));
+    const total=rows.reduce((sum,row)=>sum.plus(String(row.qtyBase)),exact('0'));
+    kept.qtyBase=total.toFixed();
+    const entered=total.div(String(kept.baseUnitsPerUnit));kept.enteredQty=(entered.decimalPlaces()>6?entered.toDecimalPlaces(6):entered).toFixed();
+    const demand=request.items.id(kept.details.requestLineId);
+    kept.sources=[sourceLink(request,demand??{_id:kept.details.requestLineId},total.toFixed())];
+    for(const row of [...task.items,...requirement.items])for(const link of row.sources??[])
+      if(same(link.documentId,outbound._id)&&ids.has(String(link.itemId)))link.itemId=kept._id;
+    for(const row of merged)row.deleteOne();
+  }
+}
 export function confirmTask(user,id,input) {
   return command(user,'CONFIRM_TRANSFER_TASK','stock_transfer:read',id,input,taskReplay,async(session,actor)=>{
     const task=await taskReplay(id,actor,session);checkVersion(task,input.expectedVersion);
@@ -631,6 +706,8 @@ export function confirmTask(user,id,input) {
       if(!task.items.length)throw validationError('Cần lấy ít nhất một dòng; nếu không hãy hủy phiếu xuất');
       outbound.header.shortPickReason=input.shortReason;
     }
+    // 30/11/2026: goods of one request line and lot picked from several bins meet at the staging area as one line; the bins stay on the TO lines.
+    if(picking)mergeDispatchLines(outbound,task,requirement,request);
     if(picking){const reservations=await StockReservation.find({'executionRef.documentType':'transfer_orders','executionRef.documentId':task._id}).session(session);for(const r of reservations){r.consumedQty=exact(r.consumedQty).plus(remainingReservation(r)).toFixed();r.updatedBy=actor._id;await saveVersion(r,r.version,session);}}
     const posting=beginStock(picking?outbound:task,actor,picking?'TRANSFER_DISPATCH':'TRANSFER_PUTAWAY',input);
     for(const item of task.items){

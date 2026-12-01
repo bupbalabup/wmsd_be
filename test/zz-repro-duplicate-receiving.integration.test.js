@@ -61,7 +61,7 @@ async function openPo(qty) {
     lines: request.items.map(i => ({ lineId: String(i._id), approvedQtyBase: qty })) });
   request = await m.ReplenishmentRequest.findById(created.id);
   const order = await po.createPurchaseOrder(accountant, { creationKey: key(), warehouseId: String(warehouse._id), supplierId: String(supplier._id),
-    expectedOn: '2026-12-01', currency: 'VND', lines: [{ rrLineId: String(request.items[0]._id), approvalId: String(request.header.latestDecisionId), uomCode: 'PIECE', enteredQty: qty, unitPurchasePrice: '1000' }] });
+    expectedOn: '2026-12-01', currency: 'VND', lines: [{ rrLineId: String(request.items[0]._id), approvalId: String(request.header.latestDecisionId), uomCode: 'PIECE', enteredQty: qty, priceUnit: 'PIECE', unitPurchasePrice: '1000' }] });
   await po.confirmPurchaseOrder(accountant, order.id, { ...op(), expectedVersion: 1 });
   return order.id;
 }
