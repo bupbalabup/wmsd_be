@@ -6,7 +6,7 @@ import { ROLE_PERMISSIONS } from '../src/seeds/data/permissions.data.js';
 import { createSalesOrder } from '../src/modules/sales-orders/sales-create.service.js';
 import { createIssue, postIssue } from '../src/modules/goods-issues/goods-issue.service.js';
 import { complete, setDeliveredQuantities } from '../src/modules/goods-issues/direct-sales.service.js';
-import { createCustomerReturn } from '../src/modules/return-workflows/native.service.js';
+import { changeReturnDraft, createCustomerReturn } from '../src/modules/return-workflows/native.service.js';
 import { traceRecords } from '../src/modules/return-workflows/native.trace.js';
 import { detail, traceLot } from '../src/modules/return-workflows/native.read.js';
 import { lookup } from '../src/modules/return-workflows/native.lookup.js';
@@ -74,6 +74,23 @@ test('two shipments of one purchase request supply one return with independent r
   await assert.rejects(createCustomerReturn(sales, { ...input, warehouseId: key() }));
   await assert.rejects(createCustomerReturn(sales, { ...input, lines: [line(first), { ...line(second), lotId: key() }] }), /Chọn đúng lô/);
   assert.equal(await m.ReturnQuantityClaim.countDocuments(), 0);
+  const draft = await createCustomerReturn(sales, { ...input, idempotencyKey: key(), saveDraft: true, note: 'General return note' });
+  let saved = await detail(sales, 'customer-returns', draft.id);
+  assert.equal(saved.header.customerPhone, '0901234567');
+  assert.equal(saved.note, 'General return note');
+  for (const [fields, expected] of [[{ customerPhone: '0907654321' }, '0907654321'], [{}, '0907654321'], [{ customerPhone: '' }, ''], [{}, '']]) {
+   await changeReturnDraft(m.CustomerReturn, sales, draft.id, { ...input, ...fields, idempotencyKey: key(), expectedVersion: saved.version }, 'edit');
+   saved = await detail(sales, 'customer-returns', draft.id);
+   assert.equal(saved.header.customerPhone, expected);
+   assert.equal(saved.note, 'General return note');
+  }
+  await changeReturnDraft(m.CustomerReturn, sales, draft.id, { ...input, note: 'Revised note', idempotencyKey: key(), expectedVersion: saved.version }, 'edit');
+  saved = await detail(sales, 'customer-returns', draft.id);
+  assert.equal(saved.note, 'Revised note');
+  assert.equal(saved.items[0].details.reason, 'Returned');
+  await changeReturnDraft(m.CustomerReturn, sales, draft.id, { ...input, note: '', idempotencyKey: key(), expectedVersion: saved.version }, 'edit');
+  assert.equal((await detail(sales, 'customer-returns', draft.id)).note, '');
+  assert.equal((await m.SalesOrder.findById(order.id)).header.customerPhone, '0901234567');
   const created = await createCustomerReturn(sales, input);
   assert.equal((await createCustomerReturn(sales, input)).id, created.id);
   const result = await detail(sales, 'customer-returns', created.id);

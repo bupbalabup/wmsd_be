@@ -5,6 +5,12 @@ import { eligibility } from '../src/modules/return-workflows/native.service.js';
 import { heldOnBalance } from '../src/shared/utils/stock.js';
 import { createCustomerReturnHeaderSchema } from '../src/models/customer-return-header.schema.js';
 const id='a'.repeat(24),base={expectedVersion:1,idempotencyKey:'operation-test-000001',note:'Verified actual facts'};
+test('customer return create and draft commands accept a separate general note',()=>{
+ const body={idempotencyKey:base.idempotencyKey,warehouseId:id,lines:[{salesIssueLineId:id,qtyBase:'2',reason:'Line reason'}]};
+ assert.equal(v.customerCreateSchema.parse({body:{...body,note:' General note '}}).body.note,'General note');
+ assert.equal(v.customerDraftSchema.parse({params:{id},body:{...body,expectedVersion:1,note:''}}).body.note,'');
+ assert.equal(v.customerCreateSchema.safeParse({body:{...body,note:'x'.repeat(2001)}}).success,false);
+});
 test('return requests accept optional calendar dates and reject invalid dates',()=>{
  const customer={idempotencyKey:base.idempotencyKey,warehouseId:id,lines:[{salesIssueLineId:id,qtyBase:'2',reason:base.note}]};
  const supplier={idempotencyKey:base.idempotencyKey,warehouseId:id,supplierId:id,note:base.note,lines:[{originLineId:id,balanceId:id,qtyBase:'2'}]};
@@ -48,13 +54,35 @@ test('an inspection canonicalizes an exact decimal zero and accepts no packaging
  const command={params:{id},body:{...base,evidenceIds:[id],lines:[{returnLineId:id,qtyReceived:'0.0',packagingCondition:'OPENED',installationStatus:'UNKNOWN',damageCause:'UNKNOWN',deadlineStatus:'UNKNOWN',assessmentReason:'No arrival'}]}};
  assert.equal(v.inspectionSchema.parse(command).body.lines[0].qtyReceived,'0');
 });
-test('native commands reject numeric/negative/duplicate quantities and evidence-free posting',()=>{
+test('native commands reject numeric/negative/duplicate quantities',()=>{
  const body={idempotencyKey:base.idempotencyKey,warehouseId:id,supplierId:id,note:base.note,lines:[{originLineId:id,balanceId:id,qtyBase:'4'}]};
  assert.ok(v.supplierCreateSchema.safeParse({body}).success);
  assert.equal(v.supplierCreateSchema.safeParse({body:{...body,lines:[...body.lines,...body.lines]}}).success,false);
  assert.equal(v.supplierCreateSchema.safeParse({body:{...body,lines:[{...body.lines[0],qtyBase:4}]}}).success,false);
- assert.equal(v.receiptSchema.safeParse({params:{id},body:{...base,evidenceIds:[],lines:[{lineId:id,qtyBase:'4',locationId:id,qualityCode:'GOOD'}]}}).success,false);
  assert.ok(v.agreementSchema.safeParse({params:{id},body:{...base,evidenceIds:[id],reference:'Refused line',lines:[{lineId:id,qtyBase:'0'}]}}).success);
+});
+test('return commands accept omitted and empty evidence, while supplied IDs must be unique and valid',()=>{
+ const move=[{lineId:id,qtyBase:'4'}];
+ const cases=[
+  [v.inspectionSchema,{lines:[{returnLineId:id,qtyReceived:'4',packagingCondition:'LOOSE',qualityCode:'GOOD'}]}],
+  [v.reassessSchema,{lines:[{returnLineId:id,qtyReceived:'4',packagingCondition:'LOOSE',qualityCode:'GOOD'}]}],
+  [v.receiptSchema,{lines:[{...move[0],locationId:id,qualityCode:'GOOD'}]}],
+  [v.agreementSchema,{reference:'Supplier reply',lines:move}],
+  [v.supplierInspectionSchema,{lines:[{...move[0],condition:'Checked'}]}],
+  [v.dispatchSchema,{recipientName:'Recipient',lines:move}],
+  [v.ackSchema,{lines:[{...move[0],outcome:'ACCEPTED'}]}],
+  [v.reverseReturnPostingSchema,{documentId:id}],
+  [v.reverseSupplierPostingSchema,{documentId:id,confirmedOnSite:true}],
+ ];
+ for(const [schema,fields] of cases){
+  const body={...base,...fields};
+  for(const attachments of [{},{evidenceIds:[]},{evidenceIds:[id]}])
+   assert.ok(schema.safeParse({params:{id},body:{...body,...attachments}}).success);
+  for(const evidenceIds of [[id,id],['invalid'],null])
+   assert.equal(schema.safeParse({params:{id},body:{...body,evidenceIds}}).success,false);
+ }
+ assert.equal(v.failedReceiptSchema.safeParse({params:{id},body:{...base,lines:[{...move[0],locationId:id,qualityCode:'GOOD'}]}}).success,false);
+ assert.equal(v.reverseSupplierPostingSchema.safeParse({params:{id},body:{...base,documentId:id}}).success,false);
 });
 test('return eligibility never treats unknown terms or installed/customer-damaged goods as eligible',()=>{
  const facts={installationStatus:'UNUSED',damageCause:'NONE',deadlineStatus:'WITHIN',deadlineReference:'Actual agreement'};

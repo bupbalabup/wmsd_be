@@ -1,3 +1,7 @@
+## 01/12/2026 - Chứng cứ thỏa thuận trả NCC tùy chọn
+
+Dòng đã xác minh giữ số lượng thỏa thuận, phiên bản, người xác minh và thời điểm xác minh. `agreementEvidenceId` chỉ lưu khi có tệp được chọn. Dữ liệu cũ vẫn đọc được và không cần migration.
+
 ## 30/11/2026 - Chất lượng và bao bì trên phiếu kiểm hàng trả
 
 Phần kiểm khách trả thêm `qualityCode` tùy chọn và cho phép vắng tình trạng sử dụng và điều kiện thời hạn. Dòng và phần kiểm trả NCC thêm `qualityCode` và `packagingCondition` tùy chọn. Phiếu đã lưu tiếp tục đọc được theo các trường có sẵn. Không có migration.

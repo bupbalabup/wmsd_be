@@ -180,7 +180,7 @@ Preparation stores one synthetic PNG through the existing authenticated evidence
 
 - All four business demo logins and relevant lists returned 200 through the frontend proxy; failed-delivery access now works for Warehouse.
 - Prepared defect detail and paginated lot movements returned 200. Native services executed completed defect, CR, FD and SR examples while leaving independent intermediate cases untouched.
-- Every stored document was validated against its current model. Exact ledger reconciliation is checked by `node scripts/verify-trung-demo.mjs`.
+- Every stored document was validated against its current model. Exact ledger reconciliation is checked by `node test/verify-trung-demo.mjs`.
 - The return/customer contract and local transaction suite passed **23/23**, including the new multiple-custody-arrivals regression. Two pre-existing supplier-custody fixtures needed `await` for the now-async document envelope; they then passed.
 - A live fixture exposed Mongoose recasting retained packaging subdocuments by shifted array index. Return-workflow stock consumption now keeps retained subdocument identities, validates the balance, and persists it with the same version guard while preserving portion timestamps. Quantity/evidence/scope/idempotency rules are unchanged. See [the native contract](../08_api/RETURN_WORKFLOWS_NATIVE.md).
 - This does not certify every browser action or unrelated module. Fresh creations still require correct source, capacity, evidence and remaining quantity; no business guard is bypassed.

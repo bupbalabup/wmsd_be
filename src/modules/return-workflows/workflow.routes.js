@@ -31,7 +31,7 @@ for(const [path,permission,schema,handler] of [
  ['customer-returns/:id/reassess','customer_return:inspect',v.reassessSchema,controller.reassessCustomerReturn],
  ['customer-returns/:id/receipt','customer_return:post',v.receiptSchema,controller.receiveCustomerReturn],
  ['customer-returns/:id/handback','customer_return:post',v.dispatchSchema,controller.handBackCustomerReturn],
- ['failed-deliveries/:id/inspect','failed_delivery:inspect',v.failedInspectionSchema,controller.inspectFailedDelivery],['failed-deliveries/:id/receipt','failed_delivery:post',v.receiptSchema,controller.receiveFailedDelivery],
+ ['failed-deliveries/:id/inspect','failed_delivery:inspect',v.failedInspectionSchema,controller.inspectFailedDelivery],['failed-deliveries/:id/receipt','failed_delivery:post',v.failedReceiptSchema,controller.receiveFailedDelivery],
  ['supplier-returns/:id/agreement','supplier_return:record_agreement',v.agreementSchema,controller.supplierAgreement],['supplier-returns/:id/dispatch','supplier_return:dispatch',v.dispatchSchema,controller.dispatchSupplierReturn],
  ['supplier-returns/:id/acknowledgement','supplier_return:record_agreement',v.ackSchema,controller.acknowledgeSupplierReturn],['supplier-returns/:id/close','supplier_return:close',v.closeSchema,controller.closeSupplierReturn],
 ])router.post(`/${path}`,authenticate,checkPermission(permission),validate(schema),handler);
