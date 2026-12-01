@@ -128,7 +128,7 @@ export async function receiveDirect(doc, actor, input, session, operationId, app
     await s.postIn(receipt, receipt.items.at(-1), actor, session, posting, { ...row, portions });
     await s.resolveClaim(item._id, row.qtyBase, 'RECEIVED', receipt, actor, session);
   }
-  doc.evidenceIds.addToSet(...input.evidenceIds);
+  doc.evidenceIds.addToSet(...(input.evidenceIds ?? []));
   if (handback) {
     if (multiArrival(doc)) await settleArrival(doc, approval, session);
     return {};

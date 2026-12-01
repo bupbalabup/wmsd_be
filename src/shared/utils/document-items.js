@@ -5,8 +5,10 @@ import {
   WarehouseLocation,
 } from "../../models/runtime.js";
 import {
+  lotPackaging,
   normalizedEnteredQty,
   resolveConversion,
+  resolvePurchaseConversion,
   toBaseQuantity,
 } from "./conversions.js";
 import { exact } from "../../models/model-utils.js";
@@ -24,6 +26,7 @@ export async function makeItem(
     includeLotLabel = false,
     allowInactiveUom = false,
     allowInactiveProduct = false,
+    purchasing = false,
   } = {},
 ) {
   const product = await Product.findOne({
@@ -50,17 +53,16 @@ export async function makeItem(
     if (!batch)
       throw validationError("Lô chưa xác minh hoặc không thuộc sản phẩm");
     await lockLotIdentity(batch._id, session);
-    packagingSnapshot = {
-      packageUnit: "Thùng",
-      baseUnitsPerPackage: String(batch.piecesPerCarton),
-      outerLengthMm: batch.cartonLengthMm,
-      outerWidthMm: batch.cartonWidthMm,
-      outerHeightMm: batch.cartonHeightMm,
-    };
+    packagingSnapshot = lotPackaging(batch);
   }
   if (reuseSnapshot) {
     factor = exact(previous.baseUnitsPerUnit);
     packagingSnapshot = previous.packagingSnapshot;
+  } else if (purchasing) {
+    ({ factor, packagingSnapshot } =
+      await resolvePurchaseConversion(product, batch, enteredUnit, session, {
+        allowInactiveUom,
+      }));
   } else {
     factor = await resolveConversion(product, batch, enteredUnit, session, {
       allowInactiveUom,

@@ -132,6 +132,20 @@ export async function createPurchasingFixture() {
   return { warehouse, owner, worker, accountant, product, supplier };
 }
 
+export async function createCartonLot(fixture, manufacturerLot, pieces, { validFrom, product = fixture.product, outerLengthMm = '620' } = {}) {
+  const batch = await models.ProductBatch.create({
+    productId: product._id, manufacturerLot, identificationStatus: 'VERIFIED',
+    piecesPerCarton: pieces, cartonLengthMm: outerLengthMm, cartonWidthMm: '610', cartonHeightMm: '50',
+  });
+  if (validFrom) {
+    await models.Conversion.create({
+      productId: product._id, productBatchId: batch._id, uomId: carton._id, basePerUnit: String(pieces),
+      validFrom, version: 1, verificationReference: 'Lot fixture', createdBy: fixture.owner._id,
+    });
+  }
+  return batch;
+}
+
 export const requestLine = (fixture, overrides = {}) => ({
   productId: id(fixture.product),
   enteredUnit: 'PIECE',

@@ -14,12 +14,62 @@ import { appendAudit } from "./audit.js";
 import { hash } from "./document-command.js";
 import { lockLotIdentity } from "./lotIdentity.js";
 
+export const lotPackaging = (batch) => ({
+  packageUnit: "Thùng",
+  baseUnitsPerPackage: String(batch.piecesPerCarton),
+  outerLengthMm: batch.cartonLengthMm,
+  outerWidthMm: batch.cartonWidthMm,
+  outerHeightMm: batch.cartonHeightMm,
+});
+
 export async function resolveConversion(
   product,
   batch,
   enteredUnit,
   session,
-  { allowInactiveUom = false } = {},
+  options,
+) {
+  return (await findConversion(product, batch, enteredUnit, session, options))
+    .factor;
+}
+
+// RR/PO rule (30/11/2026): factor plus the carton spec to store. Without a lot, a carton takes both from the newest lot conversion, else the product-level factor with no sizes.
+export async function resolvePurchaseConversion(
+  product,
+  batch,
+  enteredUnit,
+  session,
+  options,
+) {
+  const { factor, uom, source } = await findConversion(
+    product,
+    batch,
+    enteredUnit,
+    session,
+    {
+      ...options,
+      lotFirstCarton: true,
+    },
+  );
+  if (batch) return { factor, packagingSnapshot: lotPackaging(batch) };
+  if (!uom.isCarton || !source) return { factor };
+  const sourceBatch =
+    source.productBatchId &&
+    (await ProductBatch.findById(source.productBatchId).session(session));
+  return {
+    factor,
+    packagingSnapshot: sourceBatch
+      ? lotPackaging(sourceBatch)
+      : { packageUnit: "Thùng", baseUnitsPerPackage: factor.toFixed() },
+  };
+}
+
+async function findConversion(
+  product,
+  batch,
+  enteredUnit,
+  session,
+  { allowInactiveUom = false, lotFirstCarton = false } = {},
 ) {
   const uom = await Uom.findOne({
     code: enteredUnit,
@@ -29,7 +79,7 @@ export async function resolveConversion(
     throw validationError(
       `Đơn vị ${enteredUnit} không tồn tại hoặc đã ngừng hoạt động`,
     );
-  if (enteredUnit === product.baseUnit) return exact("1");
+  if (enteredUnit === product.baseUnit) return { factor: exact("1"), uom };
 
   const scope = {
     productId: product._id,
@@ -40,10 +90,13 @@ export async function resolveConversion(
     Conversion.findOne({ ...scope, productBatchId })
       .sort({ validFrom: -1, _id: -1 })
       .session(session);
-  // Fallback both ways: a chosen lot falls back to the product level; no lot falls back to the newest lot conversion.
-  const conversion = batch
-    ? ((await latest(batch._id)) ?? (await latest(null)))
-    : ((await latest(null)) ?? (await latest({ $ne: null })));
+  // Fallback both ways: a chosen lot falls back to the product level. Without a lot, RR/PO cartons try the newest lot conversion first; everything else tries the product level first.
+  const [first, second] = batch
+    ? [batch._id, null]
+    : lotFirstCarton && uom.isCarton
+      ? [{ $ne: null }, null]
+      : [null, { $ne: null }];
+  const conversion = (await latest(first)) ?? (await latest(second));
   // A lot's cartons hold its verified piecesPerCarton; a different product-level factor would break the sealed-carton quantity.
   if (
     batch &&
@@ -61,7 +114,7 @@ export async function resolveConversion(
       `Thiếu quy đổi cho sản phẩm ${product._id}, đơn vị ${enteredUnit}, lô ${batch?._id ?? "chưa chọn"}`,
     );
   }
-  return exact(conversion.basePerUnit);
+  return { factor: exact(conversion.basePerUnit), uom, source: conversion };
 }
 
 export const AREA_REFERENCE = "Tự tính từ kích thước sản phẩm";
@@ -100,30 +153,57 @@ export function areaFactorFor(uom, product, base) {
 export function purchasePriceFactorFor(product, uom, base, productConversion) {
   if (!uom || uom.isActive === false) return null;
   if (uom.code === product.baseUnit) return exact("1");
-  if (uom.isCarton || uom.areaMm2 == null || exact(uom.areaMm2).lte(0) ||
-      product.lengthMm == null || exact(product.lengthMm).lte(0) ||
-      product.widthMm == null || exact(product.widthMm).lte(0)) return null;
+  if (
+    uom.isCarton ||
+    uom.areaMm2 == null ||
+    exact(uom.areaMm2).lte(0) ||
+    product.lengthMm == null ||
+    exact(product.lengthMm).lte(0) ||
+    product.widthMm == null ||
+    exact(product.widthMm).lte(0)
+  )
+    return null;
   const auto = areaFactorFor(uom, product, base);
   if (!auto) return null;
-  const factor = (productConversion == null || exact(productConversion).eq(auto)
-    ? exact(product.lengthMm).mul(exact(product.widthMm)).div(exact(uom.areaMm2))
-    : exact("1").div(exact(productConversion))
+  const factor = (
+    productConversion == null || exact(productConversion).eq(auto)
+      ? exact(product.lengthMm)
+          .mul(exact(product.widthMm))
+          .div(exact(uom.areaMm2))
+      : exact("1").div(exact(productConversion))
   ).toDecimalPlaces(12);
   return factor.isFinite() && factor.gt(0) && factor.lt("1e12") ? factor : null;
 }
 
 export async function resolvePurchasePriceFactor(product, priceUnit, session) {
-  const uom = await Uom.findOne({ code: priceUnit, isActive: true }).session(session);
+  const uom = await Uom.findOne({ code: priceUnit, isActive: true }).session(
+    session,
+  );
   let base, conversion;
   if (uom?.areaMm2 != null && uom.code !== product.baseUnit) {
-    base = await Uom.findOne({ code: product.baseUnit, isActive: true }).session(session);
+    base = await Uom.findOne({
+      code: product.baseUnit,
+      isActive: true,
+    }).session(session);
     conversion = await Conversion.findOne({
-      productId: product._id, uomId: uom._id, productBatchId: null,
+      productId: product._id,
+      uomId: uom._id,
+      productBatchId: null,
       validFrom: { $lte: new Date() },
-    }).sort({ validFrom: -1, _id: -1 }).session(session);
+    })
+      .sort({ validFrom: -1, _id: -1 })
+      .session(session);
   }
-  const factor = purchasePriceFactorFor(product, uom, base, conversion?.basePerUnit);
-  if (!factor) throw validationError("Đơn vị tính giá không hợp lệ hoặc thiếu quy đổi diện tích");
+  const factor = purchasePriceFactorFor(
+    product,
+    uom,
+    base,
+    conversion?.basePerUnit,
+  );
+  if (!factor)
+    throw validationError(
+      "Đơn vị tính giá không hợp lệ hoặc thiếu quy đổi diện tích",
+    );
   return factor;
 }
 
