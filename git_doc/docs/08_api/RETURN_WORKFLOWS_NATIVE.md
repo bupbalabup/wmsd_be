@@ -120,6 +120,10 @@ Customer return creation, draft editing and draft submission accept optional `cu
 
 The customer return create, draft edit and detail screens label this field **Số điện thoại liên hệ cho lần trả hàng (không bắt buộc)**. When the source supplies a customer name, the return uses that name and the create form locks it.
 
+On the customer return create screen, **Còn đề nghị** updates as Sales enters quantities. It subtracts all current form parts that share the source line or the selected lot on that line, then shows the smaller remaining allowance. **Còn theo dòng** and **Còn theo lô** continue to show the source allowance returned by the API. Saving a draft or submitting still uses the original quantity checks.
+
+The supplier return form from stock shows the remaining source allowance as the user types. For lines that draw from ordinary available stock, it also subtracts the total entered for the selected lot and location balance, using the smaller remainder. The return action on a custody receipt subtracts the entered quantity from that line's `returnAvailableQty`. On inspection, the customer return table labels the comparison against the request or reinspection limit. The supplier return table shows **Còn theo thỏa thuận** alongside the quantity checked this round.
+
 Customer return creation, draft editing and draft submission accept optional `note`, a string trimmed to at most 2,000 characters. Omission preserves the draft note on edit or submission. An empty string clears it. Detail returns it as `note`. The separate `lines[].reason` still records the reason for each line.
 
 Supplier return detail includes `sourceDocuments[]` with `id`, `documentNo` and `kind` (`PURCHASE` or `CUSTODY_RECEIPT`) for same-warehouse source receipts when the reader has `goods_receipt_inspection:read`. Each agreement retains `verifiedBy` and adds `verifiedByName` when the user record is available. Acknowledgements link to the dispatch line through `items[].details.dispatchLineId`.
