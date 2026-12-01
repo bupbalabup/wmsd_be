@@ -1,3 +1,9 @@
+## 01/12/2026 - Customer return contact label
+
+The create, draft edit and detail screens use **Số điện thoại liên hệ cho lần trả hàng (không bắt buộc)**. See the [return request screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+All 86 frontend return workflow tests passed. Chromium on Atlas verified the label on all three screens, saved and reloaded two contact values on a separate test draft, and confirmed that the source order kept its original name and phone.
+
 ## 01/12/2026 - Return notes, acknowledgement details and toolbar
 
 Customer requests persist a general note independently of line and cancellation reasons. Both supplier return flows show source receipt links, the current agreement reference, verifier names and acknowledgements by dispatch line. Supplier inspection forms align row controls and saved inspection tables wrap text. The request toolbar contains the withdraw action. See the [return request screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
