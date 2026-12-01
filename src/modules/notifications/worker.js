@@ -14,8 +14,14 @@ async function deliver(event) {
   if (!source) return;
   const notices = await rules[event.eventType]({ ...source, op });
   for (const notice of notices) {
+    if (Array.isArray(notice.userIds) && !notice.userIds.length) continue;
     const warehouseId = notice.warehouseId ?? source.doc.header?.warehouseId;
-    const users = User.find({ isActive: true, ...(notice.userId && { _id: notice.userId }) })
+    const userFilter = notice.userId
+      ? { _id: notice.userId }
+      : notice.userIds?.length
+        ? { _id: { $in: notice.userIds } }
+        : {};
+    const users = User.find({ isActive: true, ...userFilter })
       .populate({ path: 'roleId', populate: { path: 'permissionIds' } }).cursor();
     for await (const user of users) {
       if ((!notice.includeActor && same(user._id, op.actorId)) || !hasPermission(user, 'notification:read') ||
@@ -27,10 +33,11 @@ async function deliver(event) {
       };
       if (!await canReadSource(user, item)) continue;
       const dedupKey = event.eventKey + ':' + user._id;
+      const message = String(notice.message || source.doc.documentNo || notice.title).slice(0, 2000);
       try {
         await Notification.updateOne({ dedupKey }, { $setOnInsert: {
           ...item, dedupKey, recipientId: user._id, eventKey: event.eventKey, type: event.eventType,
-          title: notice.title, message: source.doc.documentNo || notice.title, occurredAt: event.occurredAt,
+          title: notice.title, message, occurredAt: event.occurredAt,
           emailDelivery: initialEmailDelivery(user), createdAt: new Date(), updatedAt: new Date(),
         } }, { upsert: true, timestamps: false, runValidators: true });
       } catch (error) {
