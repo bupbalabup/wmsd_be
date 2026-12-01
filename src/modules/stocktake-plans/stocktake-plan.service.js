@@ -5,6 +5,7 @@ import { isOwner, requirePermission, requireWarehouseAccess } from '../../shared
 import { ApiError, ERROR_CODES, validationError, notFoundError } from '../../shared/utils/ApiError.js';
 import { nextDocumentFields } from '../../shared/utils/document-number.js';
 import { escapeRegex } from '../../shared/utils/movement-list.js';
+import { notBeforeSaigonToday, saigonDateOnly } from '../../shared/utils/domain.js';
 import { validateCounters, validateScope, dedupe, createStocktakeSlip } from '../stocktake-closure/stocktake-commands.service.js';
 import { occurrence, firstPeriodAfter, dueState, canGenerate, reminderWindowMs } from './stocktake-plan.schedule.js';
 
@@ -71,8 +72,15 @@ export function createStocktakePlan(user, input) {
         await validateCounters(session, warehouse._id, input.assignedCounterIds);
         const scope = await checkedScope(session, warehouse._id, input.scope);
         const startDate = new Date(input.startDate), endDate = input.endDate ? new Date(input.endDate) : null;
+        if (!notBeforeSaigonToday(startDate))
+            throw validationError('Ngày bắt đầu không được ở trong quá khứ');
+        if (endDate && !notBeforeSaigonToday(endDate))
+            throw validationError('Ngày kết thúc không được ở trong quá khứ');
         if (endDate && endDate < startDate)
             throw validationError('Ngày kết thúc phải sau ngày bắt đầu');
+        const secondPeriod = occurrence(startDate, input.frequency, 1);
+        if (endDate && endDate < secondPeriod)
+            throw validationError('Ngày kết thúc phải từ kỳ kiểm kê thứ 2 trở đi (đủ ít nhất 1 chu kỳ)');
         const plan = await new m.StocktakePlan({
             ...await nextDocumentFields(m.StocktakePlan, 'ST_SCHEDULE', warehouse._id, session),
             workflowStatus: 'ACTIVE', version: 1, createdBy: actor._id, occurredAt: new Date(),
@@ -110,9 +118,19 @@ export function updateStocktakePlan(user, id, input) {
         if (input.scope)
             header.scope = await checkedScope(session, header.warehouseId, input.scope);
         if (input.endDate !== undefined) {
-            if (input.endDate !== null && header.nextDueAt && new Date(input.endDate) < header.nextDueAt)
-                throw validationError('Ngày kết thúc phải sau kỳ kiểm kê kế tiếp; hãy kết thúc kế hoạch nếu không cần thêm kỳ');
-            header.endDate = input.endDate === null ? undefined : new Date(input.endDate);
+            if (input.endDate !== null) {
+                const nextEnd = new Date(input.endDate);
+                const changed = !header.endDate || saigonDateOnly(nextEnd) !== saigonDateOnly(header.endDate);
+                if (changed && !notBeforeSaigonToday(nextEnd))
+                    throw validationError('Ngày kết thúc không được ở trong quá khứ');
+                if (changed && header.generatedCount === 0 && nextEnd < occurrence(header.startDate, header.frequency, 1))
+                    throw validationError('Ngày kết thúc phải từ kỳ kiểm kê thứ 2 trở đi (đủ ít nhất 1 chu kỳ)');
+                if (header.nextDueAt && nextEnd < header.nextDueAt)
+                    throw validationError('Ngày kết thúc phải sau kỳ kiểm kê kế tiếp; hãy kết thúc kế hoạch nếu không cần thêm kỳ');
+                header.endDate = nextEnd;
+            } else {
+                header.endDate = undefined;
+            }
         }
         plan.updatedBy = actor._id;
         return { document: await saveVersion(plan, input.expectedVersion, session), versionBefore: input.expectedVersion, reason: input.title ?? input.reason ?? 'Cập nhật kế hoạch kiểm kê' };

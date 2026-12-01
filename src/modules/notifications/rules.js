@@ -1,8 +1,25 @@
 import * as m from '../../models/runtime.js';
 import { same } from '../../shared/utils/document-command.js';
 
-const send = (title, permission, userId, warehouseId) => ({ title, permission, userId, warehouseId });
+const send = (title, permission, userId, warehouseId, message) => ({
+  title, permission, userId, warehouseId, ...(message ? { message } : {}),
+});
 const requester = (title, doc) => send(title, null, doc.createdBy, doc.header?.warehouseId);
+const slipMessage = (doc, detail) => [doc.documentNo, detail].filter(Boolean).join(' · ');
+const stocktakeCounters = (title, doc, message) => {
+  const userIds = doc.header?.assignedCounterIds ?? [];
+  return userIds.length ? [{ title, permission: null, userIds, warehouseId: doc.header?.warehouseId, ...(message ? { message } : {}) }] : [];
+};
+const stocktakeOwners = (title, doc, message) => [
+  send(title, 'stock_adjustment:post', null, doc.header?.warehouseId, message),
+  ...(doc.createdBy ? [send(title, null, doc.createdBy, doc.header?.warehouseId, message)] : []),
+];
+const recountMessage = (doc) => {
+  const count = doc.header?.recountLines?.length ?? 0;
+  const note = doc.header?.recountLines?.find(row => row.note)?.note;
+  const detail = [count ? `Cần đếm lại ${count} dòng` : '', note].filter(Boolean).join(': ');
+  return slipMessage(doc, detail);
+};
 const submitted = ({ op }) => op.resultCode === 'SUBMITTED'
   ? [send('Yêu cầu bổ sung hàng chờ duyệt', 'replenishment_request:approve')] : [];
 const po = title => () => [send(title, 'goods_receipt_inspection:create')];
@@ -44,6 +61,27 @@ export const rules = {
   },
   REPORT_TRANSFER_DIFFERENCE: () => [send('Chênh lệch điều chuyển chờ xem xét', 'stock_transfer:approve_variance')],
   REVIEW_TRANSFER_DIFFERENCE: ({ original }) => [requester('Chênh lệch điều chuyển đã có quyết định', original)],
+  CREATE_STOCKTAKE: ({ doc }) => stocktakeCounters('Phiếu kiểm kê mới được phân công', doc, slipMessage(doc, doc.header?.reason)),
+  GENERATE_STOCKTAKE_FROM_PLAN: ({ doc }) => stocktakeCounters('Phiếu kiểm kê định kỳ mới được tạo', doc, slipMessage(doc, doc.header?.reason)),
+  UPDATE_STOCKTAKE: ({ doc }) => stocktakeCounters('Phiếu kiểm kê được phân công đã cập nhật', doc, slipMessage(doc, doc.header?.reason)),
+  ACTIVATE_STOCKTAKE: ({ doc }) => [
+    ...stocktakeOwners('Phiếu kiểm kê đã bắt đầu đếm', doc, slipMessage(doc, 'Đã khóa vị trí kiểm kê')),
+    ...stocktakeCounters('Phiếu kiểm kê đã bắt đầu đếm', doc, slipMessage(doc, 'Đã khóa vị trí kiểm kê')),
+  ],
+  RECONCILE_STOCKTAKE: ({ doc }) => stocktakeOwners('Phiếu kiểm kê chờ duyệt chênh lệch', doc, slipMessage(doc, doc.header?.reason)),
+  RECOUNT_STOCKTAKE_LINES: ({ doc }) => stocktakeCounters('Phiếu kiểm kê được yêu cầu đếm lại', doc, recountMessage(doc)),
+  CLOSE_STOCKTAKE: ({ doc }) => stocktakeCounters(
+    doc.workflowStatus === 'COMPLETED' ? 'Phiếu kiểm kê đã được duyệt và hoàn tất' : 'Phiếu kiểm kê đã được duyệt một phần chênh lệch',
+    doc,
+    slipMessage(doc, doc.header?.reason),
+  ),
+  CANCEL_STOCKTAKE: ({ doc }) => {
+    const message = slipMessage(doc, doc.cancelReason ? `Lý do: ${doc.cancelReason}` : '');
+    return [
+      ...stocktakeCounters('Phiếu kiểm kê đã bị hủy', doc, message),
+      ...(doc.createdBy ? [send('Phiếu kiểm kê đã bị hủy', null, doc.createdBy, doc.header?.warehouseId, message)] : []),
+    ];
+  },
   SUBMIT_STOCKTAKE_PLAN: () => [send('Phương án kiểm kê chờ duyệt', 'stock_adjustment:approve')],
   REVIEW_STOCKTAKE_PLAN: async ({ op }) => {
     const decision = await m.ApprovalHistory.findById(op.decisionId).select('requestedBy decision');
@@ -78,7 +116,13 @@ export async function resolveSource(event, op) {
   let sourceType = event.sourceType;
   let sourceId = original._id;
   let sourceVersion = event.sourceVersion;
-  if (event.eventType.endsWith('STOCKTAKE_PLAN')) {
+  if (event.eventType === 'GENERATE_STOCKTAKE_FROM_PLAN') {
+    const ref = op.resultRefs?.find(row => row.documentType === 'stocktakes');
+    doc = ref ? await m.Stocktake.findById(ref.documentId).lean() : null;
+    sourceType = 'stocktakes';
+    sourceId = doc?._id;
+    sourceVersion = doc?.version;
+  } else if (event.eventType.endsWith('STOCKTAKE_PLAN')) {
     sourceType = 'stocktakes';
   } else if (['transfer_orders', 'stock_discrepancies'].includes(sourceType) || event.eventType === 'RECEIVE_TRANSFER') {
     let dispatchId = original.header.dispatchId ?? original.header.sourceRef?.documentId;
