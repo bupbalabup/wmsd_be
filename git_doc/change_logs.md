@@ -1,3 +1,11 @@
+## 01/12/2026 - Purchase order list query performance
+
+The [purchase order list API](docs/08_api/NATIVE_MODEL_RUNTIME.md#mua-và-nhập) now pages in MongoDB for the standard list and batches receipt-quantity reads. The outstanding filter still calculates the matching total before slicing the page. The change uses the existing quantity calculation and requires no data migration.
+
+Six focused tests passed on the local replica set, including the query-count regression, pagination and outstanding filters, draft receiving work, receipt posting and reversal, PO reopening, and linked POs on RR detail. A separate HTTP PO lifecycle test stopped at a fixture whose fixed expected delivery date is now in the past.
+
+A local comparison against `HEAD` with 120 synthetic POs and 10 rows per page returned identical results. Receipt-quantity queries fell from 120 to 1 in both scenarios. Median of five runs fell from 90.0 ms to 5.3 ms for the standard list and from 71.7 ms to 10.5 ms for `outstanding=YES`. The workspace documentation check flagged pending model documentation for the existing `src/models/capacity.js` edit.
+
 ## 01/12/2026 - Code guide for the BF04 transfer pages
 
 User request: a guide for the `/transfers` pages that follows a request from the FE page to the API and back. New git_doc/docs/09_phat_trien/HUONG_DAN_CODE_BF04_CHUYEN_KHO.md (Vietnamese): FE routes and components (TransferFlowPage, TransferCreatePage, TransferPutawayPage and the forms borrowed from goods-issues and receipts); RTK Query endpoints in api.ts and the reshaping in presentation.ts; BE route table showing where each permission and zod schema is checked (write permissions inside `command()`, schemas inside the controller); each service function with its checks and writes; the models and collections; the stock path from source bin through staging and in-transit to the destination; one walk-through per action; states and related tests. Listed in git_doc/README.md. Docs only, no code change; it describes the current code and no tests were run for it.
