@@ -1,3 +1,15 @@
+## 01/12/2026 - Supplier return allowance updates while typing
+
+**Còn đề nghị** now updates on supplier returns from stock and from custody. Ordinary stock rows sharing a lot and location balance show the remaining shared allowance. Customer return inspections identify the limit used for their quantity comparison. See the [return request screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+All 94 return and custody frontend tests and TypeScript checking passed. Tests cover shared stock limits, separately selected balances, and entering the full custody allowance.
+
+## 01/12/2026 - Customer return allowance updates while typing
+
+**Còn đề nghị** on customer return creation reflects all current form parts against the source line and lot limits. See the [return request screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+Chromium on Atlas verified entering and clearing all eight pieces, splitting the quantity between two parts, blocking an overage and restoring allowance after deleting a part. The browser check stopped before saving or submitting.
+
 ## 01/12/2026 - Customer return contact label
 
 The create, draft edit and detail screens use **Số điện thoại liên hệ cho lần trả hàng (không bắt buộc)**. See the [return request screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
