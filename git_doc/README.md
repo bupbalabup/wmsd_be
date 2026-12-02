@@ -56,6 +56,7 @@ Tables use native draw.io ER table shapes with the name and PK/FK markers only (
 | [Đọc code RR → nhập → cất hàng](docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md) | Từng hàm, biến, truy vấn MongoDB và rủi ro của luồng mua hàng |
 | [Đọc code Chuyển vị trí BF03](docs/09_phat_trien/HUONG_DAN_CODE_BF03_CHUYEN_VI_TRI.md) | Trang `/location-moves` từ component FE, hook RTK Query tới route, controller, service, model và collection BE |
 | [Đọc code Chuyển kho BF04](docs/09_phat_trien/HUONG_DAN_CODE_BF04_CHUYEN_KHO.md) | Trang `/transfers`, tạo/sửa đơn, cất hàng và các form mượn từ goods-issues/receipts, từ hook RTK Query tới route, controller, service, model và collection BE |
+| [Quy tắc nghiệp vụ mua và nhập hàng](docs/03_thiet_ke/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md) · [Quyết định sau review 02/12/2026](docs/03_thiet_ke/WMSD_Quyet_dinh_mua_nhap_hang_2026-12-02.md) | Quy tắc BR-RR, BR-PO, BR-KH, BR-GR theo code và các quyết định chốt sau buổi review (modal lô, thùng + viên, yêu cầu sửa RR, đưa PO về nháp, mở lại phiếu kiểm) |
 | [Giải thích và đối chiếu 26 sơ đồ BF-01](docs/04_so_do/WMSD_BF01_Diagrams_Review.md) | Mermaid cho từng trang, ký hiệu UML và đối chiếu với code RR, PO, kiểm nhận, nhập mua và giữ hộ |
 | [BF03](docs/08_api/location-movements/README.md) | API chuyển vị trí cùng kho trên runtime hiện có |
 | [BF04](docs/08_api/transfers/BF04_API.md) / [quyền đọc TR](docs/08_api/transfers/README.md) | API chuyển giữa kho và phạm vi xem |

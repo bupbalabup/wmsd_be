@@ -252,13 +252,29 @@ export const replenishmentOptionsSchema = z.object({
     mode: z.enum(["CREATE", "FILTER"]),
     requestId: documentIdentifier.optional(),
     includePriceUnits: z.literal("true").optional(),
+    warehousesOnly: z.literal("true").optional(),
   }).strict().refine(query => !query.requestId || query.mode === "CREATE", {
     message: "requestId chỉ được hỗ trợ khi mode là CREATE",
     path: ["requestId"],
   }).refine(query => !query.includePriceUnits || query.mode === "FILTER", {
     message: "includePriceUnits chỉ được hỗ trợ khi mode là FILTER",
     path: ["includePriceUnits"],
+  }).refine(query => !query.warehousesOnly || (query.mode === "CREATE" && !query.requestId), {
+    message: "warehousesOnly chỉ được hỗ trợ khi tạo mới yêu cầu",
+    path: ["warehousesOnly"],
   }),
+});
+
+export const replenishmentProductSearchSchema = z.object({
+  params: emptyQuery,
+  body: emptyQuery,
+  query: z.object({ q: z.string().trim().min(1).max(200) }).strict(),
+});
+
+export const replenishmentProductOptionsSchema = z.object({
+  params: z.object({ productId: objectIdSchema }).strict(),
+  body: emptyQuery,
+  query: emptyQuery,
 });
 
 export const replenishmentSourceOptionsSchema = z.object({

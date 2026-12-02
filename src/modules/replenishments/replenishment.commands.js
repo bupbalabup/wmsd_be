@@ -14,7 +14,7 @@ import {
   normalizedEnteredQty,
   purchasePriceFactorFor,
 } from "../../shared/utils/conversions.js";
-import { saigonDateOnly } from "../../shared/utils/domain.js";
+import { escapeRegex, saigonDateOnly } from "../../shared/utils/domain.js";
 import {
   hasPermission,
   requirePermission,
@@ -346,11 +346,52 @@ export async function requireEditableRequest(user, requestId) {
     throw validationError("Yêu cầu đã có đơn mua");
 }
 
+const productSummaryFields = "_id sku name baseUnit lengthMm widthMm imageUrls";
+const productOptionFields = `${productSummaryFields} wholeBaseUnits`;
+const activeOptionUnits = () => Uom.find({ isActive: true })
+  .select("_id code name isCarton areaMm2")
+  .lean();
+
+export async function searchReplenishmentProducts(user, query) {
+  requirePermission(user, "replenishment_request:create");
+  const pattern = escapeRegex(query);
+  const textMatch = { $regex: pattern, $options: "i" };
+  const products = await Product.find({
+    isActive: true,
+    $or: [
+      { sku: textMatch },
+      { name: textMatch },
+      { $expr: { $regexMatch: {
+        input: { $ifNull: [{ $concat: [{ $toString: "$lengthMm" }, "x", { $toString: "$widthMm" }] }, ""] },
+        regex: pattern,
+        options: "i",
+      } } },
+    ],
+  })
+    .select(productSummaryFields)
+    .slice("imageUrls", 1)
+    .sort({ _id: 1 })
+    .limit(20)
+    .lean();
+  return { items: products.map(dto) };
+}
+
+export async function getReplenishmentProductOptions(user, productId) {
+  requirePermission(user, "replenishment_request:create");
+  const product = await Product.findOne({ _id: productId, isActive: true })
+    .select(productOptionFields)
+    .lean();
+  if (!product) throw notFoundError("Không tìm thấy sản phẩm đang hoạt động");
+  const [option] = await buildProductOptions([product], await activeOptionUnits());
+  return option;
+}
+
 export async function getReplenishmentOptions(
   user,
   mode,
   requestId,
   includePriceUnits = false,
+  warehousesOnly = false,
 ) {
   requirePermission(
     user,
@@ -362,17 +403,24 @@ export async function getReplenishmentOptions(
   );
   if (requestId) await requireEditableRequest(user, requestId);
   const scope = isOwner(user) ? {} : { _id: { $in: user.warehouseIds || [] } };
+  const warehouseQuery = Warehouse.find({ ...scope, isActive: true })
+    .select("_id code name")
+    .lean();
+  if (warehousesOnly) return { warehouses: (await warehouseQuery).map(dto) };
+
   const [warehouses, products, units] = await Promise.all([
-    Warehouse.find({ ...scope, isActive: true })
-      .select("_id code name")
-      .lean(),
-    Product.find({ isActive: true })
-      .select("_id sku name baseUnit wholeBaseUnits lengthMm widthMm imageUrls")
-      .lean(),
-    Uom.find({ isActive: true })
-      .select("_id code name isCarton areaMm2")
-      .lean(),
+    warehouseQuery,
+    Product.find({ isActive: true }).select(productOptionFields).lean(),
+    activeOptionUnits(),
   ]);
+  return {
+    warehouses: warehouses.map(dto),
+    products: await buildProductOptions(products, units, includePriceUnits),
+    sources: [],
+  };
+}
+
+async function buildProductOptions(products, units, includePriceUnits = false) {
   const conversions = await Conversion.aggregate([
     {
       $match: {
@@ -436,47 +484,43 @@ export async function getReplenishmentOptions(
         priceFactors.set(`${_id.productId}:${_id.uomId}`, basePerUnit);
     }
   }
-  return {
-    warehouses: warehouses.map(dto),
-    products: products.map((product) => {
-      const value = {
-        ...dto(product),
-        units: unitsByProduct.get(String(product._id)),
-      };
-      if (includePriceUnits) {
-        const base = unitByCode.get(product.baseUnit);
-        value.priceUnits = (
-          base
-            ? [base, ...areaUnits.filter((unit) => unit.code !== base.code)]
-            : []
-        ).flatMap((unit) => {
-          const factor = purchasePriceFactorFor(
-            product,
-            unit,
-            base,
-            priceFactors.get(`${product._id}:${unit._id ?? unit.id}`),
-          );
-          return factor
-            ? [
-                {
-                  code: unit.code,
-                  name: unit.name,
-                  priceUnitsPerBase: factor.toFixed(),
-                },
-              ]
-            : [];
-        });
-        // Every non-base entry above is an area unit: suppliers usually quote tiles per m², so prefer it.
-        value.defaultPriceUnit =
-          (
-            value.priceUnits.find((unit) => unit.code !== product.baseUnit) ??
-            value.priceUnits[0]
-          )?.code ?? null;
-      }
-      return value;
-    }),
-    sources: [],
-  };
+  return products.map((product) => {
+    const value = {
+      ...dto(product),
+      units: unitsByProduct.get(String(product._id)),
+    };
+    if (includePriceUnits) {
+      const base = unitByCode.get(product.baseUnit);
+      value.priceUnits = (
+        base
+          ? [base, ...areaUnits.filter((unit) => unit.code !== base.code)]
+          : []
+      ).flatMap((unit) => {
+        const factor = purchasePriceFactorFor(
+          product,
+          unit,
+          base,
+          priceFactors.get(`${product._id}:${unit._id ?? unit.id}`),
+        );
+        return factor
+          ? [
+              {
+                code: unit.code,
+                name: unit.name,
+                priceUnitsPerBase: factor.toFixed(),
+              },
+            ]
+          : [];
+      });
+      // Every non-base entry above is an area unit: suppliers usually quote tiles per m², so prefer it.
+      value.defaultPriceUnit =
+        (
+          value.priceUnits.find((unit) => unit.code !== product.baseUnit) ??
+          value.priceUnits[0]
+        )?.code ?? null;
+    }
+    return value;
+  });
 }
 
 export async function getReplenishmentLotOptions(user, query) {

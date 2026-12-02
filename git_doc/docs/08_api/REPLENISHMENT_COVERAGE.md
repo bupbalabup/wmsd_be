@@ -22,7 +22,17 @@ Theo quyết định người dùng ngày 11/11/2026, người lập quyết đ�
 
 `GET /api/replenishments/options?mode=CREATE|FILTER` trả `data: { warehouses, products, sources: [] }`. Mỗi sản phẩm đang hoạt động có thêm `units: [{ id, code, name, isCarton, basePerUnit }]`. Danh sách gồm đơn vị gốc đang hoạt động với hệ số `"1"` và, cho mỗi đơn vị đang hoạt động, phiên bản quy đổi đang hiệu lực. Đơn vị thùng (30/11/2026): quy đổi cấp lô có `validFrom` hiệu lực mới nhất, nếu chưa có thì cấp sản phẩm. Đơn vị khác: cấp sản phẩm trước, nếu chưa có thì cấp lô. Khi trùng `validFrom`, ưu tiên `_id` giảm dần. `basePerUnit` là chuỗi thập phân. Chọn lô là tùy chọn, kể cả với đơn vị thùng (quyết định 29/11/2026): không chọn lô thì frontend hiển thị quy đổi theo `basePerUnit` này và server tính bằng cùng thứ tự ưu tiên. Khi đã chọn lô, quy đổi cấp lô được tra riêng theo lô đó. Endpoint giữ mảng `sources` rỗng để tương thích với frontend và bỏ truy vấn danh sách chứng từ nguồn.
 
-Khi sửa, thêm `requestId=<id>` để kiểm quyền `replenishment_request:update` và điều kiện sửa RR như tùy chọn lô. Form tạo dùng `mode=CREATE` với quyền tạo. `mode=FILTER` dùng quyền đọc. Đánh giá RR đã lưu cần quyền đọc RR.
+Khi sửa, thêm `requestId=<id>` để kiểm quyền `replenishment_request:update` và điều kiện sửa RR như tùy chọn lô. `mode=FILTER` dùng quyền đọc, bao gồm tùy chọn `includePriceUnits=true` cho PO. Đánh giá RR đã lưu cần quyền đọc RR.
+
+### Sản phẩm trên màn tạo mới
+
+| Request | Dữ liệu trả về |
+| --- | --- |
+| `GET /api/replenishments/options?mode=CREATE&warehousesOnly=true` | `data: { warehouses }` gồm kho đang hoạt động trong phạm vi của người gọi. API chỉ truy vấn kho. Tham số `warehousesOnly` dùng riêng cho tạo mới. |
+| `GET /api/replenishments/options/products?q=600x600` | `data: { items }` gồm tối đa 20 sản phẩm đang hoạt động, theo thứ tự ID tăng dần. Từ khóa có từ 1 đến 200 ký tự sau khi trim, khớp chuỗi con theo mã, tên hoặc kích thước dạng `<dài>x<rộng>` tính bằng mm (ví dụ `600x600`), không phân biệt hoa thường. Mỗi kết quả trả `id`, `sku`, `name`, `baseUnit`, kích thước và tối đa một URL ảnh. |
+| `GET /api/replenishments/options/products/:productId` | `data` chứa thông tin một sản phẩm đang hoạt động theo ObjectId, cờ `wholeBaseUnits` và `units` theo các quy tắc ở trên. ID hợp lệ của sản phẩm đã ngừng hoạt động hoặc không tồn tại trả HTTP 404. |
+
+Cả ba request yêu cầu `replenishment_request:create`. Form gọi tìm kiếm sau 300 ms khi nhập hoặc ngay khi nhấn Enter, rồi gọi chi tiết khi chọn kết quả. Form thêm dòng sau khi nhận được UOM và giữ nội dung đang nhập khi tải chi tiết lỗi. Danh sách lô và gợi ý số lượng dùng kho và sản phẩm của dòng đã thêm như mô tả dưới đây.
 
 ### Danh sách chứng từ nguồn
 

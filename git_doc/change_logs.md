@@ -1,3 +1,23 @@
+## 02/12/2026 - Product lookup on the RR creation form
+
+The RR creation form loads only its warehouse options on open. It searches active products by SKU, name or dimensions and retrieves current order units and conversion factors after selection. The [RR options contract](docs/08_api/REPLENISHMENT_COVERAGE.md#sản-phẩm-trên-màn-tạo-mới) covers the three requests under `/replenishments/options`. The draft editor requests each selected product by ID. RR draft editing and PO pricing use their existing options requests. This change affects API reads and frontend loading. It requires no model change or data migration.
+
+All six focused HTTP integration tests passed against an isolated local MongoDB database. They cover warehouse scope and collection reads, product search, current units, permission and compatibility with existing RR and PO options.
+
+## 02/12/2026 - Purchasing decisions after the progress review
+
+User decisions after the review panel's comments, recorded in the new [WMSD_Quyet_dinh_mua_nhap_hang_2026-12-02.md](docs/03_thiet_ke/WMSD_Quyet_dinh_mua_nhap_hang_2026-12-02.md) (Vietnamese) with the comment each one answers: lot pick-or-create modal keyed by product + printed lot number with required tone and calibre; quantities shown as cartons + loose pieces, no m²; RR lot carried to the PO as an internal requested lot; PO records a deal already agreed outside the system; RR review splits "request changes" from final rejection; creator may edit a submitted RR; PO may return to draft while no non-cancelled arrival exists; a confirmed inspection may reopen while its receipt and custody receipt are still drafts. [WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md](docs/03_thiet_ke/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md) gains BR-CM-08, BR-RR-14, BR-PO-19, BR-KH-20 and BR-KH-21, rewrites BR-RR-13, adds state-matrix rows and links the decision file; both are listed in git_doc/README.md. Receiving-yard capacity and FIFO stay under redesign. Documentation only: none of the new rules is implemented, no tests run.
+
+## 02/12/2026 - Purchase orders record a deal already agreed with the supplier
+
+User decision: a PO is created only after the accountant has agreed quantity, price and delivery date with the supplier outside the system, and the PO is never sent to the supplier. [WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md](docs/03_thiet_ke/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md) section 4 now explains this context and adds rule BR-PO-18. Section 10 records that the lot chosen on an RR line is dropped when the PO line is created (`lotId: undefined`), and that the user accepts adding an internal "requested lot" on the PO; not implemented yet. Documentation only: no code, model or API change, no tests run.
+
+Same day, second user decision: the creator may edit a rejected RR and submit it again instead of creating a new RR. Added rule BR-RR-13, a state-matrix row and a section 10 row with the current code (`REJECTED` is final) and the open points: keep or renew the RR code, separate "request changes" from final rejection, and whether a rejected RR may be cancelled. Not implemented yet.
+
+## 02/12/2026 - Business rules for the purchasing and receiving flow
+
+User request: read the current purchasing and receiving flow and write its business rules. New [WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md](docs/03_thiet_ke/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md) (Vietnamese) lists rules BR-RR, BR-PO, BR-KH, BR-GR, BR-GH, BR-DP and BR-CM for RR, PO, inspection, purchase receipt, supplier custody and reversal, plus a state-transition matrix. Section 10 records six points where code and the permission catalogue differ or the business answer is unconfirmed. Documentation only: no code, model or API change. Written from source reading; no test or API run. `npm run docs:check` passed.
+
 ## 01/12/2026 - Purchase order list query performance
 
 The [purchase order list API](docs/08_api/NATIVE_MODEL_RUNTIME.md#mua-và-nhập) now pages in MongoDB for the standard list and batches receipt-quantity reads. The outstanding filter still calculates the matching total before slicing the page. The change uses the existing quantity calculation and requires no data migration.
