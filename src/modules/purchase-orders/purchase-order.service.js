@@ -20,13 +20,23 @@ import { same } from "../../shared/utils/document-command.js";
 import { enrichLineItems } from "../../shared/utils/document-items.js";
 import { findPurchase } from "../../shared/utils/purchase-core.js";
 import { redactPrices } from "../sales-orders/sales-read.service.js";
-export async function purchaseOrderQuantities(po, session) {
-  const receipts = await PurchaseReceipt.find({
-    "header.purchaseOrderId": po._id,
+function findQuantityReceipts(purchaseOrderId, session) {
+  return PurchaseReceipt.find({
+    "header.purchaseOrderId": purchaseOrderId,
     workflowStatus: { $in: ["POSTED", "DRAFT"] },
   })
+    .select(
+      "header.purchaseOrderId workflowStatus items.purchaseOrderItemId items.qtyBase",
+    )
     .session(session)
     .lean();
+}
+
+export async function purchaseOrderQuantities(po, session) {
+  return quantitiesFromReceipts(po, await findQuantityReceipts(po._id, session));
+}
+
+function quantitiesFromReceipts(po, receipts) {
   return po.items.map((item) => {
     let received = exact("0"),
       draft = exact("0");
@@ -270,13 +280,56 @@ export async function listPurchaseOrders(user, query) {
     filter.documentNo = new RegExp(escapeRegex(query.search), "i");
   const date = calendarDateRange(query.createdFrom, query.createdTo);
   if (date) filter.createdAt = date;
-  const orders = await PurchaseOrder.find(filter).sort({
+  const { page, limit, outstanding } = query;
+  if (outstanding === "UNKNOWN") return { items: [], total: 0, page, limit };
+
+  const offset = (page - 1) * limit;
+  const filterByOutstanding = outstanding === "YES" || outstanding === "NO";
+  const orderQuery = PurchaseOrder.find(filter).sort({
     createdAt: -1,
     _id: -1,
   });
+  const [orders, matchingCount] = filterByOutstanding
+    ? [await orderQuery, null]
+    : await Promise.all([
+        orderQuery.skip(offset).limit(limit),
+        PurchaseOrder.countDocuments(filter),
+      ]);
+
+  const receiptsByOrder = new Map();
+  if (orders.length) {
+    const receipts = await findQuantityReceipts({
+      $in: orders.map((order) => order._id),
+    });
+    for (const receipt of receipts) {
+      const orderId = String(receipt.header.purchaseOrderId);
+      if (!receiptsByOrder.has(orderId)) receiptsByOrder.set(orderId, []);
+      receiptsByOrder.get(orderId).push(receipt);
+    }
+  }
+
+  let rows = orders.map((order) => ({
+    order,
+    quantities: quantitiesFromReceipts(
+      order,
+      receiptsByOrder.get(String(order._id)) ?? [],
+    ),
+  }));
+  if (filterByOutstanding) {
+    rows = rows.filter(
+      ({ quantities }) =>
+        quantities.some((row) => exact(row.outstandingQtyBase).gt(0)) ===
+        (outstanding === "YES"),
+    );
+  }
+  const total = matchingCount ?? rows.length;
+  const pageRows = filterByOutstanding ? rows.slice(offset, offset + limit) : rows;
   const warehouseIds = [
     ...new Set(
-      orders.map((o) => String(o.header?.warehouseId)).filter(Boolean),
+      pageRows
+        .map(({ order }) => order.header?.warehouseId)
+        .filter(Boolean)
+        .map(String),
     ),
   ];
   const warehouses = await Warehouse.find({
@@ -288,29 +341,14 @@ export async function listPurchaseOrders(user, query) {
       { id: String(w._id), code: w.code, name: w.name },
     ]),
   );
-  const items = [];
-  for (const order of orders) {
-    const quantities = await purchaseOrderQuantities(order);
-    const outstanding = quantities.some((row) =>
-      exact(row.outstandingQtyBase).gt(0),
-    );
-    if (
-      query.outstanding === "UNKNOWN" ||
-      (query.outstanding === "YES" && !outstanding) ||
-      (query.outstanding === "NO" && outstanding)
-    )
-      continue;
+  const pageItems = pageRows.map(({ order, quantities }) => {
     const value = {
       ...dto(order),
       warehouse: warehouseMap.get(String(order.header?.warehouseId)) || null,
       quantities,
     };
-    items.push(financial(user) ? value : redactPrices(value));
-  }
-  const pageItems = items.slice(
-    (query.page - 1) * query.limit,
-    query.page * query.limit,
-  );
+    return financial(user) ? value : redactPrices(value);
+  });
   await enrichLineItems(pageItems.flatMap((row) => row.items || []));
   const working = await openReceivingWorkIds(pageItems);
   return {
@@ -318,8 +356,8 @@ export async function listPurchaseOrders(user, query) {
       ...row,
       hasOpenReceivingWork: working.has(String(row.id)),
     })),
-    total: items.length,
-    page: query.page,
-    limit: query.limit,
+    total,
+    page,
+    limit,
   };
 }

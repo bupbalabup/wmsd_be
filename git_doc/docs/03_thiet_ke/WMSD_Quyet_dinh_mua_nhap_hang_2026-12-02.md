@@ -1,0 +1,119 @@
+# Quyết định nghiệp vụ luồng mua và nhập hàng sau buổi review (02/12/2026)
+
+Ngày chốt: 02/12/2026. Người quyết định: người dùng (phụ trách luồng RR → PO → kiểm hàng → nhập hàng). Phạm vi: các quyết định chốt sau buổi review của hội đồng, dùng làm căn cứ sửa code, vẽ lại sơ đồ và viết test case.
+
+Quy tắc nghiệp vụ chi tiết nằm ở [WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md](WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md). Mỗi quyết định dưới đây ghi mã quy tắc tương ứng trong tài liệu đó.
+
+**Trạng thái chung:** tất cả quyết định đã chốt về nghiệp vụ. Trừ QĐ-04, **chưa quyết định nào được triển khai trong code**.
+
+## 1. Nhận xét của hội đồng liên quan đến luồng này
+
+| Nhận xét | Quyết định xử lý |
+| --- | --- |
+| Mã lô phải chọn từ danh sách có sẵn trước khi hàng về, không gắn với đợt giao thực tế | QĐ-01, QĐ-03 |
+| Phiếu nhập sai phải hủy toàn bộ để làm lại, không cho sửa | QĐ-05, QĐ-06, QĐ-07, QĐ-08 |
+| Đơn vị tính lẫn lộn giữa Thùng và Viên giữa PO, kiểm hàng và hiển thị | QĐ-02 |
+| Không quản lý sức chứa bãi khi nhập | Đang thiết kế lại (mục 3) |
+| Không có quy tắc FIFO / gợi ý vị trí | Đang thiết kế lại (mục 3) |
+| Lưu vết người duyệt để lịch sử chứng từ không sai khi đổi nhân sự | Đã có `ApprovalHistory.authoritySnapshot`. QĐ-05 giữ nguyên lịch sử duyệt khi RR bị yêu cầu sửa |
+
+## 2. Các quyết định đã chốt
+
+### QĐ-01. Chọn hoặc tạo lô bằng modal khi kiểm hàng
+
+Áp dụng cho bước kiểm hàng. Mã quy tắc: BR-KH-20.
+
+1. Nhấn chọn lô trên dòng kiểm thì mở modal có ô **"Số lô in trên thùng"**. Nhân viên chép đúng số lô (mã shade) in trên nhãn thùng, không tự đặt tên.
+2. Khi nhập, hệ thống tìm lô theo **sản phẩm của dòng + số lô**, sau khi bỏ khoảng trắng thừa và không phân biệt hoa thường. Cặp này khớp unique index `(productId, manufacturerLot)` của `ProductBatch`.
+3. **Lô đã tồn tại:** modal hiện tông màu, cỡ gạch và số viên/thùng của lô để nhân viên so với nhãn thùng. Không tự chọn khi nhân viên chưa xác nhận.
+4. **Lô chưa tồn tại:** các trường thông tin lô hiện ngay bên dưới. **Tông màu và cỡ gạch là bắt buộc**, vì đây là hai thông tin quyết định gạch có lệch màu, lệch kích thước hay không.
+5. Nhấn Lưu thì hệ thống tạo lô mới và chọn lô đó cho dòng đang kiểm.
+
+Cách hiểu "lô gắn với đợt giao": **lô** là số lô của nhà máy. Hai đợt giao cùng số lô là gạch cùng màu và dùng chung một lô. **Đợt nhập** là dòng hàng trong hồ sơ hàng đến và phiếu nhập (ARR/GR), mang ngày nhận và PO. Từ một lô truy được các đợt nhập của nó qua các chứng từ này.
+
+### QĐ-02. Hiển thị số lượng theo "thùng + viên lẻ"
+
+Mã quy tắc: BR-CM-08.
+
+- Mọi màn hình trong luồng (RR, PO, kiểm hàng, phiếu nhập, tồn kho) hiển thị số lượng theo dạng **"X thùng + Y viên"**. Phần viên chỉ hiện khi thùng bị lẻ.
+- Quy đổi dùng **số viên/thùng của lô**, vì mỗi lô có thể có quy cách khác nhau.
+- **Không** hiển thị m².
+- Dùng chung một hàm định dạng cho mọi màn hình.
+
+### QĐ-03. Lô chọn ở RR là tùy chọn, mang sang PO làm "lô yêu cầu"
+
+Mã quy tắc: mục 10 của tài liệu quy tắc.
+
+- Chọn lô ở RR **không bắt buộc**. Trường hợp thực tế: khách mua bổ sung cho công trình và cần đúng lô cũ để không lệch màu.
+- Nếu có chọn lô thì nhà cung cấp giao đúng lô đó. Nếu không thì tùy thỏa thuận ngoài hệ thống.
+- Lô chọn ở RR được mang sang PO thành **"lô yêu cầu"**, chỉ dùng nội bộ làm căn cứ khi kiểm hàng.
+- Hiện trạng: code đang bỏ lô khi lập dòng PO (`lotId: undefined`).
+
+### QĐ-04. PO là bản ghi nội bộ của thỏa thuận đã chốt với nhà cung cấp
+
+Mã quy tắc: BR-PO-18. Code hiện tại đã khớp, không cần sửa.
+
+- Kế toán chốt số lượng, đơn giá và ngày giao với nhà cung cấp **ngoài hệ thống**, sau đó mới lập PO và nhập đúng số đã chốt.
+- PO không gửi và không in cho nhà cung cấp. Không có bước nhà cung cấp xác nhận.
+- "Phát hành" PO (`DRAFT → OPEN`) nghĩa là chốt nội bộ để kho bắt đầu nhận hàng.
+
+### QĐ-05. Duyệt RR tách "Yêu cầu sửa" và "Từ chối"
+
+Mã quy tắc: BR-RR-13.
+
+| Quyết định | Ý nghĩa | Kết quả |
+| --- | --- | --- |
+| Duyệt | Đồng ý mua | RR `APPROVED` |
+| Yêu cầu sửa | Đề nghị hợp lý nhưng cần chỉnh (số lượng, sản phẩm, lý do) | RR trở lại cho người lập sửa và gửi duyệt lại. Giữ nguyên mã RR |
+| Từ chối | Đề nghị không hợp lý | RR `REJECTED`, là trạng thái cuối, không sửa |
+
+Mỗi quyết định, kể cả "Yêu cầu sửa", ghi một bản `ApprovalHistory` kèm lý do. Người lập xem được lý do của lần xét trước khi sửa.
+
+### QĐ-06. Người lập được sửa RR đang chờ duyệt
+
+Mã quy tắc: BR-RR-14.
+
+- Người lập được sửa RR `SUBMITTED` khi chưa có quyết định, không phải hủy RR rồi lập lại.
+- Sửa xong, hệ thống đánh giá lại nguồn nhu cầu và lưu thêm một bản chụp `submissions`. RR được tăng version.
+- Người duyệt đang mở bản cũ sẽ bị từ chối do lệch `expectedVersion` và phải tải lại.
+
+### QĐ-07. Đưa PO đã phát hành về nháp khi chưa có hàng đến
+
+Mã quy tắc: BR-PO-19.
+
+- Lệnh **"Đưa PO về nháp"** (`OPEN → DRAFT`) chỉ dùng khi PO **chưa có hàng đến hoặc phiếu kiểm nào chưa bị hủy**, và chưa chốt thiếu. Lệnh bắt buộc có lý do và ghi nhật ký.
+- Sau khi về nháp, Kế toán sửa và phát hành lại bằng chức năng sửa và phát hành PO đang có.
+- Mốc "chưa có hàng đến" trùng với điều kiện hủy PO (BR-PO-17), vì khi hàng đã về thì PO là căn cứ đối chiếu với nhà cung cấp.
+
+Khi PO đã nhận một phần thì **không sửa PO**:
+
+| Tình huống | Cách xử lý |
+| --- | --- |
+| Nhà cung cấp giao thiếu hoặc ngừng giao phần còn lại | Chốt thiếu (BR-PO-14) |
+| Cần mua thêm | Lập PO mới từ phần RR còn lại, trong lượng đã duyệt |
+| Giá thay đổi sau khi nhập kho | Không sửa. Giá đã gắn với phiếu nhập đã ghi tồn |
+
+### QĐ-08. Mở lại phiếu kiểm đã xác nhận khi phiếu nhập còn nháp
+
+Mã quy tắc: BR-KH-21.
+
+- Điều kiện: GR và phiếu giữ hộ (CRCV) sinh từ phiếu kiểm **đều còn `DRAFT`**, và chưa có phiếu trả nhà cung cấp liên quan.
+- Lệnh **"Mở lại phiếu kiểm"** chạy trong một transaction: hủy GR nháp và CRCV nháp (ghi lý do), đưa phiếu kiểm và hồ sơ hàng đến về `DRAFT`. **Giữ nguyên mã phiếu kiểm.**
+- Nhân viên sửa và xác nhận lại bằng luồng hiện có. Lần xác nhận sinh GR mới với mã mới. GR nháp cũ vẫn còn trong lịch sử ở trạng thái `CANCELLED`.
+- GR đã ghi tồn thì vẫn phải **đảo phiếu** (mục 8 tài liệu quy tắc).
+
+## 3. Đang thiết kế lại, chưa chốt
+
+| Nội dung | Ghi chú |
+| --- | --- |
+| Bãi tiếp nhận | Cửa hàng nhỏ dùng một bãi, gạch xếp chồng, không chia ô. Cách quản lý sức chứa chưa chốt. `verifyCapacity` hiện yêu cầu vị trí có kích thước, cần sửa cùng lúc |
+| FIFO và gợi ý vị trí | Phía luồng nhập hàng cần lưu đủ ngày nhập theo từng lô |
+
+## 4. Điểm còn mở khi triển khai
+
+| Nội dung | Ghi chú |
+| --- | --- |
+| Trạng thái của RR bị yêu cầu sửa | Về `DRAFT` hay thêm trạng thái riêng (ví dụ `NEEDS_REVISION`) |
+| Lô thừa khi bỏ phiếu kiểm | Lô tạo trong modal mà phiếu kiểm bị hủy thì còn lại không có chứng từ. Hướng xử lý: tạo lô trong cùng transaction lưu phiếu kiểm, hoặc cho xóa lô chưa có chứng từ tham chiếu (`lotHasReferences`) |
+| Lô nhận khác lô yêu cầu | Cảnh báo khi kiểm hàng và bắt ghi lý do. Chưa chốt có chặn hay chỉ cảnh báo |
+| Quy cách khi chưa có lô | Màn hình RR và PO chưa có lô để quy đổi thùng + viên. Cần chốt dùng quy cách mặc định của sản phẩm hay chỉ hiện viên |

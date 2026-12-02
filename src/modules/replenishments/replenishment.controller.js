@@ -54,7 +54,18 @@ export const options = catchAsync(async (req, res) => {
     req.validated.query.mode,
     req.validated.query.requestId,
     req.validated.query.includePriceUnits === "true",
+    req.validated.query.warehousesOnly === "true",
   );
+  formatApiResponse(res, { data });
+});
+
+export const searchProducts = catchAsync(async (req, res) => {
+  const data = await commands.searchReplenishmentProducts(req.user, req.validated.query.q);
+  formatApiResponse(res, { data });
+});
+
+export const productOptions = catchAsync(async (req, res) => {
+  const data = await commands.getReplenishmentProductOptions(req.user, req.validated.params.productId);
   formatApiResponse(res, { data });
 });
 

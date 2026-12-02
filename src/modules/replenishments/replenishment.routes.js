@@ -25,6 +25,16 @@ router.get(
   controller.sourceOptions,
 );
 router.get(
+  "/options/products",
+  validate(validation.replenishmentProductSearchSchema),
+  controller.searchProducts,
+);
+router.get(
+  "/options/products/:productId",
+  validate(validation.replenishmentProductOptionsSchema),
+  controller.productOptions,
+);
+router.get(
   "/options",
   validate(validation.replenishmentOptionsSchema),
   controller.options,

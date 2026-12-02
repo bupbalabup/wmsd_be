@@ -609,6 +609,59 @@ run('PO exposes hasOpenReceivingWork for draft inspections without changing its 
  await m.GoodsInspection.collection.updateOne({_id:inspectionId},{$set:{workflowStatus:'DRAFT'}});
  assert.equal(await flag(),false);
 });
+run('PO list batches receipt quantities and filters outstanding before pagination', async (t) => {
+ const search = `PO-LIST-${key()}`;
+ const lineId = new mongoose.Types.ObjectId();
+ const decimal = mongoose.Types.Decimal128.fromString;
+ const orders = Array.from({ length: 4 }, (_, index) => ({
+  _id: new mongoose.Types.ObjectId(), documentNo: `${search}-${index}`,
+  documentKind: 'PO', workflowStatus: 'OPEN', createdAt: new Date(2026, 0, 4 - index),
+  header: { warehouseId: warehouse._id },
+  items: [{ _id: lineId, qtyBase: decimal('10'), cancelledRemainderQtyBase: decimal('1') }],
+ }));
+ const orderIds = orders.map(order => order._id);
+ t.after(async () => {
+  await m.PurchaseReceipt.collection.deleteMany({ 'header.purchaseOrderId': { $in: orderIds } });
+  await m.PurchaseOrder.collection.deleteMany({ _id: { $in: orderIds } });
+ });
+ await m.PurchaseOrder.collection.insertMany(orders);
+ await m.PurchaseReceipt.collection.insertMany([
+  [0, 'POSTED', '9'], [1, 'POSTED', '6'], [1, 'DRAFT', '3'],
+  [1, 'REVERSED', '9'], [2, 'POSTED', '9'],
+ ].map(([index, workflowStatus, qtyBase], i) => ({
+  documentKind: 'PURCHASE', documentNo: `${search}-GR-${i}`, workflowStatus,
+  header: { purchaseOrderId: orders[index]._id },
+  items: [{ purchaseOrderItemId: lineId, qtyBase: decimal(qtyBase) }],
+ })));
+
+ const receiptFind = t.mock.method(m.PurchaseReceipt, 'find');
+ const quantityQueries = () => receiptFind.mock.calls.map(({ arguments: [filter] }) => filter)
+  .filter(filter => filter.workflowStatus?.$in)
+  .map(filter => filter['header.purchaseOrderId'].$in.map(String));
+ const ids = orderIds.map(String);
+ const page = await listPurchaseOrders(accountant, { search, page: 2, limit: 1 });
+ assert.equal(page.total, 4);
+ assert.deepEqual(page.items.map(row => row.id), [ids[1]]);
+ assert.deepEqual(quantityQueries(), [[ids[1]]]);
+ assert.deepEqual(page.items[0].quantities[0], {
+  lineId: String(lineId), orderedQtyBase: '10', receivedQtyBase: '6',
+  cancelledQtyBase: '1', outstandingQtyBase: '3', openDraftCommitmentQtyBase: '3',
+  acceptanceHeadroomQtyBase: '0', quantityState: 'KNOWN',
+ });
+ assert.equal(page.items[0].hasOpenReceivingWork, true);
+
+ receiptFind.mock.resetCalls();
+ const outstanding = await listPurchaseOrders(accountant, { search, outstanding: 'YES', page: 2, limit: 1 });
+ assert.equal(outstanding.total, 2);
+ assert.deepEqual(outstanding.items.map(row => row.id), [ids[3]]);
+ assert.deepEqual(quantityQueries(), [ids]);
+
+ const settled = await listPurchaseOrders(accountant, { search, outstanding: 'NO', page: 1, limit: 10 });
+ assert.equal(settled.total, 2);
+ assert.deepEqual(settled.items.map(row => row.id), [ids[0], ids[2]]);
+ const unknown = await listPurchaseOrders(accountant, { search, outstanding: 'UNKNOWN', page: 1, limit: 10 });
+ assert.deepEqual(unknown, { items: [], total: 0, page: 1, limit: 10 });
+});
 run('native transfer dispatch, independent receipt and putaway reconcile all movement legs',async()=>{
  const transfers=await import('../src/modules/transfers/transfer.service.js');
  const differences=await import('../src/modules/transfers/transfer-differences.js');
