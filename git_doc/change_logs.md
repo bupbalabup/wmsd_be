@@ -1,3 +1,9 @@
+## 03/12/2026 - Purchasing review decisions, phases 1 and 2 (RR request-changes, PO return to draft)
+
+User decisions of 02/12/2026 and 03/12/2026 (QĐ-03 revised, QĐ-05, QĐ-06, QĐ-07), implemented in `be` and `fe`. RR review accepts `REVISE`, which returns the request to `DRAFT` with the same code; the list filter accepts `approvalDecision=REVISE`. The creator may edit a `SUBMITTED` RR; saving re-assesses it, adds a submission snapshot and bumps the version. New `POST /purchase-orders/:id/return-to-draft` and detail flag `returnableToDraft`. PO lines no longer store `lotId`, even when the RR line chose a lot. One guard goes beyond the plan: return-to-draft is refused when the source RR is no longer `APPROVED`, because such a draft PO could be neither edited nor issued again.
+
+Modules: `replenishments`, `purchase-orders`; FE `features/replenishments`, `features/purchase-orders`. Contracts: [RR API](docs/08_api/replenishments/README.md), [native runtime](docs/08_api/NATIVE_MODEL_RUNTIME.md#mua-và-nhập), [business rules](docs/03_thiet_ke/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md). No model, index or permission change, no migration; PO lines saved earlier keep their `lotId`. Phases 3 to 5 (lot modal, reopen inspection, carton display) are not implemented. Test results are recorded with the task report.
+
 ## 02/12/2026 - Product lookup on the RR creation form
 
 The RR creation form loads only its warehouse options on open. It searches active products by SKU, name or dimensions and retrieves current order units and conversion factors after selection. The [RR options contract](docs/08_api/REPLENISHMENT_COVERAGE.md#sản-phẩm-trên-màn-tạo-mới) covers the three requests under `/replenishments/options`. The draft editor requests each selected product by ID. RR draft editing and PO pricing use their existing options requests. This change affects API reads and frontend loading. It requires no model change or data migration.

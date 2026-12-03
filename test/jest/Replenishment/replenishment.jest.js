@@ -5,7 +5,7 @@ import { getReplenishment, listReplenishments } from '../../../src/modules/reple
 import { createPurchaseOrder } from '../../../src/modules/purchase-orders/purchase-order.commands.js';
 import {
   approveRequest, commandInput, createCartonLot, createProduct, createPurchasingFixture, createPurchasingUser,
-  createRequest, createWarehouse, dateInSaigon, decisionLine, id, key, purchaseInput,
+  createRequest, createWarehouse, dateInSaigon, id, key, purchaseInput,
   purchasingEnabled, requestInput, requestLine, reviewInput, startPurchasingDatabase,
   stopPurchasingDatabase,
 } from '../../fixtures/purchasing.js';
@@ -236,10 +236,77 @@ suite('Replenishment (Report 5.1)', () => {
     });
   });
 
-  test('UTC-RR-011 rejects edits after submission', async () => {
+  test('UTC-RR-011 edits a submitted request, resubmits it and refuses the stale approval', async () => {
     const request = await submitted();
-    await expect(rr.updateReplenishment(fixture.worker, id(request), updateInput(request)))
-      .rejects.toMatchObject({ statusCode: 400, message: 'Yêu cầu không còn được sửa' });
+    await expect(rr.updateReplenishment(fixture.worker, id(request), updateInput(request, {
+      lines: [requestLine(fixture, { id: id(request.items[0]), enteredQty: '15' })],
+    }))).resolves.toMatchObject({ workflowStatus: 'SUBMITTED', version: 2 });
+    const saved = await reload(request);
+    expect(saved.submissions.map((snapshot) => snapshot.documentVersion)).toEqual([1, 2]);
+    expect(String(saved.submissions[1].lines[0].qtyBase)).toBe('15');
+    await expect(review(request)).rejects.toMatchObject({ statusCode: 409 });
+  });
+
+  test('UTC-RR-042 refuses editing a submitted request by another user or after review', async () => {
+    const request = await submitted();
+    const otherWorker = await createPurchasingUser('WAREHOUSE', fixture.warehouse);
+    await expect(rr.updateReplenishment(otherWorker, id(request), updateInput(request))).rejects.toMatchObject({
+      statusCode: 404,
+    });
+    await expect(rr.updateReplenishment(fixture.owner, id(request), updateInput(request))).rejects.toMatchObject({
+      statusCode: 403,
+    });
+    await review(request);
+    const approved = await reload(request);
+    await expect(rr.updateReplenishment(fixture.worker, id(approved), updateInput(approved))).rejects.toMatchObject({
+      statusCode: 400, message: 'Yêu cầu không còn được sửa',
+    });
+  });
+
+  test('UTC-RR-043 re-checks coverage warnings when editing a submitted request', async () => {
+    await submitted();
+    const second = await submitted({ lines: [requestLine(fixture, {
+      independentNeedConfirmed: true, independentNeedReason: 'Urgent order',
+    })] });
+    await expect(rr.updateReplenishment(fixture.worker, id(second), updateInput(second, {
+      lines: [requestLine(fixture, { id: id(second.items[0]), enteredQty: '12' })],
+    }))).rejects.toMatchObject({ statusCode: 409 });
+    await expect(rr.updateReplenishment(fixture.worker, id(second), updateInput(second, {
+      lines: [requestLine(fixture, {
+        id: id(second.items[0]), enteredQty: '12',
+        independentNeedConfirmed: true, independentNeedReason: 'Updated urgent order',
+      })],
+    }))).resolves.toMatchObject({ workflowStatus: 'SUBMITTED', version: 2 });
+  });
+
+  test('UTC-RR-039 returns a request for changes, then accepts the edited resubmission', async () => {
+    const request = await submitted();
+    const reviseInput = reviewInput(request, { decision: 'REVISE', reason: 'Reduce the quantity' });
+    const decision = await rr.reviewReplenishment(fixture.owner, id(request), reviseInput);
+    expect(decision).toMatchObject({ workflowStatus: 'DRAFT', version: 2 });
+    // Replaying the same REVISE operationKey returns the recorded decision.
+    await expect(rr.reviewReplenishment(fixture.owner, id(request), reviseInput))
+      .resolves.toMatchObject({ workflowStatus: 'DRAFT', version: 2, replayed: true });
+    const returned = await reload(request);
+    expect(returned.header.approvedRevision).toBeUndefined();
+    expect(returned.items[0].approvedQtyBase).toBeUndefined();
+    const history = await models.ApprovalHistory.findById(returned.header.latestDecisionId).orFail();
+    expect(history).toMatchObject({ decision: 'REVISE', reason: 'Reduce the quantity' });
+    expect(history.itemDecisions).toEqual([]);
+    expect((await listReplenishments(fixture.worker, { page: 1, limit: 10, approvalDecision: 'REVISE' })).items.map(id))
+      .toEqual([id(request)]);
+
+    await rr.updateReplenishment(fixture.worker, id(returned), updateInput(returned, {
+      lines: [requestLine(fixture, { id: id(returned.items[0]), enteredQty: '8' })],
+    }));
+    const edited = await reload(request);
+    await submit(edited);
+    const resubmitted = await reload(request);
+    expect(resubmitted.workflowStatus).toBe('SUBMITTED');
+    expect(resubmitted.documentNo).toBe(request.documentNo);
+    expect(resubmitted.submissions).toHaveLength(2);
+    expect(String(resubmitted.submissions[1].lines[0].qtyBase)).toBe('8');
+    await expect(review(resubmitted)).resolves.toMatchObject({ workflowStatus: 'APPROVED' });
   });
 
   test('UTC-RR-012 returns the current version for a stale edit', async () => {
@@ -300,25 +367,32 @@ suite('Replenishment (Report 5.1)', () => {
     expect(String(saved.header.latestDecisionId)).toBe(decision.decisionId);
     const history = await models.ApprovalHistory.findById(decision.decisionId).orFail();
     expect(history).toMatchObject({ decision: 'APPROVE', subjectRevision: 2 });
-    expect(String(history.itemDecisions[0].itemId)).toBe(id(request.items[0]));
-    expect(String(history.itemDecisions[0].approvedQtyBase)).toBe('10');
+    expect(String(saved.items[0].approvedQtyBase)).toBe('10');
+    // 03/12/2026: no per-line decisions; the reviewed snapshot keeps the lines.
+    expect(history.itemDecisions).toEqual([]);
+    expect(String(history.reviewedContent.items[0]._id)).toBe(id(request.items[0]));
   });
 
-  test('UTC-RR-018 approves a reduced quantity without altering requested quantity', async () => {
-    const request = await submitted();
-    const decision = await review(request, {
-      lines: [decisionLine(request.items[0], { approvedQtyBase: '6', reason: 'Budget' })],
-    });
+  test('UTC-RR-018 approves every line at its requested quantity without line input', async () => {
+    const lines = [...await twoLines(), requestLine(fixture, { enteredUnit: 'BOX', enteredQty: '2' })];
+    const request = await submitted({ lines });
+    const decision = await review(request);
     const saved = await reload(request);
     expect(decision.workflowStatus).toBe('APPROVED');
-    expect(String(saved.items[0].approvedQtyBase)).toBe('6');
-    expect(String(saved.items[0].qtyBase)).toBe('10');
+    expect(saved.items).toHaveLength(3);
+    for (const [index, item] of saved.items.entries()) {
+      expect(String(item.qtyBase)).toBe(String(request.items[index].qtyBase));
+      expect(String(item.approvedQtyBase)).toBe(String(item.qtyBase));
+    }
   });
 
   test('UTC-RR-019 rejects a submitted request and records the decision', async () => {
     const request = await submitted();
-    const decision = await review(request, { decision: 'REJECT', reason: 'No longer needed', lines: [] });
-    expect((await reload(request)).workflowStatus).toBe('REJECTED');
+    const decision = await review(request, { decision: 'REJECT', reason: 'No longer needed' });
+    const saved = await reload(request);
+    expect(saved.workflowStatus).toBe('REJECTED');
+    expect(saved.items[0].approvedQtyBase).toBeUndefined();
+    expect(saved.header.approvedRevision).toBeUndefined();
     expect(await models.ApprovalHistory.findById(decision.decisionId).orFail())
       .toMatchObject({ decision: 'REJECT' });
   });
@@ -338,35 +412,19 @@ suite('Replenishment (Report 5.1)', () => {
 
   test('UTC-RR-022 requires a nonblank decision reason', async () => {
     const request = await submitted();
-    await expect(review(request, { decision: 'REJECT', reason: '   ', lines: [] })).rejects.toMatchObject({
+    await expect(review(request, { decision: 'REJECT', reason: '   ' })).rejects.toMatchObject({
       statusCode: 400, message: 'Cần ghi căn cứ quyết định',
     });
   });
 
-  test('UTC-RR-023 requires approving or reducing every request line', async () => {
-    const request = await submitted({ lines: await twoLines() });
-    await expect(review(request, { lines: [decisionLine(request.items[0])] })).rejects.toMatchObject({
-      statusCode: 400, message: 'Phải xét tất cả dòng hàng',
-    });
-  });
-
-  test.each([
-    ['UTC-RR-024', 'approval above the requested quantity', '11', undefined, 'Lượng duyệt vượt lượng đề nghị'],
-    ['UTC-RR-025', 'reduced approval without a line reason', '6', undefined, 'Cần lý do cho dòng duyệt giảm số lượng'],
-    ['UTC-RR-026', 'approval with all quantities zero', '0', 'Budget', 'Duyệt cần có lượng lớn hơn 0'],
-  ])('%s rejects %s', async (_caseId, _title, quantity, reason, message) => {
+  // 03/12/2026: per-line quantity checks (former UTC-RR-024..027) moved to RR creation/submission.
+  test('UTC-RR-023 rejects review by a user without the approval permission', async () => {
     const request = await submitted();
-    const fields = { approvedQtyBase: quantity, ...(reason && { reason }) };
-    await expect(review(request, { lines: [decisionLine(request.items[0], fields)] }))
-      .rejects.toMatchObject({ statusCode: 400, message });
-    expect((await reload(request)).workflowStatus).toBe('SUBMITTED');
-  });
-
-  test('UTC-RR-027 rejects an approval that splits a requested carton', async () => {
-    const request = await submitted({ lines: [requestLine(fixture, { enteredUnit: 'BOX', enteredQty: '2' })] });
-    await expect(review(request, {
-      lines: [decisionLine(request.items[0], { approvedQtyBase: '6', reason: 'Budget' })],
-    })).rejects.toMatchObject({ statusCode: 400, message: 'Số thùng duyệt phải là số nguyên' });
+    const reviewer = await createPurchasingUser('ACCOUNTANT', fixture.warehouse);
+    await expect(rr.reviewReplenishment(reviewer, id(request), reviewInput(request))).rejects.toMatchObject({ statusCode: 403 });
+    const saved = await reload(request);
+    expect(saved).toMatchObject({ workflowStatus: 'SUBMITTED', version: request.version });
+    expect(saved.items[0].approvedQtyBase).toBeUndefined();
   });
 
   test('UTC-RR-028 allows the creator to cancel a draft with a reason', async () => {
@@ -487,5 +545,79 @@ suite('Replenishment (Report 5.1)', () => {
     expect(String(fallback.items[0].qtyBase)).toBe('8');
     expect(String(fallback.items[0].packagingSnapshot.outerWidthMm)).toBe('610');
     await expect(withLot(mismatched)).rejects.toMatchObject({ statusCode: 400 });
+  });
+
+  test('UTC-RR-040 refuses "request changes" without a reason, by creator, with stale version, or when not waiting', async () => {
+    const request = await submitted();
+    await expect(review(request, { decision: 'REVISE', reason: '  ' }))
+      .rejects.toMatchObject({ statusCode: 400, message: 'Cần ghi căn cứ quyết định' });
+    const dual = await createPurchasingUser('RR_DUAL', fixture.warehouse);
+    const selfCreated = await createRequest(fixture, {
+      action: 'SUBMIT', lines: [requestLine(fixture, {
+        independentNeedConfirmed: true, independentNeedReason: 'Dual self request',
+      })],
+    }, dual);
+    await expect(rr.reviewReplenishment(dual, id(selfCreated), reviewInput(selfCreated, { decision: 'REVISE', reason: 'Self revise' })))
+      .rejects.toMatchObject({ statusCode: 403, message: 'Người duyệt phải khác người lập' });
+    await expect(review(request, { decision: 'REVISE', reason: 'Stale', expectedVersion: request.version - 1 }))
+      .rejects.toMatchObject({ statusCode: 409 });
+    const draft = await create({ lines: [requestLine(fixture, {
+      independentNeedConfirmed: true, independentNeedReason: 'Second need',
+    })] });
+    await expect(review(draft, { decision: 'REVISE', reason: 'Fix it' }))
+      .rejects.toMatchObject({ statusCode: 400, message: 'Chỉ duyệt yêu cầu đã gửi' });
+    expect((await reload(request)).workflowStatus).toBe('SUBMITTED');
+  });
+
+  // QĐ-02: a line without its own carton snapshot shows cartons by the newest lot in use.
+  test('UTC-RR-041 gives a request line without a carton snapshot the carton of the newest lot in stock', async () => {
+    const used = await createCartonLot(fixture, 'LOT-IN-USE', 6);
+    const otherWarehouseLot = await createCartonLot(fixture, 'LOT-OTHER-WH', 8);
+    const unused = await createCartonLot(fixture, 'LOT-NEWER-EMPTY', 5);
+    await models.ProductBatch.collection.updateOne({ _id: used._id }, { $set: { createdAt: new Date(1000) } });
+    await models.ProductBatch.collection.updateOne({ _id: otherWarehouseLot._id }, { $set: { createdAt: new Date(1500) } });
+    await models.ProductBatch.collection.updateOne({ _id: unused._id }, { $set: { createdAt: new Date(2000) } });
+    const location = await models.WarehouseLocation.create({
+      warehouseId: fixture.warehouse._id, code: 'ST-RR', locationType: 'STORAGE',
+      isPickable: true, usableLengthMm: '5000', usableWidthMm: '5000',
+    });
+    const point = await models.StockHoldingPoint.create({ type: 'LOCATION', locationId: location._id });
+    const balance = await models.InventoryBalance.create({
+      holdingPointId: point._id, batchId: used._id, qualityStatus: 'GOOD', ownerType: 'STORE',
+      quantityBase: '12', version: 1,
+    });
+    // Stock in another warehouse must not override this warehouse's fallback carton.
+    const otherWh = await createWarehouse(`WH2${key().slice(-6).toUpperCase()}`);
+    const otherLoc = await models.WarehouseLocation.create({
+      warehouseId: otherWh._id, code: 'ST-OTHER', locationType: 'STORAGE',
+      isPickable: true, usableLengthMm: '5000', usableWidthMm: '5000',
+    });
+    const otherPoint = await models.StockHoldingPoint.create({ type: 'LOCATION', locationId: otherLoc._id });
+    await models.InventoryBalance.create({
+      holdingPointId: otherPoint._id, batchId: otherWarehouseLot._id, qualityStatus: 'GOOD', ownerType: 'STORE',
+      quantityBase: '24', version: 1,
+    });
+    const request = await create({ lines: [requestLine(fixture, {
+      independentNeedConfirmed: true, independentNeedReason: 'Stock is reserved',
+    })] });
+    expect(request.items[0].packagingSnapshot?.baseUnitsPerPackage).toBeUndefined();
+    expect(String((await getReplenishment(fixture.worker, id(request))).items[0].fallbackPiecesPerCarton)).toBe('6');
+
+    await models.InventoryBalance.updateOne({ _id: balance._id }, { quantityBase: '0' });
+    expect(String((await getReplenishment(fixture.worker, id(request))).items[0].fallbackPiecesPerCarton)).toBe('5');
+
+    const carton = await create({ lines: [requestLine(fixture, {
+      enteredUnit: 'BOX', enteredQty: '1', independentNeedConfirmed: true, independentNeedReason: 'Carton line',
+    })] });
+    const [line] = (await getReplenishment(fixture.worker, id(carton))).items;
+    expect(line.packagingSnapshot.baseUnitsPerPackage).toBeDefined();
+    expect(line.fallbackPiecesPerCarton).toBeUndefined();
+
+    const noLotProduct = await createProduct(`NL-${key().slice(-6)}`);
+    const withoutLots = await create({ lines: [requestLine(fixture, {
+      productId: id(noLotProduct), enteredUnit: 'PIECE', enteredQty: '4',
+      independentNeedConfirmed: true, independentNeedReason: 'No lot product',
+    })] });
+    expect((await getReplenishment(fixture.worker, id(withoutLots))).items[0].fallbackPiecesPerCarton).toBeUndefined();
   });
 });

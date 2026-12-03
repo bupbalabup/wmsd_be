@@ -63,6 +63,12 @@ router.post(
   controller.reopen,
 );
 router.post(
+  "/:id/return-to-draft",
+  checkPermission("purchase_order:update"),
+  validate(validation.cancelPurchaseOrderSchema),
+  controller.returnToDraft,
+);
+router.post(
   "/:id/cancel",
   checkPermission("purchase_order:update"),
   validate(validation.cancelPurchaseOrderSchema),

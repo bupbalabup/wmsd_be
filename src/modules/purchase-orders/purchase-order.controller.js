@@ -49,6 +49,13 @@ export const reopen = respondWithData((req) =>
     req.validated.body,
   ),
 );
+export const returnToDraft = respondWithData((req) =>
+  commands.returnPurchaseOrderToDraft(
+    req.user,
+    req.validated.params.id,
+    req.validated.body,
+  ),
+);
 export const cancel = respondWithData((req) =>
   commands.cancelPurchaseOrder(
     req.user,

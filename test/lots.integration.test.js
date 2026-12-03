@@ -77,4 +77,36 @@ test('lot API: tone/calibre, evidence, list joins and identity lock', { skip: !e
   assert.equal(keepTone.status, 200, JSON.stringify(keepTone.body));
   const flagged = (await api('GET', `/lots?productId=${stocked.productId}&limit=100`)).body.data.items.find(item => item.id === String(balance.batchId));
   assert.equal(flagged.hasScopedStock, true);
+
+  // QĐ-01: the same printed lot number of one product, in any letter case, is one lot.
+  const printed = 'Ab-' + key();
+  assert.equal((await api('POST', '/lots', { productId: String(product._id), manufacturerLot: printed.toLowerCase(),
+    identificationStatus: 'VERIFIED', tone: 'B08', calibre: 'C2', ...spec })).status, 201);
+  const duplicate = await api('POST', '/lots', { productId: String(product._id), manufacturerLot: printed.toUpperCase(),
+    identificationStatus: 'VERIFIED', tone: 'B08', calibre: 'C2', ...spec });
+  assert.equal(duplicate.status, 409, JSON.stringify(duplicate.body));
+  const spaced = await api('POST', '/lots', { productId: String(product._id), manufacturerLot: `  ${printed.toUpperCase()}  `,
+    identificationStatus: 'VERIFIED', tone: 'B08', calibre: 'C2', ...spec });
+  assert.equal(spaced.status, 409, JSON.stringify(spaced.body));
+  const inner = `Ab ${key()}`;
+  assert.equal((await api('POST', '/lots', { productId: String(product._id), manufacturerLot: inner.toLowerCase(),
+    identificationStatus: 'VERIFIED', tone: 'B08', calibre: 'C2', ...spec })).status, 201);
+  const innerDup = await api('POST', '/lots', { productId: String(product._id), manufacturerLot: `  ${inner.toUpperCase().replace(' ', '   ')}  `,
+    identificationStatus: 'VERIFIED', tone: 'B08', calibre: 'C2', ...spec });
+  assert.equal(innerDup.status, 409, JSON.stringify(innerDup.body));
+  const unknownLot = 'Unk-' + key();
+  assert.equal((await api('POST', '/lots', { productId: String(product._id), manufacturerLot: unknownLot.toLowerCase(),
+    identificationStatus: 'UNKNOWN', ...spec })).status, 201);
+  const clashUnknown = await api('POST', '/lots', { productId: String(product._id), manufacturerLot: unknownLot.toUpperCase(),
+    identificationStatus: 'VERIFIED', tone: 'B08', calibre: 'C2', ...spec });
+  assert.equal(clashUnknown.status, 409, JSON.stringify(clashUnknown.body));
+  const otherProduct = await m.Product.findOne({ isActive: true, _id: { $ne: product._id } });
+  assert.equal((await api('POST', '/lots', { productId: String(otherProduct._id), manufacturerLot: printed.toUpperCase(),
+    identificationStatus: 'VERIFIED', tone: 'B08', calibre: 'C2', ...spec })).status, 201);
+  for (const missing of ['tone', 'calibre']) {
+    const fields = { productId: String(product._id), manufacturerLot: 'V-' + key(), identificationStatus: 'VERIFIED',
+      tone: 'B08', calibre: 'C2', ...spec };
+    delete fields[missing];
+    assert.equal((await api('POST', '/lots', fields)).status, 400, `verified lot without ${missing}`);
+  }
 });

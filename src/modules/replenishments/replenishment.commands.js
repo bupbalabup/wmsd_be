@@ -336,11 +336,12 @@ async function submission(document, user, session) {
   });
   document.workflowStatus = "SUBMITTED";
 }
+const editableStatuses = ["DRAFT", "SUBMITTED"];
 export async function requireEditableRequest(user, requestId) {
   const document = await readRequest(requestId, user);
   if (!same(document.createdBy, user._id))
     throw forbiddenError("Chỉ người lập được sửa");
-  if (document.workflowStatus !== "DRAFT")
+  if (!editableStatuses.includes(document.workflowStatus))
     throw validationError("Yêu cầu không còn được sửa");
   if (await PurchaseOrder.exists({ replenishmentRequestId: requestId }))
     throw validationError("Yêu cầu đã có đơn mua");
@@ -596,7 +597,7 @@ export function updateReplenishment(user, id, input) {
       checkVersion(document, input.expectedVersion);
       if (!same(document.createdBy, actor._id))
         throw forbiddenError("Chỉ người lập được sửa");
-      if (document.workflowStatus !== "DRAFT")
+      if (!editableStatuses.includes(document.workflowStatus))
         throw validationError("Yêu cầu không còn được sửa");
       if (
         await PurchaseOrder.exists({ replenishmentRequestId: id }).session(
@@ -610,6 +611,12 @@ export function updateReplenishment(user, id, input) {
       document.header.set(nextHeader);
       document.note = input.note;
       document.updatedBy = actor._id;
+      // Editing a waiting request re-submits it, so the reviewer's old version is refused.
+      if (document.workflowStatus === "SUBMITTED") {
+        await assessSavedRequest(document, actor, session);
+        document.version = input.expectedVersion + 1;
+        await submission(document, actor, session);
+      }
       return {
         document: await saveVersion(document, input.expectedVersion, session),
         versionBefore: input.expectedVersion,
@@ -659,8 +666,11 @@ export function reviewReplenishment(user, id, input) {
         throw validationError("Chỉ duyệt yêu cầu đã gửi");
       if (!input.reason?.trim())
         throw validationError("Cần ghi căn cứ quyết định");
+      // "Request changes" hands the request back to its creator without judging any line.
+      const revise = input.decision === "REVISE";
+      const lines = revise ? [] : input.lines;
       const seen = new Set();
-      for (const decision of input.lines) {
+      for (const decision of lines) {
         if (
           seen.has(decision.lineId) ||
           !document.items.some((item) => same(item._id, decision.lineId))
@@ -677,7 +687,7 @@ export function reviewReplenishment(user, id, input) {
         code: { $in: document.items.map((item) => item.enteredUnit) },
       }).session(session);
       let positive = false;
-      const itemDecisions = document.items.map((item) => {
+      const itemDecisions = (revise ? [] : document.items).map((item) => {
         const decision = input.lines.find((row) => same(row.lineId, item._id));
         const product = products.find((row) => same(row._id, item.productId));
         const approve = input.decision === "APPROVE";
@@ -740,8 +750,11 @@ export function reviewReplenishment(user, id, input) {
       document.header.latestDecisionId = approval._id;
       if (input.decision === "APPROVE")
         document.header.approvedRevision = document.version;
-      document.workflowStatus =
-        input.decision === "APPROVE" ? "APPROVED" : "REJECTED";
+      document.workflowStatus = {
+        APPROVE: "APPROVED",
+        REJECT: "REJECTED",
+        REVISE: "DRAFT",
+      }[input.decision];
       return {
         document: await saveVersion(document, input.expectedVersion, session),
         versionBefore: input.expectedVersion,

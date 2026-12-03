@@ -23,7 +23,7 @@ RR (DRAFT → SUBMITTED → APPROVED)
 | --- | --- |
 | Nhân viên kho (`WAREHOUSE`) | Lập, sửa, gửi RR của mình. Lập, sửa, xác nhận, hủy phiếu kiểm. Ghi tồn GR và phiếu giữ hộ. Đảo phiếu. Lập GR hoặc phiếu trả từ quyết định giữ hộ |
 | Nhân viên bán hàng (`SALES`) | Lập, sửa, gửi RR của mình |
-| Chủ cửa hàng (`OWNER`) | Duyệt, từ chối RR. Hủy RR đã duyệt. Xem toàn bộ chứng từ mua và giá |
+| Chủ cửa hàng (`OWNER`) | Duyệt, yêu cầu sửa, từ chối RR. Hủy RR đã duyệt. Xem toàn bộ chứng từ mua và giá |
 | Kế toán (`ACCOUNTANT`) | Lập, sửa, phát hành, hủy, hoãn ngày, chốt thiếu, mở lại PO. Chốt quyết định xử lý hàng giữ hộ. Xem giá |
 
 Bộ quyền gốc: [permissions.data.js](../../../src/seeds/data/permissions.data.js#L36). Mỗi chứng từ có trạng thái `workflowStatus`, phiên bản `version` và mã chứng từ cấp trong transaction (xem [DOCUMENT_IDENTITIES](../08_api/DOCUMENT_IDENTITIES.md)).
@@ -43,7 +43,7 @@ Bộ quyền gốc: [permissions.data.js](../../../src/seeds/data/permissions.da
 
 ## 3. Yêu cầu bổ sung hàng (RR)
 
-Trạng thái: `DRAFT` → `SUBMITTED` → `APPROVED` | `REJECTED`. Nhánh phụ: `CANCELLED`, `CLOSED` (chỉ từ `APPROVED`). Code: [replenishment.commands.js](../../../src/modules/replenishments/replenishment.commands.js).
+Trạng thái: `DRAFT` → `SUBMITTED` → `APPROVED` | `REJECTED`, hoặc về lại `DRAFT` khi bị yêu cầu sửa. Nhánh phụ: `CANCELLED`, `CLOSED` (chỉ từ `APPROVED`). Code: [replenishment.commands.js](../../../src/modules/replenishments/replenishment.commands.js).
 
 | Mã | Quy tắc |
 | --- | --- |
@@ -52,15 +52,15 @@ Trạng thái: `DRAFT` → `SUBMITTED` → `APPROVED` | `REJECTED`. Nhánh phụ
 | BR-RR-03 | Ngày cần hàng không được trước hôm nay theo giờ Việt Nam. Ngày đã lưu giữ nguyên thì không bị kiểm lại |
 | BR-RR-04 | Mỗi dòng có một nguồn nhu cầu: `SALES_SHORTAGE`, `STOCKTAKE_LOW_STOCK`, `STOCK_THRESHOLD` hoặc `MANUAL_OTHER`. Dòng đã gắn chứng từ nguồn không đổi nguồn. Muốn đổi thì xóa dòng và thêm dòng mới |
 | BR-RR-05 | Hệ thống đánh giá từng dòng (tồn khả dụng, RR đang xử lý, PO đang về). Dòng bị cảnh báo chỉ lưu hoặc gửi được khi người lập xác nhận nhu cầu độc lập và nhập lý do giải trình |
-| BR-RR-06 | Chỉ người lập được sửa và gửi RR `DRAFT`. RR đã có PO liên kết thì không sửa |
+| BR-RR-06 | Chỉ người lập được gửi RR `DRAFT`, và sửa RR `DRAFT` hoặc `SUBMITTED` (BR-RR-14). RR đã có PO liên kết thì không sửa |
 | BR-RR-07 | Khi gửi, hệ thống đánh giá lại nghiêm ngặt phiên bản nguồn và lưu bản chụp nội dung gửi duyệt (`submissions`). Sản phẩm phải còn hoạt động |
 | BR-RR-08 | Duyệt cần quyền `replenishment_request:approve` (Owner), người duyệt **khác** người lập, RR đang `SUBMITTED`, có căn cứ quyết định |
 | BR-RR-09 | Khi duyệt phải xét **mọi** dòng. Lượng duyệt từ 0 đến lượng đề nghị, đúng tính nguyên của đơn vị gốc. Dòng đề nghị theo thùng thì lượng duyệt là bội của hệ số thùng. Dòng duyệt giảm phải có lý do riêng. Ít nhất một dòng có lượng duyệt dương |
 | BR-RR-10 | Từ chối ghi lượng duyệt mọi dòng bằng 0. Mỗi quyết định ghi `ApprovalHistory`. RR lưu `latestDecisionId` và `approvedRevision` |
 | BR-RR-11 | Hủy RR cần lý do và chưa có PO liên kết. RR `DRAFT` hoặc `SUBMITTED`: chỉ người lập hủy. RR `APPROVED`: chỉ Owner hủy. RR `REJECTED` không hủy |
 | BR-RR-12 | Đóng RR chỉ từ `APPROVED`, cần lý do, và không còn PO nháp của RR. Người đóng có quyền duyệt RR, hoặc có cả quyền lập PO và quyền đọc RR. RR đóng thì không cấp hạn mức cho PO mới. PO đã phát hành vẫn nhận hàng bình thường |
-| BR-RR-13 | **Tách "Yêu cầu sửa" và "Từ chối"** (quyết định 02/12/2026, **chưa triển khai**): người duyệt có ba lựa chọn. Duyệt → `APPROVED`. Yêu cầu sửa → RR trở lại cho người lập sửa và gửi duyệt lại, giữ nguyên mã RR. Từ chối → `REJECTED`, trạng thái cuối, không sửa. Mỗi quyết định đều có lý do và ghi `ApprovalHistory`. Lần gửi lại vẫn qua BR-RR-07 và BR-RR-08 |
-| BR-RR-14 | **Sửa RR đang chờ duyệt** (quyết định 02/12/2026, **chưa triển khai**): người lập được sửa RR `SUBMITTED` khi chưa có quyết định. Sửa xong hệ thống đánh giá lại nguồn, lưu thêm bản chụp `submissions` và tăng version. Lượt duyệt dựa trên bản cũ bị từ chối do lệch `expectedVersion` |
+| BR-RR-13 | **Tách "Yêu cầu sửa" và "Từ chối"** (quyết định 02/12/2026, 03/12/2026): người duyệt có ba lựa chọn. Duyệt → `APPROVED`. Yêu cầu sửa → `DRAFT` (không thêm trạng thái mới), giữ nguyên mã RR, không ghi lượng duyệt; người lập sửa và gửi duyệt lại. Từ chối → `REJECTED`, trạng thái cuối, không sửa. Mỗi quyết định đều có lý do và ghi `ApprovalHistory`. Lần gửi lại vẫn qua BR-RR-07 và BR-RR-08 |
+| BR-RR-14 | **Sửa RR đang chờ duyệt** (quyết định 02/12/2026): người lập được sửa RR `SUBMITTED` khi chưa có quyết định. Lưu là gửi lại: hệ thống đánh giá lại nguồn, lưu thêm bản chụp `submissions` và tăng version. RR vẫn `SUBMITTED`. Lượt duyệt dựa trên bản cũ bị từ chối do lệch `expectedVersion` |
 
 ## 4. Đơn mua hàng (PO)
 
@@ -116,7 +116,7 @@ Theo từng dòng PO, bằng đơn vị gốc:
 | BR-PO-15 | Chốt thiếu không hoàn tác bằng thao tác riêng. Phần chốt thiếu vẫn tính vào hạn mức RR (lượng đặt ban đầu được giữ) |
 | BR-PO-16 | **Mở lại**: chỉ PO `CLOSED` còn lượng phải nhận dương, thường sau khi đảo GR (quyết định 23/11/2026). Chỉ phần lượng bị đảo nhận lại được, phần đã chốt thiếu vẫn đóng. Trạng thái về `OPEN` hoặc `PARTIAL` theo BR-PO-10 |
 | BR-PO-17 | **Hủy**: chỉ PO `DRAFT` hoặc `OPEN`, chưa chốt thiếu dòng nào, chưa có hàng đến hay GR liên kết (kể cả nháp). Cần lý do. PO hủy gỡ liên kết `replenishmentRequestId` để giải phóng hạn mức RR, lịch sử vẫn nằm trong `sources[]` |
-| BR-PO-19 | **Đưa PO về nháp** (quyết định 02/12/2026, **chưa triển khai**): PO `OPEN` được đưa về `DRAFT` khi chưa có hàng đến hoặc phiếu kiểm nào chưa bị hủy và chưa chốt thiếu. Bắt buộc có lý do, ghi nhật ký. Sau đó sửa và phát hành lại theo BR-PO-07, BR-PO-08. PO đã nhận một phần thì không sửa: giao thiếu dùng chốt thiếu (BR-PO-14), mua thêm lập PO mới, giá không đổi sau khi đã nhập kho |
+| BR-PO-19 | **Đưa PO về nháp** (quyết định 02/12/2026): PO `OPEN` được đưa về `DRAFT` khi mọi hàng đến và phiếu nhập liên kết đều đã `CANCELLED`, chưa chốt thiếu, và RR nguồn vẫn `APPROVED` (RR đã đóng thì PO nháp không sửa hay phát hành lại được). Bắt buộc có lý do, ghi nhật ký, xóa `issuedAt`, giữ mã PO. Sau đó sửa và phát hành lại theo BR-PO-07, BR-PO-08. PO đã nhận một phần thì không sửa: giao thiếu dùng chốt thiếu (BR-PO-14), mua thêm lập PO mới, giá không đổi sau khi đã nhập kho |
 
 ## 5. Hàng đến và kiểm nhận (KH)
 
@@ -137,7 +137,7 @@ Mỗi lần kiểm tạo đồng thời một hồ sơ **hàng đến** (`ARR`) 
 | BR-KH-09 | Bãi tiếp nhận (`receivingLocationId`) chỉ chọn cho dòng `ACCEPT`, phải là vị trí loại `RECEIVING` trong kho của PO |
 | BR-KH-10 | Sửa nháp: cả phiếu kiểm và hồ sơ hàng đến phải còn `DRAFT`, PO còn mở, không đổi dòng PO nguồn của dòng đã lưu. Nội dung sửa thay toàn bộ dòng |
 | BR-KH-11 | Hủy nháp cần lý do. Hủy phiếu kiểm cũng hủy hồ sơ hàng đến đang `DRAFT` đi kèm |
-| BR-KH-20 | **Chọn hoặc tạo lô bằng modal** (quyết định 02/12/2026, **chưa triển khai**): nhân viên nhập "số lô in trên thùng". Hệ thống tìm theo sản phẩm của dòng + số lô (bỏ khoảng trắng thừa, không phân biệt hoa thường). Lô đã có: hiện tông màu, cỡ gạch, số viên/thùng để so với nhãn thùng trước khi chọn. Lô chưa có: hiện các trường thông tin lô, tông màu và cỡ gạch bắt buộc, nhấn Lưu thì tạo lô và chọn cho dòng kiểm. Lô chọn ở RR (nếu có) là lô yêu cầu để đối chiếu |
+| BR-KH-20 | **Chọn hoặc tạo lô bằng modal** (quyết định 02/12/2026, **chưa triển khai**): nhân viên nhập "số lô in trên thùng". Hệ thống tìm theo sản phẩm của dòng + số lô (bỏ khoảng trắng thừa, không phân biệt hoa thường). Lô đã có: hiện tông màu, cỡ gạch, số viên/thùng để so với nhãn thùng trước khi chọn. Lô chưa có: hiện các trường thông tin lô, tông màu và cỡ gạch bắt buộc, nhấn Lưu thì tạo lô và chọn cho dòng kiểm. Lô chọn ở RR không mang sang PO và không đối chiếu khi kiểm hàng (quyết định 03/12/2026) |
 
 ### 5.2. Xác nhận phiếu kiểm
 
@@ -216,9 +216,9 @@ Hàng không `GOOD` (hoặc dòng chọn `CUSTODY`) không thuộc sở hữu c�
 | RR | `DRAFT`, `SUBMITTED` → `CANCELLED` | Hủy | Người lập, chưa có PO |
 | RR | `APPROVED` → `CANCELLED` | Hủy | Owner, chưa có PO |
 | RR | `APPROVED` → `CLOSED` | Đóng | Không còn PO nháp |
-| RR | `SUBMITTED` → trả về người lập | Yêu cầu sửa | Owner, có lý do. BR-RR-13, chưa triển khai |
-| RR | `SUBMITTED` → `SUBMITTED` (version mới) | Sửa khi chờ duyệt | Người lập, chưa có quyết định. BR-RR-14, chưa triển khai |
-| PO | `OPEN` → `DRAFT` | Đưa về nháp | Chưa có hàng đến chưa hủy, chưa chốt thiếu. BR-PO-19, chưa triển khai |
+| RR | `SUBMITTED` → `DRAFT` | Yêu cầu sửa | Owner, có lý do (BR-RR-13) |
+| RR | `SUBMITTED` → `SUBMITTED` (version mới) | Sửa khi chờ duyệt | Người lập, chưa có quyết định (BR-RR-14) |
+| PO | `OPEN` → `DRAFT` | Đưa về nháp | Không còn hàng đến, phiếu nhập chưa hủy; chưa chốt thiếu; RR còn `APPROVED` (BR-PO-19) |
 | Phiếu kiểm | `CONFIRMED` → `DRAFT` | Mở lại | GR và phiếu giữ hộ còn nháp. BR-KH-21, chưa triển khai |
 | PO | `DRAFT` → `OPEN` | Phát hành | Kiểm lại nguồn RR, hạn mức, giá |
 | PO | `DRAFT`, `OPEN` → `CANCELLED` | Hủy | Chưa nhận, chưa chốt thiếu |
@@ -242,8 +242,7 @@ Hàng không `GOOD` (hoặc dòng chọn `CUSTODY`) không thuộc sở hữu c�
 | Phiếu kiểm nháp và PO | Phiếu kiểm nháp không giữ lượng PO. Hai phiếu nháp có thể cùng đếm một lượng PO còn lại, chỉ bị chặn ở lúc xác nhận phiếu thứ hai | Chấp nhận được vì lượng chỉ cam kết khi chốt kiểm |
 | Chốt thiếu và PO có phiếu kiểm nháp | Chốt thiếu bị chặn khi PO còn phiếu kiểm nháp (quyết định 27/11/2026) | Cần xác nhận hoặc hủy phiếu kiểm trước |
 | Đơn giá bằng 0 | API cho phép đơn giá PO bằng 0 | Chưa có quy tắc chặn hàng tặng hay miễn phí |
-| RR bị từ chối | `REJECTED` là trạng thái cuối: sửa RR chỉ nhận `DRAFT` (`updateReplenishment`), hủy chỉ nhận `DRAFT`/`SUBMITTED` ([replenishment.commands.js](../../../src/modules/replenishments/replenishment.commands.js#L542)). Người lập phải lập RR mới | Đã chốt (02/12/2026): tách "Yêu cầu sửa" và "Từ chối" (BR-RR-13), giữ nguyên mã RR khi sửa, `REJECTED` là trạng thái cuối nên không cần hủy. Còn cần chốt: RR bị yêu cầu sửa về `DRAFT` hay có trạng thái riêng |
-| Lô chọn ở RR | Dòng RR được chọn lô (không bắt buộc), nhưng khi lập dòng PO code gán `lotId: undefined` ([purchase-order.commands.js](../../../src/modules/purchase-orders/purchase-order.commands.js#L265)), nên lô bị bỏ và phiếu kiểm không so được lô nhận với lô yêu cầu | Người dùng chấp nhận (02/12/2026) việc thêm "lô yêu cầu" trên PO để làm căn cứ khi kiểm hàng. Vì PO không gửi nhà cung cấp (BR-PO-18), lô yêu cầu chỉ dùng nội bộ. Chưa triển khai |
+| Lô chọn ở RR | Dòng RR được chọn lô (không bắt buộc). Dòng PO không mang lô (`lotId: undefined`), phiếu kiểm không so lô nhận với lô đã chọn ở RR | Đã chốt (03/12/2026): lô chỉ nằm trên RR. PO lập trước quyết định này có thể còn `lotId`, giữ nguyên, không migration |
 
 ## 11. Kiểm chứng
 

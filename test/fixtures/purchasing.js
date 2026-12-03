@@ -169,16 +169,10 @@ export async function createRequest(fixture, overrides, actor = fixture.worker) 
   return models.ReplenishmentRequest.findById(receipt.id).orFail();
 }
 
-export const decisionLine = (item, fields = {}) => ({
-  lineId: id(item),
-  approvedQtyBase: String(item.qtyBase),
-  ...fields,
-});
-
+// 03/12/2026: review carries only the decision; approval sets every line to its requested quantity.
 export const reviewInput = (request, fields = {}) => commandInput(request, {
   decision: 'APPROVE',
   reason: 'Reviewed purchase need',
-  lines: request.items.map((item) => decisionLine(item)),
   ...fields,
 });
 
