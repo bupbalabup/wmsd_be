@@ -4,6 +4,8 @@ import {
   models,
 } from "../../models/runtime.js";
 
+export const lotCodeCollation = { locale: "vi", strength: 2 };
+
 export async function lockLotIdentity(batchId, session) {
   const batch = await ProductBatch.findById(batchId).session(session);
   if (!batch) throw new Error("Batch no longer exists");

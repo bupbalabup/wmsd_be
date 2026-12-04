@@ -105,6 +105,10 @@ Phiếu nhập mua kết thúc ở `POSTED` và cập nhật lượng đã nhậ
 
 Preflight đảo nhập đối chiếu phần đóng gói của giao dịch gốc và lượng khả dụng cộng dồn trên từng số dư. Warehouse đảo nhập mua trực tiếp, tạo `StockReversal POSTED` và khôi phục hạn mức PO. GR từ giữ hộ đảo `STORE` về số dư `SUPPLIER` gốc. Warehouse có thể hủy phiếu giữ hộ NCC `DRAFT` hoặc đảo phiếu `POSTED` theo quyền tại kho. Sửa kiểm nhận đã xác nhận trả danh sách chứng từ cần xử lý trước. Bằng chứng tùy chọn cho các lệnh đảo nhập mua, nhập khác, giữ hộ NCC và sửa kết quả kiểm. [Điều kiện, quyền và API](GOODS_RECEIPTS.md#hủy-nháp-và-đảo-phiếu).
 
+**Tạo và sửa lô (04/12/2026, QĐ-01).** Khi nhận `manufacturerLot`, `POST /api/lots` và `PUT /api/lots/:id` chuyển mã thành chữ hoa, cắt khoảng trắng ở hai đầu và gộp khoảng trắng bên trong. Ví dụ ` ab   001 ` được lưu thành `AB 001`. API trả 409 nếu mã mới trùng một lô khác cùng sản phẩm, kể cả lô cũ khác kiểu chữ. Tạo lô `VERIFIED` yêu cầu `tone` và `calibre`. Lô đã có chứng từ hoặc tồn giữ nguyên nhận diện. Gửi lại cùng mã của lô đã khóa khi sửa ghi chú giữ nguyên giá trị đang lưu. [Nhập danh mục Excel](EXCEL_AND_OPENING_STOCK.md#catalogue-import-api).
+
+**Mở lại phiếu kiểm (04/12/2026, QĐ-08).** [Xem luồng mở lại phiếu kiểm](GOODS_RECEIPTS.md#mở-lại-phiếu-kiểm-đã-xác-nhận-04122026).
+
 ## Chuyển kho và bán
 
 Contract cập nhật 07/11: [BF03](location-movements/README.md) và

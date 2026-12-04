@@ -35,7 +35,7 @@ const lot = {
   sku: "NEW1",
   manufacturerCode: "Viglacera",
   color: "Đỏ",
-  manufacturerLot: "L1",
+  manufacturerLot: "l1",
   tone: "T1",
   calibre: "C1",
   piecesPerCarton: "4",
@@ -168,7 +168,7 @@ test(
       await m.ProductBatch.create({
         ...carton,
         productId: existing._id,
-        manufacturerLot: "V1",
+        manufacturerLot: "v1",
         identificationStatus: "VERIFIED",
         tone: "T1",
         calibre: "C1",
@@ -261,6 +261,7 @@ test(
         productId: { $in: created.map((p) => p._id) },
       });
       assert.equal(newLots.length, 2);
+      assert.ok(newLots.every((b) => b.manufacturerLot === "L1"));
       assert.ok(
         newLots.every(
           (b) =>
@@ -390,7 +391,7 @@ test(
           { ...lot, manufacturerCode: "", color: "" },
           { ...lot, sku: "NOPE" },
           { ...lot, sku: "BADCAT", manufacturerLot: "X" },
-          { ...lot, manufacturerLot: "L2" },
+          { ...lot, manufacturerLot: "l2" },
           { ...lot, manufacturerLot: "L2" },
         ],
       });

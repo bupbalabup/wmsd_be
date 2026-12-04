@@ -11,10 +11,10 @@ const body = (fields) => ({
 const parse = (fields) => createLotSchema.safeParse({ params: {}, query: {}, body: body(fields) });
 const issueAt = (result, field) => result.error?.issues.some((issue) => issue.path.join('.') === `body.${field}`);
 
-test('lot number trims, collapses repeated inner spaces, and rejects blank input', () => {
-  const result = parse({ manufacturerLot: '  AB   12 \t C  ' });
+test('lot number is uppercased, trims extra spaces, and rejects blank input', () => {
+  const result = parse({ manufacturerLot: '  aB   001 \t c  ' });
   assert.equal(result.success, true);
-  assert.equal(result.data.body.manufacturerLot, 'AB 12 C');
+  assert.equal(result.data.body.manufacturerLot, 'AB 001 C');
   assert.equal(issueAt(parse({ manufacturerLot: '   \t  ' }), 'manufacturerLot'), true);
 });
 

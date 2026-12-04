@@ -35,6 +35,32 @@ Validation performed / not performed:
 
 ## Log entries
 
+### 2026-12-04 - Duplicate receiving analysis and decision QĐ-09 (UC-37)
+
+- **Tool and model:** Claude Code (Claude Sonnet 5.5, then Claude Opus 5.5).
+- **Prompt summary (sanitized):** Explain the remaining red tests with code, fix the two stale expectations, then discuss how to stop one delivery being recorded twice after a posted receipt is reversed.
+- **Result used:**
+  - Two stale test expectations updated: the inactive-product PO case now expects `ngừng hoạt động`, and the RR source-options case uses an `APPROVED` RR as the non-editable state (editing a `SUBMITTED` RR is allowed since 03/12/2026).
+  - Running the repro test with future dates showed both holes still open: a new inspection plus correction of the old one recorded 4 delivered pieces as 8, and re-inspecting from the PO after reversing only the receipt held damaged goods in custody twice.
+  - Decision QĐ-09, written as rules BR-KH-22 (handling label derived on read from the receipts an inspection created) and BR-KH-23 (no new inspection from a PO while it has an inspection that needs re-inspection). Not implemented yet.
+- **Intervention:** Edited.
+- **Human changes:** The user chose one repair path per receipt state, accepted the proposed labels and the block, dropped the custody buy-back flow from scope, left list filtering by label undecided and asked to delete the repro test.
+- **Files affected:** `test/native-api.integration.test.js`, `test/backend-permissions.integration.test.js`, `test/zz-repro-duplicate-receiving.integration.test.js` (deleted), [rules](../git_doc/docs/03_thiet_ke/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md), [decisions](../git_doc/docs/03_thiet_ke/WMSD_Quyet_dinh_mua_nhap_hang_2026-12-02.md), [change_logs.md](../git_doc/change_logs.md), [rtm.md](rtm.md).
+- **Validation performed / not performed:** Local MongoDB `rs0`: `native-api` and `backend-permissions` passed 58/58 after the update. The repro test passed with future dates on a temporary copy, which confirms the holes. `npm run docs:check` passed. BR-KH-22 and BR-KH-23 have no code or tests yet.
+
+### 2026-12-04 - Lot picker at inspection and reopening a confirmed inspection (UC-26, UC-37)
+
+- **Tool and model:** Claude Code (Claude Sonnet 5.5).
+- **Prompt summary (sanitized):** Implement phases 3 and 4 of the 02/12/2026 purchasing decision plan (QĐ-01, QĐ-08 and the 03/12/2026 limit on BR-KH-17), after checking that the prepared tests are ready.
+- **Result used:**
+  - `POST /api/lots` collapses extra spaces in the lot number, rejects a case-insensitive duplicate for the same product (409) and requires tone and calibre for a `VERIFIED` lot.
+  - `POST /api/goods-inspections/:id/reopen` returns a confirmed inspection to draft in one transaction and cancels its draft receipts. Result correction now requires a posted and reversed receipt. The PO receiving read model returns `capabilities.reopen` and `capabilities.correct`.
+  - FE: lot picker modal on the inspection line with no preselected lot, shared lot form fields, and a "Mở lại phiếu kiểm" action.
+- **Intervention:** Adopted (pending user review).
+- **Human changes:** The user supplied the plan and decisions. Two prepared tests were adjusted to the planned flow: the loose-goods correction case posts and reverses its receipt instead of cancelling a draft, and the custody case reads the source inspection from `sources`.
+- **Files affected:** `src/modules/lots/lot.{validation,service}.js`, `src/modules/goods-inspections/goods-inspection.{correction,controller,routes,validation}.js`, `src/modules/po-receiving/purchase-read.service.js`, `src/shared/utils/purchase-core.js`, `test/native-api.integration.test.js`, `git_doc` rules, decisions, API contracts and `change_logs.md`, [rtm.md](rtm.md); FE inspection and lot components, API slice, types and tests (the FE `docs/ai-log.md` was not updated).
+- **Validation performed / not performed:** Local MongoDB `rs0`: lot rules, lot integration and native API tests 54/55, the remaining case being a stale expectation fixed in the entry above. FE inspection, custody and lot Vitest suites 57/58; the remaining case is the phase 5 m² display test. FE typecheck and ESLint passed. A local browser run created a lot, confirmed, reopened and reconfirmed an inspection. Not run in the browser: picking an existing lot and the duplicate-lot error. Known limit: two concurrent creates differing only in letter case can both succeed.
+
 ### 2026-11-30 - Lot-first carton conversion and packaging snapshot for RR/PO (UC-03, UC-04, UC-09)
 
 - **Tool and model:** Claude Code (plan: Claude Opus 5.5; implementation: Claude Sonnet 5.5).

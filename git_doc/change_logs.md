@@ -1,3 +1,21 @@
+## 04/12/2026 - Chuẩn hóa mã lô sang chữ hoa
+
+Theo yêu cầu người dùng, API tạo và sửa lô cùng luồng nhập danh mục Excel lưu `manufacturerLot` dạng chữ hoa. Các luồng ghi kiểm tra mã trùng trong cùng sản phẩm, kể cả mã cũ khác kiểu chữ. Luồng nhập tồn đầu ưu tiên mã khớp chính xác và chấp nhận một kết quả khớp khi bỏ qua hoa thường. Lô đã khóa giữ nhận diện đang lưu. Thay đổi nằm ở các module lô, nhập danh mục và nhập tồn đầu. Cấu trúc dữ liệu hiện tại tiếp tục được dùng, không chạy migration. [API lô](docs/08_api/NATIVE_MODEL_RUNTIME.md) · [API nhập Excel](docs/08_api/EXCEL_AND_OPENING_STOCK.md)
+
+Đạt 8/8 bài kiểm thử quy tắc tạo lô, API lô, nhập danh mục và nhập tồn đầu trên MongoDB cục bộ. Hai yêu cầu tạo đồng thời với cùng mã khác kiểu chữ trả về một 201 và một 409. `npm run docs:check` đạt.
+
+## 04/12/2026 - Inspection handling labels and blocking a duplicate re-inspection (decision, not implemented)
+
+User decision of 04/12/2026, recorded in the [rules](docs/03_thiet_ke/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md) section 5.4 as BR-KH-22 and BR-KH-23. A confirmed inspection gets a label derived on read from the receipts it created: replaced, needs re-inspection, needs reopening, awaiting posting or complete. Creating a new inspection from a PO will be refused while the PO has an inspection that needs re-inspection; a reversed receipt is recorded again only through result correction. Reason: a test reproduced one delivery recorded twice, once through a new inspection and once through correcting the old one, and damaged goods held in custody twice. The test `test/zz-repro-duplicate-receiving.integration.test.js` was deleted at the user's request. No code, schema or API change yet. Open: whether the inspection list filters by label. The AI logs and RTMs of `be` and `fe` (`docs/ai-log.md`, `docs/rtm.md`, rows UC-26 and UC-37) record this decision and the lot picker and reopen work below.
+
+## 04/12/2026 - Lot picker at inspection and reopening a confirmed inspection
+
+Reason: decisions QĐ-01 and QĐ-08 of 02/12/2026 plus the 03/12/2026 limit on BR-KH-17. At inspection the worker types the printed lot number and confirms the matching lot or registers it; no lot is preselected. `POST /api/lots` collapses extra spaces, rejects a case-insensitive duplicate and requires tone and calibre for a verified lot. `POST /api/goods-inspections/:id/reopen` returns a confirmed inspection to draft and cancels its draft receipts. Result correction now requires a posted and reversed receipt.
+
+Affected: `lots` validation and service, `goods-inspections`, `po-receiving` read capabilities, `shared/utils/purchase-core.js`, and the frontend inspection screens. No schema or index change and no migration. Existing lots keep their stored numbers. [Rules](docs/03_thiet_ke/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md) · [API](docs/08_api/GOODS_RECEIPTS.md)
+
+Checks on local isolated databases: lot rules, lot integration and native API tests, 54 of 55 passed. The remaining case expected an older error message for an inactive product; it and one stale `backend-permissions` case (editing a `SUBMITTED` RR, allowed since 03/12/2026) were updated, and `native-api` plus `backend-permissions` then passed 58 of 58. Limitation: two concurrent creates differing only in letter case can still both succeed.
+
 ## 04/12/2026 - Quantity validation in purchasing and receiving
 
 The replenishment, purchase order, goods inspection and receiving forms normalize decimal quantities before sending commands. The forms accept decimal commas, strip redundant zeros and apply the quantity limits of each command. Purchase order forms also check their unit prices and rounded line and order totals. Purchase inspection checks the PO acceptance allowance when confirming.

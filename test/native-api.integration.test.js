@@ -879,9 +879,13 @@ run('purchase inspection requires the base unit for loose goods, including saved
 
  const createdReceiptId = confirmed.body.data.resultRefs.find(ref => ref.documentType === 'goods_receipts')?.documentId;
  assert.ok(createdReceiptId);
+ // BR-KH-17: correction is only open once the receipt was posted and reversed.
  const poAfterConfirm = await m.PurchaseOrder.findById(order._id);
- await cancelDraft(worker, createdReceiptId, 'GR_PURCHASE', {
-  ...input(), expectedVersion: 1, expectedPoVersion: poAfterConfirm.version, reason: 'Cancel draft receipt before correction check',
+ await purchaseReceipt.postReceipt(worker, createdReceiptId, { ...input(), expectedVersion: 1, expectedPoVersion: poAfterConfirm.version });
+ const postedLoose = await m.PurchaseReceipt.findById(createdReceiptId);
+ const poAfterPost = await m.PurchaseOrder.findById(order._id);
+ await reversals.reverseReceipt(worker, createdReceiptId, {
+  ...input(), expectedVersion: postedLoose.version, expectedPoVersion: poAfterPost.version, reason: 'Reverse before correction check',
  });
  const poAfterCancel = await m.PurchaseOrder.findById(order._id);
  const invalidCorrection = await api('POST', path + '/corrections', {
@@ -1115,7 +1119,7 @@ run('reopening is refused while a receipt is posted and correction is refused wh
 
  // A posted custody receipt (CRCV) also blocks reopening until it is reversed.
  const heldPosted = await postedReceipt('SEALED', true);
- const heldInspectionId = heldPosted.items[0].inspectionId;
+ const heldInspectionId = heldPosted.items[0].sources[0].documentId;
  const heldInspPath = '/goods-inspections/' + encodeURIComponent(heldInspectionId);
  assert.deepEqual(pick((await api('GET', heldInspPath)).body.data.capabilities, 'correct', 'reopen'), { correct: false, reopen: false });
  const refusedCustody = await api('POST', heldInspPath + '/reopen', await reopenBody(heldInspectionId));
@@ -2319,7 +2323,7 @@ run('an issued PO is still received after its product is switched off, and repla
  const created = await issued.order('8');
  await issueOrder(created.id);
  await m.Product.updateOne({ _id: item._id }, { isActive: false });
- await assert.rejects(later.order('8'), /vượt nguồn được duyệt/);
+ await assert.rejects(later.order('8'), /ngừng hoạt động/);
 
  let order = await m.PurchaseOrder.findById(created.id);
  const today = saigonDateOnly(new Date());

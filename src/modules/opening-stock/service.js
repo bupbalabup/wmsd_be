@@ -11,6 +11,7 @@ import { guardWarehouses, guardLocations, beginStock, balanceAt, receiveStock, v
 import { appendAudit } from '../../shared/utils/audit.js';
 import { resolveConversion, toBaseQuantity } from '../../shared/utils/conversions.js';
 import { normalizeCode } from '../../shared/utils/domain.js';
+import { lotCodeCollation } from '../../shared/utils/lotIdentity.js';
 import { fold, pickProduct, preloadProductsBySkus } from '../../shared/utils/product-lookup.js';
 import { openingRow, CLOCK_SKEW_MS } from './validation.js';
 
@@ -189,9 +190,10 @@ async function resolveRows(input, warehouse, session, { warnings = false } = {})
   const uoms = await m.Uom.find({ isActive: true }).session(session ?? null).lean();
   const cache = await preloadProductsBySkus(ok.map(r => r.sku), session);
   const productIds = [...cache.values()].flat().map(p => p._id);
-  const lotNames = [...new Set(ok.map(r => r.manufacturerLot).filter(Boolean))];
+  const lotNames = [...new Set(ok.map(r => r.manufacturerLot).filter(Boolean).flatMap(code => [code, normalizeCode(code)]))];
   const batches = productIds.length && lotNames.length
-    ? await m.ProductBatch.find({ productId: { $in: productIds }, manufacturerLot: { $in: lotNames } }).session(session ?? null).lean() : [];
+    ? await m.ProductBatch.find({ productId: { $in: productIds }, manufacturerLot: { $in: lotNames } })
+      .collation(lotCodeCollation).session(session ?? null).lean() : [];
   const locks = await m.StocktakeLocationLock.find({ locationId: { $in: locations.map(l => l._id) }, status: 'LOCKED' }).select('locationId').session(session ?? null).lean();
   const factors = new Map();
   const rows = [];
@@ -215,8 +217,11 @@ async function resolveRows(input, warehouse, session, { warnings = false } = {})
     let batch;
     if (!row.manufacturerLot) error('manufacturerLot', 'Thiếu số lô');
     else if (product) {
-      batch = batches.find(b => same(b.productId, product._id) && b.manufacturerLot === row.manufacturerLot);
-      if (!batch) error('manufacturerLot', `Lô chưa có trong danh mục của SKU ${product.sku}`);
+      const lotCode = fold(normalizeCode(row.manufacturerLot));
+      const matches = batches.filter(b => same(b.productId, product._id) && fold(normalizeCode(b.manufacturerLot)) === lotCode);
+      batch = matches.find(b => b.manufacturerLot === row.manufacturerLot) ?? (matches.length === 1 ? matches[0] : undefined);
+      if (!batch && matches.length > 1) error('manufacturerLot', 'Có nhiều lô khớp mã. Nhập đúng chữ hoa và chữ thường của lô cần dùng');
+      else if (!batch) error('manufacturerLot', `Lô chưa có trong danh mục của SKU ${product.sku}`);
       else if (batch.identificationStatus !== 'VERIFIED') { error('manufacturerLot', 'Lô chưa xác minh'); batch = null; }
       else if (!Number.isSafeInteger(batch.piecesPerCarton) || batch.piecesPerCarton < 1) { error('manufacturerLot', 'Lô thiếu số viên mỗi thùng hợp lệ'); batch = null; }
     }

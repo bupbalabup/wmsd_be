@@ -104,6 +104,37 @@ export async function lockOpenPo(po, session) {
   }
 }
 
+export function markCancelled(document, actor, reason) {
+  document.workflowStatus = 'CANCELLED';
+  document.cancelledBy = actor._id;
+  document.cancelledAt = new Date();
+  document.cancelReason = reason;
+}
+
+// Receipts created from an inspection, including goods receipts later bought from its custody stock.
+export async function inspectionReceipts(inspectionId, session) {
+  const custody = await CustodyReceipt.find({ 'items.sources.documentId': inspectionId })
+    .sort('documentNo').session(session);
+  const linked = { subjectCollection: 'custody_receipts', documentId: { $in: custody.map(row => row._id) } };
+  const purchase = await PurchaseReceipt.find({
+    $or: [
+      { 'items.inspectionId': inspectionId },
+      { sources: { $elemMatch: linked } },
+      { 'items.sources': { $elemMatch: linked } },
+    ],
+  }).sort('documentNo').session(session);
+  return { purchase, custody };
+}
+
+// BR-KH-17 / BR-KH-21: reopen while nothing reached stock; correct only after stock was posted and reversed.
+export const canReopen = ({ purchase, custody }) =>
+  [...purchase, ...custody].every(row => ['DRAFT', 'CANCELLED'].includes(row.workflowStatus));
+export const canCorrect = ({ purchase, custody }) => {
+  const all = [...purchase, ...custody];
+  return all.every(row => ['CANCELLED', 'REVERSED'].includes(row.workflowStatus)) &&
+    all.some(row => row.workflowStatus === 'REVERSED');
+};
+
 export function cancelDraft(user, id, kind, input) {
   return command(
     user,
@@ -121,10 +152,7 @@ export function cancelDraft(user, id, kind, input) {
       if (kind === 'CUSTODY_RECEIPT' && document.header.ownerType !== 'SUPPLIER') {
         throw validationError('Chỉ hủy phiếu giữ hộ nhà cung cấp');
       }
-      document.workflowStatus = 'CANCELLED';
-      document.cancelledBy = actor._id;
-      document.cancelledAt = new Date();
-      document.cancelReason = input.reason;
+      markCancelled(document, actor, input.reason);
       // The arrival is created with the inspection; a cancelled draft must not leave it DRAFT.
       if (kind === 'INSPECTION') {
         const arrival = await GoodsArrival.findById(document.header.arrivalId).session(session);

@@ -62,26 +62,38 @@ test('lot API: tone/calibre, evidence, list joins and identity lock', { skip: !e
   assert.equal(detail.verifiedBy.id, String(owner._id));
 
   // No stock/documents yet: identity may change; notes always may.
-  let updated = await api('PUT', `/lots/${lot.id}`, { tone: 'A1', notes: 'Đã sửa', expectedUpdatedAt: detail.updatedAt });
+  const editCode = '  rEnAmEd   001-' + key() + '  ';
+  const updated = await api('PUT', `/lots/${lot.id}`, { manufacturerLot: editCode, tone: 'A1', notes: 'Đã sửa', expectedUpdatedAt: detail.updatedAt });
   assert.equal(updated.status, 200, JSON.stringify(updated.body));
   assert.equal(updated.body.data.tone, 'A1');
+  assert.equal((await m.ProductBatch.findById(lot.id)).manufacturerLot, editCode.trim().replace(/\s+/g, ' ').toUpperCase());
 
   // A lot that already holds stock is locked for tone/calibre but not for notes.
   const balance = await m.InventoryBalance.findOne({ quantityBase: { $gt: 0 }, ownerType: 'STORE' });
+  const legacyCode = 'Legacy-' + key();
+  await m.ProductBatch.updateOne({ _id: balance.batchId }, { $set: { manufacturerLot: legacyCode } });
   const stocked = (await api('GET', `/lots/${balance.batchId}`)).body.data;
   assert.equal(stocked.identityLocked, true);
   assert.ok(stocked.stock.length > 0 && stocked.stock.every(s => s.warehouse?.code && s.quantityBase));
   const locked = await api('PUT', `/lots/${balance.batchId}`, { tone: 'ZZ9', expectedUpdatedAt: stocked.updatedAt });
   assert.equal(locked.status, 400, JSON.stringify(locked.body));
-  const keepTone = await api('PUT', `/lots/${balance.batchId}`, { tone: stocked.tone ?? null, notes: 'Ghi chú mới', expectedUpdatedAt: stocked.updatedAt });
+  const keepTone = await api('PUT', `/lots/${balance.batchId}`, { manufacturerLot: legacyCode, tone: stocked.tone ?? null, notes: 'Ghi chú mới', expectedUpdatedAt: stocked.updatedAt });
   assert.equal(keepTone.status, 200, JSON.stringify(keepTone.body));
+  assert.equal(keepTone.body.data.manufacturerLot, legacyCode);
+  const duplicateLegacy = await api('POST', '/lots', { productId: stocked.productId, manufacturerLot: legacyCode.toLowerCase(),
+    identificationStatus: 'UNKNOWN', ...spec });
+  assert.equal(duplicateLegacy.status, 409, JSON.stringify(duplicateLegacy.body));
   const flagged = (await api('GET', `/lots?productId=${stocked.productId}&limit=100`)).body.data.items.find(item => item.id === String(balance.batchId));
   assert.equal(flagged.hasScopedStock, true);
 
   // QĐ-01: the same printed lot number of one product, in any letter case, is one lot.
   const printed = 'Ab-' + key();
-  assert.equal((await api('POST', '/lots', { productId: String(product._id), manufacturerLot: printed.toLowerCase(),
-    identificationStatus: 'VERIFIED', tone: 'B08', calibre: 'C2', ...spec })).status, 201);
+  const lowercase = await api('POST', '/lots', { productId: String(product._id), manufacturerLot: printed.toLowerCase(),
+    identificationStatus: 'VERIFIED', tone: 'B08', calibre: 'C2', ...spec });
+  assert.equal(lowercase.status, 201, JSON.stringify(lowercase.body));
+  assert.equal((await m.ProductBatch.findById(lowercase.body.data.id)).manufacturerLot, printed.toUpperCase());
+  const duplicateEdit = await api('PUT', `/lots/${lot.id}`, { manufacturerLot: printed, expectedUpdatedAt: updated.body.data.updatedAt });
+  assert.equal(duplicateEdit.status, 409, JSON.stringify(duplicateEdit.body));
   const duplicate = await api('POST', '/lots', { productId: String(product._id), manufacturerLot: printed.toUpperCase(),
     identificationStatus: 'VERIFIED', tone: 'B08', calibre: 'C2', ...spec });
   assert.equal(duplicate.status, 409, JSON.stringify(duplicate.body));
@@ -103,6 +115,10 @@ test('lot API: tone/calibre, evidence, list joins and identity lock', { skip: !e
   const otherProduct = await m.Product.findOne({ isActive: true, _id: { $ne: product._id } });
   assert.equal((await api('POST', '/lots', { productId: String(otherProduct._id), manufacturerLot: printed.toUpperCase(),
     identificationStatus: 'VERIFIED', tone: 'B08', calibre: 'C2', ...spec })).status, 201);
+  const concurrentCode = 'Race-' + key();
+  const concurrent = await Promise.all([concurrentCode, concurrentCode.toLowerCase()].map(manufacturerLot =>
+    api('POST', '/lots', { productId: String(product._id), manufacturerLot, identificationStatus: 'UNKNOWN', ...spec })));
+  assert.deepEqual(concurrent.map(response => response.status).sort(), [201, 409]);
   for (const missing of ['tone', 'calibre']) {
     const fields = { productId: String(product._id), manufacturerLot: 'V-' + key(), identificationStatus: 'VERIFIED',
       tone: 'B08', calibre: 'C2', ...spec };
