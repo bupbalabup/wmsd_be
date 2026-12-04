@@ -122,6 +122,8 @@ test.beforeEach(async () => {
   await m.ReplenishmentRequest.deleteMany({});
 });
 
+// Always in the future so "not before today" validation never expires.
+const nextYear = new Date().getUTCFullYear() + 1;
 const rr = "/replenishments";
 const po = "/purchase-orders";
 const accepted = { independentNeedConfirmed: true, independentNeedReason: "Nhu cầu mua riêng" };
@@ -130,7 +132,7 @@ const draft = (fields = {}) => ({
   creationKey: key(),
   action: "SAVE_DRAFT",
   warehouseId: String(warehouse._id),
-  neededOn: "2026-12-01",
+  neededOn: `${nextYear}-12-01`,
   triggerReason: "Bổ sung hàng",
   lines: [{ productId: String(product._id), enteredUnit: "PIECE", enteredQty: "20" }],
   ...fields,
@@ -155,7 +157,8 @@ async function create(body = draft(), actor = worker) {
   return m.ReplenishmentRequest.findById(result.body.data.id);
 }
 
-function decision(document, approvedQtyBase = "10") {
+// Review must approve exactly the requested quantity; REVISE is the only way to change it.
+function decision(document, approvedQtyBase = String(document.items[0].qtyBase)) {
   return {
     ...input(), expectedVersion: document.version,
     decision: "APPROVE", reason: "Đã kiểm tra nhu cầu",
@@ -167,7 +170,7 @@ function purchaseForm(document, approvalId, enteredQty) {
   return {
     creationKey: key(),
     warehouseId: String(warehouse._id), supplierId: String(supplier._id), currency: "VND",
-    expectedOn: "2026-12-15T00:00:00Z",
+    expectedOn: `${nextYear}-12-15T00:00:00Z`,
     lines: [{ rrLineId: String(document.items[0]._id), approvalId, enteredQty, priceUnit: "PIECE", unitPurchasePrice: "10" }],
   };
 }
@@ -222,7 +225,7 @@ run("updating an existing line keeps the selected source document and item", asy
   async function salesSource() {
     const order = await m.SalesOrder.create({
       documentNo: "SO-" + key(), workflowStatus: "OPEN", version: 1, createdBy: worker._id,
-      header: { externalReferenceId: key(), customerId: key(), neededOn: new Date("2026-12-01"), deliveryAddressSnapshot: "Test address" },
+      header: { externalReferenceId: key(), customerId: key(), neededOn: new Date(`${nextYear}-12-01`), deliveryAddressSnapshot: "Test address" },
       items: [{ lineNo: 1, lineKind: "STANDARD", productId: product._id,
         enteredUnit: "PIECE", baseUnitSnapshot: "PIECE", baseUnitsPerUnit: "1",
         enteredQty: "1", qtyBase: "1", productNameSnapshot: product.name, unitSellingPrice: "0", lineAmount: "0" }],
@@ -266,7 +269,7 @@ run("updating an existing line keeps the selected source document and item", asy
 run("submission rejects a source document changed after the requester reviewed it", async () => {
   const order = await m.SalesOrder.create({
     documentNo: "SO-" + key(), workflowStatus: "OPEN", version: 1, createdBy: worker._id,
-    header: { externalReferenceId: key(), customerId: key(), neededOn: new Date("2026-12-01"), deliveryAddressSnapshot: "Test address" },
+    header: { externalReferenceId: key(), customerId: key(), neededOn: new Date(`${nextYear}-12-01`), deliveryAddressSnapshot: "Test address" },
     items: [{ lineNo: 1, lineKind: "STANDARD", productId: product._id,
       enteredUnit: "PIECE", baseUnitSnapshot: "PIECE", baseUnitsPerUnit: "1",
       enteredQty: "1", qtyBase: "1", productNameSnapshot: product.name, unitSellingPrice: "0", lineAmount: "0" }],
@@ -328,9 +331,9 @@ run("review skips new warnings and keeps quantity and separation-of-duties check
 
   const excessive = await api(reviewPath(document._id), owner, decision(document, "21"));
   assert.equal(excessive.status, 400, JSON.stringify(excessive.body));
-  assert.match(excessive.body.message, /vượt lượng đề nghị/);
+  assert.match(excessive.body.message, /phải bằng lượng đề nghị/);
   const preview = await api(rr + "/evaluate", owner, {
-    warehouseId: String(warehouse._id), neededOn: "2026-12-01", requestId: String(document._id),
+    warehouseId: String(warehouse._id), neededOn: `${nextYear}-12-01`, requestId: String(document._id),
     lines: [{ productId: String(product._id) }],
   });
   assert.deepEqual(preview.body.data[0].warnings, ["OPEN_REQUEST"]);
@@ -347,15 +350,15 @@ run("RR area quantities are normalized and review only accepts a base amount", a
   assert.equal(String(document.items[0].enteredQty), "20.16");
   assert.equal(String(document.items[0].qtyBase), "56");
   const reviewPath = rr + "/" + document._id + "/review";
-  const approval = decision(document, "28");
+  const approval = decision(document);
   const [line] = approval.lines;
   const missing = await api(reviewPath, owner, { ...approval, lines: [{ lineId: line.lineId }] });
   assert.equal(missing.status, 400, JSON.stringify(missing.body));
   const legacyInput = await api(reviewPath, owner, { ...approval, lines: [{ ...line, approvedEnteredQty: "10" }] });
   assert.equal(legacyInput.status, 400, JSON.stringify(legacyInput.body));
-  const withoutReason = await api(reviewPath, owner, { ...approval, lines: [{ ...line, reason: undefined }] });
-  assert.equal(withoutReason.status, 400, JSON.stringify(withoutReason.body));
-  assert.match(withoutReason.body.message, /Cần lý do cho dòng duyệt giảm/);
+  const reduced = await api(reviewPath, owner, { ...approval, lines: [{ ...line, approvedQtyBase: "28" }] });
+  assert.equal(reduced.status, 400, JSON.stringify(reduced.body));
+  assert.match(reduced.body.message, /phải bằng lượng đề nghị/);
   const approved = await api(reviewPath, owner, approval);
   assert.equal(approved.status, 200, JSON.stringify(approved.body));
 });
@@ -379,8 +382,8 @@ run("RR rejects partial cartons at creation, edit and review", async () => {
   const saved = await m.ReplenishmentRequest.findById(document._id);
   const invalidApproval = await api(path + "/review", owner, decision(saved, "14"));
   assert.equal(invalidApproval.status, 400, JSON.stringify(invalidApproval.body));
-  assert.match(invalidApproval.body.message, /Số thùng duyệt phải là số nguyên/);
-  const approved = await api(path + "/review", owner, decision(saved, "12"));
+  assert.match(invalidApproval.body.message, /phải bằng lượng đề nghị/);
+  const approved = await api(path + "/review", owner, decision(saved));
   assert.equal(approved.status, 200, JSON.stringify(approved.body));
 });
 
@@ -402,7 +405,7 @@ run("creation and cancellation replay their original receipts", async () => {
 });
 
 run("PO draft, edit and issue honor approved quantities with new RR warnings present", async () => {
-  const document = await create(draft({ action: "SUBMIT" }));
+  const document = await create(draft({ action: "SUBMIT", lines: [{ ...draft().lines[0], enteredQty: "10" }] }));
   const approval = await api(rr + "/" + document._id + "/review", owner, decision(document));
   assert.equal(approval.status, 200, JSON.stringify(approval.body));
   await create(draft({ lines: [{ ...draft().lines[0], ...accepted }] }));
@@ -502,7 +505,7 @@ run("a concurrent PO creation and approved RR cancellation cannot both commit", 
 run("list, detail and submission reads enrich the RR with linked users, products, sources and POs", async () => {
   const order = await m.SalesOrder.create({
     documentNo: "SO-" + key(), workflowStatus: "OPEN", version: 2, createdBy: worker._id,
-    header: { externalReferenceId: key(), customerId: key(), neededOn: new Date("2026-12-01"), deliveryAddressSnapshot: "Test address" },
+    header: { externalReferenceId: key(), customerId: key(), neededOn: new Date(`${nextYear}-12-01`), deliveryAddressSnapshot: "Test address" },
     items: [{ lineNo: 1, lineKind: "STANDARD", productId: product._id,
       enteredUnit: "PIECE", baseUnitSnapshot: "PIECE", baseUnitsPerUnit: "1",
       enteredQty: "1", qtyBase: "1", productNameSnapshot: product.name, unitSellingPrice: "0", lineAmount: "0" }],
@@ -554,7 +557,7 @@ run("list, detail and submission reads enrich the RR with linked users, products
   assert.equal(data.approvals.length, 1);
   assert.equal(data.approvals[0].decidedByUser.fullName, owner.fullName);
   assert.equal(data.approvals[0].lines[0].lineId, String(document.items[0]._id));
-  assert.equal(data.approvals[0].lines[0].approvedQtyBase, "10");
+  assert.equal(data.approvals[0].lines[0].approvedQtyBase, "20");
   assert.deepEqual(data.purchaseOrders.map((row) => row.id), [purchase.body.data.id]);
 
   const plain = await api(rr + "/" + pending._id, worker, undefined, "GET");

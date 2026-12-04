@@ -14,7 +14,7 @@ const clone=()=>mongoose.mongo.BSON.EJSON.parse(mongoose.mongo.BSON.EJSON.string
 test('complete reviewed demo validates all schemas, links, balances and approved scenarios',async()=>{
   const result=await validateReviewedDemo(data,models);
   assert.equal(result.collections,62);
-  assert.equal(result.records,669 + data.conversions.length); // Includes the seven scheduled delivery permissions
+  assert.equal(result.records,668 + data.conversions.length); // Includes the seven scheduled delivery permissions; legacy customer_return:approve_exception retired
   assert.ok(data.permissions.every(p => !p.code.startsWith('putaway_task:')));
   assert.equal(data.transfer_orders.find(task => task.documentNo === 'TO-202610-001').header.taskKind, 'RELOCATE');
   assert.ok(data.transfer_orders.some(task => task.header.requirementId && task.header.taskKind === 'PUTAWAY'));

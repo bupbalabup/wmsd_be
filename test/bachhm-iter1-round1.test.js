@@ -209,8 +209,8 @@ test('UTC-BH-017 | UC-142 Boundary | nextPeriodNo 2; period 0 all CANCELLED, per
 });
 
 // ---------------------------------------------------------------- UC-143 Create Stocktake Plan
-const planInput = { idempotencyKey: 'plan-create-1', warehouseId: W1, title: 'Kiểm kê tháng kệ A', frequency: 'MONTHLY', startDate: '2026-12-01T01:00:00.000Z', assignedCounterIds: [U2], scope: { locationIds: [L1] } };
-test('UTC-BH-018 | UC-143 Normal | Monthly plan for W1 starting 01/12/2026 | ACTIVE plan with KHKK number, first due = start date, reminder 7 days', async () => {
+const planInput = { idempotencyKey: 'plan-create-1', warehouseId: W1, title: 'Kiểm kê tháng kệ A', frequency: 'MONTHLY', startDate: `${new Date().getUTCFullYear() + 1}-12-01T01:00:00.000Z`, assignedCounterIds: [U2], scope: { locationIds: [L1] } };
+test('UTC-BH-018 | UC-143 Normal | Monthly plan for W1 starting 01/12 next year | ACTIVE plan with KHKK number, first due = start date, reminder 7 days', async () => {
   const saved = commandHarness();
   const receipt = await createStocktakePlan(owner, planInput);
   assert.equal(receipt.workflowStatus, 'ACTIVE');
@@ -220,9 +220,9 @@ test('UTC-BH-018 | UC-143 Normal | Monthly plan for W1 starting 01/12/2026 | ACT
   assert.equal(plan.header.reminderDays, 7);
   assert.equal(plan.header.generatedCount, 0);
 });
-test('UTC-BH-019 | UC-143 Abnormal | End date 30/11/2026 before start date 01/12/2026 | Rejected with 400 and no plan saved', async () => {
+test('UTC-BH-019 | UC-143 Abnormal | End date 30/11 before start date 01/12 (next year) | Rejected with 400 and no plan saved', async () => {
   const saved = commandHarness();
-  await assert.rejects(createStocktakePlan(owner, { ...planInput, endDate: '2026-11-30T01:00:00.000Z' }), error => error.statusCode === 400 && /Ngày kết thúc/.test(error.message));
+  await assert.rejects(createStocktakePlan(owner, { ...planInput, endDate: `${new Date().getUTCFullYear() + 1}-11-30T01:00:00.000Z` }), error => error.statusCode === 400 && /Ngày kết thúc/.test(error.message));
   assert.equal(savedOf(saved, m.StocktakePlan), undefined);
 });
 test('UTC-BH-020 | UC-143 Boundary | Area code Z with no active location / monthly start 31/01 | Area-only empty scope rejected 400; period 1 clamps to 28/02', async () => {
