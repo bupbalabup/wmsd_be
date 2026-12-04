@@ -147,7 +147,7 @@ export async function enrichLineItems(items = []) {
     productIds.length
       ? Product.find({ _id: { $in: productIds } })
           .select(
-            "sku name manufacturerCode material surface color lengthMm widthMm heightMm description baseUnit imageUrls",
+            "sku name manufacturerCode material surface color lengthMm widthMm heightMm description baseUnit imageUrls wholeBaseUnits",
           )
           .lean()
       : [],
@@ -190,6 +190,7 @@ export async function enrichLineItems(items = []) {
           baseUnit: prod.baseUnit ?? null,
           imageUrl: prod.imageUrls?.[0] ?? null,
         };
+        item.productSpec.wholeBaseUnits = prod.wholeBaseUnits ?? true;
       }
     }
     if (item.lotId) {

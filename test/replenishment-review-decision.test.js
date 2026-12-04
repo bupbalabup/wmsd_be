@@ -25,23 +25,20 @@ test('RR list filter accepts REVISE alongside APPROVE/REJECT/NONE', () => {
   assert.equal(listDecisionIssue('RETURN'), true);
 });
 
-// 03/12/2026: the Owner no longer enters accepted quantities; the review body carries the decision only.
+// 03/12/2026: approval still sends per-line quantities; the service requires them to match the request.
 const reviewBody = (fields = {}) => reviewReplenishmentSchema.safeParse({
   params: { id: '0123456789abcdef01234567' },
   query: {},
   body: { expectedVersion: 2, operationKey: 'review-key', decision: 'APPROVE', reason: 'Đủ căn cứ', ...fields },
 });
 
-test('RR review accepts each decision without per-line quantities', () => {
-  for (const decision of ['APPROVE', 'REJECT', 'REVISE']) {
-    const parsed = reviewBody({ decision });
-    assert.equal(parsed.success, true, `expected ${decision} to be accepted`);
-    assert.equal('lines' in parsed.data.body, false);
-  }
+test('RR review keeps the per-line quantities of an approval', () => {
+  const lines = [{ lineId: '0123456789abcdef01234568', approvedQtyBase: '5' }];
+  const parsed = reviewBody({ lines });
+  assert.equal(parsed.success, true);
+  assert.deepEqual(parsed.data.body.lines, lines);
 });
 
-test('RR review refuses the removed lines field', () => {
-  const parsed = reviewBody({ lines: [{ lineId: '0123456789abcdef01234568', approvedQtyBase: '5' }] });
-  assert.equal(parsed.success, false);
-  assert.ok(parsed.error.issues.some((issue) => issue.code === 'unrecognized_keys' && issue.keys.includes('lines')));
+test('RR review refuses an approval line without a quantity', () => {
+  assert.equal(reviewBody({ lines: [{ lineId: '0123456789abcdef01234568' }] }).success, false);
 });

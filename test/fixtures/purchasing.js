@@ -169,10 +169,15 @@ export async function createRequest(fixture, overrides, actor = fixture.worker) 
   return models.ReplenishmentRequest.findById(receipt.id).orFail();
 }
 
-// 03/12/2026: review carries only the decision; approval sets every line to its requested quantity.
+// 03/12/2026: approval sends every line at its requested quantity; partial approval is refused.
+export const approvalLines = (request) => request.items.map((item) => ({
+  lineId: id(item),
+  approvedQtyBase: String(item.qtyBase),
+}));
 export const reviewInput = (request, fields = {}) => commandInput(request, {
   decision: 'APPROVE',
   reason: 'Reviewed purchase need',
+  lines: (fields.decision ?? 'APPROVE') === 'APPROVE' ? approvalLines(request) : [],
   ...fields,
 });
 

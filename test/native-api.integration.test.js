@@ -1518,7 +1518,9 @@ run('HTTP PO lifecycle supports draft edits, expected-date changes, receiving hi
      return { status: response.status, body: await response.json() };
    };
    const line = { rrLineId, approvalId: approval.decisionId, enteredQty: '8', priceUnit: 'PIECE', unitPurchasePrice: '1000', note: '  Lô NCC  ' };
-   const expectedOn = '2026-11-30T00:00:00.000Z';
+   const expectedOn = fixtureDay + 'T00:00:00.000Z';
+   const rescheduledDay = saigonDateOnly(new Date(Date.now() + 2 * 86_400_000));
+   const partialDay = saigonDateOnly(new Date(Date.now() + 3 * 86_400_000));
    const form = { warehouseId: String(warehouse._id), supplierId: String(supplier._id), currency: 'VND', expectedOn };
    assert.equal((await api('POST', '', { ...form, creationKey: key(), lines: [{ ...line, note: '' }] })).status, 400);
    const created = await api('POST', '', { ...form, creationKey: key(), lines: [line] });
@@ -1528,7 +1530,7 @@ run('HTTP PO lifecycle supports draft edits, expected-date changes, receiving hi
    const path = '/' + id;
    const expectedOnPath = path + '/expected-on';
    const reschedule = expectedVersion => ({
-     ...input(), expectedVersion, expectedOn: '2026-12-03T09:00:00+07:00', reason: 'Supplier changed the delivery date',
+     ...input(), expectedVersion, expectedOn: rescheduledDay + 'T09:00:00+07:00', reason: 'Supplier changed the delivery date',
    });
    assert.equal((await api('POST', expectedOnPath, reschedule(version))).status, 400);
    const detail = await api('GET', path);
@@ -1579,12 +1581,12 @@ run('HTTP PO lifecycle supports draft edits, expected-date changes, receiving hi
 
    const change = reschedule(issuedVersion);
    assert.equal((await api('POST', expectedOnPath, change, worker)).status, 403);
-   assert.equal((await api('POST', expectedOnPath, { ...change, expectedOn: '2026-12-03' })).status, 400);
+   assert.equal((await api('POST', expectedOnPath, { ...change, expectedOn: rescheduledDay })).status, 400);
    const rescheduled = await api('POST', expectedOnPath, change);
    assert.equal(rescheduled.status, 200, rescheduled.body.message);
    assert.equal(rescheduled.body.data.workflowStatus, 'OPEN');
    assert.equal(rescheduled.body.data.version, issuedVersion + 1);
-   const newExpectedOn = '2026-12-03T02:00:00.000Z';
+   const newExpectedOn = rescheduledDay + 'T02:00:00.000Z';
    assert.equal((await api('GET', path)).body.data.header.expectedOn, newExpectedOn);
    const replayed = await api('POST', expectedOnPath, change);
    assert.equal(replayed.body.data.replayed, true);
@@ -1623,7 +1625,7 @@ run('HTTP PO lifecycle supports draft edits, expected-date changes, receiving hi
    });
    const partial = await m.PurchaseOrder.findById(id);
    const rescheduledPartial = await api('POST', expectedOnPath, {
-     ...reschedule(partial.version), expectedOn: '2026-12-04T02:00:00.000Z',
+     ...reschedule(partial.version), expectedOn: partialDay + 'T02:00:00.000Z',
    });
    assert.equal(rescheduledPartial.status, 200, rescheduledPartial.body.message);
    assert.equal(rescheduledPartial.body.data.workflowStatus, 'PARTIAL');
@@ -2171,6 +2173,58 @@ run('multi-PO per RR tracks purchaseLineLinks, hasRemainingForPo and supports cl
 
 import { receivingOperation } from '../src/modules/po-receiving/purchase-read.service.js';
 import { saigonDateOnly } from '../src/shared/utils/domain.js';
+
+run('HTTP review approves the full RR for a PO, and a historical reduced approval still caps the PO', async () => {
+ const submit = async () => {
+  const body = { creationKey: key(), action: 'SUBMIT', warehouseId: String(warehouse._id), neededOn: '2026-12-10', triggerReason: 'HTTP review',
+   lines: [{ productId: String(product._id), enteredUnit: 'PIECE', enteredQty: '8', reasonNote: 'Fixture' }] };
+  await acknowledgeIndependentNeed(body);
+  const created = await rr.createReplenishment(worker, body);
+  return m.ReplenishmentRequest.findById(created.id);
+ };
+ const server = app.listen(0, '127.0.0.1');
+ try {
+  await new Promise(resolve => server.once('listening', resolve));
+  const token = jwt.sign({ userId: String(owner._id) }, process.env.JWT_SECRET || 'wmsd_default_super_secret_jwt_key_2026');
+  const review = async (request, approvedQtyBase) => (await fetch(`http://127.0.0.1:${server.address().port}/api/replenishments/${request.id}/review`, {
+   method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
+   body: JSON.stringify({ ...input(), expectedVersion: request.version, decision: 'APPROVE', reason: 'OK',
+    lines: [{ lineId: String(request.items[0]._id), approvedQtyBase }] }),
+  })).status;
+  const approve = async () => {
+   const request = await submit();
+   assert.equal(await review(request, '7'), 400);
+   assert.equal((await m.ReplenishmentRequest.findById(request.id)).workflowStatus, 'SUBMITTED');
+   assert.equal(await review(request, '8'), 200);
+   return m.ReplenishmentRequest.findById(request.id);
+  };
+  const form = { warehouseId: String(warehouse._id), supplierId: String(supplier._id), currency: 'VND' };
+  const line = request => ({ rrLineId: String(request.items[0]._id), approvalId: String(request.header.latestDecisionId),
+   priceUnit: 'PIECE', unitPurchasePrice: '1000' });
+  const order = (request, enteredQty) => po.createPurchaseOrder(accountant, { ...form, creationKey: key(), lines: [{ ...line(request), enteredQty }] });
+
+  const approved = await approve();
+  const created = await order(approved, '8');
+  const draft = await getPurchaseOrder(accountant, created.id);
+  const updated = await po.updatePurchaseOrder(accountant, created.id, { ...form, ...input(), expectedVersion: created.version,
+   lines: [{ ...line(approved), id: draft.items[0]._id, enteredQty: '8' }] });
+  assert.equal((await po.confirmPurchaseOrder(accountant, created.id, { ...input(), expectedVersion: updated.version })).workflowStatus, 'OPEN');
+
+  // Rows written before 03/12/2026 may hold an approved quantity below the requested one.
+  const legacy = await approve();
+  await m.ReplenishmentRequest.collection.updateOne({ _id: legacy._id },
+   { $set: { 'items.0.approvedQtyBase': mongoose.Types.Decimal128.fromString('5') } });
+  await m.ApprovalHistory.collection.updateOne({ _id: legacy.header.latestDecisionId },
+   { $set: { 'itemDecisions.0.approvedQtyBase': mongoose.Types.Decimal128.fromString('5'), 'itemDecisions.0.reason': 'Cũ' } });
+  const detail = await rrService.getReplenishment(owner, legacy.id);
+  assert.equal(detail.items[0].approvedQtyBase, '5');
+  assert.equal(detail.approvals[0].lines[0].reason, 'Cũ');
+  await assert.rejects(order(legacy, '8'), /vượt nguồn được duyệt/);
+  await order(legacy, '5');
+ } finally {
+  await new Promise(resolve => server.close(resolve));
+ }
+});
 
 // A product of its own per review-fix case, with a four-piece carton unit and one verified lot.
 async function cartonFixture(code) {

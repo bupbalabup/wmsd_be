@@ -4,7 +4,7 @@ import * as rr from '../../../src/modules/replenishments/replenishment.commands.
 import { getReplenishment, listReplenishments } from '../../../src/modules/replenishments/replenishment.service.js';
 import { createPurchaseOrder } from '../../../src/modules/purchase-orders/purchase-order.commands.js';
 import {
-  approveRequest, commandInput, createCartonLot, createProduct, createPurchasingFixture, createPurchasingUser,
+  approvalLines, approveRequest, commandInput, createCartonLot, createProduct, createPurchasingFixture, createPurchasingUser,
   createRequest, createWarehouse, dateInSaigon, id, key, purchaseInput,
   purchasingEnabled, requestInput, requestLine, reviewInput, startPurchasingDatabase,
   stopPurchasingDatabase,
@@ -368,12 +368,12 @@ suite('Replenishment (Report 5.1)', () => {
     const history = await models.ApprovalHistory.findById(decision.decisionId).orFail();
     expect(history).toMatchObject({ decision: 'APPROVE', subjectRevision: 2 });
     expect(String(saved.items[0].approvedQtyBase)).toBe('10');
-    // 03/12/2026: no per-line decisions; the reviewed snapshot keeps the lines.
-    expect(history.itemDecisions).toEqual([]);
+    expect(history.itemDecisions.map((row) => [String(row.itemId), String(row.approvedQtyBase), row.outcome]))
+      .toEqual([[id(request.items[0]), '10', 'APPROVE']]);
     expect(String(history.reviewedContent.items[0]._id)).toBe(id(request.items[0]));
   });
 
-  test('UTC-RR-018 approves every line at its requested quantity without line input', async () => {
+  test('UTC-RR-018 approves every line at its requested quantity', async () => {
     const lines = [...await twoLines(), requestLine(fixture, { enteredUnit: 'BOX', enteredQty: '2' })];
     const request = await submitted({ lines });
     const decision = await review(request);
@@ -384,6 +384,33 @@ suite('Replenishment (Report 5.1)', () => {
       expect(String(item.qtyBase)).toBe(String(request.items[index].qtyBase));
       expect(String(item.approvedQtyBase)).toBe(String(item.qtyBase));
     }
+    const history = await models.ApprovalHistory.findById(decision.decisionId).orFail();
+    expect(history.itemDecisions.map((row) => [String(row.itemId), String(row.approvedQtyBase)]))
+      .toEqual(saved.items.map((item) => [id(item), String(item.qtyBase)]));
+  });
+
+  test('UTC-RR-044 refuses an approval whose lines differ from the request and keeps it submitted', async () => {
+    const request = await submitted({ lines: await twoLines() });
+    const exactLines = approvalLines(request);
+    const [first, second] = exactLines;
+    const withQuantity = (offset) => [first, { ...second, approvedQtyBase: String(Number(second.approvedQtyBase) + offset) }];
+    for (const lines of [
+      withQuantity(-1), withQuantity(1), [first], [first, first],
+      [first, { ...second, lineId: key() }],
+    ]) {
+      await expect(review(request, { lines })).rejects.toMatchObject({ statusCode: 400 });
+    }
+    expect(await reload(request)).toMatchObject({ workflowStatus: 'SUBMITTED', version: request.version });
+    expect(await models.ApprovalHistory.countDocuments({ subjectId: request._id })).toBe(0);
+  });
+
+  test('UTC-RR-045 replays an approval with the same operationKey without a second decision', async () => {
+    const request = await submitted();
+    const input = reviewInput(request);
+    const first = await rr.reviewReplenishment(fixture.owner, id(request), input);
+    await expect(rr.reviewReplenishment(fixture.owner, id(request), input))
+      .resolves.toMatchObject({ decisionId: first.decisionId, replayed: true });
+    expect(await models.ApprovalHistory.countDocuments({ subjectId: request._id })).toBe(1);
   });
 
   test('UTC-RR-019 rejects a submitted request and records the decision', async () => {
@@ -391,7 +418,7 @@ suite('Replenishment (Report 5.1)', () => {
     const decision = await review(request, { decision: 'REJECT', reason: 'No longer needed' });
     const saved = await reload(request);
     expect(saved.workflowStatus).toBe('REJECTED');
-    expect(saved.items[0].approvedQtyBase).toBeUndefined();
+    expect(String(saved.items[0].approvedQtyBase)).toBe('0');
     expect(saved.header.approvedRevision).toBeUndefined();
     expect(await models.ApprovalHistory.findById(decision.decisionId).orFail())
       .toMatchObject({ decision: 'REJECT' });

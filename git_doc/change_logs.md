@@ -1,3 +1,21 @@
+## 04/12/2026 - Quantity validation in purchasing and receiving
+
+The replenishment, purchase order, goods inspection and receiving forms normalize decimal quantities before sending commands. The forms accept decimal commas, strip redundant zeros and apply the quantity limits of each command. Purchase order forms also check their unit prices and rounded line and order totals. Purchase inspection checks the PO acceptance allowance when confirming.
+
+The read APIs add the current product's `wholeBaseUnits` to line product specifications, inspection context products and dispatch items. This lets the client validate base-unit quantities for shortage closure, inspections, other receipts and transfer receipts. Existing records and write payloads use the same storage and schema. The read fields are backward compatible. [Purchasing runtime](docs/08_api/NATIVE_MODEL_RUNTIME.md#mua-và-nhập) · [Goods receipts](docs/08_api/GOODS_RECEIPTS.md) · [Transfer receipts](docs/08_api/transfers/BF04_API.md#transfer-receipt-form--30112026)
+
+Checks passed for the quantity requirements, the backend read contracts and the isolated local purchasing, receiving and transfer integration cases. Browser checks followed replenishment approval through purchase receipt posting, and the stock ledger confirmed one receipt of six base units.
+
+## 03/12/2026 - RR approval is all-or-nothing
+
+User decision (plan `RR_REVIEW_SIMPLIFY_PLAN.md`): the Owner approves a replenishment request in full, rejects it or requests changes. It replaces the H01 reduced approval for new decisions. `POST /api/replenishments/:id/review` keeps its payload; with `APPROVE`, each `approvedQtyBase` must equal the stored `qtyBase`, otherwise HTTP `400` and the request stays `SUBMITTED`. The RR detail screen no longer has quantity or reduction-reason inputs, bulk buttons or the approved-total card; the read-only approved column stays (section 6 proposal of the plan). Files: `replenishment.commands.js`, the RR detail components in `fe`, their tests, [RR contract](docs/08_api/replenishments/README.md), [coverage](docs/08_api/REPLENISHMENT_COVERAGE.md), [native runtime](docs/08_api/NATIVE_MODEL_RUNTIME.md) and [business rules](docs/03_thiet_ke/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md). No schema change or migration; earlier reduced approvals keep their quantities and PO allowance.
+
+Checks (local MongoDB, isolated databases): Jest Replenishment and PurchaseOrder 83/85; `native-api` plus duplicate-receiving repro 44/53; schema test 4/4; FE replenishment Vitest 80/81; one HTTP approval in the browser. The remaining failures also occur on the unchanged `HEAD` source. Full suites not run.
+
+## 03/12/2026 - Lot field in purchase order requests
+
+The [purchasing and receiving rules](docs/03_thiet_ke/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md#41-lập-sửa-phát-hành) specify that clients omit `lines[].lotId` when creating or editing a PO, following QĐ-03 and the user's clarification. The document records the lot field used by inspection and how a draft edit rewrites legacy PO lines. The create and update validators accept payloads without `lotId` and return HTTP `400` when a line includes it. Documentation only. No database migration.
+
 ## 03/12/2026 - Purchasing review decisions, phases 1 and 2 (RR request-changes, PO return to draft)
 
 User decisions of 02/12/2026 and 03/12/2026 (QĐ-03 revised, QĐ-05, QĐ-06, QĐ-07), implemented in `be` and `fe`. RR review accepts `REVISE`, which returns the request to `DRAFT` with the same code; the list filter accepts `approvalDecision=REVISE`. The creator may edit a `SUBMITTED` RR; saving re-assesses it, adds a submission snapshot and bumps the version. New `POST /purchase-orders/:id/return-to-draft` and detail flag `returnableToDraft`. PO lines no longer store `lotId`, even when the RR line chose a lot. One guard goes beyond the plan: return-to-draft is refused when the source RR is no longer `APPROVED`, because such a draft PO could be neither edited nor issued again.

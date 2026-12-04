@@ -18,7 +18,7 @@ The former `docs/api/iteration-1/README.md` reference is absent from this checko
 | GET `/api/replenishments/:id` | read | current lines, approvals, live stock, submission summary |
 | PUT `/api/replenishments/:id` | update | creator edits DRAFT or SUBMITTED; saving a SUBMITTED request re-assesses it and adds a submission snapshot (03/12/2026) |
 | POST `/:id/submit` | update | saved RR submit + snapshot |
-| POST `/:id/review` | approve | Owner decision: APPROVE, REJECT or REVISE (reason required); REVISE returns the request to DRAFT without approved quantities (03/12/2026) |
+| POST `/:id/review` | approve | Owner decision: APPROVE, REJECT or REVISE (reason required); REVISE returns the request to DRAFT without approved quantities (03/12/2026). APPROVE is all-or-nothing: `lines` must carry every line at its requested quantity (03/12/2026) |
 | GET `/:id/submissions` | read | paged snapshots, newest version first |
 | GET `/:id/submissions/:version` | read | immutable snapshot + approval; unavailable when historical data is missing |
 
@@ -67,10 +67,13 @@ DRAFT -> SUBMITTED -> APPROVED | REJECTED
   reused and a new line number exceeds all historical line numbers.
 - Submit stores an immutable ReplenishmentSubmission for that exact version with
   warehouse/product/UOM/conversion/quantity/reason snapshots.
-- Review uses that snapshot, not current conversions/stock; a partial approval keeps
-  requested and approved quantities separately.
-- Approval lines use approvedQty>0 => APPROVE, 0 => REJECT; per-line reason is
-  required if reduced/zero. All-zero approval is rejected; use REJECT instead.
+- Review uses that snapshot, not current conversions/stock.
+- 03/12/2026 (replaces the H01 reduced approval for new decisions): APPROVE needs
+  one `{ lineId, approvedQtyBase }` per line with `approvedQtyBase` equal to the
+  stored `qtyBase`. A different quantity, a missing, repeated or foreign line
+  returns HTTP 400 and the request stays SUBMITTED. Use REVISE to change quantities.
+- `approvedQtyBase` is still stored on lines and in `itemDecisions`, which PO reads.
+  Earlier reduced approvals keep their quantities, reasons and PO allowance.
 
 ## Transactions and idempotency
 

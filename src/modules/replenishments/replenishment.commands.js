@@ -686,7 +686,6 @@ export function reviewReplenishment(user, id, input) {
       const uoms = await Uom.find({
         code: { $in: document.items.map((item) => item.enteredUnit) },
       }).session(session);
-      let positive = false;
       const itemDecisions = (revise ? [] : document.items).map((item) => {
         const decision = input.lines.find((row) => same(row.lineId, item._id));
         const product = products.find((row) => same(row._id, item.productId));
@@ -694,25 +693,19 @@ export function reviewReplenishment(user, id, input) {
         if (approve && decision.approvedQtyBase == null)
           throw validationError("Thiếu lượng duyệt");
         const quantity = exact(approve ? decision.approvedQtyBase : "0");
+        if (approve && !quantity.eq(String(item.qtyBase)))
+          throw validationError(
+            "Lượng duyệt phải bằng lượng đề nghị; chọn Yêu cầu sửa nếu cần đổi lượng",
+          );
         if (!product || (product.wholeBaseUnits && !quantity.isInteger()))
           throw validationError(
             "Lượng duyệt phải đúng đơn vị gốc của sản phẩm",
           );
-        if (quantity.gt(String(item.qtyBase)))
-          throw validationError("Lượng duyệt vượt lượng đề nghị");
         const uom = uoms.find((row) => row.code === item.enteredUnit);
         const factor = String(item.baseUnitsPerUnit);
         if (uom?.isCarton && !quantity.mod(factor).isZero())
           throw validationError("Số thùng duyệt phải là số nguyên");
         normalizedEnteredQty(quantity, factor, product, uom);
-        // H01: a reduced approval needs its own line explanation, not the general decision note.
-        if (
-          input.decision === "APPROVE" &&
-          quantity.lt(String(item.qtyBase)) &&
-          !decision?.reason?.trim()
-        )
-          throw validationError("Cần lý do cho dòng duyệt giảm số lượng");
-        if (quantity.gt(0)) positive = true;
         item.approvedQtyBase = quantity.toFixed();
         return {
           itemId: item._id,
@@ -721,8 +714,6 @@ export function reviewReplenishment(user, id, input) {
           reason: decision?.reason || input.reason,
         };
       });
-      if (input.decision === "APPROVE" && !positive)
-        throw validationError("Duyệt cần có lượng lớn hơn 0");
       const approval = await new ApprovalHistory({
         decisionKey: hash({
           id,
