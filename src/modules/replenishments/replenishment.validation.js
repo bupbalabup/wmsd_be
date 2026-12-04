@@ -84,7 +84,7 @@ export const listQuerySchema = z
       .enum(["DRAFT", "SUBMITTED", "APPROVED", "CLOSED", "REJECTED", "CANCELLED"])
       .optional(),
     approvalDecision: z
-      .enum(["APPROVE", "REJECT", "NONE"])
+      .enum(["APPROVE", "REJECT", "REVISE", "NONE"])
       .optional(),
     hasPurchaseOrder: z
       .union([z.boolean(), z.enum(["true", "false"])])
@@ -221,7 +221,7 @@ export const reviewReplenishmentSchema = z.object({
     .object({
       expectedVersion,
       operationKey,
-      decision: z.enum(["APPROVE", "REJECT"]),
+      decision: z.enum(["APPROVE", "REJECT", "REVISE"]),
       reason: z.string().trim().max(2000).optional().nullable(),
       lines: z.array(reviewLineSchema).max(100).optional().default([]),
     })

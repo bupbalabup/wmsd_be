@@ -12,7 +12,7 @@ import { guardLocations, balanceAt, receiveStock, beginStock } from '../src/shar
 
 const key = () => String(newId());
 const mongoUri = database => `mongodb://127.0.0.1:${process.env.MONGODB_TEST_PORT || 27119}/${database}?replicaSet=${process.env.MONGODB_TEST_REPLICA_SET || 'opening-test'}`;
-const row = { sku: 'TEST', manufacturerLot: 'B1', locationCode: 'ST', enteredQty: '8', enteredUnit: 'PIECE' };
+const row = { sku: 'TEST', manufacturerLot: 'b1', locationCode: 'ST', enteredQty: '8', enteredUnit: 'PIECE' };
 const body = () => ({ warehouseId: key(), openingAt: '2026-11-16T00:00:00Z', rows: [row] });
 
 test('opening rows reference catalogue codes only and the request carries warehouse and cut-off', () => {

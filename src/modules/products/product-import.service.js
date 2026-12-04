@@ -6,6 +6,7 @@ import { auditEvent } from '../../shared/utils/audit.js';
 import { AREA_REFERENCE, areaFactorFor } from '../../shared/utils/conversions.js';
 import { hash } from '../../shared/utils/document-command.js';
 import { normalizeCode } from '../../shared/utils/domain.js';
+import { lotCodeCollation } from '../../shared/utils/lotIdentity.js';
 import { transaction } from '../../shared/utils/persistence.js';
 import { fold, pickProduct, preloadProductsBySkus } from '../../shared/utils/product-lookup.js';
 import { lotRow, productRow } from './product-import.validation.js';
@@ -76,9 +77,13 @@ async function resolveImport(user, input, session, persist) {
   const skus = [...input.products, ...input.lots].map(row => (typeof row.sku === 'string' ? row.sku : '')).filter(Boolean);
   const cache = await preloadProductsBySkus(skus, session);
   const known = [...cache.values()].flat();
-  const lotNames = input.lots.map(row => (typeof row.manufacturerLot === 'string' ? row.manufacturerLot.trim() : '')).filter(Boolean);
+  const lotNames = input.lots.flatMap(row => {
+    const code = typeof row.manufacturerLot === 'string' ? row.manufacturerLot.trim() : '';
+    return code ? [code, normalizeCode(code)] : [];
+  });
   const existingBatches = known.length && lotNames.length
-    ? await ProductBatch.find({ productId: { $in: known.map(p => p._id) }, manufacturerLot: { $in: lotNames } }).session(session ?? null)
+    ? await ProductBatch.find({ productId: { $in: known.map(p => p._id) }, manufacturerLot: { $in: lotNames } })
+      .collation(lotCodeCollation).session(session ?? null)
     : [];
 
   // Lot lookup candidates by SKU: catalogue products plus file products (new or rejected).
@@ -160,7 +165,8 @@ async function resolveImport(user, input, session, persist) {
     if (found.error) { result.errors.push(found.error); continue; }
     if (found.product.error) { result.errors.push({ field: 'sku', message: 'Sản phẩm ở sheet Sản phẩm đang lỗi' }); continue; }
     const product = found.product.product;
-    const key = String(product._id) + '|' + row.manufacturerLot;
+    const lotCode = fold(row.manufacturerLot);
+    const key = String(product._id) + '|' + lotCode;
     const first = lotKeys.get(key);
     if (first) {
       first.errors.push({ field: 'manufacturerLot', message: `Trùng sản phẩm và mã lô với dòng ${result.rowNo}` });
@@ -169,7 +175,12 @@ async function resolveImport(user, input, session, persist) {
       continue;
     }
     lotKeys.set(key, result);
-    const existing = existingBatches.find(b => String(b.productId) === String(product._id) && b.manufacturerLot === row.manufacturerLot);
+    const [existing, otherMatch] = existingBatches.filter(b =>
+      String(b.productId) === String(product._id) && fold(normalizeCode(b.manufacturerLot)) === lotCode);
+    if (otherMatch) {
+      result.errors.push({ field: 'manufacturerLot', message: 'Danh mục có nhiều lô cùng mã khi bỏ qua hoa thường' });
+      continue;
+    }
     if (existing) {
       if (existing.identificationStatus !== 'VERIFIED') result.errors.push({ field: 'manufacturerLot', message: 'Lô đã có nhưng chưa xác minh. Xác minh ở màn Lô trước' });
       else result.errors.push(...compareLot(existing, row));

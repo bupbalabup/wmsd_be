@@ -164,9 +164,13 @@ export async function getDispatch(user, id) {
     receivableLines=transitProgress([dispatch],points,balances)[0].lines;
   }
   // 30/11/2026: the dispatch detail page shows each line's lot code, carton size and source bin.
-  const [batches, balances] = await Promise.all([
+  const productIds = [...new Set(dispatch.items.map(item => item.productId).filter(Boolean).map(String))];
+  const [batches, balances, products] = await Promise.all([
     ProductBatch.find({ _id: { $in: dispatch.items.map(item => item.lotId).filter(Boolean) } }).select('manufacturerLot piecesPerCarton').lean(),
     InventoryBalance.find({ _id: { $in: dispatch.items.map(item => item.details?.sourceBalanceId).filter(Boolean) } }).select('holdingPointId').lean(),
+    productIds.length
+      ? Product.find({ _id: { $in: productIds } }).select('wholeBaseUnits').lean()
+      : [],
   ]);
   const points = await StockHoldingPoint.find({ _id: { $in: balances.map(row => row.holdingPointId) } }).select('locationId').lean();
   const locations = await WarehouseLocation.find({ _id: { $in: points.map(row => row.locationId) } }).select('code').lean();
@@ -181,10 +185,12 @@ export async function getDispatch(user, id) {
   const pickBins = await WarehouseLocation.find({ _id: { $in: pickLines.map(row => row.details?.fromLocationId).filter(Boolean) } }).select('code').lean();
   const binsOf = item => [...new Set(pickLines.filter(row => row.sources?.some(link => String(link.documentId) === String(dispatch._id) && String(link.itemId) === String(item._id)))
     .map(row => pickBins.find(bin => String(bin._id) === String(row.details?.fromLocationId))?.code).filter(Boolean))];
+  const wholeBaseUnitsByProduct = new Map(products.map(product => [String(product._id), product.wholeBaseUnits ?? true]));
   const items = value.items.map(item => {
     const batch = batches.find(row => String(row._id) === String(item.lotId));
     const bins = binsOf(item);
-    return { ...item, lotLabel: item.lotLabelSnapshot || batch?.manufacturerLot, piecesPerCarton: batch?.piecesPerCarton != null ? String(batch.piecesPerCarton) : undefined,
+    return { ...item, wholeBaseUnits: wholeBaseUnitsByProduct.get(String(item.productId)),
+      lotLabel: item.lotLabelSnapshot || batch?.manufacturerLot, piecesPerCarton: batch?.piecesPerCarton != null ? String(batch.piecesPerCarton) : undefined,
       sourceLocationCode: bins.length ? bins.join(', ') : locationOf(item.details?.sourceBalanceId) };
   });
   return { ...value, items, header: { ...value.header, destinationWarehouseId: transfer.header.destinationWarehouseId },

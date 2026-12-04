@@ -94,6 +94,39 @@ export async function cancelBlocker(po, session) {
     return "PO đã có chứng từ nhận hàng liên kết";
   return null;
 }
+// QD-07: an issued PO goes back to draft only while no live receiving document refers to it.
+export async function returnToDraftBlocker(po, session) {
+  if (po.workflowStatus !== "OPEN")
+    return "Chỉ đưa PO đã phát hành, chưa nhận hàng về nháp";
+  if (
+    po.items.some((item) => exact(item.cancelledRemainderQtyBase ?? "0").gt(0))
+  )
+    return "PO đã chốt thiếu một phần";
+  const live = { $ne: "CANCELLED" };
+  if (
+    (await GoodsArrival.exists({
+      $or: [
+        { "header.purchaseOrderId": po._id },
+        { "sources.documentId": po._id },
+      ],
+      workflowStatus: live,
+    }).session(session)) ||
+    (await PurchaseReceipt.exists({
+      "header.purchaseOrderId": po._id,
+      workflowStatus: live,
+    }).session(session))
+  )
+    return "PO còn chứng từ nhận hàng chưa hủy";
+  // A draft PO of a closed request could be neither edited nor issued again.
+  if (
+    !(await ReplenishmentRequest.exists({
+      _id: po.replenishmentRequestId,
+      workflowStatus: "APPROVED",
+    }).session(session))
+  )
+    return "Đề nghị nhập hàng nguồn không còn ở trạng thái Đã duyệt";
+  return null;
+}
 // PO status follows posted stock only; this flags drafts still being received.
 export async function openReceivingWorkIds(orders) {
   const poIds = orders
@@ -214,11 +247,13 @@ export async function getPurchaseOrder(user, id) {
 
   const cancellable =
     ["DRAFT", "OPEN"].includes(po.workflowStatus) && !(await cancelBlocker(po));
+  const returnableToDraft = !(await returnToDraftBlocker(po));
   const result = {
     ...dto(po),
     warehouse: mappedWarehouse,
     draftEdit,
     cancellable,
+    returnableToDraft,
     reopenable: reopenable(po, quantities),
     hasOpenReceivingWork: (await openReceivingWorkIds([po])).has(
       String(po._id),

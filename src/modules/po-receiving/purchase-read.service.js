@@ -29,7 +29,10 @@ import { purchaseReceiptAmount } from "../../shared/utils/purchase-pricing.js";
 import { same } from "../../shared/utils/document-command.js";
 import { enrichLineItems } from "../../shared/utils/document-items.js";
 import {
+  canCorrect,
+  canReopen,
   findPurchase,
+  inspectionReceipts,
   purchaseModels,
   purchaseOrderRef,
   purchaseWarehouseFilter as warehouseFilter,
@@ -250,9 +253,13 @@ async function enriched(user, document) {
       }
     }
     warehouseId = warehouseId ?? value.arrival?.header?.warehouseId;
+    // A reopened inspection keeps its cancelled drafts; list live documents first so links open those.
+    const liveFirst = (a, b) =>
+      (a.workflowStatus === "CANCELLED") - (b.workflowStatus === "CANCELLED");
     value.receipts = (
       await PurchaseReceipt.find({ "items.inspectionId": document._id })
     )
+      .sort(liveFirst)
       .map(dto)
       .filter(Boolean);
     value.custodyReceipts = (
@@ -265,6 +272,7 @@ async function enriched(user, document) {
         },
       })
     )
+      .sort(liveFirst)
       .map(dto)
       .filter(Boolean);
     const replacement = await GoodsInspection.findOne({
@@ -290,6 +298,12 @@ async function enriched(user, document) {
     writeWarehouse && hasPermission(user, "goods_receipt_inspection:post");
   const supplierCustody =
     kind === "CUSTODY_RECEIPT" && document.header?.ownerType === "SUPPLIER";
+  const amendable =
+    kind === "INSPECTION" &&
+    document.workflowStatus === "CONFIRMED" &&
+    !value.replacedBy &&
+    canUpdate;
+  const linked = amendable ? await inspectionReceipts(document._id) : null;
   if (kind === "PURCHASE") {
     value.header.postedAt = value.postedAt;
     value.reversed =
@@ -324,11 +338,16 @@ async function enriched(user, document) {
     writeWarehouse,
     edit: draft && canUpdate,
     confirm: kind === "INSPECTION" && draft && canUpdate,
-    correct:
-      kind === "INSPECTION" &&
-      document.workflowStatus === "CONFIRMED" &&
-      !value.replacedBy &&
-      canUpdate,
+    correct: amendable && canCorrect(linked),
+    reopen:
+      amendable &&
+      canReopen(linked) &&
+      Boolean(
+        await PurchaseOrder.exists({
+          _id: value.header.purchaseOrderId,
+          workflowStatus: { $in: ["OPEN", "PARTIAL"] },
+        }),
+      ),
     post:
       draft &&
       canPost &&

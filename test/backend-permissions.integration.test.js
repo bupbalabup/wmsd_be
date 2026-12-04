@@ -223,7 +223,7 @@ test('HTTP permission scope and read-only workflow selectors', { skip: !enabled,
     const editPath = salesPath + `&requestId=${requestId}`;
     await api(editPath, users.SALES);
     await api(editPath, secondSales, { status: 404 });
-    await m.ReplenishmentRequest.collection.updateOne({ _id: requestId }, { $set: { workflowStatus: 'SUBMITTED' } });
+    await m.ReplenishmentRequest.collection.updateOne({ _id: requestId }, { $set: { workflowStatus: 'APPROVED' } });
     try {
       await api(editPath, users.SALES, { status: 400 });
     } finally {

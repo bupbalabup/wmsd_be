@@ -22,7 +22,7 @@ import {
   notFoundError,
   validationError,
 } from "../../shared/utils/ApiError.js";
-import { escapeRegex } from "../../shared/utils/domain.js";
+import { escapeRegex, normalizeCode } from "../../shared/utils/domain.js";
 import {
   dto,
   page,
@@ -32,6 +32,7 @@ import {
 } from "../../shared/utils/persistence.js";
 import { appendAudit, changedFields } from "../../shared/utils/audit.js";
 import {
+  lotCodeCollation,
   lotHasReferences,
   lockLotIdentity,
 } from "../../shared/utils/lotIdentity.js";
@@ -175,6 +176,7 @@ const verification = (user, input, before) =>
   before?.identificationStatus !== "VERIFIED"
     ? { verifiedAt: new Date(), verifiedBy: user._id }
     : {};
+const DUPLICATE_LOT = "Lô nhà máy này đã tồn tại cho sản phẩm";
 export async function createLot(user, input) {
   requirePermission(user, "product_lot:create");
   try {
@@ -184,6 +186,10 @@ export async function createLot(user, input) {
         isActive: true,
       }).session(session);
       if (!product) throw validationError("Sản phẩm không hợp lệ");
+      const clash = await ProductBatch.exists({ productId: product._id, manufacturerLot: input.manufacturerLot })
+        .collation(lotCodeCollation)
+        .session(session);
+      if (clash) throw duplicateError(DUPLICATE_LOT);
       const row = await new ProductBatch({
         ...input,
         ...verification(user, input),
@@ -201,7 +207,7 @@ export async function createLot(user, input) {
   } catch (error) {
     // Unique index: productId + manufacturerLot.
     if (error.code === 11000)
-      throw duplicateError("Lô nhà máy này đã tồn tại cho sản phẩm");
+      throw duplicateError(DUPLICATE_LOT);
     throw error;
   }
 }
@@ -222,20 +228,35 @@ export async function updateLot(user, id, input) {
     ];
     // null and missing are the same "unset" value for the optional tone/calibre.
     const same = (a, b) => String(a ?? "") === String(b ?? "");
-    const identityChanged = immutable.some(
-      (field) => field in changes && !same(changes[field], before[field]),
-    );
-    if (identityChanged && (await lotHasReferences(id, session)))
-      throw validationError(
-        "Lô đã có chứng từ hoặc tồn; không đổi nhận diện và quy cách",
-      );
+    const changed = (field) => field in changes && !same(changes[field], before[field]);
+    if (immutable.some(changed) && (await lotHasReferences(id, session))) {
+      // Let clients resubmit a legacy code while editing notes on a locked lot.
+      if (changes.manufacturerLot === normalizeCode(before.manufacturerLot).replace(/\s+/g, " "))
+        delete changes.manufacturerLot;
+      if (immutable.some(changed))
+        throw validationError(
+          "Lô đã có chứng từ hoặc tồn; không đổi nhận diện và quy cách",
+        );
+    }
+    if (changed("manufacturerLot")) {
+      const clash = await ProductBatch.exists({
+        _id: { $ne: before._id },
+        productId: before.productId,
+        manufacturerLot: changes.manufacturerLot,
+      }).collation(lotCodeCollation).session(session);
+      if (clash) throw duplicateError(DUPLICATE_LOT);
+    }
     const row = await updateCatalogue(
       ProductBatch,
       id,
       expectedUpdatedAt,
       changes,
       session,
-    );
+    ).catch((error) => {
+      if (error.code === 11000 && error.keyPattern?.manufacturerLot)
+        throw duplicateError(DUPLICATE_LOT);
+      throw error;
+    });
     if (row.identificationStatus === "VERIFIED") {
       const product = await Product.findById(row.productId).session(session);
       if (!product) throw validationError("Sản phẩm không hợp lệ");

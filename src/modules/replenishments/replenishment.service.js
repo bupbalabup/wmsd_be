@@ -160,12 +160,15 @@ export async function listReplenishments(user, query) {
     const status = {
       APPROVE: { $in: ["APPROVED", "CLOSED"] },
       REJECT: "REJECTED",
+      REVISE: "DRAFT",
     }[query.approvalDecision];
-    and.push(
-      status
-        ? { workflowStatus: status }
-        : { "header.latestDecisionId": { $exists: false } },
-    );
+    and.push({
+      ...(status && { workflowStatus: status }),
+      // A draft carries a decision only after "request changes".
+      ...((query.approvalDecision === "REVISE" || !status) && {
+        "header.latestDecisionId": { $exists: !!status },
+      }),
+    });
   }
   if (and.length) filter.$and = and;
   const paged = await pageWithPurchaseOrders(

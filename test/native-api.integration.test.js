@@ -32,6 +32,8 @@ const run=(name,fn)=>test(name,{skip:!enabled},fn);
 let owner,worker,accountant,warehouse,product,batch,supplier,receivingLocation,storageLocation;
 const key=()=>new mongoose.Types.ObjectId().toString();
 const input=()=>({operationKey:key()});
+// Fixture need/delivery date: tomorrow, so date checks against today never expire the suite.
+const fixtureDay=saigonDateOnly(new Date(Date.now()+86_400_000));
 test.before(async()=>{
  if(!enabled)return;
  // A new isolated test database each run. Never use the application's URI.
@@ -258,7 +260,7 @@ run('planned PO conversion and actual lot conversion remain separate through rec
    expectedUpdatedAt: receivedLot.updatedAt, identificationStatus: 'VERIFIED', piecesPerCarton: 8,
  });
  const requestInput = {
-   creationKey: key(), action: 'SUBMIT', warehouseId: String(warehouse._id), neededOn: '2026-12-01',
+   creationKey: key(), action: 'SUBMIT', warehouseId: String(warehouse._id), neededOn: fixtureDay,
    triggerReason: 'Conversion test', lines: [{
      productId: String(product._id), lotId: String(batch._id), enteredUnit: 'BOX', enteredQty: '15', reasonNote: 'Test',
    }],
@@ -274,7 +276,7 @@ run('planned PO conversion and actual lot conversion remain separate through rec
  });
  request = await m.ReplenishmentRequest.findById(created.id);
  const order = await po.createPurchaseOrder(accountant, {
-   creationKey: key(), warehouseId: String(warehouse._id), supplierId: String(supplier._id), expectedOn: '2026-12-01',
+   creationKey: key(), warehouseId: String(warehouse._id), supplierId: String(supplier._id), expectedOn: fixtureDay,
    currency: 'VND', lines: [{ rrLineId: String(request.items[0]._id), approvalId: String(request.header.latestDecisionId), enteredQty: '10', priceUnit: 'M2', unitPurchasePrice: '100000' }],
  });
  await po.confirmPurchaseOrder(accountant, order.id, { ...input(), expectedVersion: 1 });
@@ -311,17 +313,17 @@ run('planned PO conversion and actual lot conversion remain separate through rec
  const [balance] = await purchaseOrderQuantities(await m.PurchaseOrder.findById(order.id));
  assert.equal(balance.outstandingQtyBase, '8');
  assert.equal(String(orderDoc.items[0].baseUnitsPerUnit), '4');
- assert.equal(String(orderDoc.items[0].lotId), String(batch._id));
+ assert.equal(orderDoc.items[0].lotId, undefined);
+ assert.equal(String(request.items[0].lotId), String(batch._id));
 });
 async function postedReceipt(packagingCondition='SEALED',custodyOnly=false,qualityCode='GOOD',{qtyBase,location=receivingLocation,portion,custodyLocation}={}){
- const requestInput={creationKey:key(),action:'SUBMIT',warehouseId:String(warehouse._id),neededOn:'2026-12-01',triggerReason:'Test',lines:[{productId:String(product._id),lotId:String(batch._id),enteredUnit:'BOX',enteredQty:'2',reasonNote:'Test'}]};
+ const requestInput={creationKey:key(),action:'SUBMIT',warehouseId:String(warehouse._id),neededOn:fixtureDay,triggerReason:'Test',lines:[{productId:String(product._id),lotId:String(batch._id),enteredUnit:'BOX',enteredQty:'2',reasonNote:'Test'}]};
  await acknowledgeIndependentNeed(requestInput);
  const created=await rr.createReplenishment(worker,requestInput);const replay=await rr.createReplenishment(worker,requestInput);assert.equal(replay.id,created.id);assert.equal(replay.replayed,true);
  let request=await m.ReplenishmentRequest.findById(created.id);
  await assert.rejects(rr.reviewReplenishment(worker,created.id,{...input(),expectedVersion:request.version,decision:'APPROVE',reason:'Test',lines:request.items.map(i=>({lineId:String(i._id),approvedQtyBase:'8'}))}));
- await assert.rejects(rr.reviewReplenishment(owner,created.id,{...input(),expectedVersion:request.version,decision:'APPROVE',reason:'Test fractional approval',lines:request.items.map(i=>({lineId:String(i._id),approvedQtyBase:'1.5'}))}),/đơn vị gốc/);
  await rr.reviewReplenishment(owner,created.id,{...input(),expectedVersion:request.version,decision:'APPROVE',reason:'Test',lines:request.items.map(i=>({lineId:String(i._id),approvedQtyBase:'8'}))});request=await m.ReplenishmentRequest.findById(created.id);
- const order=await po.createPurchaseOrder(accountant,{creationKey:key(),warehouseId:String(warehouse._id),supplierId:String(supplier._id),expectedOn:'2026-12-01',currency:'VND',lines:[{rrLineId:String(request.items[0]._id),approvalId:String(request.header.latestDecisionId),uomCode:'PIECE',enteredQty:'8',priceUnit: 'PIECE', unitPurchasePrice:'100000'}]});
+ const order=await po.createPurchaseOrder(accountant,{creationKey:key(),warehouseId:String(warehouse._id),supplierId:String(supplier._id),expectedOn:fixtureDay,currency:'VND',lines:[{rrLineId:String(request.items[0]._id),approvalId:String(request.header.latestDecisionId),uomCode:'PIECE',enteredQty:'8',priceUnit: 'PIECE', unitPurchasePrice:'100000'}]});
  await po.confirmPurchaseOrder(accountant,order.id,{...input(),expectedVersion:1});let orderDoc=await m.PurchaseOrder.findById(order.id);
  const inspection=await receiving.createInspection(worker,order.id,{creationKey:key(),expectedPoVersion:orderDoc.version,arrivedAt:new Date().toISOString(),deliveredBy:'Người giao A - 0901234567',deliveryReference:'PG-001',lines:[{poLineId:String(orderDoc.items[0]._id),lotId:String(batch._id),enteredQty:qtyBase??'2',enteredUnit:qtyBase?'PIECE':'BOX',qualityCode,ownershipDecision:custodyOnly?'CUSTODY':'ACCEPT',packagingCondition}]});
  let inspected=await m.GoodsInspection.findById(inspection.id);
@@ -778,10 +780,10 @@ run('purchase and custody intake estimate occupied volume and retain measured ov
  await assert.deepEqual((await reconcilePurchasing()).issues, []);
 });
 async function draftPurchaseReceipt(condition, { location = receivingLocation, quantities = ['2'], custodyQty, custodyQualityCode = 'GOOD' } = {}) {
-  const requestInput={creationKey:key(),action:'SUBMIT',warehouseId:String(warehouse._id),neededOn:'2026-12-01',triggerReason:'Test',lines:[{productId:String(product._id),lotId:String(batch._id),enteredUnit:'BOX',enteredQty:'2',reasonNote:'Test'}]};
+  const requestInput={creationKey:key(),action:'SUBMIT',warehouseId:String(warehouse._id),neededOn:fixtureDay,triggerReason:'Test',lines:[{productId:String(product._id),lotId:String(batch._id),enteredUnit:'BOX',enteredQty:'2',reasonNote:'Test'}]};
   await acknowledgeIndependentNeed(requestInput);const created=await rr.createReplenishment(worker,requestInput);let request=await m.ReplenishmentRequest.findById(created.id);
   await rr.reviewReplenishment(owner,created.id,{...input(),expectedVersion:request.version,decision:'APPROVE',reason:'Test',lines:request.items.map(i=>({lineId:String(i._id),approvedQtyBase:'8'}))});request=await m.ReplenishmentRequest.findById(created.id);
-  const order=await po.createPurchaseOrder(accountant,{creationKey:key(),warehouseId:String(warehouse._id),supplierId:String(supplier._id),expectedOn:'2026-12-01',currency:'VND',lines:[{rrLineId:String(request.items[0]._id),approvalId:String(request.header.latestDecisionId),uomCode:'PIECE',enteredQty:'8',priceUnit: 'PIECE', unitPurchasePrice:'1'}]});
+  const order=await po.createPurchaseOrder(accountant,{creationKey:key(),warehouseId:String(warehouse._id),supplierId:String(supplier._id),expectedOn:fixtureDay,currency:'VND',lines:[{rrLineId:String(request.items[0]._id),approvalId:String(request.header.latestDecisionId),uomCode:'PIECE',enteredQty:'8',priceUnit: 'PIECE', unitPurchasePrice:'1'}]});
   await po.confirmPurchaseOrder(accountant,order.id,{...input(),expectedVersion:1});let orderDoc=await m.PurchaseOrder.findById(order.id);
   const line = { poLineId: String(orderDoc.items[0]._id), lotId: String(batch._id), enteredUnit: 'BOX', qualityCode: 'GOOD', packagingCondition: condition };
   const lines = quantities.map(enteredQty => ({ ...line, enteredQty, ownershipDecision: 'ACCEPT' }));
@@ -877,9 +879,13 @@ run('purchase inspection requires the base unit for loose goods, including saved
 
  const createdReceiptId = confirmed.body.data.resultRefs.find(ref => ref.documentType === 'goods_receipts')?.documentId;
  assert.ok(createdReceiptId);
+ // BR-KH-17: correction is only open once the receipt was posted and reversed.
  const poAfterConfirm = await m.PurchaseOrder.findById(order._id);
- await cancelDraft(worker, createdReceiptId, 'GR_PURCHASE', {
-  ...input(), expectedVersion: 1, expectedPoVersion: poAfterConfirm.version, reason: 'Cancel draft receipt before correction check',
+ await purchaseReceipt.postReceipt(worker, createdReceiptId, { ...input(), expectedVersion: 1, expectedPoVersion: poAfterConfirm.version });
+ const postedLoose = await m.PurchaseReceipt.findById(createdReceiptId);
+ const poAfterPost = await m.PurchaseOrder.findById(order._id);
+ await reversals.reverseReceipt(worker, createdReceiptId, {
+  ...input(), expectedVersion: postedLoose.version, expectedPoVersion: poAfterPost.version, reason: 'Reverse before correction check',
  });
  const poAfterCancel = await m.PurchaseOrder.findById(order._id);
  const invalidCorrection = await api('POST', path + '/corrections', {
@@ -945,8 +951,14 @@ run('replacing a confirmed inspection records corrected delivery details on the 
   }],
  };
  await assert.rejects(correction.replaceInspection(worker, inspection._id, correctionInput), /Cần xử lý 1 chứng từ/);
- await cancelDraft(worker, receipt._id, 'GR_PURCHASE', { ...post, reason: correctionInput.reason });
- const order = await m.PurchaseOrder.findById(receipt.header.purchaseOrderId);
+ // BR-KH-17 (03/12/2026): correction follows a posted-then-reversed receipt; a draft receipt goes through reopen.
+ await purchaseReceipt.postReceipt(worker, receipt._id, post);
+ const posted = await m.PurchaseReceipt.findById(receipt._id);
+ let order = await m.PurchaseOrder.findById(receipt.header.purchaseOrderId);
+ await reversals.reverseReceipt(worker, posted._id, {
+  ...input(), expectedVersion: posted.version, expectedPoVersion: order.version, reason: correctionInput.reason,
+ });
+ order = await m.PurchaseOrder.findById(receipt.header.purchaseOrderId);
  const result = await correction.replaceInspection(worker, inspection._id, {
   ...correctionInput, expectedPoVersion: order.version,
  });
@@ -983,7 +995,8 @@ run('inspection correction returns all blockers and succeeds after reversing pur
  assert.deepEqual(blockers.map(row => [row.documentId, row.action, row.workflowStatus]), [
   [String(receipt._id), 'REVERSE_RECEIPT', 'POSTED'], [custodyId, 'CANCEL_CUSTODY', 'DRAFT'],
  ]);
- assert.equal((await api('GET', path)).body.data.capabilities.correct, true);
+ // 03/12/2026: a posted receipt blocks both ways until it is reversed.
+ assert.deepEqual(pick((await api('GET', path)).body.data.capabilities, 'correct', 'reopen'), { correct: false, reopen: false });
  assert.equal((await api('GET', heldPath)).body.data.capabilities.cancel, true);
  assert.equal((await api('GET', path + '/correction-preflight', undefined, accountant)).status, 403);
  const payload = { ...input(), expectedVersion: inspectionVersion, expectedPoVersion: order.version,
@@ -1015,6 +1028,11 @@ run('inspection correction returns all blockers and succeeds after reversing pur
  assert.deepEqual((await api('GET', path + '/correction-preflight')).body.data, {
   eligible: true, blockers: [], inspectionVersion,
  });
+ assert.deepEqual(pick((await api('GET', path)).body.data.capabilities, 'correct', 'reopen'), { correct: true, reopen: false });
+ const reopenAfterReversal = await api('POST', path + '/reopen', {
+  ...input(), expectedVersion: inspectionVersion, expectedPoVersion: order.version, reason: 'Mở lại',
+ });
+ assert.equal(reopenAfterReversal.status, 400, JSON.stringify(reopenAfterReversal.body));
  const corrected = { ...payload, expectedPoVersion: order.version };
  assert.match((await api('POST', path + '/corrections', { ...corrected, evidenceIds: [key()] })).body.message, /Bằng chứng không thuộc chứng từ/);
  const result = await api('POST', path + '/corrections', corrected);
@@ -1027,7 +1045,160 @@ run('inspection correction returns all blockers and succeeds after reversing pur
  const old = (await api('GET', path)).body.data;
  assert.deepEqual(old.replacedBy, { _id: result.body.data.id, documentNo: result.body.data.id, workflowStatus: 'DRAFT' });
  assert.equal(old.capabilities.correct, false);
+ assert.equal(old.capabilities.reopen, false);
  assert.equal((await api('GET', replacement)).body.data.replacedBy, null);
+});
+
+// QĐ-08 (02/12/2026): a confirmed inspection whose receipts are still drafts is reopened, not corrected.
+const pick = (object, ...keys) => Object.fromEntries(keys.map(name => [name, object?.[name]]));
+const reopenBody = async (inspectionId, fields = {}) => {
+ const inspection = await m.GoodsInspection.findById(inspectionId);
+ const arrival = await m.GoodsArrival.findById(inspection.header.arrivalId);
+ const order = await m.PurchaseOrder.findById(arrival.header.purchaseOrderId);
+ return { ...input(), expectedVersion: inspection.version, expectedPoVersion: order.version, reason: 'Đếm sai, kiểm lại', ...fields };
+};
+
+run('reopening a confirmed inspection cancels its draft receipts and the next confirmation issues new ones', async t => {
+ const api = await receivingApi(t);
+ const { receipt, custodyId } = await draftPurchaseReceipt('SEALED', { quantities: ['1'], custodyQty: '1' });
+ const inspection = await m.GoodsInspection.findById(receipt.items[0].inspectionId);
+ const path = '/goods-inspections/' + encodeURIComponent(inspection._id);
+ assert.deepEqual(pick((await api('GET', path)).body.data.capabilities, 'correct', 'reopen'), { correct: false, reopen: true });
+ assert.equal((await api('POST', path + '/reopen', await reopenBody(inspection._id), accountant)).status, 403);
+ assert.equal((await api('POST', path + '/reopen', await reopenBody(inspection._id, { reason: '   ' }))).status, 400);
+
+ const body = await reopenBody(inspection._id);
+ const reopened = await api('POST', path + '/reopen', body);
+ assert.equal(reopened.status, 200, JSON.stringify(reopened.body));
+ assert.equal(reopened.body.data.workflowStatus, 'DRAFT');
+ assert.equal((await api('POST', path + '/reopen', body)).body.data.replayed, true);
+ assert.equal((await api('POST', path + '/reopen', await reopenBody(inspection._id))).status, 400);
+
+ const draft = await m.GoodsInspection.findById(inspection._id);
+ assert.equal(draft.documentNo, inspection.documentNo);
+ assert.equal(draft.workflowStatus, 'DRAFT');
+ assert.equal(draft.header.confirmedBy, undefined);
+ assert.equal(draft.header.confirmedAt, undefined);
+ const arrival = await m.GoodsArrival.findById(draft.header.arrivalId);
+ assert.equal(arrival.workflowStatus, 'DRAFT');
+ assert.equal(arrival.header.recordedAt, undefined);
+ for (const document of [await m.PurchaseReceipt.findById(receipt._id), await m.CustodyReceipt.findById(custodyId)]) {
+  assert.equal(document.workflowStatus, 'CANCELLED');
+  assert.equal(String(document.cancelledBy), String(worker._id));
+  assert.ok(document.cancelledAt);
+  assert.equal(document.cancelReason, body.reason);
+ }
+ assert.equal(await m.StockTransaction.countDocuments({ sourceId: { $in: [receipt._id, custodyId] } }), 0);
+ const detail = (await api('GET', path)).body.data;
+ assert.equal(detail.capabilities.edit, true);
+ assert.equal(detail.capabilities.reopen, false);
+
+ const order = await m.PurchaseOrder.findById(receipt.header.purchaseOrderId);
+ const destinations = draft.items.filter(row => row.details.ownershipDecision === 'ACCEPT')
+  .map(row => ({ inspectionItemId: String(row._id), locationId: String(receivingLocation._id) }));
+ const confirmed = await receiving.confirmInspection(worker, inspection._id, {
+  ...input(), expectedVersion: draft.version, expectedPoVersion: order.version, destinations,
+ });
+ const refOf = type => confirmed.resultRefs.find(ref => ref.documentType === type)?.documentId;
+ assert.ok(refOf('goods_receipts'));
+ assert.notEqual(String(refOf('goods_receipts')), String(receipt._id));
+ assert.notEqual(String(refOf('custody_receipts')), String(custodyId));
+ assert.equal((await m.GoodsInspection.findById(inspection._id)).workflowStatus, 'CONFIRMED');
+});
+
+run('reopening is refused while a receipt is posted and correction is refused while receipts are only cancelled drafts', async t => {
+ const api = await receivingApi(t);
+ const first = await draftPurchaseReceipt('SEALED');
+ await purchaseReceipt.postReceipt(worker, first.receipt._id, first.post);
+ const postedPath = '/goods-inspections/' + encodeURIComponent(first.receipt.items[0].inspectionId);
+ const refused = await api('POST', postedPath + '/reopen', await reopenBody(first.receipt.items[0].inspectionId));
+ assert.equal(refused.status, 400, JSON.stringify(refused.body));
+ assert.match(refused.body.message, /đảo phiếu/);
+ assert.ok(JSON.stringify(refused.body).includes(first.receipt.documentNo));
+ assert.equal((await m.GoodsInspection.findById(first.receipt.items[0].inspectionId)).workflowStatus, 'CONFIRMED');
+
+ // A posted custody receipt (CRCV) also blocks reopening until it is reversed.
+ const heldPosted = await postedReceipt('SEALED', true);
+ const heldInspectionId = heldPosted.items[0].sources[0].documentId;
+ const heldInspPath = '/goods-inspections/' + encodeURIComponent(heldInspectionId);
+ assert.deepEqual(pick((await api('GET', heldInspPath)).body.data.capabilities, 'correct', 'reopen'), { correct: false, reopen: false });
+ const refusedCustody = await api('POST', heldInspPath + '/reopen', await reopenBody(heldInspectionId));
+ assert.equal(refusedCustody.status, 400, JSON.stringify(refusedCustody.body));
+ assert.match(refusedCustody.body.message, /đảo phiếu/);
+ assert.ok(JSON.stringify(refusedCustody.body).includes(heldPosted.documentNo));
+
+ // A receipt cancelled as a draft never touched stock, so the inspection must be reopened instead of corrected.
+ const second = await draftPurchaseReceipt('SEALED');
+ await cancelDraft(worker, second.receipt._id, 'GR_PURCHASE', { ...second.post, reason: 'Recount' });
+ const inspectionId = second.receipt.items[0].inspectionId;
+ const path = '/goods-inspections/' + encodeURIComponent(inspectionId);
+ const preflight = (await api('GET', path + '/correction-preflight')).body.data;
+ assert.equal(preflight.eligible, false);
+ assert.match(preflight.reason, /Mở lại phiếu kiểm/);
+ assert.deepEqual(pick((await api('GET', path)).body.data.capabilities, 'correct', 'reopen'), { correct: false, reopen: true });
+ const current = await m.GoodsInspection.findById(inspectionId);
+ const order = await m.PurchaseOrder.findById(second.receipt.header.purchaseOrderId);
+ await assert.rejects(correction.replaceInspection(worker, inspectionId, {
+  ...input(), expectedVersion: current.version, expectedPoVersion: order.version, arrivedAt: new Date().toISOString(),
+  reason: 'Recount', lines: [{
+   poLineId: String(second.receipt.items[0].purchaseOrderItemId), lotId: String(batch._id), enteredQty: '2',
+   enteredUnit: 'BOX', qualityCode: 'GOOD', ownershipDecision: 'ACCEPT', packagingCondition: 'SEALED',
+  }],
+ }), /Mở lại phiếu kiểm/);
+ const reopened = await api('POST', path + '/reopen', await reopenBody(inspectionId));
+ assert.equal(reopened.status, 200, JSON.stringify(reopened.body));
+});
+
+run('an inspection that only rejected goods can be reopened but not corrected, and reopening needs a live PO', async t => {
+ const api = await receivingApi(t);
+ const requestInput={creationKey:key(),action:'SUBMIT',warehouseId:String(warehouse._id),neededOn:fixtureDay,triggerReason:'Reject only',lines:[{productId:String(product._id),enteredUnit:'PIECE',enteredQty:'8',reasonNote:'Test'}]};
+ await acknowledgeIndependentNeed(requestInput);
+ const created=await rr.createReplenishment(worker,requestInput);let request=await m.ReplenishmentRequest.findById(created.id);
+ await rr.reviewReplenishment(owner,created.id,{...input(),expectedVersion:request.version,decision:'APPROVE',reason:'Test',lines:request.items.map(i=>({lineId:String(i._id),approvedQtyBase:'8'}))});request=await m.ReplenishmentRequest.findById(created.id);
+ const order=await po.createPurchaseOrder(accountant,{creationKey:key(),warehouseId:String(warehouse._id),supplierId:String(supplier._id),expectedOn:fixtureDay,currency:'VND',lines:[{rrLineId:String(request.items[0]._id),approvalId:String(request.header.latestDecisionId),uomCode:'PIECE',enteredQty:'8',priceUnit:'PIECE',unitPurchasePrice:'1'}]});
+ await po.confirmPurchaseOrder(accountant,order.id,{...input(),expectedVersion:1});
+ let orderDoc=await m.PurchaseOrder.findById(order.id);
+ const checked=await receiving.createInspection(worker,order.id,{creationKey:key(),expectedPoVersion:orderDoc.version,arrivedAt:new Date().toISOString(),lines:[{
+  poLineId:String(orderDoc.items[0]._id),lotId:String(batch._id),enteredUnit:'PIECE',enteredQty:'4',qualityCode:'GOOD',ownershipDecision:'REJECT',packagingCondition:'OPENED',
+ }]});
+ const inspected=await m.GoodsInspection.findById(checked.id);
+ const confirmed=await receiving.confirmInspection(worker,checked.id,{...input(),expectedVersion:inspected.version,expectedPoVersion:orderDoc.version,destinations:[]});
+ assert.equal(confirmed.resultRefs.some(ref=>['goods_receipts','custody_receipts'].includes(ref.documentType)),false);
+ const path='/goods-inspections/'+encodeURIComponent(checked.id);
+ assert.deepEqual(pick((await api('GET', path)).body.data.capabilities, 'correct', 'reopen'), { correct: false, reopen: true });
+
+ // The PO must still be receiving: a cancelled or closed PO cannot take the inspection back.
+ const body = await reopenBody(checked.id);
+ orderDoc = await m.PurchaseOrder.findById(order.id);
+ await m.PurchaseOrder.updateOne({ _id: orderDoc._id }, { workflowStatus: 'CLOSED' });
+ assert.equal((await api('POST', path + '/reopen', body)).status, 400);
+ await m.PurchaseOrder.updateOne({ _id: orderDoc._id }, { workflowStatus: orderDoc.workflowStatus });
+ const stale = await api('POST', path + '/reopen', { ...body, operationKey: key(), expectedVersion: body.expectedVersion - 1 });
+ assert.equal(stale.status, 409, JSON.stringify(stale.body));
+ const stalePo = await api('POST', path + '/reopen', { ...body, operationKey: key(), expectedPoVersion: body.expectedPoVersion - 1 });
+ assert.equal(stalePo.status, 409, JSON.stringify(stalePo.body));
+ const reopened = await api('POST', path + '/reopen', { ...body, operationKey: key() });
+ assert.equal(reopened.status, 200, JSON.stringify(reopened.body));
+ assert.equal((await m.GoodsInspection.findById(checked.id)).workflowStatus, 'DRAFT');
+});
+
+run('HTTP return-to-draft needs PO update permission, a reason and the current version', async t => {
+ const api = await receivingApi(t);
+ const requestInput={creationKey:key(),action:'SUBMIT',warehouseId:String(warehouse._id),neededOn:fixtureDay,triggerReason:'Return to draft',lines:[{productId:String(product._id),enteredUnit:'PIECE',enteredQty:'8',reasonNote:'Test'}]};
+ await acknowledgeIndependentNeed(requestInput);
+ const created=await rr.createReplenishment(worker,requestInput);let request=await m.ReplenishmentRequest.findById(created.id);
+ await rr.reviewReplenishment(owner,created.id,{...input(),expectedVersion:request.version,decision:'APPROVE',reason:'Test',lines:request.items.map(i=>({lineId:String(i._id),approvedQtyBase:'8'}))});request=await m.ReplenishmentRequest.findById(created.id);
+ const order=await po.createPurchaseOrder(accountant,{creationKey:key(),warehouseId:String(warehouse._id),supplierId:String(supplier._id),expectedOn:fixtureDay,currency:'VND',lines:[{rrLineId:String(request.items[0]._id),approvalId:String(request.header.latestDecisionId),uomCode:'PIECE',enteredQty:'8',priceUnit:'PIECE',unitPurchasePrice:'1'}]});
+ await po.confirmPurchaseOrder(accountant,order.id,{...input(),expectedVersion:1});
+ const path='/purchase-orders/'+encodeURIComponent(order.id);
+ assert.equal((await api('GET', path, undefined, accountant)).body.data.returnableToDraft, true);
+ const body={...input(),expectedVersion:2,reason:'Supplier changed the price'};
+ assert.equal((await api('POST', path+'/return-to-draft', body, worker)).status, 403);
+ assert.equal((await api('POST', path+'/return-to-draft', { ...body, reason: '' }, accountant)).status, 400);
+ const returned=await api('POST', path+'/return-to-draft', body, accountant);
+ assert.equal(returned.status, 200, JSON.stringify(returned.body));
+ assert.equal(returned.body.data.workflowStatus, 'DRAFT');
+ assert.equal((await api('POST', path+'/return-to-draft', { ...body, operationKey: key() }, accountant)).status, 409);
 });
 
 run('damaged purchase intake starts supplier return from posted custody without a defect report',async()=>{
@@ -1182,7 +1353,10 @@ run('custody reversal follows reinspection and partial ownership reversal withou
  assert.equal(detail.capabilities.reversePreflight, false);
  assert.equal(detail.items[0].returnAvailableQty, '0');
  assert.equal((await api('GET', '/custody-receipts?status=REVERSED')).body.data.items.some(row => row.id === held._id), true);
- assert.deepEqual((await api('GET', inspectionPath + '/correction-preflight')).body.data.blockers, []);
+ const postReversalPreflight = (await api('GET', inspectionPath + '/correction-preflight')).body.data;
+ assert.equal(postReversalPreflight.eligible, true);
+ assert.deepEqual(postReversalPreflight.blockers, []);
+ assert.deepEqual(pick((await api('GET', inspectionPath)).body.data.capabilities, 'correct', 'reopen'), { correct: true, reopen: false });
  await assert.rejects(custody.createCustodyResolution(worker, held._id, {
   ...input(), expectedVersion: finalHeld.version, expectedPoVersion: order.version, decisionId: oldDecision.decisionId, lines,
  }, 'ACCEPT'), /Cần phiếu giữ hộ NCC đã post/);
@@ -1206,7 +1380,7 @@ run('custody reversal blocks when a relocation used its original portions', asyn
 });
 
 run('RR replay enforces current warehouse scope and payload hash',async()=>{
- const body={creationKey:key(),action:'SAVE_DRAFT',warehouseId:String(warehouse._id),neededOn:'2026-12-01',triggerReason:'Scope',lines:[{productId:String(product._id),enteredUnit:'PIECE',enteredQty:'2',reasonNote:'scope'}]};await acknowledgeIndependentNeed(body);const created=await rr.createReplenishment(worker,body);
+ const body={creationKey:key(),action:'SAVE_DRAFT',warehouseId:String(warehouse._id),neededOn:fixtureDay,triggerReason:'Scope',lines:[{productId:String(product._id),enteredUnit:'PIECE',enteredQty:'2',reasonNote:'scope'}]};await acknowledgeIndependentNeed(body);const created=await rr.createReplenishment(worker,body);
  await m.User.updateOne({_id:worker._id},{$set:{warehouseIds:[]}});try{await assert.rejects(rr.createReplenishment(worker,body));}finally{await m.User.updateOne({_id:worker._id},{$set:{warehouseIds:worker.warehouseIds}});}assert.equal((await rr.createReplenishment(worker,body)).id,created.id);await assert.rejects(rr.createReplenishment(worker,{...body,triggerReason:'changed'}));
 });
 
@@ -1229,7 +1403,7 @@ async function receivingApi(t) {
 
 run('PO keeps one line per RR line; area-unit lines round up to whole pieces', async () => {
  const requestBody = {
-   creationKey: key(), action: 'SUBMIT', warehouseId: String(warehouse._id), neededOn: '2026-12-01',
+   creationKey: key(), action: 'SUBMIT', warehouseId: String(warehouse._id), neededOn: fixtureDay,
    triggerReason: 'Area purchase order',
    lines: [{ productId: String(product._id), enteredUnit: 'M2', enteredQty: '100', reasonNote: 'Fixture' }],
  };
@@ -1274,7 +1448,7 @@ run('PO rounds up in the chosen unit and preserves it through edit, confirmation
    uomId: String(pack._id), basePerUnit: '3', verificationReference: 'Supplier pack fixture',
  });
  const requestBody = {
-   creationKey: key(), action: 'SUBMIT', warehouseId: String(warehouse._id), neededOn: '2026-12-01',
+   creationKey: key(), action: 'SUBMIT', warehouseId: String(warehouse._id), neededOn: fixtureDay,
    triggerReason: 'Supplier box ordering',
    lines: [{ productId: String(product._id), enteredUnit: 'PIECE', enteredQty: '10', reasonNote: 'Fixture' }],
  };
@@ -1323,7 +1497,7 @@ run('PO rounds up in the chosen unit and preserves it through edit, confirmation
 
 run('HTTP PO lifecycle supports draft edits, expected-date changes, receiving history and closure', async () => {
  const requestBody = {
-   creationKey: key(), action: 'SUBMIT', warehouseId: String(warehouse._id), neededOn: '2026-12-01',
+   creationKey: key(), action: 'SUBMIT', warehouseId: String(warehouse._id), neededOn: fixtureDay,
    triggerReason: 'PO draft lifecycle test',
    lines: [{ productId: String(product._id), enteredUnit: 'PIECE', enteredQty: '8', reasonNote: 'Fixture' }],
  };
@@ -1348,7 +1522,9 @@ run('HTTP PO lifecycle supports draft edits, expected-date changes, receiving hi
      return { status: response.status, body: await response.json() };
    };
    const line = { rrLineId, approvalId: approval.decisionId, enteredQty: '8', priceUnit: 'PIECE', unitPurchasePrice: '1000', note: '  Lô NCC  ' };
-   const expectedOn = '2026-11-30T00:00:00.000Z';
+   const expectedOn = fixtureDay + 'T00:00:00.000Z';
+   const rescheduledDay = saigonDateOnly(new Date(Date.now() + 2 * 86_400_000));
+   const partialDay = saigonDateOnly(new Date(Date.now() + 3 * 86_400_000));
    const form = { warehouseId: String(warehouse._id), supplierId: String(supplier._id), currency: 'VND', expectedOn };
    assert.equal((await api('POST', '', { ...form, creationKey: key(), lines: [{ ...line, note: '' }] })).status, 400);
    const created = await api('POST', '', { ...form, creationKey: key(), lines: [line] });
@@ -1358,7 +1534,7 @@ run('HTTP PO lifecycle supports draft edits, expected-date changes, receiving hi
    const path = '/' + id;
    const expectedOnPath = path + '/expected-on';
    const reschedule = expectedVersion => ({
-     ...input(), expectedVersion, expectedOn: '2026-12-03T09:00:00+07:00', reason: 'Supplier changed the delivery date',
+     ...input(), expectedVersion, expectedOn: rescheduledDay + 'T09:00:00+07:00', reason: 'Supplier changed the delivery date',
    });
    assert.equal((await api('POST', expectedOnPath, reschedule(version))).status, 400);
    const detail = await api('GET', path);
@@ -1409,12 +1585,12 @@ run('HTTP PO lifecycle supports draft edits, expected-date changes, receiving hi
 
    const change = reschedule(issuedVersion);
    assert.equal((await api('POST', expectedOnPath, change, worker)).status, 403);
-   assert.equal((await api('POST', expectedOnPath, { ...change, expectedOn: '2026-12-03' })).status, 400);
+   assert.equal((await api('POST', expectedOnPath, { ...change, expectedOn: rescheduledDay })).status, 400);
    const rescheduled = await api('POST', expectedOnPath, change);
    assert.equal(rescheduled.status, 200, rescheduled.body.message);
    assert.equal(rescheduled.body.data.workflowStatus, 'OPEN');
    assert.equal(rescheduled.body.data.version, issuedVersion + 1);
-   const newExpectedOn = '2026-12-03T02:00:00.000Z';
+   const newExpectedOn = rescheduledDay + 'T02:00:00.000Z';
    assert.equal((await api('GET', path)).body.data.header.expectedOn, newExpectedOn);
    const replayed = await api('POST', expectedOnPath, change);
    assert.equal(replayed.body.data.replayed, true);
@@ -1453,7 +1629,7 @@ run('HTTP PO lifecycle supports draft edits, expected-date changes, receiving hi
    });
    const partial = await m.PurchaseOrder.findById(id);
    const rescheduledPartial = await api('POST', expectedOnPath, {
-     ...reschedule(partial.version), expectedOn: '2026-12-04T02:00:00.000Z',
+     ...reschedule(partial.version), expectedOn: partialDay + 'T02:00:00.000Z',
    });
    assert.equal(rescheduledPartial.status, 200, rescheduledPartial.body.message);
    assert.equal(rescheduledPartial.body.data.workflowStatus, 'PARTIAL');
@@ -1687,7 +1863,7 @@ run('posting the balance after a partial short closure closes the PO', async () 
 
 run('RR list and detail identify the Owner who cancelled a request created by Warehouse Staff', async () => {
  const { listReplenishments, getReplenishment } = await import('../src/modules/replenishments/replenishment.service.js');
- const body = { creationKey: key(), action: 'SUBMIT', warehouseId: String(warehouse._id), neededOn: '2026-12-01', triggerReason: 'Test RR cancellation',
+ const body = { creationKey: key(), action: 'SUBMIT', warehouseId: String(warehouse._id), neededOn: fixtureDay, triggerReason: 'Test RR cancellation',
   lines: [{ productId: String(product._id), enteredUnit: 'PIECE', enteredQty: '8', reasonNote: 'Test' }] };
  await acknowledgeIndependentNeed(body);
  const created = await rr.createReplenishment(worker, body);
@@ -1718,7 +1894,7 @@ run('RR list and detail identify the Owner who cancelled a request created by Wa
 
 run('cancelling a PO frees its RR for a new PO and the RR list joins only live POs', async () => {
  const { listReplenishments, getReplenishment } = await import('../src/modules/replenishments/replenishment.service.js');
- const body = { creationKey: key(), action: 'SUBMIT', warehouseId: String(warehouse._id), neededOn: '2026-12-01', triggerReason: 'Cancel PO',
+ const body = { creationKey: key(), action: 'SUBMIT', warehouseId: String(warehouse._id), neededOn: fixtureDay, triggerReason: 'Cancel PO',
    lines: [{ productId: String(product._id), enteredUnit: 'PIECE', enteredQty: '8', reasonNote: 'Test' }] };
  await acknowledgeIndependentNeed(body);
  const created = await rr.createReplenishment(worker, body);
@@ -1895,7 +2071,7 @@ run('custody reinspection, stale decisions, wrong roles and concurrent claims ar
 });
 
 run('one RR cannot create concurrent POs and freeze rolls back receipt posting',async()=>{
- const body={creationKey:key(),action:'SUBMIT',warehouseId:String(warehouse._id),neededOn:'2026-12-01',triggerReason:'Concurrency',lines:[{productId:String(product._id),enteredUnit:'PIECE',enteredQty:'8',reasonNote:'Test'}]};await acknowledgeIndependentNeed(body);const created=await rr.createReplenishment(worker,body);let req=await m.ReplenishmentRequest.findById(created.id);await rr.reviewReplenishment(owner,created.id,{...input(),expectedVersion:req.version,decision:'APPROVE',reason:'OK',lines:[{lineId:String(req.items[0]._id),approvedQtyBase:'8'}]});req=await m.ReplenishmentRequest.findById(created.id);
+ const body={creationKey:key(),action:'SUBMIT',warehouseId:String(warehouse._id),neededOn:fixtureDay,triggerReason:'Concurrency',lines:[{productId:String(product._id),enteredUnit:'PIECE',enteredQty:'8',reasonNote:'Test'}]};await acknowledgeIndependentNeed(body);const created=await rr.createReplenishment(worker,body);let req=await m.ReplenishmentRequest.findById(created.id);await rr.reviewReplenishment(owner,created.id,{...input(),expectedVersion:req.version,decision:'APPROVE',reason:'OK',lines:[{lineId:String(req.items[0]._id),approvedQtyBase:'8'}]});req=await m.ReplenishmentRequest.findById(created.id);
  const orderBody={creationKey:key(),warehouseId:String(warehouse._id),supplierId:String(supplier._id),currency:'VND',lines:[{rrLineId:String(req.items[0]._id),approvalId:String(req.header.latestDecisionId),enteredQty:'8',priceUnit: 'PIECE', unitPurchasePrice:'1000'}]};
  const orders=await Promise.allSettled([po.createPurchaseOrder(accountant,orderBody),po.createPurchaseOrder(accountant,{...orderBody,creationKey:key()})]);assert.equal(orders.filter(r=>r.status==='fulfilled').length,1);assert.equal(await m.PurchaseOrder.countDocuments({replenishmentRequestId:req._id}),1);
  // A later PO for an already fully ordered RR line is a 400 validation answer, not a duplicate-key 500.
@@ -2002,6 +2178,58 @@ run('multi-PO per RR tracks purchaseLineLinks, hasRemainingForPo and supports cl
 import { receivingOperation } from '../src/modules/po-receiving/purchase-read.service.js';
 import { saigonDateOnly } from '../src/shared/utils/domain.js';
 
+run('HTTP review approves the full RR for a PO, and a historical reduced approval still caps the PO', async () => {
+ const submit = async () => {
+  const body = { creationKey: key(), action: 'SUBMIT', warehouseId: String(warehouse._id), neededOn: '2026-12-10', triggerReason: 'HTTP review',
+   lines: [{ productId: String(product._id), enteredUnit: 'PIECE', enteredQty: '8', reasonNote: 'Fixture' }] };
+  await acknowledgeIndependentNeed(body);
+  const created = await rr.createReplenishment(worker, body);
+  return m.ReplenishmentRequest.findById(created.id);
+ };
+ const server = app.listen(0, '127.0.0.1');
+ try {
+  await new Promise(resolve => server.once('listening', resolve));
+  const token = jwt.sign({ userId: String(owner._id) }, process.env.JWT_SECRET || 'wmsd_default_super_secret_jwt_key_2026');
+  const review = async (request, approvedQtyBase) => (await fetch(`http://127.0.0.1:${server.address().port}/api/replenishments/${request.id}/review`, {
+   method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
+   body: JSON.stringify({ ...input(), expectedVersion: request.version, decision: 'APPROVE', reason: 'OK',
+    lines: [{ lineId: String(request.items[0]._id), approvedQtyBase }] }),
+  })).status;
+  const approve = async () => {
+   const request = await submit();
+   assert.equal(await review(request, '7'), 400);
+   assert.equal((await m.ReplenishmentRequest.findById(request.id)).workflowStatus, 'SUBMITTED');
+   assert.equal(await review(request, '8'), 200);
+   return m.ReplenishmentRequest.findById(request.id);
+  };
+  const form = { warehouseId: String(warehouse._id), supplierId: String(supplier._id), currency: 'VND' };
+  const line = request => ({ rrLineId: String(request.items[0]._id), approvalId: String(request.header.latestDecisionId),
+   priceUnit: 'PIECE', unitPurchasePrice: '1000' });
+  const order = (request, enteredQty) => po.createPurchaseOrder(accountant, { ...form, creationKey: key(), lines: [{ ...line(request), enteredQty }] });
+
+  const approved = await approve();
+  const created = await order(approved, '8');
+  const draft = await getPurchaseOrder(accountant, created.id);
+  const updated = await po.updatePurchaseOrder(accountant, created.id, { ...form, ...input(), expectedVersion: created.version,
+   lines: [{ ...line(approved), id: draft.items[0]._id, enteredQty: '8' }] });
+  assert.equal((await po.confirmPurchaseOrder(accountant, created.id, { ...input(), expectedVersion: updated.version })).workflowStatus, 'OPEN');
+
+  // Rows written before 03/12/2026 may hold an approved quantity below the requested one.
+  const legacy = await approve();
+  await m.ReplenishmentRequest.collection.updateOne({ _id: legacy._id },
+   { $set: { 'items.0.approvedQtyBase': mongoose.Types.Decimal128.fromString('5') } });
+  await m.ApprovalHistory.collection.updateOne({ _id: legacy.header.latestDecisionId },
+   { $set: { 'itemDecisions.0.approvedQtyBase': mongoose.Types.Decimal128.fromString('5'), 'itemDecisions.0.reason': 'Cũ' } });
+  const detail = await rrService.getReplenishment(owner, legacy.id);
+  assert.equal(detail.items[0].approvedQtyBase, '5');
+  assert.equal(detail.approvals[0].lines[0].reason, 'Cũ');
+  await assert.rejects(order(legacy, '8'), /vượt nguồn được duyệt/);
+  await order(legacy, '5');
+ } finally {
+  await new Promise(resolve => server.close(resolve));
+ }
+});
+
 // A product of its own per review-fix case, with a four-piece carton unit and one verified lot.
 async function cartonFixture(code) {
  const box = await m.Uom.findOne({ code: 'RV_BOX' }) ?? await m.Uom.create({ code: 'RV_BOX', name: 'Thùng rà soát', isCarton: true });
@@ -2095,7 +2323,7 @@ run('an issued PO is still received after its product is switched off, and repla
  const created = await issued.order('8');
  await issueOrder(created.id);
  await m.Product.updateOne({ _id: item._id }, { isActive: false });
- await assert.rejects(later.order('8'), /vượt nguồn được duyệt/);
+ await assert.rejects(later.order('8'), /ngừng hoạt động/);
 
  let order = await m.PurchaseOrder.findById(created.id);
  const today = saigonDateOnly(new Date());
@@ -2113,7 +2341,10 @@ run('an issued PO is still received after its product is switched off, and repla
   destinations: [{ inspectionItemId: String(inspection.items[0]._id), locationId: String(receivingLocation._id) }] });
  const draftReceipt = await m.PurchaseReceipt.findById(confirmed.resultRefs.find(ref => ref.documentType === 'goods_receipts').documentId);
  order = await m.PurchaseOrder.findById(created.id);
- await cancelDraft(worker, draftReceipt._id, 'GR_PURCHASE', { ...input(), expectedVersion: draftReceipt.version, expectedPoVersion: order.version, reason: 'Recount' });
+ await purchaseReceipt.postReceipt(worker, draftReceipt._id, { ...input(), expectedVersion: draftReceipt.version, expectedPoVersion: order.version });
+ const postedReceipt = await m.PurchaseReceipt.findById(draftReceipt._id);
+ order = await m.PurchaseOrder.findById(created.id);
+ await reversals.reverseReceipt(worker, postedReceipt._id, { ...input(), expectedVersion: postedReceipt.version, expectedPoVersion: order.version, reason: 'Recount' });
 
  const before = await m.PurchaseOrder.findById(created.id);
  const current = await m.GoodsInspection.findById(checked.id);

@@ -2,12 +2,13 @@ import { afterAll, beforeAll, beforeEach, describe, expect, jest, test } from '@
 import * as models from '../../../src/models/runtime.js';
 import * as po from '../../../src/modules/purchase-orders/purchase-order.commands.js';
 import { getReplenishmentOptions } from '../../../src/modules/replenishments/replenishment.commands.js';
-import { purchaseOrderQuantities } from '../../../src/modules/purchase-orders/purchase-order.service.js';
+import { getPurchaseOrder, listPurchaseOrders, purchaseOrderQuantities } from '../../../src/modules/purchase-orders/purchase-order.service.js';
+import { cancelDraft } from '../../../src/shared/utils/purchase-core.js';
 import { createInspection, confirmInspection } from '../../../src/modules/goods-inspections/goods-inspection.service.js';
 import { postReceipt } from '../../../src/modules/goods-receipts/purchase-receipt.service.js';
 import { reverseReceipt } from '../../../src/modules/stock-reversals/stock-reversal.service.js';
 import {
-  approveRequest, commandInput, createProduct, createPurchasingFixture, createRequest,
+  approveRequest, commandInput, createProduct, createPurchasingFixture, createRequest, createWarehouse,
   dateInSaigon, id, key, purchaseInput, purchasingEnabled, requestLine,
   createCartonLot,
   startPurchasingDatabase, stopPurchasingDatabase,
@@ -415,6 +416,7 @@ suite('PurchaseOrder (Report 5.1)', () => {
     expect(String(line.qtyBase)).toBe('40');
     expect(String(line.packagingSnapshot.baseUnitsPerPackage)).toBe('4');
     expect(line.packagingSnapshot.outerLengthMm).toBeUndefined();
+    expect(line.lotId).toBeUndefined();
   });
 
   test('UTC-PO-032 stores the newest lot carton when the unit changes and keeps it on later edits', async () => {
@@ -433,5 +435,181 @@ suite('PurchaseOrder (Report 5.1)', () => {
     expect(String(line.qtyBase)).toBe('20');
     expect(String(line.packagingSnapshot.baseUnitsPerPackage)).toBe('5');
     expect(String(line.packagingSnapshot.outerLengthMm)).toBe('630');
+  });
+
+  // 02/12/2026 (QĐ-03 sửa lại): the lot stays on the RR line and never reaches the PO.
+  test('UTC-PO-033 never copies the RR lot to the PO, even when the PO keeps the RR unit', async () => {
+    const lot = await createCartonLot(fixture, 'LOT-ON-RR', 4, { validFrom: new Date(2000) });
+    const request = await approveRequest(fixture, { lines: [requestLine(fixture, {
+      enteredUnit: 'BOX', enteredQty: '2', lotId: id(lot),
+    })] });
+    expect(String(request.items[0].lotId)).toBe(id(lot));
+    const created = await create(request, { lines: [lineInput(request, { uomCode: 'BOX', enteredQty: '2' })] });
+    const order = await loadOrder(created.id);
+    expect(order.items[0].lotId).toBeUndefined();
+    await po.updatePurchaseOrder(fixture.accountant, created.id, editInput(order, request, [
+      lineInput(request, { id: id(order.items[0]), uomCode: 'BOX', enteredQty: '2' }),
+    ]));
+    expect((await loadOrder(created.id)).items[0].lotId).toBeUndefined();
+  });
+
+  // QĐ-07: an issued PO with no live receiving work goes back to draft, is edited and issued again.
+  const returnToDraft = (order, reason = 'Supplier changed the price') =>
+    po.returnPurchaseOrderToDraft(fixture.accountant, id(order), commandInput(order, { reason }));
+
+  test('UTC-PO-034 returns an open PO without arrivals to draft, then edits and re-issues it', async () => {
+    const request = await approveRequest(fixture);
+    const draft = await draftOrder(request);
+    await confirm(draft);
+    const order = await loadOrder(id(draft));
+    expect((await getPurchaseOrder(fixture.accountant, id(order))).returnableToDraft).toBe(true);
+
+    const result = await returnToDraft(order);
+    expect(result).toMatchObject({ workflowStatus: 'DRAFT', version: order.version + 1 });
+    const returned = await loadOrder(id(order));
+    expect(returned.workflowStatus).toBe('DRAFT');
+    expect(returned.header.issuedAt).toBeUndefined();
+    expect(returned.documentNo).toBe(order.documentNo);
+    expect(String(returned.replenishmentRequestId)).toBe(id(request));
+    const audit = await models.AuditLog.findOne({
+      subjectId: order._id, action: 'RETURN_PURCHASE_ORDER_TO_DRAFT',
+    }).orFail();
+    expect(audit.reason).toBe('Supplier changed the price');
+    expect((await getPurchaseOrder(fixture.accountant, id(order))).returnableToDraft).toBe(false);
+
+    await po.updatePurchaseOrder(fixture.accountant, id(order), editInput(returned, request, [
+      lineInput(request, { id: id(returned.items[0]), unitPurchasePrice: '45000' }),
+    ]));
+    const edited = await loadOrder(id(order));
+    expect(String(edited.totalAmount)).toBe('450000');
+    await expect(confirm(edited)).resolves.toMatchObject({ workflowStatus: 'OPEN' });
+    expect((await loadOrder(id(order))).header.issuedAt).toBeInstanceOf(Date);
+  });
+
+  test('UTC-PO-035 replays a repeated return-to-draft and refuses a stale version', async () => {
+    const order = await openOrder();
+    const input = commandInput(order, { reason: 'Wrong price' });
+    const first = await po.returnPurchaseOrderToDraft(fixture.accountant, id(order), input);
+    await expect(po.returnPurchaseOrderToDraft(fixture.accountant, id(order), input))
+      .resolves.toMatchObject({ id: first.id, version: first.version });
+    await expect(returnToDraft(order)).rejects.toMatchObject({ statusCode: 409 });
+  });
+
+  test('UTC-PO-036 refuses to return a PO that is still a draft', async () => {
+    const draft = await draftOrder();
+    await expect(returnToDraft(draft)).rejects.toMatchObject({ statusCode: 400 });
+  });
+
+  test('UTC-PO-041 refuses to return an open PO with a live arrival to draft', async () => {
+    const order = await openOrder();
+    await inspect(order, '4');
+    const linked = await loadOrder(id(order));
+    expect((await getPurchaseOrder(fixture.accountant, id(linked))).returnableToDraft).toBe(false);
+    await expect(returnToDraft(linked)).rejects.toMatchObject({ statusCode: 400 });
+    expect((await loadOrder(id(order))).workflowStatus).toBe('OPEN');
+  });
+
+  test('UTC-PO-037 returns an open PO to draft once its only arrival is cancelled', async () => {
+    const order = await openOrder();
+    const { inspection } = await inspect(order, '4');
+    await cancelDraft(fixture.worker, id(inspection), 'INSPECTION', commandInput(inspection, {
+      expectedPoVersion: (await loadOrder(id(order))).version, reason: 'Wrong truck',
+    }));
+    expect((await models.GoodsArrival.findById(inspection.header.arrivalId).orFail()).workflowStatus).toBe('CANCELLED');
+    const current = await loadOrder(id(order));
+    expect((await getPurchaseOrder(fixture.accountant, id(current))).returnableToDraft).toBe(true);
+    await expect(returnToDraft(current)).resolves.toMatchObject({ workflowStatus: 'DRAFT' });
+  });
+
+  test('UTC-PO-038 refuses return-to-draft after a short closure', async () => {
+    const shortClosed = await openOrder();
+    await close(shortClosed, '4');
+    const closedPart = await loadOrder(id(shortClosed));
+    expect(String(closedPart.items[0].cancelledRemainderQtyBase)).toBe('4');
+    expect((await getPurchaseOrder(fixture.accountant, id(closedPart))).returnableToDraft).toBe(false);
+    await expect(returnToDraft(closedPart)).rejects.toMatchObject({ statusCode: 400 });
+  });
+
+  test('UTC-PO-042 refuses return-to-draft for a partially received PO', async () => {
+    const { order: partial } = await partialOrder();
+    expect(partial.workflowStatus).toBe('PARTIAL');
+    expect((await getPurchaseOrder(fixture.accountant, id(partial))).returnableToDraft).toBe(false);
+    await expect(returnToDraft(partial)).rejects.toMatchObject({ statusCode: 400 });
+  });
+
+  test('UTC-PO-043 refuses return-to-draft when a draft GR exists or the source RR is no longer approved', async () => {
+    const withReceipt = await openOrder();
+    const { inspection, location } = await inspect(withReceipt, '4');
+    await confirmInspection(fixture.worker, id(inspection), commandInput(inspection, {
+      expectedPoVersion: withReceipt.version,
+      destinations: [{ inspectionItemId: id(inspection.items[0]), locationId: id(location) }],
+    }));
+    const openWithGr = await loadOrder(id(withReceipt));
+    expect(openWithGr.workflowStatus).toBe('OPEN');
+    expect((await getPurchaseOrder(fixture.accountant, id(openWithGr))).returnableToDraft).toBe(false);
+    await expect(returnToDraft(openWithGr)).rejects.toMatchObject({ statusCode: 400 });
+
+    const secondRequest = await approveRequest(fixture, { lines: [requestLine(fixture, {
+      independentNeedConfirmed: true, independentNeedReason: 'Second PO',
+    })] });
+    const closedDraft = await draftOrder(secondRequest);
+    await confirm(closedDraft);
+    const closedSource = await loadOrder(id(closedDraft));
+    await models.ReplenishmentRequest.updateOne({ _id: closedSource.replenishmentRequestId }, { workflowStatus: 'CLOSED' });
+    expect((await getPurchaseOrder(fixture.accountant, id(closedSource))).returnableToDraft).toBe(false);
+    await expect(returnToDraft(closedSource)).rejects.toMatchObject({ statusCode: 400 });
+  });
+
+  // QĐ-02: a line without its own carton snapshot shows cartons by the newest lot in use.
+  async function stock(lot, quantityBase, warehouse = fixture.warehouse) {
+    const location = await models.WarehouseLocation.create({
+      warehouseId: warehouse._id, code: `ST-${key().slice(-6)}`, locationType: 'STORAGE',
+      isPickable: true, usableLengthMm: '5000', usableWidthMm: '5000',
+    });
+    const point = await models.StockHoldingPoint.create({ type: 'LOCATION', locationId: location._id });
+    return models.InventoryBalance.create({
+      holdingPointId: point._id, batchId: lot._id, qualityStatus: 'GOOD', ownerType: 'STORE',
+      quantityBase, version: 1,
+    });
+  }
+  const createdAt = (lot, time) => models.ProductBatch.collection.updateOne({ _id: lot._id }, { $set: { createdAt: new Date(time) } });
+
+  test('UTC-PO-039 gives a line without a carton snapshot the carton of the newest lot in stock', async () => {
+    const used = await createCartonLot(fixture, 'LOT-IN-USE', 6);
+    const otherWhLot = await createCartonLot(fixture, 'LOT-OTHER-WH', 8);
+    const unused = await createCartonLot(fixture, 'LOT-NEWER-EMPTY', 5);
+    await createdAt(used, 1000);
+    await createdAt(otherWhLot, 1500);
+    await createdAt(unused, 2000);
+    const order = await draftOrder();
+    const balance = await stock(used, '12');
+    const otherWh = await createWarehouse(`WH2${key().slice(-6).toUpperCase()}`);
+    await stock(otherWhLot, '24', otherWh);
+    expect(order.items[0].packagingSnapshot?.baseUnitsPerPackage).toBeUndefined();
+
+    const detail = await getPurchaseOrder(fixture.accountant, id(order));
+    expect(String(detail.items[0].fallbackPiecesPerCarton)).toBe('6');
+    const listed = await listPurchaseOrders(fixture.accountant, { page: 1, limit: 10 });
+    const row = listed.items.find((item) => item.id === id(order));
+    expect(String(row.items[0].fallbackPiecesPerCarton)).toBe('6');
+
+    await models.InventoryBalance.updateOne({ _id: balance._id }, { quantityBase: '0' });
+    expect(String((await getPurchaseOrder(fixture.accountant, id(order))).items[0].fallbackPiecesPerCarton)).toBe('5');
+
+    const noLotProduct = await createProduct(`NL-${key().slice(-6)}`);
+    const req = await approveRequest(fixture, { lines: [requestLine(fixture, {
+      productId: id(noLotProduct), enteredUnit: 'PIECE', enteredQty: '4',
+    })] });
+    const noLotOrder = await draftOrder(req);
+    expect((await getPurchaseOrder(fixture.accountant, id(noLotOrder))).items[0].fallbackPiecesPerCarton).toBeUndefined();
+  });
+
+  test('UTC-PO-040 omits the fallback carton when the PO line has its own carton snapshot', async () => {
+    await createCartonLot(fixture, 'LOT-ANY', 6);
+    const request = await approveRequest(fixture, { lines: [requestLine(fixture, { enteredUnit: 'BOX', enteredQty: '10' })] });
+    const created = await create(request, { lines: [lineInput(request, { uomCode: 'BOX', enteredQty: '10' })] });
+    const detail = await getPurchaseOrder(fixture.accountant, created.id);
+    expect(String(detail.items[0].packagingSnapshot.baseUnitsPerPackage)).toBe('4');
+    expect(detail.items[0].fallbackPiecesPerCarton).toBeUndefined();
   });
 });

@@ -441,7 +441,7 @@ export async function inspectionContext(user, id) {
   }).lean();
   const products = await Product.find(
     { _id: { $in: po.items.map((row) => row.productId) } },
-    "sku name manufacturerCode material surface color description baseUnit lengthMm widthMm heightMm",
+    "sku name manufacturerCode material surface color description baseUnit lengthMm widthMm heightMm wholeBaseUnits",
   ).lean();
   const cartonUnits = await Uom.find(
     { isCarton: true, isActive: true },
@@ -465,6 +465,7 @@ export async function inspectionContext(user, id) {
       color: row.color ?? null,
       description: row.description ?? null,
       baseUnit: row.baseUnit,
+      wholeBaseUnits: row.wholeBaseUnits ?? true,
       lengthMm: row.lengthMm == null ? null : exact(row.lengthMm).toFixed(),
       widthMm: row.widthMm == null ? null : exact(row.widthMm).toFixed(),
       heightMm: row.heightMm == null ? null : exact(row.heightMm).toFixed(),

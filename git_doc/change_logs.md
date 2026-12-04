@@ -1,3 +1,45 @@
+## 04/12/2026 - Chuẩn hóa mã lô sang chữ hoa
+
+Theo yêu cầu người dùng, API tạo và sửa lô cùng luồng nhập danh mục Excel lưu `manufacturerLot` dạng chữ hoa. Các luồng ghi kiểm tra mã trùng trong cùng sản phẩm, kể cả mã cũ khác kiểu chữ. Luồng nhập tồn đầu ưu tiên mã khớp chính xác và chấp nhận một kết quả khớp khi bỏ qua hoa thường. Lô đã khóa giữ nhận diện đang lưu. Thay đổi nằm ở các module lô, nhập danh mục và nhập tồn đầu. Cấu trúc dữ liệu hiện tại tiếp tục được dùng, không chạy migration. [API lô](docs/08_api/NATIVE_MODEL_RUNTIME.md) · [API nhập Excel](docs/08_api/EXCEL_AND_OPENING_STOCK.md)
+
+Đạt 8/8 bài kiểm thử quy tắc tạo lô, API lô, nhập danh mục và nhập tồn đầu trên MongoDB cục bộ. Hai yêu cầu tạo đồng thời với cùng mã khác kiểu chữ trả về một 201 và một 409. `npm run docs:check` đạt.
+
+## 04/12/2026 - Inspection handling labels and blocking a duplicate re-inspection (decision, not implemented)
+
+User decision of 04/12/2026, recorded in the [rules](docs/03_thiet_ke/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md) section 5.4 as BR-KH-22 and BR-KH-23. A confirmed inspection gets a label derived on read from the receipts it created: replaced, needs re-inspection, needs reopening, awaiting posting or complete. Creating a new inspection from a PO will be refused while the PO has an inspection that needs re-inspection; a reversed receipt is recorded again only through result correction. Reason: a test reproduced one delivery recorded twice, once through a new inspection and once through correcting the old one, and damaged goods held in custody twice. The test `test/zz-repro-duplicate-receiving.integration.test.js` was deleted at the user's request. No code, schema or API change yet. Open: whether the inspection list filters by label. The AI logs and RTMs of `be` and `fe` (`docs/ai-log.md`, `docs/rtm.md`, rows UC-26 and UC-37) record this decision and the lot picker and reopen work below.
+
+## 04/12/2026 - Lot picker at inspection and reopening a confirmed inspection
+
+Reason: decisions QĐ-01 and QĐ-08 of 02/12/2026 plus the 03/12/2026 limit on BR-KH-17. At inspection the worker types the printed lot number and confirms the matching lot or registers it; no lot is preselected. `POST /api/lots` collapses extra spaces, rejects a case-insensitive duplicate and requires tone and calibre for a verified lot. `POST /api/goods-inspections/:id/reopen` returns a confirmed inspection to draft and cancels its draft receipts. Result correction now requires a posted and reversed receipt.
+
+Affected: `lots` validation and service, `goods-inspections`, `po-receiving` read capabilities, `shared/utils/purchase-core.js`, and the frontend inspection screens. No schema or index change and no migration. Existing lots keep their stored numbers. [Rules](docs/03_thiet_ke/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md) · [API](docs/08_api/GOODS_RECEIPTS.md)
+
+Checks on local isolated databases: lot rules, lot integration and native API tests, 54 of 55 passed. The remaining case expected an older error message for an inactive product; it and one stale `backend-permissions` case (editing a `SUBMITTED` RR, allowed since 03/12/2026) were updated, and `native-api` plus `backend-permissions` then passed 58 of 58. Limitation: two concurrent creates differing only in letter case can still both succeed.
+
+## 04/12/2026 - Quantity validation in purchasing and receiving
+
+The replenishment, purchase order, goods inspection and receiving forms normalize decimal quantities before sending commands. The forms accept decimal commas, strip redundant zeros and apply the quantity limits of each command. Purchase order forms also check their unit prices and rounded line and order totals. Purchase inspection checks the PO acceptance allowance when confirming.
+
+The read APIs add the current product's `wholeBaseUnits` to line product specifications, inspection context products and dispatch items. This lets the client validate base-unit quantities for shortage closure, inspections, other receipts and transfer receipts. Existing records and write payloads use the same storage and schema. The read fields are backward compatible. [Purchasing runtime](docs/08_api/NATIVE_MODEL_RUNTIME.md#mua-và-nhập) · [Goods receipts](docs/08_api/GOODS_RECEIPTS.md) · [Transfer receipts](docs/08_api/transfers/BF04_API.md#transfer-receipt-form--30112026)
+
+Checks passed for the quantity requirements, the backend read contracts and the isolated local purchasing, receiving and transfer integration cases. Browser checks followed replenishment approval through purchase receipt posting, and the stock ledger confirmed one receipt of six base units.
+
+## 03/12/2026 - RR approval is all-or-nothing
+
+User decision (plan `RR_REVIEW_SIMPLIFY_PLAN.md`): the Owner approves a replenishment request in full, rejects it or requests changes. It replaces the H01 reduced approval for new decisions. `POST /api/replenishments/:id/review` keeps its payload; with `APPROVE`, each `approvedQtyBase` must equal the stored `qtyBase`, otherwise HTTP `400` and the request stays `SUBMITTED`. The RR detail screen no longer has quantity or reduction-reason inputs, bulk buttons or the approved-total card; the read-only approved column stays (section 6 proposal of the plan). Files: `replenishment.commands.js`, the RR detail components in `fe`, their tests, [RR contract](docs/08_api/replenishments/README.md), [coverage](docs/08_api/REPLENISHMENT_COVERAGE.md), [native runtime](docs/08_api/NATIVE_MODEL_RUNTIME.md) and [business rules](docs/03_thiet_ke/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md). No schema change or migration; earlier reduced approvals keep their quantities and PO allowance.
+
+Checks (local MongoDB, isolated databases): Jest Replenishment and PurchaseOrder 83/85; `native-api` plus duplicate-receiving repro 44/53; schema test 4/4; FE replenishment Vitest 80/81; one HTTP approval in the browser. The remaining failures also occur on the unchanged `HEAD` source. Full suites not run.
+
+## 03/12/2026 - Lot field in purchase order requests
+
+The [purchasing and receiving rules](docs/03_thiet_ke/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md#41-lập-sửa-phát-hành) specify that clients omit `lines[].lotId` when creating or editing a PO, following QĐ-03 and the user's clarification. The document records the lot field used by inspection and how a draft edit rewrites legacy PO lines. The create and update validators accept payloads without `lotId` and return HTTP `400` when a line includes it. Documentation only. No database migration.
+
+## 03/12/2026 - Purchasing review decisions, phases 1 and 2 (RR request-changes, PO return to draft)
+
+User decisions of 02/12/2026 and 03/12/2026 (QĐ-03 revised, QĐ-05, QĐ-06, QĐ-07), implemented in `be` and `fe`. RR review accepts `REVISE`, which returns the request to `DRAFT` with the same code; the list filter accepts `approvalDecision=REVISE`. The creator may edit a `SUBMITTED` RR; saving re-assesses it, adds a submission snapshot and bumps the version. New `POST /purchase-orders/:id/return-to-draft` and detail flag `returnableToDraft`. PO lines no longer store `lotId`, even when the RR line chose a lot. One guard goes beyond the plan: return-to-draft is refused when the source RR is no longer `APPROVED`, because such a draft PO could be neither edited nor issued again.
+
+Modules: `replenishments`, `purchase-orders`; FE `features/replenishments`, `features/purchase-orders`. Contracts: [RR API](docs/08_api/replenishments/README.md), [native runtime](docs/08_api/NATIVE_MODEL_RUNTIME.md#mua-và-nhập), [business rules](docs/03_thiet_ke/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md). No model, index or permission change, no migration; PO lines saved earlier keep their `lotId`. Phases 3 to 5 (lot modal, reopen inspection, carton display) are not implemented. Test results are recorded with the task report.
+
 ## 02/12/2026 - Product lookup on the RR creation form
 
 The RR creation form loads only its warehouse options on open. It searches active products by SKU, name or dimensions and retrieves current order units and conversion factors after selection. The [RR options contract](docs/08_api/REPLENISHMENT_COVERAGE.md#sản-phẩm-trên-màn-tạo-mới) covers the three requests under `/replenishments/options`. The draft editor requests each selected product by ID. RR draft editing and PO pricing use their existing options requests. This change affects API reads and frontend loading. It requires no model change or data migration.

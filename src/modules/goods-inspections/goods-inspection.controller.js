@@ -51,6 +51,13 @@ export const replaceInspection = respondWithData((req) =>
     req.validated.body,
   ),
 );
+export const reopenInspection = respondWithData((req) =>
+  correction.reopenInspection(
+    req.user,
+    req.validated.params.id,
+    req.validated.body,
+  ),
+);
 export const getInspectionContext = respondWithData((req) =>
   service.inspectionContext(req.user, req.validated.params.id),
 );

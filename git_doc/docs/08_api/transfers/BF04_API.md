@@ -60,6 +60,8 @@ User decision 30/11/2026: once goods are received at the destination, the transf
 
 ## Transfer receipt form — 30/11/2026
 
+`GET /dispatches/:id` returns `items[].wholeBaseUnits` as a boolean when the product is available in the catalogue. When it is `true`, each good or damaged quantity allocated to a dispatch line must be a whole number in the base unit. The receipt request accepts at most 100 allocated lines.
+
 User decision 30/11/2026. The receipt form ("Nhận hàng điều chuyển") is opened from the bottom-right "Nhận hàng" button of the transfer detail page. It shows one row per product and lot: dispatch lines of the same product and lot (picked from several bins) are merged. The "Lô" column shows the lot code (`items[].lotLabel` from `GET /warehouse-transfers/dispatches/:id`), and quantities are shown and entered in cartons (`items[].piecesPerCarton`). The good-goods location column is "Vị trí nhận hàng". Damaged goods are entered in a separate expandable "Hàng hư hỏng" section: product (searchable), lot (filled automatically when the product has one lot), quantity in cartons or pieces, quarantine location and "Ghi chú". There is no separate damage-reason column; the note is sent as `damageReason`, defaulting to "Hư hỏng khi nhận hàng điều chuyển" when empty because the API still requires a reason for DAMAGED lines. On submit the FE splits each product/lot total across its dispatch lines in order (good first, then damaged), so `POST /warehouse-transfers/dispatches/:id/receipts` is unchanged and may receive several lines for one `dispatchLineId`.
 
 ## In-transit display — 30/11/2026

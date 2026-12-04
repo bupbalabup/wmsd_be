@@ -31,6 +31,12 @@ inspectionRouter.post(
   validate(validation.replaceInspectionSchema),
   controller.replaceInspection,
 );
+inspectionRouter.post(
+  "/:id/reopen",
+  checkPermission("goods_receipt_inspection:update"),
+  validate(validation.reopenInspectionSchema),
+  controller.reopenInspection,
+);
 inspectionRouter.get(
   "/",
   checkPermission("goods_receipt_inspection:read"),

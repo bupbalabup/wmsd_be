@@ -15,7 +15,7 @@ export const productRow = z.object({
 
 export const lotRow = z.object({
   rowNo, sku: text(60), manufacturerCode: optional(100), color: optional(160),
-  manufacturerLot: text(100), tone: text(20), calibre: text(20),
+  manufacturerLot: text(100).toUpperCase().max(100), tone: text(20), calibre: text(20),
   piecesPerCarton: z.string().trim().regex(/^[1-9]\d{0,14}$/, 'Số viên/thùng phải là số nguyên ≥ 1'),
   cartonLengthMm: dimension, cartonWidthMm: dimension, cartonHeightMm: dimension,
   manufacturedOn: z.string().trim().optional().transform(value => value || undefined)

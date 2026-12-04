@@ -202,7 +202,8 @@ export async function buildReviewedDemo({ consolidate = true } = {}) {
   }));
   for(const supplier of categorized.suppliers){if(supplier.status!=='ACTIVE')supplier.status='SUSPENDED';}
   convertPurchasePutawayExamples(categorized);
-  const retiredIds = new Set(categorized.permissions.filter(p => p.code.startsWith('putaway_task:')).map(p => String(p._id)));
+  // customer_return:approve_exception: legacy fixture code, no longer in the catalogue or checked anywhere.
+  const retiredIds = new Set(categorized.permissions.filter(p => p.code.startsWith('putaway_task:') || p.code === 'customer_return:approve_exception').map(p => String(p._id)));
   categorized.permissions = categorized.permissions.filter(p => !retiredIds.has(String(p._id)));
   for (const role of categorized.roles) role.permissionIds = role.permissionIds.filter(id => !retiredIds.has(String(id)));
 

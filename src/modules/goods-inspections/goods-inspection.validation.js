@@ -58,6 +58,7 @@ export const confirmInspectionSchema = schema(z.object({
 }).strict());
 export const cancelInspectionSchema = schema(z.object({ ...commandBody, reason }).strict());
 export const correctionPreflightSchema = schema();
+export const reopenInspectionSchema = schema(z.object({ ...commandBody, expectedPoVersion: ver, reason }).strict());
 export const replaceInspectionSchema = schema(z.object({ ...form, ...reversalBody }).strict());
 export const inspectionContextSchema = schema();
 export const createInspectionSchema = schema(z.object({ ...form, creationKey: key }).strict());

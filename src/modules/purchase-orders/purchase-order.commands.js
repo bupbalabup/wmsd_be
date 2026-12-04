@@ -39,6 +39,7 @@ import {
 import {
   purchaseOrderQuantities,
   cancelBlocker,
+  returnToDraftBlocker,
   receivingStatus,
   reopenable,
   hasDraftInspection,
@@ -261,8 +262,9 @@ async function draftItems(
         enteredUnit: uomCode,
         baseUnitsPerUnit: factor,
         enteredQty,
+        // The lot chosen on the request stays there; a PO line never carries one.
+        lotId: undefined,
         ...(changedUnit && {
-          lotId: undefined,
           packagingSnapshot: (kept ?? picked).packagingSnapshot,
         }),
         ...(line.note && { note: line.note }),
@@ -605,6 +607,35 @@ export function reopenPurchaseOrder(user, id, input) {
             after: po.workflowStatus,
           },
         ],
+      };
+    },
+  );
+}
+// QD-07: edit an issued PO by returning it to draft; confirming again re-checks the request and its limit.
+export function returnPurchaseOrderToDraft(user, id, input) {
+  return command(
+    user,
+    "RETURN_PURCHASE_ORDER_TO_DRAFT",
+    "purchase_order:update",
+    id,
+    input,
+    replayPurchase,
+    async (session, actor) => {
+      const po = await findPurchase(id, actor, session, { kind: "PO" });
+      checkVersion(po, input.expectedVersion);
+      const blocker = await returnToDraftBlocker(po, session);
+      if (blocker) throw validationError(blocker);
+      // Same RR timestamp write as creation, so a concurrent RR close cannot slip through.
+      const rr = await ReplenishmentRequest.findById(
+        po.replenishmentRequestId,
+      ).session(session);
+      await touchReplenishment(rr, session);
+      po.workflowStatus = "DRAFT";
+      po.header.issuedAt = undefined;
+      return {
+        document: await saveVersion(po, input.expectedVersion, session),
+        versionBefore: input.expectedVersion,
+        reason: input.reason,
       };
     },
   );
