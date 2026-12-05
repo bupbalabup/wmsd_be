@@ -80,3 +80,7 @@ Cửa không có tường mặc định. Người dùng bấm Chọn vị trí c
 Từ 18/11/2026, ô **Cách đầu cạnh (m)** giữ nguyên chuỗi người dùng đang gõ, chấp nhận `1,25` hoặc `1.25` và gửi `offset: 1.25`. Khoảng cách phải không âm, cửa phải vừa tường và không chồng lên cửa khác. [Chặng 2](STAGE2_ZONES.md) quy định ngoại lệ cho khu tập kết ngoài tường kho.
 
 Kiểm chứng: 10 test FE Kho 3D đạt, gồm pan chuột phải/Ctrl không thêm đỉnh và bấm tường 2 chọn đúng cạnh/offset. Build/lint đạt. Chưa kiểm trực quan browser.
+
+## Lưu theo ô kệ ngày 05/12/2026
+
+Ô kệ có địa chỉ kho/kệ/tầng/ô ngang và chứa tối đa một pallet của một lô. Chiều cao sử dụng lấy từ tầng sau khi trừ khoảng nâng. Quy cách lô và số đo thực tế xác định kích thước cả khối gồm đế. [Quy cách và cách chuyển đổi](../08_api/RACK_STORAGE.md).

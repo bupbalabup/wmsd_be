@@ -21,6 +21,7 @@ import {
 } from "../../shared/utils/ApiError.js";
 import {
   sourceContext,
+  assertEmptyRackDestination,
   guardLocations,
   locationAt,
   balanceAt,
@@ -192,6 +193,7 @@ export async function transferCustodyStock(
     packagingPortionIds: taken.map((p) => p._id),
   };
   if (target) {
+    if (!same(source.holdingPointId,target.holdingPointId)) await assertEmptyRackDestination(target, session, posting, source._id);
     const previous = exact(target.quantityBase);
     target.quantityBase = previous.plus(amount).toFixed();
     target.packagingPortions.push(...taken);

@@ -6,7 +6,11 @@ const pager = (fallback, max = Number.MAX_SAFE_INTEGER) => z.string().regex(/^[1
 const paging = { page: pager(1), limit: pager(10, 100) };
 const dimension = decimalStringSchema({ positive: true, scale: 3 });
 const label = z.string().trim().min(1).max(20).nullable().optional();
-const fields = { manufacturerLot: z.string().trim().toUpperCase().min(1).max(100).transform(value => value.replace(/\s+/g, ' ')), identificationStatus: z.enum(['VERIFIED','UNKNOWN']), tone: label, calibre: label,
+const stacking = z.object({
+  cartonsPerLayer: z.number().int().positive(), maxLayers: z.number().int().positive(),
+  lengthMm: dimension, widthMm: dimension, baseHeightMm: dimension, layerHeightMm: dimension,
+}).strict();
+const fields = { stacking: stacking.optional(), manufacturerLot: z.string().trim().toUpperCase().min(1).max(100).transform(value => value.replace(/\s+/g, ' ')), identificationStatus: z.enum(['VERIFIED','UNKNOWN']), tone: label, calibre: label,
   verificationReference: z.string().trim().min(1).max(500).nullable().optional(), notes: z.string().trim().min(1).max(500).nullable().optional(),
   manufacturedOn: calendarDateString.refine(value => value <= saigonDateOnly(), 'Ngày sản xuất không được sau hôm nay').nullable().optional(), piecesPerCarton: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
   cartonLengthMm: dimension, cartonWidthMm: dimension, cartonHeightMm: dimension };

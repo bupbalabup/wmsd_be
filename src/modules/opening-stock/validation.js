@@ -14,6 +14,7 @@ export const openingRow = z.object({
   rowNo: z.union([z.number().int().min(0).max(1_000_000), z.string().trim().max(20)]).optional(),
   sku: text(60), manufacturerCode: optional(100), color: optional(160),
   manufacturerLot: optional(100), locationCode: text(60), warehouseCode: optional(60),
+  loadLengthMm: optional(24), loadWidthMm: optional(24), loadHeightMm: optional(24),
   enteredQty: quantity, enteredUnit: text(60),
 }).strict();
 export const previewBody = z.object({
@@ -24,7 +25,7 @@ export const previewBody = z.object({
 export const createBody = previewBody.safeExtend({
   sourceDescription: text(2000), openingImportSource: z.enum(['FILE', 'MANUAL']), idempotencyKey: text(64),
 });
-export const actionBody = z.object({ idempotencyKey: text(64), expectedVersion: z.number().int().min(1), reason: text(2000) }).strict();
+export const actionBody = z.object({ acceptedRackFit: z.string().regex(/^[a-f0-9]{64}$/).optional(), idempotencyKey: text(64), expectedVersion: z.number().int().min(1), reason: text(2000) }).strict();
 export const closeBody = z.object({ reason: text(2000) }).strict();
 export const getOpeningStockSchema = z.object({
   params: z.object({ id: documentIdentifier }).strict(),

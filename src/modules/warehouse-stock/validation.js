@@ -1,3 +1,4 @@
+import { measuredLoad } from '../../shared/utils/measured-load.validation.js';
 import { z } from 'zod';
 export const oid = z.string().regex(/^[a-f\d]{24}$/i).transform(v => v.toLowerCase());
 const text = max => z.string().trim().min(1).max(max);
@@ -8,9 +9,13 @@ const layoutBinding = z.object({
   expectedUpdatedAt: z.iso.datetime({offset:true}),
   slotIds: z.array(text(80)).max(2000).refine(ids => new Set(ids).size === ids.length),
 }).strict();
-const location = { layoutBinding: layoutBinding.optional(), warehouseId: oid, code: text(50), name: text(160), areaCode: z.string().trim().max(50).optional(), locationType: z.enum(['RECEIVING','STORAGE','STAGING','QUARANTINE','CUSTODY']), usableLengthMm: locationDimension, usableWidthMm: locationDimension, description: z.string().trim().max(500).optional(), isPickable: z.boolean(), isActive: z.boolean() };
+const rack = z.object({
+  code: text(50).transform(value => value.toUpperCase()), level: z.number().int().positive(),
+  bay: z.number().int().positive(), heightMm: z.coerce.number().int().positive(), liftMm: z.coerce.number().int().positive(),
+}).strict().refine(value => Number(value.heightMm) > Number(value.liftMm), 'Khoảng nâng phải nhỏ hơn chiều cao tầng');
+const location = { rack: rack.optional(), layoutBinding: layoutBinding.optional(), warehouseId: oid, code: text(50), name: text(160), areaCode: z.string().trim().max(50).optional(), locationType: z.enum(['RECEIVING','STORAGE','STAGING','QUARANTINE','CUSTODY']), usableLengthMm: locationDimension, usableWidthMm: locationDimension, description: z.string().trim().max(500).optional(), isPickable: z.boolean(), isActive: z.boolean() };
 export const createBody = z.object({ ...location, idempotencyKey: text(64) }).strict().refine(v => !v.isPickable || v.locationType === 'STORAGE');
-const fullEditBody = z.object({ ...location, expectedVersion: z.number().int().min(1), idempotencyKey: text(64) }).strict().refine(v => !v.isPickable || v.locationType === 'STORAGE');
+const fullEditBody = z.object({ ...location, adoptLoad: z.object({ measuredLoad }).strict().optional(), expectedVersion: z.number().int().min(1), idempotencyKey: text(64) }).strict().refine(v => !v.isPickable || v.locationType === 'STORAGE');
 const statusEditBody = z.object({ isActive: z.boolean(), expectedVersion: z.number().int().min(1), idempotencyKey: text(64) }).strict();
 export const editBody = z.union([fullEditBody, statusEditBody]);
 export const deleteBody = z.object({ expectedVersion: z.number().int().min(1), idempotencyKey: text(64) }).strict();

@@ -157,3 +157,9 @@ Mốc Iteration 1 ngày 06/11: [Data Dictionary 60 collections](docs/03_thiet_ke
 ## Nguồn và cảnh báo RR — 11/11/2026
 
 `ReplenishmentRequest.items[].details.source` giữ tham chiếu đã kiểm, `evaluatedAt`, các snapshot cảnh báo và giải trình. `submissions[].lines[].evaluation` giữ bản tại thời điểm gửi duyệt. `canonicalSourceKey`, `evaluationKey`, lượng đề xuất và các snapshot coverage cũ là trường tương thích dữ liệu lịch sử. Đợt 1 gỡ collection `replenishment_locks`, bộ đếm `SalesOrder.replenishmentPlanningVersion` và `WarehouseTransferRequest.header.executionStatus`. Xem [migration và rollback](docs/09_phat_trien/DB_PHASE_ONE.md). `SupplyAllocation` còn được đọc trong luồng điều chuyển và không tham gia đánh giá RR. Xem [hợp đồng RR](docs/08_api/REPLENISHMENT_COVERAGE.md).
+
+## Lưu theo ô kệ ngày 05/12/2026
+
+Ô kệ có địa chỉ kho/kệ/tầng/ô ngang và chứa tối đa một pallet của một lô. Chiều cao sử dụng lấy từ tầng sau khi trừ khoảng nâng. Quy cách lô và số đo thực tế xác định kích thước cả khối gồm đế. [Quy cách và cách chuyển đổi](docs/08_api/RACK_STORAGE.md).
+
+05/12/2026 · Ô kệ: `inventory_balances.fitAcceptedFor` lưu cấu hình kích thước ô đã được chấp nhận khi pallet vượt chỗ trống. Trường tùy chọn cho số dư cũ, xóa khi hết hàng. Xem `RACK_STORAGE.md` cho quy trình xác nhận.

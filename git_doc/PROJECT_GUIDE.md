@@ -161,3 +161,7 @@ Kho 3D chặng 1 đã có code vẽ nền/tường/cửa, dùng warehouses.layou
 Kho 3D chặng 2: vùng chữ nhật xoay, ô local và danh mục chức năng riêng từng kho; lưu bản nháp và snapshot áp dụng tách biệt, kiểm phạm vi/updatedAt. Ô thiết kế có thể gán vị trí nghiệp vụ đã tạo trong cùng kho. Việc gán chỉ thay đổi thiết kế, không tự ghi tồn. Không đồng nhất chức năng tự tạo với enum vị trí nghiệp vụ. [Hợp đồng chặng 2](docs/10_Kho3D/STAGE2_ZONES.md).
 
 Kho 3D: cho phép vẽ và lưu nháp khu vực chưa gán chức năng (functionId rỗng); áp dụng cần gán đầy đủ. Từ 18/11/2026, Chủ cửa hàng dùng quyền sửa kho để quản lý danh mục chức năng của mọi kho mà không cần phân công kho. Các vai trò còn lại cần thêm warehouse_layout_function:update và đúng kho đã được phân công. Xem [hợp đồng Kho 3D](docs/10_Kho3D/STAGE2_ZONES.md).
+
+## Lưu theo ô kệ ngày 05/12/2026
+
+Ô kệ có địa chỉ kho/kệ/tầng/ô ngang và chứa tối đa một pallet của một lô. Chiều cao sử dụng lấy từ tầng sau khi trừ khoảng nâng. Quy cách lô và số đo thực tế xác định kích thước cả khối gồm đế. [Quy cách và cách chuyển đổi](docs/08_api/RACK_STORAGE.md).

@@ -6680,3 +6680,9 @@ Indexes:
   ]
 ]
 ```
+
+## Lưu theo ô kệ ngày 05/12/2026
+
+Ô kệ có địa chỉ kho/kệ/tầng/ô ngang và chứa tối đa một pallet của một lô. Chiều cao sử dụng lấy từ tầng sau khi trừ khoảng nâng. Quy cách lô và số đo thực tế xác định kích thước cả khối gồm đế. [Quy cách và cách chuyển đổi](../../08_api/RACK_STORAGE.md).
+
+`inventory_balances.fitAcceptedFor` (String, tùy chọn) ghi cấu hình kích thước ô đã xác nhận cho số dư hiện tại. Khi hết hàng, trường được xóa về null.

@@ -63,7 +63,7 @@ export function consolidateSchemas(entries) {
   byCollection.get('inventory_balances').schema.add({ packagingPortions: [portions] });
   const location = byCollection.get('warehouse_locations').schema;
   location.remove('usableHeightMm');
-  // Height is shared by all bins in the warehouse.
+  // Obsolete legacy usableHeightMm is distinct from the fixed clearance in rack.heightMm.
   return entries.filter(entry => !removedCollections.includes(entry.collection));
 }
 

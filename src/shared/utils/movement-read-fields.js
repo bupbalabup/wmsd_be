@@ -1,9 +1,9 @@
 // Explicit read contracts; never reuse these projections on posting commands.
 export const optionFields = {
-  location: '_id warehouseId code name locationType isActive isAllocatable',
+  location: '_id warehouseId code name locationType rack rackSetupPending usableWidthMm usableLengthMm isActive isAllocatable',
   point: '_id locationId type',
   balance: '_id version holdingPointId batchId quantityBase qualityStatus ownerType packagingPortions.packagingState',
-  batch: '_id productId manufacturerLot manufacturedOn piecesPerCarton identificationStatus',
+  batch: '_id productId manufacturerLot manufacturedOn stacking piecesPerCarton identificationStatus',
   product: '_id name sku baseUnit isActive',
   conversion: '_id productId productBatchId uomId basePerUnit',
 };

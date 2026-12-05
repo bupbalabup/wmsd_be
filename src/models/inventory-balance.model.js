@@ -1,3 +1,4 @@
+import { createMeasuredLoadSchema } from './measured-load.schema.js';
 import {
   Schema,
   options,
@@ -20,6 +21,8 @@ export function createInventoryBalanceSchema() {
       qualityStatus: code(QUALITY_CODES),
       ownerType: code(["STORE", "SUPPLIER", "CUSTOMER"]),
       ownerId: { type: objectId, default: null },
+      fitAcceptedFor: { type: String, default: null },
+      measuredLoad: { type: createMeasuredLoadSchema(), default: null },
       quantityBase: decimal(),
       version: integer(0),
     },

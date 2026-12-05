@@ -1,3 +1,4 @@
+import { measuredLoad } from '../../shared/utils/measured-load.validation.js';
 import { documentIdentifier } from '../../shared/utils/document-id.validation.js';
 import { movementListFields, validDateRange } from '../../shared/utils/movement-list.js';
 import { z } from 'zod';
@@ -46,7 +47,8 @@ export const taskConfirmBody=commandBody.extend({
   allocations:z.array(z.object({requestLineId:oid,sourceBalanceId:oid,qtyBase:z.string().regex(/^\d{1,14}(\.\d{1,6})?$/)}).strict()).max(200).optional(),
   shortReason:z.string().trim().min(1).max(500).optional(),
   // PUTAWAY only. 30/11/2026: a receipt line may be split across several storage bins; with qtyBase on every row of a line the parts must add up to the line.
-  destinations:z.array(z.object({receiptLineId:oid,locationId:oid,qtyBase:qty.optional()}).strict()).min(1).max(200)
+  acceptedRackFit: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  destinations:z.array(z.object({receiptLineId:oid,locationId:oid,qtyBase:qty.optional(), measuredLoad}).strict()).min(1).max(200)
     .refine(rows=>new Set(rows.map(r=>r.receiptLineId+':'+r.locationId)).size===rows.length,{message:'Mỗi ô chỉ chọn một lần cho một dòng hàng'}).optional()});
 export const receiptBody = z.object({ idempotencyKey: key, expectedVersion: version,
   lines: z.array(z.object({ dispatchLineId: oid, locationId: oid, qtyBase: qty,

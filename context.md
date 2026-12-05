@@ -75,3 +75,7 @@ The user confirmed Accountant verification with uploaded evidence for historical
 Kho 3D: functionId rỗng hợp lệ ở nháp, không hợp lệ khi apply; functionId có giá trị phải tồn tại trong functions. Danh mục vẫn kiểm quyền quản trị, không khóa vẽ nháp khi danh mục trống.
 
 16 November 2026: Excel operational-list exports and opening-stock import are implemented in the paired frontend. Backend draft/preview/post/cancel contract, Owner-only import/self-confirmation, exact packaging and one-time warehouse initialization: [EXCEL_AND_OPENING_STOCK](git_doc/docs/08_api/EXCEL_AND_OPENING_STOCK.md). Existing local databases need additive permission/index setup; no remote rollout. Shared stock guards now serialize on warehouses.stockOperationVersion without changing catalogue updatedAt.
+
+## Lưu theo ô kệ ngày 05/12/2026
+
+Ô kệ có địa chỉ kho/kệ/tầng/ô ngang và chứa tối đa một pallet của một lô. Chiều cao sử dụng lấy từ tầng sau khi trừ khoảng nâng. Quy cách lô và số đo thực tế xác định kích thước cả khối gồm đế. [Quy cách và cách chuyển đổi](git_doc/docs/08_api/RACK_STORAGE.md).

@@ -1,5 +1,28 @@
 import { exact } from "./model-utils.js";
 
+export function rackGeometry(location) {
+  return [location._id, location.usableLengthMm, location.usableWidthMm, location.rack.heightMm, location.rack.liftMm].join('/');
+}
+
+export function availableHeight(location, warehouse) {
+  return location.rack
+    ? exact(location.rack.heightMm).minus(String(location.rack.liftMm))
+    : exact(warehouse.clearHeightMm);
+}
+
+export function rackLoadSize(batch, quantityBase, measured) {
+  if (measured && [measured.lengthMm,measured.widthMm,measured.heightMm].some(n=>n==null || !exact(n).isFinite() || !exact(n).gt(0)))
+    throw new Error('Kích thước thực đo phải đủ ba chiều dương');
+  const spec = batch.stacking;
+  if (!spec && !measured) throw new Error("Lô chưa có quy cách xếp, cần kích thước thực đo gồm đế");
+  if (!spec) return measured;
+  const cartons = exact(quantityBase).div(String(batch.piecesPerCarton)).ceil();
+  const layers = cartons.div(spec.cartonsPerLayer).ceil();
+  if (layers.gt(spec.maxLayers)) throw new Error("Số thùng vượt quy cách một pallet");
+  return measured ?? { lengthMm: String(spec.lengthMm), widthMm: String(spec.widthMm),
+    heightMm: layers.mul(String(spec.layerHeightMm)).plus(String(spec.baseHeightMm)).toFixed() };
+}
+
 // Upright cartons may turn horizontally; do not assume the goods can be tipped.
 export function estimateCartonCapacity(
   location,
@@ -9,7 +32,7 @@ export function estimateCartonCapacity(
 ) {
   const L = exact(location.usableLengthMm),
     W = exact(location.usableWidthMm),
-    H = exact(warehouse.clearHeightMm);
+    H = availableHeight(location, warehouse);
   const l = exact(batch.cartonLengthMm),
     w = exact(batch.cartonWidthMm),
     h = exact(batch.cartonHeightMm);
@@ -53,8 +76,9 @@ export function assertBatchPackaging(batch, packaging) {
 
 // Pure validation. A write service must call this with the post-operation balances
 // inside its stock transaction and conditionally update the location version.
-export function checkBinCapacity(data) {
+export function checkBinCapacity(data, onRackFitWarning) {
   const used = new Map();
+  const rackLoads = new Map();
   const find = (name, id) =>
     data[name].find((row) => String(row._id) === String(id));
   for (const balance of data.inventory_balances) {
@@ -72,6 +96,26 @@ export function checkBinCapacity(data) {
       throw new Error("Bin capacity dimensions required");
     const batch = find("product_batches", balance.batchId);
     if (!batch) throw new Error("Missing product batch");
+    const reportFit = message => {
+      if (!location?.rack || !onRackFitWarning) {
+        if (location?.rack && balance.fitAcceptedFor === rackGeometry(location)) return;
+        throw new Error(message);
+      }
+      if (balance.fitAcceptedFor !== rackGeometry(location)) onRackFitWarning(location, balance, message);
+    };
+    if (location?.rack && exact(balance.quantityBase).gt(0)) {
+      const key = String(location._id);
+      const prior = rackLoads.get(key);
+      if (prior && prior.batchId !== String(batch._id)) throw new Error("Ô đã chứa lô khác");
+      const quantity = exact(balance.quantityBase).plus(prior?.quantity ?? 0);
+      rackLoads.set(key, { batchId: String(batch._id), quantity });
+      const load = rackLoadSize(batch, quantity, balance.measuredLoad);
+      const length = exact(location.usableLengthMm), width = exact(location.usableWidthMm);
+      const fits = (length.gte(String(load.lengthMm)) && width.gte(String(load.widthMm))) ||
+        (length.gte(String(load.widthMm)) && width.gte(String(load.lengthMm)));
+      if (!fits || availableHeight(location, warehouse).lt(String(load.heightMm)))
+        reportFit(`Ô ${location.code}: pallet ${load.lengthMm} × ${load.widthMm} × ${load.heightMm} mm; ô ${length} × ${width} mm, cao khả dụng ${availableHeight(location, warehouse)} mm sau khi trừ khoảng nâng.`);
+    }
     let qty = exact(0),
       volume = exact(0);
     for (const portion of balance.packagingPortions || []) {
@@ -79,7 +123,7 @@ export function checkBinCapacity(data) {
       if (portion.packagingState === "SEALED") {
         assertBatchPackaging(batch, portion.packagingSnapshot);
         if (!estimateCartonCapacity(location, warehouse, batch).fits)
-          throw new Error("Carton dimensions do not fit bin");
+          reportFit(location?.rack ? `Ô ${location.code}: kích thước thùng vượt kích thước ô.` : "Carton dimensions do not fit bin");
       }
       if (portion.packagingState === "SEALED") {
         // Intact cartons occupy at least their outer size; a smaller declared volume must not free space.
@@ -129,10 +173,10 @@ export function checkBinCapacity(data) {
         .gt(
           exact(location.usableLengthMm)
             .mul(location.usableWidthMm)
-            .mul(warehouse.clearHeightMm),
+            .mul(availableHeight(location, warehouse)),
         )
     )
-      throw new Error("Bin capacity exceeded");
+      reportFit(location?.rack ? `Ô ${location.code}: tổng thể tích hàng vượt thể tích sử dụng.` : "Bin capacity exceeded");
   }
   return used;
 }

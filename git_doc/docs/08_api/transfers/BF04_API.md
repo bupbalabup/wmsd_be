@@ -378,3 +378,7 @@ See [BF03/BF04 performance contract](../TRANSFER_PERFORMANCE.md) for compact cat
 **Cleanup.** The unused mock transfer screens (`features/transfers/list`, `features/transfers/detail`) and `transfersStore.ts` were removed; `features/transfers/types.ts` stays because the dashboard and `mockStore` use it.
 
 Yêu cầu chuyển kho dùng `workflowStatus` và tiến độ thực xuất/nhận theo từng dòng. Đợt 1 bỏ `header.executionStatus`. Phân bổ `items[].sourceLocations[]` vẫn cho phép tổng nhỏ hơn lượng yêu cầu.
+
+## Lưu theo ô kệ ngày 05/12/2026
+
+Ô kệ có địa chỉ kho/kệ/tầng/ô ngang và chứa tối đa một pallet của một lô. Chiều cao sử dụng lấy từ tầng sau khi trừ khoảng nâng. Quy cách lô và số đo thực tế xác định kích thước cả khối gồm đế. [Quy cách và cách chuyển đổi](../RACK_STORAGE.md).

@@ -17,7 +17,7 @@ export async function startSystemApi(t) {
       body: body && JSON.stringify(body),
     });
     const result = await response.json();
-    assert.ok(response.ok, path + ' returned ' + response.status + ': ' + result.message);
+    if (!response.ok) throw Object.assign(new Error(path + ' returned ' + response.status + ': ' + result.message), {data: result});
     return result.data;
   }
 
@@ -25,8 +25,9 @@ export async function startSystemApi(t) {
     const { accessToken } = await request('/auth/login', null, { username, password });
     assert.ok(accessToken);
     return {
+      baseUrl: base,
       get: path => request(path, accessToken),
-      post: (path, body) => request(path, accessToken, { ...body, idempotencyKey: randomUUID() }),
+      post: (path, body) => request(path, accessToken, { idempotencyKey: randomUUID(), ...body }),
     };
   };
 }

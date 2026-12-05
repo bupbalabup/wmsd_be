@@ -1,3 +1,4 @@
+import { measuredLoad } from '../../shared/utils/measured-load.validation.js';
 import { documentIdentifier } from '../../shared/utils/document-id.validation.js';
 import { movementListFields, validDateRange } from '../../shared/utils/movement-list.js';
 import { z } from 'zod';
@@ -59,7 +60,8 @@ export const cancelSchema = z.object({ params: z.object({ id: documentIdentifier
 export const confirmSchema = z.object({ params: z.object({ id: documentIdentifier }).strict(), body: z.object({
   expectedVersion: z.number().int().min(1),
   idempotencyKey: z.string().trim().min(1).max(64).regex(/^[\w.-]+$/),
-  lines: z.array(z.object({ lineId: objectId, actualQtyBase: quantity }).strict()).min(1).max(100),
+  acceptedRackFit: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  lines: z.array(z.object({ lineId: objectId, actualQtyBase: quantity, measuredLoad }).strict()).min(1).max(100),
 }).strict().superRefine((body, ctx) => {
   const ids = new Set();
   body.lines.forEach((line, index) => {
