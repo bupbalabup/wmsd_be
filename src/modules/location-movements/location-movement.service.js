@@ -369,7 +369,7 @@ export async function locationMovementOptions(user, warehouseId) {
     })
       .select(
         optionFields.balance +
-          " packagingPortions.sealedPackCount packagingPortions.quantityBase",
+          " measuredLoad packagingPortions.sealedPackCount packagingPortions.quantityBase",
       )
       .lean()
   ).filter((row) => !frozenPoints.has(String(row.holdingPointId)));
