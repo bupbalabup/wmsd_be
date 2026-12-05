@@ -153,6 +153,8 @@ suite('Replenishment (Report 5.1)', () => {
       })],
     });
     expect(String(withLot.items[0].qtyBase)).toBe('18');
+    // QĐ-02: the RR is the only document that keeps the lot, so its detail shows the lot label and carton size.
+    expect((await getReplenishment(fixture.worker, id(withLot))).items[0].lotSpec).toMatchObject({ manufacturerLot: 'LOT-CLEAR-6', piecesPerCarton: 6 });
     await rr.updateReplenishment(fixture.worker, id(withLot), updateInput(withLot, {
       lines: [requestLine(fixture, {
         id: id(withLot.items[0]), enteredUnit: 'BOX', enteredQty: '3',
@@ -629,6 +631,8 @@ suite('Replenishment (Report 5.1)', () => {
     })] });
     expect(request.items[0].packagingSnapshot?.baseUnitsPerPackage).toBeUndefined();
     expect(String((await getReplenishment(fixture.worker, id(request))).items[0].fallbackPiecesPerCarton)).toBe('6');
+    const listed = (await listReplenishments(fixture.worker, { page: 1, limit: 10 })).items.find((row) => row.id === id(request));
+    expect(String(listed.items[0].fallbackPiecesPerCarton)).toBe('6');
 
     await models.InventoryBalance.updateOne({ _id: balance._id }, { quantityBase: '0' });
     expect(String((await getReplenishment(fixture.worker, id(request))).items[0].fallbackPiecesPerCarton)).toBe('5');

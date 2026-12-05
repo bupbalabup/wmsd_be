@@ -598,7 +598,7 @@ suite('PurchaseOrder (Report 5.1)', () => {
 
     const noLotProduct = await createProduct(`NL-${key().slice(-6)}`);
     const req = await approveRequest(fixture, { lines: [requestLine(fixture, {
-      productId: id(noLotProduct), enteredUnit: 'PIECE', enteredQty: '4',
+      productId: id(noLotProduct), enteredUnit: 'PIECE', enteredQty: '10',
     })] });
     const noLotOrder = await draftOrder(req);
     expect((await getPurchaseOrder(fixture.accountant, id(noLotOrder))).items[0].fallbackPiecesPerCarton).toBeUndefined();

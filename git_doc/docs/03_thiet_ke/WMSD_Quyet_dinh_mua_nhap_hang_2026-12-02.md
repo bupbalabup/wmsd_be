@@ -4,7 +4,7 @@ Ngày chốt: 02/12/2026. Người quyết định: người dùng (phụ trách
 
 Quy tắc nghiệp vụ chi tiết nằm ở [WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md](WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md). Mỗi quyết định dưới đây ghi mã quy tắc tương ứng trong tài liệu đó.
 
-**Trạng thái chung:** tất cả quyết định đã chốt về nghiệp vụ. QĐ-03, QĐ-05, QĐ-06, QĐ-07 đã triển khai ngày 03/12/2026; QĐ-04 code đã khớp sẵn. QĐ-01, QĐ-08 đã triển khai ngày 04/12/2026. **QĐ-02 và QĐ-09 (chốt ngày 04/12/2026) chưa triển khai**.
+**Trạng thái chung:** tất cả quyết định đã chốt về nghiệp vụ. QĐ-03, QĐ-05, QĐ-06, QĐ-07 đã triển khai ngày 03/12/2026; QĐ-04 code đã khớp sẵn. QĐ-01, QĐ-08 đã triển khai ngày 04/12/2026. QĐ-02 đã triển khai ngày 05/12/2026 cho RR, PO và kiểm hàng; màn hình tồn kho thuộc module khác, chưa đổi. **QĐ-09 (chốt ngày 04/12/2026) chưa triển khai**.
 
 ## 1. Nhận xét của hội đồng liên quan đến luồng này
 
@@ -39,6 +39,7 @@ Mã quy tắc: BR-CM-08.
 - Quy đổi dùng **số viên/thùng của lô**, vì mỗi lô có thể có quy cách khác nhau.
 - **Không** hiển thị m².
 - Dùng chung một hàm định dạng cho mọi màn hình.
+- **Triển khai 05/12/2026.** Số viên/thùng lấy theo thứ tự: lô của dòng (chỉ RR còn giữ lô), `packagingSnapshot` của dòng, rồi `fallbackPiecesPerCarton` do server trả. `fallbackPiecesPerCarton` là số viên/thùng của lô mới nhất (theo `createdAt`) còn tồn dương trong kho của chứng từ; không có thì lấy lô mới nhất của sản phẩm (người dùng chốt 03/12/2026). Không có số viên/thùng thì hiện theo đơn vị gốc. Hàm định dạng chung ở FE là `formatCartons`. Ô gợi ý quy đổi khi nhập lượng RR và tổng kiểm hàng hiện thêm tổng viên, ví dụ "2 Thùng + 2 Viên = 10 Viên". Màn hình tồn kho (`warehouse-stock`) thuộc module của đồng đội, chưa đổi. Chênh lệch so với PO trên phiếu kiểm (`describeVariance`) chưa được màn hình nào dùng, chưa đổi.
 
 ### QĐ-03. Lô chọn ở RR là tùy chọn và chỉ nằm trên RR
 

@@ -1,6 +1,8 @@
 import {
+  InventoryBalance,
   Product,
   ProductBatch,
+  StockHoldingPoint,
   Uom,
   WarehouseLocation,
 } from "../../models/runtime.js";
@@ -214,6 +216,50 @@ export async function enrichLineItems(items = []) {
         item.destinationLocationName ??= loc.name ?? null;
       }
     }
+  }
+  return items;
+}
+
+/**
+ * QĐ-02: carton size per product for display when a line has no packaging snapshot.
+ * Newest lot (by createdAt) with positive stock in the warehouse, else the product's newest lot.
+ */
+export async function latestLotPiecesPerCarton(productIds, warehouseId, session = null) {
+  const ids = [...new Set(productIds.filter(Boolean).map(String))];
+  const result = new Map();
+  if (!ids.length) return result;
+  const lots = await ProductBatch.find({ productId: { $in: ids }, piecesPerCarton: { $gt: 0 } })
+    .select("_id productId piecesPerCarton createdAt")
+    .sort({ createdAt: -1, _id: -1 })
+    .session(session)
+    .lean();
+  if (!lots.length) return result;
+  let stocked = new Set();
+  if (warehouseId) {
+    const locationIds = await WarehouseLocation.distinct("_id", { warehouseId }).session(session);
+    const pointIds = await StockHoldingPoint.distinct("_id", { type: "LOCATION", locationId: { $in: locationIds } }).session(session);
+    const batchIds = await InventoryBalance.distinct("batchId", {
+      holdingPointId: { $in: pointIds },
+      batchId: { $in: lots.map((lot) => lot._id) },
+      quantityBase: { $gt: 0 },
+    }).session(session);
+    stocked = new Set(batchIds.map(String));
+  }
+  for (const id of ids) {
+    const own = lots.filter((lot) => String(lot.productId) === id);
+    const lot = own.find((row) => stocked.has(String(row._id))) ?? own[0];
+    if (lot) result.set(id, String(lot.piecesPerCarton));
+  }
+  return result;
+}
+
+/** Sets fallbackPiecesPerCarton on read DTO lines that lack packagingSnapshot.baseUnitsPerPackage. */
+export async function addFallbackPiecesPerCarton(items = [], warehouseId, session = null) {
+  const missing = items.filter((item) => item?.productId && item.packagingSnapshot?.baseUnitsPerPackage == null);
+  const pieces = await latestLotPiecesPerCarton(missing.map((item) => item.productId), warehouseId, session);
+  for (const item of missing) {
+    const value = pieces.get(String(item.productId));
+    if (value) item.fallbackPiecesPerCarton = value;
   }
   return items;
 }

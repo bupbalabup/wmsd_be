@@ -17,7 +17,7 @@ import { currentRole } from "../../shared/utils/userRole.js";
 import { dto, serialize } from "../../shared/utils/persistence.js";
 import { escapeRegex, calendarDateRange } from "../../shared/utils/domain.js";
 import { same } from "../../shared/utils/document-command.js";
-import { enrichLineItems } from "../../shared/utils/document-items.js";
+import { addFallbackPiecesPerCarton, enrichLineItems } from "../../shared/utils/document-items.js";
 import { findPurchase } from "../../shared/utils/purchase-core.js";
 import { redactPrices } from "../sales-orders/sales-read.service.js";
 function findQuantityReceipts(purchaseOrderId, session) {
@@ -268,6 +268,7 @@ export async function getPurchaseOrder(user, id) {
     }),
   };
   await enrichLineItems(result.items);
+  await addFallbackPiecesPerCarton(result.items, po.header?.warehouseId);
   return financial(user) ? result : redactPrices(result);
 }
 function purchaseOrderScope(user, warehouseId) {
@@ -385,6 +386,12 @@ export async function listPurchaseOrders(user, query) {
     return financial(user) ? value : redactPrices(value);
   });
   await enrichLineItems(pageItems.flatMap((row) => row.items || []));
+  for (const warehouseId of warehouseIds) {
+    await addFallbackPiecesPerCarton(
+      pageItems.filter((row) => String(row.warehouse?.id) === warehouseId).flatMap((row) => row.items || []),
+      warehouseId,
+    );
+  }
   const working = await openReceivingWorkIds(pageItems);
   return {
     items: pageItems.map((row) => ({

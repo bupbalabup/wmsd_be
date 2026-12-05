@@ -18,6 +18,7 @@ import { escapeRegex } from "../../shared/utils/domain.js";
 import { replenishmentScope } from "./replenishment.access.js";
 import { readRequest } from "./replenishment.commands.js";
 import { creationDateRange } from "./replenishment.validation.js";
+import { addFallbackPiecesPerCarton, enrichLineItems } from "../../shared/utils/document-items.js";
 
 function rrLineIdOf(item) {
   return (
@@ -256,6 +257,12 @@ export async function listReplenishments(user, query) {
       }),
     };
   });
+  for (const warehouseId of warehouseIds.map(String)) {
+    await addFallbackPiecesPerCarton(
+      paged.items.filter((row) => String(row.header?.warehouseId) === warehouseId).flatMap((row) => row.items),
+      warehouseId,
+    );
+  }
   return paged;
 }
 export async function getReplenishment(user, id) {
@@ -482,6 +489,9 @@ export async function getReplenishment(user, id) {
         details,
       };
     });
+    // lotSpec gives the chosen lot's label and carton size (the RR is the only document that keeps the lot).
+    await enrichLineItems(baseDoc.items);
+    await addFallbackPiecesPerCarton(baseDoc.items, warehouseId);
   }
 
   return {
