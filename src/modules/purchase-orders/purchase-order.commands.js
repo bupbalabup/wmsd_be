@@ -179,7 +179,7 @@ async function draftItems(
     if (isWholeUnit(product, enteredUom) && !exact(line.enteredQty).isInteger())
       throw validationError(
         enteredUom.isCarton
-          ? "Số thùng phải là số nguyên"
+          ? "Số hộp phải là số nguyên"
           : "Số lượng theo đơn vị gốc phải là số nguyên",
       );
     // A kept unit keeps the saved factor and carton spec; the RR unit keeps the RR snapshot (a lot carton may differ from the product default).

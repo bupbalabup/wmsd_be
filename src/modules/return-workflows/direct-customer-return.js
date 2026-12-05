@@ -12,19 +12,19 @@ async function sealedSnapshot(item, inspection, session) {
       || ![batch.cartonLengthMm, batch.cartonWidthMm, batch.cartonHeightMm].every(value => {
         const n = exact(value ?? '0');
         return n.isFinite() && n.gt(0);
-      })) throw validationError('Thiếu quy cách thùng của lô đã xác minh');
+      })) throw validationError('Thiếu quy cách hộp của lô đã xác minh');
   const snapshot = item.packagingSnapshot ?? inspection?.portions.find(portion => portion.packagingSnapshot)?.packagingSnapshot;
-  if (!snapshot) return { packageUnit: 'Thùng', baseUnitsPerPackage: String(batch.piecesPerCarton),
+  if (!snapshot) return { packageUnit: 'Hộp', baseUnitsPerPackage: String(batch.piecesPerCarton),
     outerLengthMm: batch.cartonLengthMm, outerWidthMm: batch.cartonWidthMm, outerHeightMm: batch.cartonHeightMm };
   try { assertBatchPackaging(batch, snapshot); }
-  catch { throw validationError('Quy cách thùng đã lưu khác lô đã xác minh'); }
+  catch { throw validationError('Quy cách hộp đã lưu khác lô đã xác minh'); }
   return snapshot;
 }
 
 function sealedCount(snapshot, quantity) {
   const factor = exact(snapshot.baseUnitsPerPackage);
   if (!exact(quantity).mod(factor).isZero())
-    throw validationError('Hàng nguyên thùng phải nhận theo đủ quy cách đã kiểm');
+    throw validationError('Hàng nguyên hộp phải nhận theo đủ quy cách đã kiểm');
   return exact(quantity).div(factor).toNumber();
 }
 
@@ -42,7 +42,7 @@ export async function directInspectionPortions(item, row, quantity, previous, fa
     const packagingState = inspectedState(portion);
     const result = { ...facts, quantityBase: String(portion.quantityBase), packagingState };
     if (packagingState === 'SEALED') {
-      if (portion.measuredVolumeMm3 != null) throw validationError('Thùng nguyên tính thể tích theo kích thước lô');
+      if (portion.measuredVolumeMm3 != null) throw validationError('Hộp nguyên tính thể tích theo kích thước lô');
       sealedCount(snapshot, portion.quantityBase);
       result.packagingSnapshot = snapshot;
     } else if (portion.measuredVolumeMm3 != null) {
@@ -90,9 +90,9 @@ export async function directReceiptPortions(item, inspection, quantity, session,
       result.volumeUpperBoundMm3 = observed.volumeUpperBoundMm3;
     }
     if (portion.packagingState === 'SEALED') {
-      if (portion.measuredVolumeMm3 != null) throw validationError('Thùng nguyên tính thể tích theo kích thước lô');
+      if (portion.measuredVolumeMm3 != null) throw validationError('Hộp nguyên tính thể tích theo kích thước lô');
       const count = sealedCount(snapshot, portion.quantityBase);
-      if (portion.sealedPackCount != null && portion.sealedPackCount !== count) throw validationError('Số thùng nhận không khớp quy cách đã kiểm');
+      if (portion.sealedPackCount != null && portion.sealedPackCount !== count) throw validationError('Số hộp nhận không khớp quy cách đã kiểm');
       result.sealedPackCount = count;
     }
     return result;

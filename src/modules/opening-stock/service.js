@@ -109,15 +109,15 @@ async function resolveCutoff(warehouse, openingAt, session) {
 
 const CAPACITY_MESSAGES = {
   'Bin capacity exceeded': 'Vượt sức chứa của vị trí (tính cả tồn hiện có)',
-  'Carton dimensions do not fit bin': 'Thùng không vừa vị trí',
+  'Carton dimensions do not fit bin': 'Hộp không vừa vị trí',
   'Bin capacity dimensions required': 'Vị trí hoặc kho chưa khai báo kích thước',
-  'Carton packaging differs from fixed batch specification': 'Quy cách thùng khác quy cách lô',
+  'Carton packaging differs from fixed batch specification': 'Quy cách hộp khác quy cách lô',
 };
 
 function allowedUnit(uoms, product, entered) {
   const isAllowed = uom => uom.code === product.baseUnit || (uom.isCarton && uom.areaMm2 == null);
   const byCode = uoms.find(uom => fold(uom.code) === fold(entered));
-  const rule = `chỉ nhận đơn vị gốc (${product.baseUnit}) hoặc đơn vị thùng`;
+  const rule = `chỉ nhận đơn vị gốc (${product.baseUnit}) hoặc đơn vị hộp`;
   if (byCode) return isAllowed(byCode) ? { uom: byCode } : { error: `ĐVT ${byCode.code} không dùng được cho tồn đầu; ${rule}` };
   const byName = uoms.filter(uom => isAllowed(uom) && fold(uom.name) === fold(entered));
   if (byName.length > 1) return { error: `Tên ĐVT trùng nhiều mã (${byName.map(u => u.code).sort().join(', ')}), hãy nhập mã` };
@@ -130,7 +130,7 @@ function openingItems(product, batch, uom, qty, location, rowErrors) {
   const per = exact(batch.piecesPerCarton);
   const sealed = qty.dividedToIntegerBy(per).mul(per);
   const loose = qty.minus(sealed);
-  const packagingSnapshot = { packageUnit: 'Thùng', baseUnitsPerPackage: String(batch.piecesPerCarton),
+  const packagingSnapshot = { packageUnit: 'Hộp', baseUnitsPerPackage: String(batch.piecesPerCarton),
     outerLengthMm: batch.cartonLengthMm, outerWidthMm: batch.cartonWidthMm, outerHeightMm: batch.cartonHeightMm };
   const base = { lineKind: 'STANDARD', productId: product._id, lotId: batch._id, productNameSnapshot: product.name,
     baseUnitSnapshot: product.baseUnit, packagingSnapshot, locationId: location._id, ownerType: 'STORE', qualityStatus: 'GOOD' };
@@ -232,7 +232,7 @@ async function resolveRows(input, warehouse, session, { warnings = false } = {})
       if (!batch && matches.length > 1) error('manufacturerLot', 'Có nhiều lô khớp mã. Nhập đúng chữ hoa và chữ thường của lô cần dùng');
       else if (!batch) error('manufacturerLot', `Lô chưa có trong danh mục của SKU ${product.sku}`);
       else if (batch.identificationStatus !== 'VERIFIED') { error('manufacturerLot', 'Lô chưa xác minh'); batch = null; }
-      else if (!Number.isSafeInteger(batch.piecesPerCarton) || batch.piecesPerCarton < 1) { error('manufacturerLot', 'Lô thiếu số viên mỗi thùng hợp lệ'); batch = null; }
+      else if (!Number.isSafeInteger(batch.piecesPerCarton) || batch.piecesPerCarton < 1) { error('manufacturerLot', 'Lô thiếu số viên mỗi hộp hợp lệ'); batch = null; }
     }
     const location = locations.find(l => fold(l.code) === fold(row.locationCode));
     if (!location) error('locationCode', `Vị trí chưa có trong kho ${warehouse.code}`);

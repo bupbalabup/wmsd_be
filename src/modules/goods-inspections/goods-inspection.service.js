@@ -110,14 +110,14 @@ export async function prepare(po, input, actor, session, arrival, inspection) {
           session,
         )))
     ) {
-      throw validationError("Kiểm hàng đếm theo thùng hoặc đơn vị gốc");
+      throw validationError("Kiểm hàng đếm theo hộp hoặc đơn vị gốc");
     }
     if (carton && row.packagingCondition === "LOOSE") {
       throw validationError(LOOSE_BASE_UNIT_ERROR);
     }
     if (carton && !exact(row.enteredQty).isInteger()) {
       throw validationError(
-        "Số thùng phải là số nguyên; phần lẻ nhập ở dòng riêng theo đơn vị gốc",
+        "Số hộp phải là số nguyên; phần lẻ nhập ở dòng riêng theo đơn vị gốc",
       );
     }
     const item = await makeItem(
@@ -143,7 +143,7 @@ export async function prepare(po, input, actor, session, arrival, inspection) {
         .isZero()
     ) {
       throw validationError(
-        "Dòng nguyên thùng phải đủ số viên theo quy cách lô; phần lẻ ghi dòng riêng là hàng lẻ",
+        "Dòng nguyên hộp phải đủ số viên theo quy cách lô; phần lẻ ghi dòng riêng là hàng lẻ",
       );
     }
     const lot = await ProductBatch.findById(row.lotId)

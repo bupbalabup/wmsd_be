@@ -61,6 +61,11 @@ router.get(
     ),
   ),
 );
+// Operational forms need the packaging label without catalogue administration permissions.
+router.get("/packaging-unit", catchAsync(async (_req, res) => {
+  const units = await Uom.find({isActive:true, isCarton:true}).select("code name -_id").limit(2).lean();
+  formatApiResponse(res, {data: units.length === 1 ? units[0] : null});
+}));
 router.get(
   "/:id",
   validate(schema(empty)),

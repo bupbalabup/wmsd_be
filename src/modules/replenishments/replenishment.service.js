@@ -6,6 +6,7 @@ import {
   Warehouse,
   User,
   Product,
+  ProductBatch,
   Uom,
   SalesOrder,
   Stocktake,
@@ -371,7 +372,7 @@ export async function getReplenishment(user, id) {
     ...approvals.map((a) => a.requestedBy),
     ...approvals.map((a) => a.decidedBy),
   ].filter(Boolean);
-  const [users, products, salesOrders, stocktakes] = await Promise.all([
+  const [users, products, salesOrders, stocktakes, lots] = await Promise.all([
     User.find({ _id: { $in: userIds } })
       .select("_id fullName")
       .lean(),
@@ -390,7 +391,17 @@ export async function getReplenishment(user, id) {
           .select("_id documentNo workflowStatus version")
           .lean()
       : [],
+    ProductBatch.find({ productId: { $in: productIds }, $or: [
+      { _id: { $in: document.items.map(item => item.lotId).filter(Boolean) } },
+      { identificationStatus: "VERIFIED", piecesPerCarton: { $gt: 0 } },
+    ] }).sort({ createdAt: -1, _id: -1 }).select("productId manufacturerLot piecesPerCarton identificationStatus").lean(),
   ]);
+  const lotById = new Map(lots.map(lot => [String(lot._id), lot]));
+  const latestSize = new Map();
+  for (const lot of lots) {
+    const key = String(lot.productId);
+    if (!latestSize.has(key) && lot.identificationStatus === "VERIFIED" && lot.piecesPerCarton > 0) latestSize.set(key, lot.piecesPerCarton);
+  }
   const userMap = new Map(users.map((u) => [String(u._id), u]));
   const productMap = new Map(products.map((p) => [String(p._id), p]));
   const sourceDocMap = new Map(
@@ -477,6 +488,8 @@ export async function getReplenishment(user, id) {
         productIsActive: prod?.isActive,
         productImageUrl: prod?.imageUrls?.[0] || null,
         productWholeBaseUnits: prod?.wholeBaseUnits,
+        lot: lotById.get(String(item.lotId)),
+        fallbackPiecesPerCarton: latestSize.get(String(item.productId)),
         enteredUomAreaMm2: areaByCode.get(item.enteredUnit) ?? null,
         enteredUomIsCarton: cartonCodeSet.has(item.enteredUnit),
         details,

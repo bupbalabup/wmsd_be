@@ -434,7 +434,7 @@ export function splitPortions(
         bound = cartonBound.toFixed();
       if (bound == null || !exact(bound).gt(0))
         throw validationError(
-          "Thiếu kích thước hoặc giới hạn thể tích đã biết để mở/tách thùng",
+          "Thiếu kích thước hoặc giới hạn thể tích đã biết để mở/tách hộp",
         );
       const open = (qty, id, upperBound) => ({
         ...portion,
@@ -505,7 +505,7 @@ export function splitPortions(
     );
     if (!packs.isInteger())
       throw validationError(
-        "Không tự mở thùng; chọn lượng nguyên thùng hoặc phần hàng lẻ đã đo",
+        "Không tự mở hộp; chọn lượng nguyên hộp hoặc phần hàng lẻ đã đo",
       );
     taken.push({
       ...portion,
@@ -856,7 +856,7 @@ export async function receiveStock(
       cartonDims.every(isPositiveDecimal);
     const packagingSnapshot = hasCartonSize
       ? {
-          packageUnit: "Thùng",
+          packageUnit: "Hộp",
           baseUnitsPerPackage: String(batch.piecesPerCarton),
           outerLengthMm: batch.cartonLengthMm,
           outerWidthMm: batch.cartonWidthMm,

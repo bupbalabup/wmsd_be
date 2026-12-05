@@ -15,7 +15,7 @@ import { hash } from "./document-command.js";
 import { lockLotIdentity } from "./lotIdentity.js";
 
 export const lotPackaging = (batch) => ({
-  packageUnit: "Thùng",
+  packageUnit: "Hộp",
   baseUnitsPerPackage: String(batch.piecesPerCarton),
   outerLengthMm: batch.cartonLengthMm,
   outerWidthMm: batch.cartonWidthMm,
@@ -60,7 +60,7 @@ export async function resolvePurchaseConversion(
     factor,
     packagingSnapshot: sourceBatch
       ? lotPackaging(sourceBatch)
-      : { packageUnit: "Thùng", baseUnitsPerPackage: factor.toFixed() },
+      : { packageUnit: "Hộp", baseUnitsPerPackage: factor.toFixed() },
   };
 }
 
@@ -106,7 +106,7 @@ async function findConversion(
     !exact(conversion.basePerUnit).eq(batch.piecesPerCarton)
   ) {
     throw validationError(
-      `Quy đổi thùng cấp sản phẩm (${exact(conversion.basePerUnit).toFixed()}) khác quy cách lô ${batch.manufacturerLot} (${batch.piecesPerCarton})`,
+      `Quy đổi hộp cấp sản phẩm (${exact(conversion.basePerUnit).toFixed()}) khác quy cách lô ${batch.manufacturerLot} (${batch.piecesPerCarton})`,
     );
   }
   if (!conversion) {
@@ -404,7 +404,7 @@ export async function configureConversion(product, input, user, session) {
   const validFrom = input.validFrom ? new Date(input.validFrom) : new Date();
   const factor = exact(input.basePerUnit);
   if (uom.isCarton && product.wholeBaseUnits && !factor.isInteger()) {
-    throw validationError("Quy đổi thùng phải ra số nguyên đơn vị gốc");
+    throw validationError("Quy đổi hộp phải ra số nguyên đơn vị gốc");
   }
   if (input.productBatchId) {
     const batch = await ProductBatch.findOne({
@@ -419,7 +419,7 @@ export async function configureConversion(product, input, user, session) {
       (!factor.eq(batch.piecesPerCarton) || validFrom > new Date())
     ) {
       throw validationError(
-        "Quy đổi thùng của lô phải khớp quy cách đã xác minh và không đặt lịch trước",
+        "Quy đổi hộp của lô phải khớp quy cách đã xác minh và không đặt lịch trước",
       );
     }
     await lockLotIdentity(batch._id, session);
