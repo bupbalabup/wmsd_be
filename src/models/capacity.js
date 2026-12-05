@@ -18,7 +18,7 @@ export function rackLoadSize(batch, quantityBase, measured) {
   if (!spec) return measured;
   const cartons = exact(quantityBase).div(String(batch.piecesPerCarton)).ceil();
   const layers = cartons.div(spec.cartonsPerLayer).ceil();
-  if (layers.gt(spec.maxLayers)) throw new Error("Số thùng vượt quy cách một pallet");
+  if (layers.gt(spec.maxLayers)) throw new Error("Số hộp vượt quy cách một pallet");
   return measured ?? { lengthMm: String(spec.lengthMm), widthMm: String(spec.widthMm),
     heightMm: layers.mul(String(spec.layerHeightMm)).plus(String(spec.baseHeightMm)).toFixed() };
 }
@@ -123,7 +123,7 @@ export function checkBinCapacity(data, onRackFitWarning) {
       if (portion.packagingState === "SEALED") {
         assertBatchPackaging(batch, portion.packagingSnapshot);
         if (!estimateCartonCapacity(location, warehouse, batch).fits)
-          reportFit(location?.rack ? `Ô ${location.code}: kích thước thùng vượt kích thước ô.` : "Carton dimensions do not fit bin");
+          reportFit(location?.rack ? `Ô ${location.code}: kích thước hộp vượt kích thước ô.` : "Carton dimensions do not fit bin");
       }
       if (portion.packagingState === "SEALED") {
         // Intact cartons occupy at least their outer size; a smaller declared volume must not free space.

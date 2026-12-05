@@ -47,3 +47,7 @@ Bộ tích hợp LocationMovement và WarehouseTransfer đã chạy lại theo t
 ### Màn hình vận hành 3D
 
 Chọn **Xem kệ và pallet** trong bản thiết kế. Trang `/warehouses/:id/design?view=rack` ưu tiên mặt bằng đã áp dụng, hiển thị tồn hiện tại của từng ô. Chi tiết kho bổ sung `contents.cartonsPerLayer` và `contents.balanceIds` để vẽ thùng theo lớp và điền nguồn cho BF03. Các khe đế pallet, thùng và băng đóng gói là biểu diễn đồ họa. Nhân viên có quyền lập lệnh có thể chọn ô có hàng rồi bấm **Chuyển hàng từ ô này**.
+
+### Đơn vị đóng gói trên giao diện kho
+
+`GET /api/uoms/packaging-unit` dành cho người dùng đã đăng nhập. API trả về mã và tên khi danh mục có đúng một đơn vị đóng gói đang hoạt động. Khi chưa xác định được đơn vị, giao diện dùng nhãn “Đơn vị đóng gói”.

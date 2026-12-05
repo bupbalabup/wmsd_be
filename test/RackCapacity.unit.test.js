@@ -8,7 +8,7 @@ test('Warehouse Location | rackLoadSize | eight cartons occupy two layers includ
 });
 test('Warehouse Location | rackLoadSize | ninth carton exceeds fixed pallet capacity',()=>{
   const batch={piecesPerCarton:4,stacking:{cartonsPerLayer:4,maxLayers:2}};
-  assert.throws(()=>rackLoadSize(batch,'36'),/Số thùng/);
+  assert.throws(()=>rackLoadSize(batch,'36'),/Số hộp/);
 });
 for(const [name,height,width,expected] of [['exact fit',1200,1400,true],['one mm short',1199,1400,false],['load too wide',1200,1199,false]]){
   test('Warehouse Location | checkBinCapacity | '+name,()=>{

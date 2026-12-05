@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { exact } from '../../models/model-utils.js';
 
 const objectId = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid ObjectId').transform((s) => s.toLowerCase());
-const quantity = z.string().regex(/^\d{1,14}$/, 'Số thùng hoặc viên phải là số nguyên')
+const quantity = z.string().regex(/^\d{1,14}$/, 'Số hộp hoặc viên phải là số nguyên')
   .refine((s) => exact(s).gt(0), 'Quantity must be positive')
   .transform((s) => exact(s).toFixed());
 

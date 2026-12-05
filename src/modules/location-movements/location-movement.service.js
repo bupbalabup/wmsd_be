@@ -88,7 +88,7 @@ async function movementDisplay(documents, includeLines = false) {
       : [],
     includeLines
       ? ProductBatch.find({ _id: { $in: items.map((i) => i.lotId) } })
-          .select("_id manufacturerLot")
+          .select("_id manufacturerLot piecesPerCarton")
           .lean()
       : [],
   ]);
@@ -121,6 +121,7 @@ async function movementDisplay(documents, includeLines = false) {
         lot: batches.find((b) => same(b._id, item.lotId))
           ? {
               id: String(item.lotId),
+              piecesPerCarton: batches.find((b) => same(b._id, item.lotId))?.piecesPerCarton,
               manufacturerLot: batches.find((b) => same(b._id, item.lotId))
                 .manufacturerLot,
             }
@@ -160,7 +161,7 @@ export async function relocationItems(
     if (same(ctx.location._id, line.toLocationId))
       throw validationError("Vị trí nguồn và đích trùng nhau");
     if (typeof line.enteredQty !== "string" || !/^\d+$/.test(line.enteredQty))
-      throw validationError("Số thùng hoặc viên phải là số nguyên");
+      throw validationError("Số hộp hoặc viên phải là số nguyên");
     const old = previous.find(
       (item) =>
         same(item.details.sourceBalanceId, line.sourceBalanceId) &&
@@ -174,7 +175,7 @@ export async function relocationItems(
       { lineKind: "WAREHOUSE_TASK", previous: old },
     );
     if (!exact(item.qtyBase).isInteger())
-      throw validationError("Số thùng hoặc viên phải là số nguyên");
+      throw validationError("Số hộp hoặc viên phải là số nguyên");
     const portions =
       packaging.get(String(ctx.balance._id)) ?? ctx.balance.packagingPortions;
     const inPool = (portion) =>
