@@ -35,6 +35,30 @@ Validation performed / not performed:
 
 ## Log entries
 
+### 2026-12-06 - Carton unit code from the catalogue in snapshots (plan "Đơn vị tính lấy từ danh mục", part 2)
+
+- **Tool and model:** Claude Code (Claude Opus 5.5).
+- **Prompt summary (sanitized):** Implement part 2 of the carton-unit plan on the server side, then write the frontend tests for part 3.
+- **Result used:**
+  - `cartonUnitCode(product, batch, enteredUom, session, { required })` in `src/shared/utils/conversions.js` picks the carton unit code by user decision 6: entered carton unit, lot carton conversion, product carton conversion, first active carton unit, else "Chưa cấu hình đơn vị thùng". `required: false` returns `undefined` for read DTOs.
+  - `lotPackaging(batch, packageUnit)` takes the code; `resolvePurchaseConversion`, `makeItem`, `receiveStock`, opening stock and direct customer return no longer store the typed word "Thùng".
+  - `latestLotPiecesPerCarton` returns the chosen lot, so `addFallbackPiecesPerCarton` sets `fallbackPackageUnit` from the same lot as `fallbackPiecesPerCarton`.
+  - Plan step 6: the return-workflow detail had no carton unit name for `SourceReceiptLinesGrid`; it now returns read-only `items[].packageUnit`.
+- **Intervention:** Adopted (pending user review).
+- **Human changes:** The user fixed the lookup order and the one-carton-unit-per-lot model on 06/12/2026 (decision 6). The `required` option, the `UTC-CV-006` lot case and the return-detail field were added by the assistant during implementation.
+- **Files affected:** `src/shared/utils/conversions.js`, `src/shared/utils/document-items.js`, `src/shared/utils/stock.js`, `src/modules/opening-stock/service.js`, `src/modules/return-workflows/direct-customer-return.js`, `src/modules/return-workflows/native.read.js`, `test/jest/Conversions/carton-unit-code.jest.js`, `test/helpers/unit-mocks.js`, `test/quantity-sync-read-contracts.test.js`, [CONVERSIONS.md](../git_doc/docs/08_api/CONVERSIONS.md), [NATIVE_MODEL_RUNTIME.md](../git_doc/docs/08_api/NATIVE_MODEL_RUNTIME.md), [change_logs.md](../git_doc/change_logs.md), [rtm.md](rtm.md).
+- **Validation performed / not performed:** Local MongoDB `rs0` with `RUN_NATIVE_API_TESTS=1`: `test/jest/Conversions`, `PurchaseOrder`, `Replenishment` 101/101; `test/carton-unit-lookup.test.js` 6/6; full `node --test test/*.test.js` 411 pass, 0 fail, 174 skipped. The first full run had 4 failures from mocks that did not cover the new `Uom.find`/`Conversion.findOne` queries (`LocationMovement.unit.test.js`, `quantity-sync-read-contracts.test.js`); the mocks were updated and the run repeated. `npm run docs:check` passed. Not tested: opening stock and direct customer return with a renamed carton code; no UI check.
+
+### 2026-12-05 - Fallback carton size for display (QĐ-02, BR-CM-08)
+
+- **Tool and model:** Claude Code (Claude Opus 5.5).
+- **Prompt summary (sanitized):** Implement phase 5 of the 02/12/2026 purchasing decision plan on the server side.
+- **Result used:** `latestLotPiecesPerCarton` and `addFallbackPiecesPerCarton` in `src/shared/utils/document-items.js`. RR list/detail and PO list/detail add `items[].fallbackPiecesPerCarton` to lines without a carton snapshot; RR detail also adds `lotSpec`. Read-only, no schema change.
+- **Intervention:** Adopted (pending user review).
+- **Human changes:** The user chose the fallback rule on 03/12/2026 (newest lot in use, else newest lot).
+- **Files affected:** `src/shared/utils/document-items.js`, `src/modules/replenishments/replenishment.service.js`, `src/modules/purchase-orders/purchase-order.service.js`, `test/jest/PurchaseOrder/purchase-order.jest.js`, `test/jest/Replenishment/replenishment.jest.js`, [NATIVE_MODEL_RUNTIME.md](../git_doc/docs/08_api/NATIVE_MODEL_RUNTIME.md), [rules](../git_doc/docs/03_thiet_ke/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md), [decisions](../git_doc/docs/03_thiet_ke/WMSD_Quyet_dinh_mua_nhap_hang_2026-12-02.md), [change_logs.md](../git_doc/change_logs.md).
+- **Validation:** With `RUN_NATIVE_API_TESTS=1` on local MongoDB: PO and RR Jest suites 85/85, `test/native-api.integration.test.js` 51/51. The prepared UTC-PO-039 had a setup error (a 4-piece RR line against the default 10-piece PO line) and was corrected. `npm run docs:check` passed.
+
 ### 2026-12-04 - Duplicate receiving analysis and decision QĐ-09 (UC-37)
 
 - **Tool and model:** Claude Code (Claude Sonnet 5.5, then Claude Opus 5.5).

@@ -16,9 +16,11 @@ import { hasPermission, requirePermission } from "../../shared/utils/access.js";
 import { dto, serialize } from "../../shared/utils/persistence.js";
 import { notFoundError } from "../../shared/utils/ApiError.js";
 import { escapeRegex } from "../../shared/utils/domain.js";
+import { isCartonLine, loadCartonCodes } from "../../shared/utils/conversions.js";
 import { replenishmentScope } from "./replenishment.access.js";
 import { readRequest } from "./replenishment.commands.js";
 import { creationDateRange } from "./replenishment.validation.js";
+import { addFallbackPiecesPerCarton, enrichLineItems } from "../../shared/utils/document-items.js";
 
 function rrLineIdOf(item) {
   return (
@@ -257,6 +259,12 @@ export async function listReplenishments(user, query) {
       }),
     };
   });
+  for (const warehouseId of warehouseIds.map(String)) {
+    await addFallbackPiecesPerCarton(
+      paged.items.filter((row) => String(row.header?.warehouseId) === warehouseId).flatMap((row) => row.items),
+      warehouseId,
+    );
+  }
   return paged;
 }
 export async function getReplenishment(user, id) {
@@ -276,7 +284,7 @@ export async function getReplenishment(user, id) {
     ],
   })
     .select(
-      "_id documentNo workflowStatus items._id items.requestItemId items.sources items.qtyBase items.enteredQty items.enteredUnit items.baseUnitsPerUnit",
+      "_id documentNo workflowStatus items._id items.requestItemId items.sources items.qtyBase items.enteredQty items.enteredUnit items.baseUnitsPerUnit items.packagingSnapshot",
     )
     .lean();
 
@@ -304,7 +312,7 @@ export async function getReplenishment(user, id) {
       );
     }
   }
-  const cartonUnits = new Set(await Uom.distinct("code", { isCarton: true }));
+  const cartonCodes = await loadCartonCodes();
   const poAccess = hasPermission(user, "purchase_order:read")
     ? "READABLE"
     : "UNAVAILABLE";
@@ -324,7 +332,7 @@ export async function getReplenishment(user, id) {
         receivedQtyBase: received.toFixed(),
         // BR-08: a whole-carton line lets the RR line total pass its approval by strictly less than one carton.
         roundingAllowanceQtyBase:
-          cartonUnits.has(row.enteredUnit) && exact(String(row.enteredQty ?? "0")).isInteger()
+          isCartonLine(row, cartonCodes) && exact(String(row.enteredQty ?? "0")).isInteger()
             ? exact(String(row.baseUnitsPerUnit ?? "0")).toFixed()
             : "0",
         purchaseOrder: {
@@ -391,17 +399,10 @@ export async function getReplenishment(user, id) {
           .select("_id documentNo workflowStatus version")
           .lean()
       : [],
-    ProductBatch.find({ productId: { $in: productIds }, $or: [
-      { _id: { $in: document.items.map(item => item.lotId).filter(Boolean) } },
-      { identificationStatus: "VERIFIED", piecesPerCarton: { $gt: 0 } },
-    ] }).sort({ createdAt: -1, _id: -1 }).select("productId manufacturerLot piecesPerCarton identificationStatus").lean(),
+    ProductBatch.find({ _id: { $in: document.items.map(item => item.lotId).filter(Boolean) } })
+      .select("productId manufacturerLot piecesPerCarton identificationStatus").lean(),
   ]);
   const lotById = new Map(lots.map(lot => [String(lot._id), lot]));
-  const latestSize = new Map();
-  for (const lot of lots) {
-    const key = String(lot.productId);
-    if (!latestSize.has(key) && lot.identificationStatus === "VERIFIED" && lot.piecesPerCarton > 0) latestSize.set(key, lot.piecesPerCarton);
-  }
   const userMap = new Map(users.map((u) => [String(u._id), u]));
   const productMap = new Map(products.map((p) => [String(p._id), p]));
   const sourceDocMap = new Map(
@@ -452,14 +453,13 @@ export async function getReplenishment(user, id) {
   });
 
   const baseDoc = dto(document);
-  const [areaUoms, cartonCodes] = await Promise.all([
+  const [areaUoms, cartonCodeSet] = await Promise.all([
     Uom.find({ areaMm2: { $ne: null } }).select("code areaMm2").lean(),
-    Uom.distinct("code", { isCarton: true }),
+    loadCartonCodes(),
   ]);
   const areaByCode = new Map(
     areaUoms.map((u) => [u.code, String(u.areaMm2)]),
   );
-  const cartonCodeSet = new Set(cartonCodes);
   if (baseDoc.items) {
     baseDoc.items = baseDoc.items.map((item) => {
       const prod = productMap.get(String(item.productId));
@@ -489,12 +489,14 @@ export async function getReplenishment(user, id) {
         productImageUrl: prod?.imageUrls?.[0] || null,
         productWholeBaseUnits: prod?.wholeBaseUnits,
         lot: lotById.get(String(item.lotId)),
-        fallbackPiecesPerCarton: latestSize.get(String(item.productId)),
         enteredUomAreaMm2: areaByCode.get(item.enteredUnit) ?? null,
-        enteredUomIsCarton: cartonCodeSet.has(item.enteredUnit),
+        enteredUomIsCarton: isCartonLine(item, cartonCodeSet),
         details,
       };
     });
+    // lotSpec gives the chosen lot's label and carton size (the RR is the only document that keeps the lot).
+    await enrichLineItems(baseDoc.items);
+    await addFallbackPiecesPerCarton(baseDoc.items, warehouseId);
   }
 
   return {

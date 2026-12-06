@@ -31,6 +31,7 @@ import {
 import { purchaseOrderQuantities } from "../purchase-orders/purchase-order.service.js";
 import { locationAt } from "../../shared/utils/stock.js";
 import {
+  addFallbackPiecesPerCarton,
   enrichLineItems,
   makeItem,
 } from "../../shared/utils/document-items.js";
@@ -449,6 +450,8 @@ export async function inspectionContext(user, id) {
   ).lean();
   const poDto = redactPrices(dto(po));
   await enrichLineItems(poDto.items);
+  // QĐ-02: PO lines without a packaging snapshot still show "X Thùng + Y Viên".
+  await addFallbackPiecesPerCarton(poDto.items, po.header.warehouseId);
   return {
     purchaseOrder: poDto,
     quantities: await purchaseOrderQuantities(po),

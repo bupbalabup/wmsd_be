@@ -1,6 +1,7 @@
 import * as s from './native.shared.js';
 import { assertBatchPackaging } from '../../models/capacity.js';
 import { multiArrival, settleArrival } from './customer-arrivals.js';
+import { cartonUnitCode } from '../../shared/utils/conversions.js';
 const { m, exact, same, sum, validationError } = s;
 
 const stateFor = condition => condition === 'SEALED' ? 'SEALED' : condition === 'LOOSE' ? 'LOOSE' : 'OPEN';
@@ -14,7 +15,7 @@ async function sealedSnapshot(item, inspection, session) {
         return n.isFinite() && n.gt(0);
       })) throw validationError('Thiếu quy cách hộp của lô đã xác minh');
   const snapshot = item.packagingSnapshot ?? inspection?.portions.find(portion => portion.packagingSnapshot)?.packagingSnapshot;
-  if (!snapshot) return { packageUnit: 'Hộp', baseUnitsPerPackage: String(batch.piecesPerCarton),
+  if (!snapshot) return { packageUnit: await cartonUnitCode({ _id: item.productId }, batch, null, session), baseUnitsPerPackage: String(batch.piecesPerCarton),
     outerLengthMm: batch.cartonLengthMm, outerWidthMm: batch.cartonWidthMm, outerHeightMm: batch.cartonHeightMm };
   try { assertBatchPackaging(batch, snapshot); }
   catch { throw validationError('Quy cách hộp đã lưu khác lô đã xác minh'); }

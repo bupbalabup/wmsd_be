@@ -15,6 +15,7 @@ import { exact } from "../../models/model-utils.js";
 import { checkBinCapacity } from "../../models/capacity.js";
 import { validationError, versionConflict } from "./ApiError.js";
 import { newId, same, hash } from "./document-command.js";
+import { cartonUnitCode } from "./conversions.js";
 
 export const remainingReservation = (row) =>
   exact(row.reservedQty)
@@ -865,7 +866,9 @@ export async function receiveStock(
       cartonDims.every(isPositiveDecimal);
     const packagingSnapshot = hasCartonSize
       ? {
-          packageUnit: "Hộp",
+          packageUnit:
+            item.packagingSnapshot?.packageUnit ??
+            (await cartonUnitCode(product, batch, null, session)),
           baseUnitsPerPackage: String(batch.piecesPerCarton),
           outerLengthMm: batch.cartonLengthMm,
           outerWidthMm: batch.cartonWidthMm,

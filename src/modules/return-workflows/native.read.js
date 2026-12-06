@@ -7,6 +7,7 @@ import * as s from './native.shared.js';
 import { inspectFile, evidenceStorage } from '../../shared/utils/evidence-storage.js';
 import { currentRole } from '../../shared/utils/userRole.js';
 import { stocktakeLockedLocations } from '../../shared/utils/stock.js';
+import { cartonUnitCode } from '../../shared/utils/conversions.js';
 const {m,serialize,scoped,hasPermission,requirePermission,requireWarehouseAccess,canAccessWarehouse,notFoundError,validationError,same,exact,newId,source,ref,command,saveVersion,checkVersion}=s;
 const rootEntries=[[m.SalesGoodsIssue,'goods_issue:read'],...Object.values(s.resources),[m.SupplierReturnIssue,'supplier_return:read'],[m.CustodyRelease,'supplier_return:read'],[m.PurchaseOrder,'external_reference:create'],[m.PurchaseReceipt,'goods_receipt_inspection:read'],[m.CustomerReturnReceipt,'customer_return:read'],[m.FailedDeliveryReceipt,'failed_delivery:read'],[m.TransferReceipt,'stock_transfer:read'],[m.OtherGoodsReceipt,'goods_receipt_other:read'],[m.SalesOrder,'external_reference:create']];
 const scope=user=>currentRole(user)?.code==='OWNER'?{}:{'header.warehouseId':{$in:user.warehouseIds??[]}};
@@ -163,9 +164,12 @@ export async function detail(user,resource,id){
  const history=await m.AuditLog.find({subjectId:doc._id}).sort({createdAt:1}).select('-changes');
  const displayItems=[...doc.items,...related.flatMap(document=>document.items??[])];
  const [lots,products]=await Promise.all([
-  m.ProductBatch.find({_id:{$in:displayItems.map(item=>item.lotId).filter(Boolean)}}).select('manufacturerLot piecesPerCarton'),
+  m.ProductBatch.find({_id:{$in:displayItems.map(item=>item.lotId).filter(Boolean)}}).select('productId manufacturerLot piecesPerCarton'),
   m.Product.find({_id:{$in:displayItems.map(item=>item.productId)}}).select('wholeBaseUnits sku imageUrls'),
  ]);
+ // Carton unit code of each lot, shown when a line has no packaging snapshot (plan "Đơn vị tính lấy từ danh mục", Phần 2).
+ const lotPackageUnits=new Map();
+ for(const lot of lots) lotPackageUnits.set(String(lot._id),await cartonUnitCode({_id:lot.productId},lot,null,null,{required:false}));
  const productById=new Map(products.map(product=>[String(product._id),product]));
  const lotById=new Map(lots.map(lot=>[String(lot._id),lot]));
  const itemDisplay=item=>{
@@ -174,7 +178,8 @@ export async function detail(user,resource,id){
     ? lot?.piecesPerCarton??item.packagingSnapshot?.baseUnitsPerPackage
     : item.packagingSnapshot?.baseUnitsPerPackage??lot?.piecesPerCarton;
   return {productSku:product?.sku,productImageUrl:product?.imageUrls?.[0],lotCode:lot?.manufacturerLot,
-    ...(cartonSize!=null&&{baseUnitsPerPackage:String(cartonSize)})};
+    ...(cartonSize!=null&&{baseUnitsPerPackage:String(cartonSize)}),
+    packageUnit:item.packagingSnapshot?.packageUnit??lotPackageUnits.get(String(item.lotId))};
  };
  for(const document of related) for(const item of document.items??[]) Object.assign(item,itemDisplay(item));
  const references=resource==='supplier-returns' ? await supplierReturnReferences(user,doc)

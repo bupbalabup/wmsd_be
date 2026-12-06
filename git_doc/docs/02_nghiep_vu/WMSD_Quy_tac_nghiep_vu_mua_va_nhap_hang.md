@@ -39,7 +39,7 @@ Bộ quyền gốc: [permissions.data.js](../../../src/seeds/data/permissions.da
 | BR-CM-05 | Chứng từ chỉ sửa khi `DRAFT`. Chứng từ đã ghi không sửa tại chỗ. Muốn thay đổi phải đảo hoặc lập chứng từ thay thế |
 | BR-CM-06 | Giá và thành tiền của PO, GR chỉ trả về cho `OWNER` và `ACCOUNTANT`. Các vai trò khác bị che ([redactPrices](../../../src/modules/sales-orders/sales-read.service.js)) |
 | BR-CM-07 | Bằng chứng đính kèm (`evidenceIds`) phải thuộc đúng chứng từ đích, ở trạng thái `ATTACHED`, không trùng ([evidenceFor](../../../src/shared/utils/purchase-core.js#L63)) |
-| BR-CM-08 | **Hiển thị số lượng** (quyết định 02/12/2026, **chưa triển khai**): mọi màn hình RR, PO, kiểm hàng, phiếu nhập, tồn kho hiển thị "X thùng + Y viên", phần viên chỉ hiện khi thùng bị lẻ. Quy đổi theo số viên/thùng của lô. Không hiển thị m². Dùng chung một hàm định dạng |
+| BR-CM-08 | **Hiển thị số lượng** (quyết định 02/12/2026, triển khai 05/12/2026 cho RR, PO, kiểm hàng, phiếu nhập): hiển thị "X thùng + Y viên", phần viên chỉ hiện khi thùng bị lẻ. Số viên/thùng lấy theo lô của dòng, rồi `packagingSnapshot`, rồi `fallbackPiecesPerCarton` (lô mới nhất còn tồn trong kho, không có thì lô mới nhất của sản phẩm). Không hiển thị m². Hàm định dạng chung `formatCartons` ở FE. Màn hình tồn kho chưa đổi (module khác) |
 
 ## 3. Yêu cầu bổ sung hàng (RR)
 

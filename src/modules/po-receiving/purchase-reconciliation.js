@@ -1,6 +1,6 @@
-import { InventoryBalance, StockTransaction, PurchaseOrder, ReplenishmentRequest, PurchaseReceipt, Uom } from '../../models/runtime.js';
+import { InventoryBalance, StockTransaction, PurchaseOrder, ReplenishmentRequest, PurchaseReceipt } from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
-import { groupWithinApproved } from '../../shared/utils/conversions.js';
+import { groupWithinApproved, isCartonLine, loadCartonCodes } from '../../shared/utils/conversions.js';
 import { purchaseOrderQuantities } from '../purchase-orders/purchase-order.service.js';
 // Read-only diagnostics use the same native records as the application.
 export async function reconcilePurchasing(session=null){
@@ -9,7 +9,7 @@ export async function reconcilePurchasing(session=null){
   for(const transaction of transactions)for(const movement of transaction.movements){movements++;for(const [key,sign]of [['fromBalanceId',-1],['toBalanceId',1]]){if(!movement[key])continue;const id=String(movement[key]);if(!ledger.has(id)){issues.push({code:'MISSING_BALANCE',balanceId:id});continue;}ledger.set(id,ledger.get(id).plus(exact(movement.quantityBase).mul(sign)));}}
   for(const balance of balances){if(!ledger.get(String(balance._id)).eq(String(balance.quantityBase)))issues.push({code:'LEDGER_BALANCE',balanceId:String(balance._id)});if(!balance.packagingPortions.reduce((n,p)=>n.plus(String(p.quantityBase)),exact('0')).eq(String(balance.quantityBase)))issues.push({code:'PACKAGING_BALANCE',balanceId:String(balance._id)});}
   const orders=await PurchaseOrder.find().session(session);
-  const cartonUnits = new Set(await Uom.distinct('code', { isCarton: true }).session(session));
+  const cartonCodes = await loadCartonCodes(session);
   const rrCache = new Map();
   const lineGroups = new Map();
   for(const po of orders){
@@ -34,7 +34,7 @@ export async function reconcilePurchasing(session=null){
   }
   for (const { source, entries } of lineGroups.values()) {
     const approved = exact(source.approvedQtyBase ?? '0');
-    const lines = entries.map(({ item }) => ({ qtyBase: item.qtyBase, enteredQty: item.enteredQty, baseUnitsPerUnit: item.baseUnitsPerUnit, isCarton: cartonUnits.has(item.enteredUnit) }));
+    const lines = entries.map(({ item }) => ({ qtyBase: item.qtyBase, enteredQty: item.enteredQty, baseUnitsPerUnit: item.baseUnitsPerUnit, isCarton: isCartonLine(item, cartonCodes) }));
     if (!groupWithinApproved(lines, approved)) {
       for (const { po, item } of entries) {
         const rrLineId = item.requestItemId ?? item.sources?.find(link => link.subjectCollection === 'replenishment_requests')?.itemId;

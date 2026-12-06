@@ -10,7 +10,7 @@ import { requirePermission, requireWarehouseAccess, isOwner } from '../../shared
 import { validationError, forbiddenError } from '../../shared/utils/ApiError.js';
 import { guardWarehouses, guardLocations, beginStock, balanceAt, receiveStock, verifyCapacity } from '../../shared/utils/stock.js';
 import { appendAudit } from '../../shared/utils/audit.js';
-import { resolveConversion, toBaseQuantity } from '../../shared/utils/conversions.js';
+import { cartonUnitCode, resolveConversion, toBaseQuantity } from '../../shared/utils/conversions.js';
 import { normalizeCode } from '../../shared/utils/domain.js';
 import { lotCodeCollation } from '../../shared/utils/lotIdentity.js';
 import { fold, pickProduct, preloadProductsBySkus } from '../../shared/utils/product-lookup.js';
@@ -127,11 +127,11 @@ function allowedUnit(uoms, product, entered) {
 }
 
 // Splits whole cartons (SEALED) from loose pieces (LOOSE). Loose pieces are always stored in the base unit (D5).
-function openingItems(product, batch, uom, qty, location, rowErrors) {
+function openingItems(product, batch, uom, qty, location, rowErrors, packageUnit) {
   const per = exact(batch.piecesPerCarton);
   const sealed = qty.dividedToIntegerBy(per).mul(per);
   const loose = qty.minus(sealed);
-  const packagingSnapshot = { packageUnit: 'Hộp', baseUnitsPerPackage: String(batch.piecesPerCarton),
+  const packagingSnapshot = { packageUnit, baseUnitsPerPackage: String(batch.piecesPerCarton),
     outerLengthMm: batch.cartonLengthMm, outerWidthMm: batch.cartonWidthMm, outerHeightMm: batch.cartonHeightMm };
   const base = { lineKind: 'STANDARD', productId: product._id, lotId: batch._id, productNameSnapshot: product.name,
     baseUnitSnapshot: product.baseUnit, packagingSnapshot, locationId: location._id, ownerType: 'STORE', qualityStatus: 'GOOD' };
@@ -268,7 +268,10 @@ async function resolveRows(input, warehouse, session, { warnings = false } = {})
     if (measured && Object.values(size).some(v=>!v || !/^\d{1,14}(\.\d{1,3})?$/.test(v) || !exact(v).gt(0))) {
       error('loadHeightMm','Nhập đủ dài, rộng, cao thực đo gồm đế (mm), lớn hơn 0'); continue;
     }
-    result.items = openingItems(product, batch, uom, qty, location, result.errors);
+    let packageUnit;
+    try { packageUnit = await cartonUnitCode(product, batch, uom, session ?? null); }
+    catch (err) { error('enteredUnit', err.message); continue; }
+    result.items = openingItems(product, batch, uom, qty, location, result.errors, packageUnit);
     if (measured) for (const item of result.items) item.measuredLoad = size;
     Object.assign(result, { product: product.name, sku: product.sku, batch: batch.manufacturerLot, tone: batch.tone ?? null, calibre: batch.calibre ?? null,
       location: location.code, quantityBase: qty.toFixed(), unit: product.baseUnit, pair: `${batch._id}|${location._id}` });

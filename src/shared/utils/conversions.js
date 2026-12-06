@@ -14,13 +14,79 @@ import { appendAudit } from "./audit.js";
 import { hash } from "./document-command.js";
 import { lockLotIdentity } from "./lotIdentity.js";
 
-export const lotPackaging = (batch) => ({
-  packageUnit: "Hộp",
+export const lotPackaging = (batch, packageUnit) => ({
+  packageUnit,
   baseUnitsPerPackage: String(batch.piecesPerCarton),
   outerLengthMm: batch.cartonLengthMm,
   outerWidthMm: batch.cartonWidthMm,
   outerHeightMm: batch.cartonHeightMm,
 });
+
+// The one unit lookup by code (plan "Đơn vị tính lấy từ danh mục", 06/12/2026). required: false returns null for a saved line whose code left the catalogue.
+export async function findUom(
+  code,
+  session,
+  { allowInactive = false, required = true } = {},
+) {
+  const uom = code
+    ? await Uom.findOne({
+        code,
+        ...(!allowInactive && { isActive: true }),
+      }).session(session)
+    : null;
+  if (!uom && required)
+    throw validationError(
+      `Đơn vị ${code} không tồn tại hoặc đã ngừng hoạt động`,
+    );
+  return uom;
+}
+
+// Plan "Đơn vị tính lấy từ danh mục", decision 6: the entered carton unit, else the lot's carton conversion, else the product's, else the first active carton unit. Only the code; factors come from elsewhere.
+// required: false returns undefined instead of refusing, for read DTOs that then show base units only.
+export async function cartonUnitCode(
+  product,
+  batch,
+  enteredUom,
+  session = null,
+  { required = true } = {},
+) {
+  if (enteredUom?.isCarton) return enteredUom.code;
+  const cartons = await Uom.find({ isCarton: true })
+    .select("_id code isActive")
+    .session(session)
+    .lean();
+  const fromConversion = async (productBatchId) => {
+    const conversion = await Conversion.findOne({
+      productId: product._id,
+      productBatchId,
+      uomId: { $in: cartons.map((uom) => uom._id) },
+      validFrom: { $lte: new Date() },
+    })
+      .sort({ validFrom: -1, _id: -1 })
+      .session(session);
+    return cartons.find((uom) => sameId(uom._id, conversion?.uomId))?.code;
+  };
+  const code =
+    (batch && (await fromConversion(batch._id))) ??
+    (await fromConversion(null)) ??
+    cartons.find((uom) => uom.isActive)?.code;
+  if (!code && required) throw validationError("Chưa cấu hình đơn vị thùng");
+  return code;
+}
+
+export const loadCartonCodes = async (session = null) =>
+  new Set(await Uom.distinct("code", { isCarton: true }).session(session));
+
+// A line with a carton snapshot is a carton line when one entered unit is one package; only a line without a snapshot asks the catalogue.
+export function isCartonLine(item, cartonCodes) {
+  const snapshot = item.packagingSnapshot;
+  if (!snapshot) return cartonCodes.has(item.enteredUnit);
+  return (
+    snapshot.baseUnitsPerPackage != null &&
+    item.baseUnitsPerUnit != null &&
+    exact(snapshot.baseUnitsPerPackage).eq(exact(item.baseUnitsPerUnit))
+  );
+}
 
 export async function resolveConversion(
   product,
@@ -51,7 +117,14 @@ export async function resolvePurchaseConversion(
       lotFirstCarton: true,
     },
   );
-  if (batch) return { factor, packagingSnapshot: lotPackaging(batch) };
+  if (batch)
+    return {
+      factor,
+      packagingSnapshot: lotPackaging(
+        batch,
+        await cartonUnitCode(product, batch, uom, session),
+      ),
+    };
   if (!uom.isCarton || !source) return { factor };
   const sourceBatch =
     source.productBatchId &&
@@ -59,8 +132,8 @@ export async function resolvePurchaseConversion(
   return {
     factor,
     packagingSnapshot: sourceBatch
-      ? lotPackaging(sourceBatch)
-      : { packageUnit: "Hộp", baseUnitsPerPackage: factor.toFixed() },
+      ? lotPackaging(sourceBatch, uom.code)
+      : { packageUnit: uom.code, baseUnitsPerPackage: factor.toFixed() },
   };
 }
 
@@ -71,14 +144,9 @@ async function findConversion(
   session,
   { allowInactiveUom = false, lotFirstCarton = false } = {},
 ) {
-  const uom = await Uom.findOne({
-    code: enteredUnit,
-    ...(!allowInactiveUom && { isActive: true }),
-  }).session(session);
-  if (!uom)
-    throw validationError(
-      `Đơn vị ${enteredUnit} không tồn tại hoặc đã ngừng hoạt động`,
-    );
+  const uom = await findUom(enteredUnit, session, {
+    allowInactive: allowInactiveUom,
+  });
   if (enteredUnit === product.baseUnit) return { factor: exact("1"), uom };
 
   const scope = {
@@ -235,12 +303,6 @@ export function normalizedEnteredQty(
     );
   }
   return quantity.toFixed();
-}
-
-export function isWholeUnit(product, uom) {
-  return (
-    uom.isCarton || (uom.code === product.baseUnit && product.wholeBaseUnits)
-  );
 }
 
 // BR-08 across every live PO line of one RR line: the total may pass the approval only by less than one carton of a whole-carton line,
