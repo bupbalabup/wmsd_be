@@ -3,7 +3,7 @@ import { currentRole } from '../../shared/utils/userRole.js';
 import { nextDocumentFields } from '../../shared/utils/document-number.js';
 import { copyItem, sourceLink } from '../../shared/utils/document-copy.js';
 import { dto } from '../../shared/utils/persistence.js';
-import { freeQuantities, freeQuantity, remainingReservation, stocktakeLockedLocations } from '../../shared/utils/stock.js';
+import { freeQuantities, freeQuantity, remainingReservation, restorableDispatchBalances, stocktakeLockedLocations } from '../../shared/utils/stock.js';
 const { m, exact, same, command, checkVersion, saveVersion, requireWarehouseAccess, requirePermission, validationError, notFoundError, sum } = s;
 const role = user => currentRole(user)?.code;
 const replay = (id, user, session) => access(user, id, session);
@@ -182,13 +182,16 @@ export function complete(user, id, input) {
     let posting;
     const resultRefs = [];
     if (back.length) {
+      const dispatch = issue.stockTransactionId && await m.StockTransaction.findOne({ _id: issue.stockTransactionId, sourceId: issue._id }).session(session);
+      const restorable = await restorableDispatchBalances(dispatch, session);
       const receipt = await s.envelope(m.FailedDeliveryReceipt, actor, { warehouseId: issue.header.warehouseId, goodsIssueId: issue._id, receivedAt: now, receivedBy: actor._id }, [], 'DRAFT', 'Khách không lấy hết, nhập lại khi hoàn tất phiếu xuất');
       posting = s.beginStock(receipt, actor, 'GR_FD', input);
       for (const { item, qtyBase } of back) {
         const ctx = await s.sourceContext(item.sourceBalanceId, session);
         if (!ctx.location) throw validationError('Không xác định được vị trí lấy hàng để nhập lại');
         receipt.items.push(copyItem(item, qtyBase, { lineNo: receipt.items.length + 1, lineKind: 'FAILED_DELIVERY_RECEIPT', details: { salesIssueLineId: item._id }, sources: [sourceLink(issue, item, qtyBase, 'UNDELIVERED_RETURN')] }));
-        await s.postIn(receipt, receipt.items.at(-1), actor, session, posting, { locationId: ctx.location._id, qualityCode: 'GOOD' });
+        const restoreBalanceId = restorable.has(String(item.sourceBalanceId)) ? item.sourceBalanceId : undefined;
+        await s.postIn(receipt, receipt.items.at(-1), actor, session, posting, { locationId: ctx.location._id, qualityCode: 'GOOD' }, { restoreBalanceId });
       }
       await s.savePosted(receipt, posting, actor, session);
       resultRefs.push(s.ref(receipt));

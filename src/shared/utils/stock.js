@@ -568,7 +568,23 @@ async function saveBalance(balance, beforeVersion, session) {
   );
   if (result.matchedCount !== 1) throw versionConflict("Tồn đã thay đổi");
 }
-export async function assertEmptyRackDestination(balance, session, posting, sourceId) {
+export async function restorableDispatchBalances(dispatch, session) {
+  const lastMoveByBalance = new Map((dispatch?.movements ?? []).map(move => [String(move.fromBalanceId), move]));
+  const balances = new Set();
+  for (const move of lastMoveByBalance.values()) {
+    if (!move.fromBalanceId || !exact(move.fromAfter ?? 0).gt(0)) continue;
+    // A later movement to zero means this balance may now identify a different pallet of the same lot.
+    const emptied = await StockTransaction.exists({
+      _id: { $ne: dispatch._id },
+      recordedAt: { $gte: dispatch.recordedAt },
+      movements: { $elemMatch: { fromBalanceId: move.fromBalanceId, fromAfter: 0 } },
+    }).session(session);
+    if (!emptied) balances.add(String(move.fromBalanceId));
+  }
+  return balances;
+}
+
+export async function assertEmptyRackDestination(balance, session, posting, sourceId, { restorePartialDispatch = false } = {}) {
   // A document may split one physical load from the same source into sealed and loose lines.
   if (posting?.movements?.some(row => same(row.toBalanceId, balance._id) &&
       String(row.fromBalanceId ?? '') === String(sourceId ?? ''))) return;
@@ -577,7 +593,11 @@ export async function assertEmptyRackDestination(balance, session, posting, sour
   const rack = await WarehouseLocation.findOne({ _id: point.locationId, locationType: "STORAGE" }).select("rackSetupPending").session(session);
   if (!rack) return;
   if (rack.rackSetupPending) throw validationError("Hãy cấu hình kệ, tầng và kích thước ô trước khi cất hàng");
-  const occupied = await InventoryBalance.exists({ holdingPointId: point._id, quantityBase: { $gt: 0 } }).session(session);
+  const occupied = await InventoryBalance.exists({
+    holdingPointId: point._id,
+    quantityBase: { $gt: 0 },
+    ...(restorePartialDispatch && { _id: { $ne: balance._id } }),
+  }).session(session);
   if (occupied) throw validationError("Ô đã chứa một pallet, hãy chọn ô trống");
 }
 
@@ -818,10 +838,14 @@ export async function receiveStock(
   user,
   session,
   condition,
-  { allowInactiveProduct = false } = {},
+  { allowInactiveProduct = false, restorePartialDispatch = false } = {},
 ) {
-  await assertEmptyRackDestination(balance, session, posting);
-  if (exact(balance.quantityBase).isZero()) balance.measuredLoad = item.measuredLoad ?? null;
+  await assertEmptyRackDestination(balance, session, posting, undefined, { restorePartialDispatch });
+  if (restorePartialDispatch || exact(balance.quantityBase).isZero()) {
+    // A restored pallet needs a fresh fit check for its resulting load.
+    balance.fitAcceptedFor = null;
+    balance.measuredLoad = restorePartialDispatch ? null : item.measuredLoad ?? null;
+  }
   const batch = await ProductBatch.findById(balance.batchId).session(session);
   const product =
     batch && (await Product.findById(batch.productId).session(session));

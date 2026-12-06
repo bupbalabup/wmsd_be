@@ -170,18 +170,20 @@ export async function detail(user,resource,id){
  const lotById=new Map(lots.map(lot=>[String(lot._id),lot]));
  const itemDisplay=item=>{
   const product=productById.get(String(item.productId)),lot=lotById.get(String(item.lotId));
-  return {productSku:product?.sku,productImageUrl:product?.imageUrls?.[0],lotCode:lot?.manufacturerLot};
+  const cartonSize=resource==='customer-returns' && item.details?.originalIssueLineId
+    ? lot?.piecesPerCarton??item.packagingSnapshot?.baseUnitsPerPackage
+    : item.packagingSnapshot?.baseUnitsPerPackage??lot?.piecesPerCarton;
+  return {productSku:product?.sku,productImageUrl:product?.imageUrls?.[0],lotCode:lot?.manufacturerLot,
+    ...(cartonSize!=null&&{baseUnitsPerPackage:String(cartonSize)})};
  };
  for(const document of related) for(const item of document.items??[]) Object.assign(item,itemDisplay(item));
  const references=resource==='supplier-returns' ? await supplierReturnReferences(user,doc)
   : resource==='customer-returns' ? await customerReturnLinks(user,doc) : {};
  const result={...serialize(doc),...references,canEditDraft:doc.workflowStatus==='DRAFT'&&same(doc.createdBy,user._id)&&hasPermission(user,resource==='supplier-returns'?'supplier_return:create':'customer_return:create'),warehouseName:warehouse?.name,counterpartyName:doc.header.customerName || party?.name || supplier?.name,items:doc.items.map(item=>{
-  const lot=lotById.get(String(item.lotId));
   const product=productById.get(String(item.productId));
   return {...serialize(item),...itemDisplay(item),sourceBinCode:supplierBins.get(String(item.details?.sourceBalanceId)),
     ...(resource==='supplier-returns'&&{sourcePhysicalQty:supplierPhysical.get(String(item.details?.sourceBalanceId))??'0'}),
-    progress:progress.find(row=>row.lineId===String(item._id)),wholeBaseUnits:product?.wholeBaseUnits,
-    baseUnitsPerPackage:item.packagingSnapshot?.baseUnitsPerPackage != null ? String(item.packagingSnapshot.baseUnitsPerPackage) : lot?.piecesPerCarton == null ? undefined : String(lot.piecesPerCarton)};
+    progress:progress.find(row=>row.lineId===String(item._id)),wholeBaseUnits:product?.wholeBaseUnits};
  }),...customerInspectionState,...(relatedStocktake&&{relatedStocktake:{id:String(relatedStocktake._id),documentNo:relatedStocktake.documentNo}}),canWithdraw,withdrawBlock,...(Model===m.DefectReport&&{unresolvedQty:doc.holds.filter(h=>h.status==='ACTIVE').reduce((n,h)=>n.plus(s.sum(h.allocations,'quantityBase').minus(s.sum(h.events,'quantityBase'))),exact('0')).toFixed()}),resolutionPlans: (doc.resolutionPlans ?? []).map(plan => ({...serialize(plan),items:plan.items.map(item=>({...serialize(item),remainingQtyBase:exact(item.approvedQtyBase ?? item.qtyBase).minus(s.sum(doc.inspections.filter(event=>same(event.itemId,item._id)),'quantityBase')).toFixed()}))})),relatedDocuments:related,receivableLines:await receivableLines(resource,doc,related),evidence:attachments.map(serialize),history:history.map(serialize)};if(activeLineIds){
   const retired=result.items.filter(item=>!activeLineIds.has(String(item._id)));
   result.items=result.items.filter(item=>activeLineIds.has(String(item._id)));

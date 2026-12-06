@@ -31,9 +31,27 @@ Warehouse Staff can open **Hàng lỗi & trả hàng → Phiếu kiểm hàng tr
 
 The queue shows submitted customer requests and inspection-required supplier requests with verified remaining quantities. It lists embedded inspection drafts, confirmed customer batches grouped by parent version, and saved supplier inspections, including dispatched and cancelled revisions. Links open the existing editor for actionable records or the selected saved result in read-only mode. Customers' cancelled drafts are tracked in the return audit history. Legacy supplier returns that do not require an inspection are excluded from the waiting queue.
 
+The **Bước tiếp theo** column uses the inspection state and its linked documents. The [inspection list service](../../../src/modules/return-workflows/inspection-list.js) can add the following action fields to a row.
+
+| `nextAction` | When it appears | Destination |
+|---|---|---|
+| `OPEN_RECEIPT_DRAFT` | A draft receipt references the saved batch, and the operator can post customer returns. | The receipt identified by `postingDraftId`. |
+| `OPEN_DISPATCH_DRAFT` | A confirmed supplier batch has two linked drafts or one linked draft the operator can open with `goods_issue:read`. | The draft identified by `postingDraftId`, or the combined dispatch editor for two drafts. |
+| `REVIEW_REVERSED_RECEIPT` | A reversed receipt references the current customer batch, and the request is accepted or partial. An actionable draft takes precedence. | The original inspection, with the receipt history and any available correction action. |
+| `REVIEW_REVERSED_DISPATCH` | At least one dispatch linked to a saved supplier inspection has been reversed. | The original inspection and its linked dispatches, including both when the batch spans store stock and custody. |
+| `REPLACE_INSPECTION` | A customer inspection has been reopened for replacement. | The replacement editor for the same inspection round. |
+
+When `nextAction` is absent, the row offers the existing start, resume or view action. Customer receipt actions use the inspection IDs saved on receipt lines. Reversing a receipt keeps the inspected quantities attached to their original round. A subsequent arrival can use the remaining unarrived quantities after Warehouse has handled the original round.
+
 The list reads existing records and has no schema migration or stock effect. Saving or posting still uses the parent workflow's existing checks and commands.
 
 ### Return inspection and stock screens
+
+Customer and supplier return screens display each line in cartons and loose base units. They use the saved carton size associated with the source lot and the current packaging label. Ten pieces from a lot with four pieces per carton appear as **2 Hộp + 2 Viên**. A line with no carton size appears in its base unit. Source totals spanning multiple lots use base units because the lots can have different carton sizes.
+
+The [source lookup](../../../src/modules/return-workflows/native.lookup.js) includes optional `baseUnitsPerPackage` on each `sourceLots[]` entry for a sales issue. It also exposes a carton size at the source-row level when the issue has one lot. Supplier receipt and stock lookups use saved source packaging or the size recorded on that same lot. The [detail response](../../../src/modules/return-workflows/native.read.js) exposes the matching size on return lines and related document lines where available.
+
+Return request allowances, inspection quantities, and return receipt and dispatch rows use this display. Entry units remain selectable where the source has a saved conversion, including square metres for eligible requests. Quantity validation and stock commands continue to use exact base quantities.
 
 Attachments are optional throughout customer returns and supplier returns from store stock or custody. Inspection drafts and confirmations, customer receipt and handback, supplier agreement, dispatch, acknowledgement and correction, and reversals accept omitted `evidenceIds` or an empty array. Supplied IDs must be unique and refer to attachments on the return. The existing reason, quantity, recipient and reversal checks apply. Verification of a historical source and the separate failed-delivery and defect workflows keep their evidence requirements.
 
@@ -142,6 +160,8 @@ For Kế toán, `POST /supplier-returns/:id/close` with `shortClose: true` and a
 
 For both resources, `GET /:id/reversal-preflight?documentId=...` reports posting eligibility. `reverse-receipt` (direct customer return) or `reverse-dispatch` (supplier return) rechecks it and posts a linked reversal with a reason and optional evidence. Supplier reversals require explicit confirmation that goods are still onsite and no acknowledgement exists. They restore the recorded stock portions and exact reservation debits to the source. Defect-linked dispatches, legacy dispatches without snapshots and customer receipts that used the legacy custody ledger require separate reconciliation. There is no migration or historical backfill.
 
+When a supplier dispatch leaves stock on its source pallet, its reversal can restore the recorded portions to that same balance. If a later movement empties the balance, reversal requires a free slot again. The reversal rejects a slot occupied by a different balance and checks capacity on the restored stock. [Rack storage rules](RACK_STORAGE.md)
+
 
 28 November 2026 — Return detail lines expose optional current catalog productSku and productImageUrl alongside the historical product name. The detail query reuses its product lookup. No migration is required.
 
@@ -218,7 +238,7 @@ CR creation accepts up to 100 lines under the source rules above. Each part has 
 
 Customer rejected parts can be handed back in REJECTED, ACCEPTED, PARTIAL or COMPLETED states, but only up to current inspected quantity minus approved quantity minus prior handbacks. Approved quantities cannot be handed back through this action. This supports an accepted part entering store stock while the refused part remains customer-owned until handover. Permission, evidence, recipient, version and idempotency checks continue to apply.
 
-FE quantities for physical actions and customer-return receipt entry start blank. Source/request and defect-plan rows can be split into independent blank parts, and combined quantities are validated before submission and by the backend. Carton/piece input uses the historical packaging snapshot first; carton totals continue to be written as base-unit decimal strings. Area equivalence is shown only when the source already carries an area-unit conversion snapshot; it is read-only, never rounded up to increase a return. No new collection, migration or live database rollout.
+FE quantities for physical actions and customer-return receipt entry start blank. Source/request and defect-plan rows can be split into independent blank parts, and combined quantities are validated before submission and by the backend. Carton input uses the saved source conversion and sends base-unit decimal strings. An eligible request can use a saved area conversion for entry. The return display follows the carton and base-unit rules under [Return inspection and stock screens](#return-inspection-and-stock-screens).
 
 14 November 2026 — non-GOOD purchase intake must enter supplier custody. An unused GOOD item can also be explicitly marked CUSTODY at intake; it remains supplier-owned, outside STORE stock. Posted supplier custody DTO adds header.supplierId, capabilities.createSupplierReturn (permission, assigned warehouse, posted supplier ownership), and per-item custodyBalanceId / returnAvailableQty. Advisory quantity is capped by original quantity less supplier-return commitments and free physical stock at the original receiving balance; commands enforce current limits atomically. Warehouse selects “Tạo đề nghị trả NCC” on a custody line and enters quantity/reason. The proposal uses that exact custody item/balance, creates no DefectReport, and starts at AGREEMENT_PENDING. Accountant agreement → Warehouse dispatch creates CustodyRelease → Accountant ACK/close. Supplier-owned goods do not create SupplierReturnIssue. After relocation or STORE acceptance, use the regular supplier-return form with the current balance. No schema change or migration.
 

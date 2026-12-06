@@ -34,16 +34,69 @@ function customerRows(doc) {
   });
   const pending = doc.pendingInspection;
   const lastInspection = doc.inspections?.at(-1)?.returnVersion;
-  const nextSequence = replaced.has(lastInspection) ? sequences.get(lastInspection) : sequence + 1;
+  const isReplacement = replaced.has(lastInspection);
+  const nextSequence = isReplacement ? sequences.get(lastInspection) : sequence + 1;
+  const replacement = isReplacement ? { nextAction: 'REPLACE_INSPECTION' } : {};
   if (pending && ['OPEN', 'INSPECTED'].includes(doc.workflowStatus)) {
     rows.push({
       status: 'DRAFT', sequence: nextSequence, recordedAt: pending.savedAt,
       editMode: pending.reassess ? 'reassess' : 'inspect', lineCount: pending.lines?.length ?? 0,
+      ...replacement,
     });
   } else if (!pending && doc.workflowStatus === 'OPEN') {
-    rows.push({ status: 'WAITING', sequence: nextSequence, editMode: 'inspect', lineCount: doc.header.arrivalMode === 'MULTIPLE' ? unarrivedLines(doc).length : doc.items?.length ?? 0 });
+    rows.push({ status: 'WAITING', sequence: nextSequence, editMode: 'inspect', lineCount: doc.header.arrivalMode === 'MULTIPLE' ? unarrivedLines(doc).length : doc.items?.length ?? 0, ...replacement });
   }
   return rows;
+}
+
+async function postingActions(items, customers, suppliers, user) {
+  const customerById = new Map(customers.map(doc => [String(doc._id), doc]));
+  const supplierById = new Map(suppliers.map(doc => [String(doc._id), doc]));
+  const customerBatches = items.filter(row => row.flow === 'CUSTOMER' && row.status === 'CONFIRMED').map(row => {
+    const doc = customerById.get(row.returnId);
+    const record = doc.inspections.find(inspection => String(inspection._id) === row.inspectionId);
+    const batch = record.returnVersion == null ? [record] : doc.inspections.filter(inspection => inspection.returnVersion === record.returnVersion);
+    return { row, doc, inspectionIds: new Set(batch.map(inspection => String(inspection._id))) };
+  });
+  const supplierBatches = items.filter(row => row.flow !== 'CUSTOMER' && ['CONFIRMED', 'DISPATCHED'].includes(row.status))
+    .map(row => ({
+      row,
+      inspection: supplierById.get(row.returnId).preDispatchInspections.find(record => String(record._id) === row.inspectionId),
+    }));
+  const customerIds = [...new Set(customerBatches.map(({ row }) => row.returnId))];
+  const dispatchIds = [...new Set(supplierBatches.filter(({ row }) => row.status === 'CONFIRMED')
+    .flatMap(({ inspection }) => inspection.draftDispatchIds ?? []))];
+  const draftQuery = { _id: { $in: dispatchIds }, workflowStatus: 'DRAFT' };
+  const [receipts, issues, releases] = await Promise.all([
+    customerIds.length ? m.CustomerReturnReceipt.find({ 'header.returnId': { $in: customerIds }, workflowStatus: { $in: ['DRAFT', 'REVERSED'] } })
+      .select('header.returnId workflowStatus items.inspectionId').lean() : [],
+    dispatchIds.length ? m.SupplierReturnIssue.find(draftQuery).select('_id').lean() : [],
+    dispatchIds.length ? m.CustodyRelease.find(draftQuery).select('_id').lean() : [],
+  ]);
+  const canPost = hasPermission(user, 'customer_return:post');
+  for (const { row, doc, inspectionIds } of customerBatches) {
+    const linked = receipts.filter(receipt => String(receipt.header.returnId) === row.returnId &&
+      receipt.items.some(item => inspectionIds.has(String(item.inspectionId))));
+    const draft = linked.find(receipt => receipt.workflowStatus === 'DRAFT');
+    if (draft && canPost && !doc.pendingInspection?.reassess) {
+      row.nextAction = 'OPEN_RECEIPT_DRAFT';
+      row.postingDraftId = String(draft._id);
+    } else if (['ACCEPTED', 'PARTIAL'].includes(doc.workflowStatus) &&
+      inspectionIds.has(String(doc.inspections.at(-1)._id)) && linked.some(receipt => receipt.workflowStatus === 'REVERSED')) {
+      row.nextAction = 'REVIEW_REVERSED_RECEIPT';
+    }
+  }
+  const liveDrafts = new Set([...issues, ...releases].map(draft => String(draft._id)));
+  const canOpenIssue = hasPermission(user, 'goods_issue:read');
+  for (const { row, inspection } of supplierBatches) {
+    const drafts = row.status === 'CONFIRMED' ? (inspection.draftDispatchIds ?? []).filter(id => liveDrafts.has(id)) : [];
+    if (drafts.length > 1 || (drafts.length === 1 && canOpenIssue)) {
+      row.nextAction = 'OPEN_DISPATCH_DRAFT';
+      if (drafts.length === 1) row.postingDraftId = drafts[0];
+    } else if (row.status === 'DISPATCHED' && inspection.reversedDispatchIds?.length) {
+      row.nextAction = 'REVIEW_REVERSED_DISPATCH';
+    }
+  }
 }
 
 async function supplierDispatches(docs) {
@@ -93,7 +146,7 @@ export async function listReturnInspections(user, query) {
       : [],
     inspectSupplier && query.flow !== 'CUSTOMER'
       ? m.SupplierReturn.find({ ...scope, $or: [supplierHistory, ...(includeWaiting ? [supplierWaiting] : [])] })
-        .select('documentNo workflowStatus header.warehouseId header.inspectionRequired updatedAt createdAt items._id items.qtyBase items.details.ownerType items.details.agreedQty items.details.shortClosedQty items.sources.subjectCollection preDispatchInspections._id preDispatchInspections.status preDispatchInspections.inspectedAt preDispatchInspections.lines.itemId').lean()
+        .select('documentNo workflowStatus header.warehouseId header.inspectionRequired updatedAt createdAt items._id items.qtyBase items.details.ownerType items.details.agreedQty items.details.shortClosedQty items.sources.subjectCollection preDispatchInspections._id preDispatchInspections.status preDispatchInspections.inspectedAt preDispatchInspections.lines.itemId preDispatchInspections.draftDispatchIds preDispatchInspections.reversedDispatchIds').lean()
       : [],
   ]);
   const records = [];
@@ -132,8 +185,10 @@ export async function listReturnInspections(user, query) {
     b.returnNo.localeCompare(a.returnNo) || (b.sequence ?? 0) - (a.sequence ?? 0));
   const start = (query.page - 1) * query.limit;
   const items = records.slice(start, start + query.limit);
-  const warehouses = await m.Warehouse.find({ _id: { $in: [...new Set(items.map(row => row.warehouseId))] } })
-    .select('code name').lean();
+  const [warehouses] = await Promise.all([
+    m.Warehouse.find({ _id: { $in: [...new Set(items.map(row => row.warehouseId))] } }).select('code name').lean(),
+    postingActions(items, customers, suppliers, user),
+  ]);
   const warehouseById = new Map(warehouses.map(warehouse => [String(warehouse._id), warehouse]));
   return {
     items: items.map(row => {

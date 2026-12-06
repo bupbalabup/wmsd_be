@@ -91,6 +91,9 @@ async function sourceLookup(user, query) {
   const models = new Map([m.SalesGoodsIssue, m.PurchaseReceipt, m.CustodyReceipt, m.TransferReceipt, m.CustomerReturnReceipt].map(model => [model.schema.path('documentKind').defaultValue, model]));
   for (const row of result.items) {
     let available = exact('0');
+    if (['customer-returns', 'supplier-returns'].includes(purpose) && row.batch?.[0]?.piecesPerCarton != null) {
+      row.baseUnitsPerPackage ??= String(row.batch[0].piecesPerCarton);
+    }
     if (row.documentKind === 'HISTORICAL_DELIVERY') {
       const external = await m.ExternalReference.findById(row.documentId), item = external.items.id(row._id);
       const eligible = exact(item.eligibleQty);
@@ -132,6 +135,7 @@ async function sourceLookup(user, query) {
           const remaining = exact(lot.quantityBase).minus(committed);
           return { ...lot, claimedQty: committed.toFixed(), availableQty: remaining.gt(0) ? remaining.toFixed() : '0' };
         }));
+        row.baseUnitsPerPackage = row.sourceLots.length === 1 ? row.sourceLots[0].baseUnitsPerPackage : undefined;
       }
     }
     row.name = row.name || row.productName;
@@ -173,7 +177,8 @@ export async function lookup(user, query) {
       join(m.StockHoldingPoint, 'holdingPointId', 'point'), { $set: { locationId: first('point.locationId'), lotId: '$batchId' } }, join(m.WarehouseLocation, 'locationId', 'location'),
       { $set: { warehouseId: first('location.warehouseId'), locationCode: first('location.code'), locationActive: first('location.isActive') } }, { $match: { ...scope(user, query, 'warehouseId'), locationActive: true } },
       join(m.ProductBatch, 'batchId', 'batch'), { $set: { manufacturerLot: first('batch.manufacturerLot'), productId: first('batch.productId') } }, join(m.Product, 'productId', 'product'),
-      { $project: { code: '$manufacturerLot', name: first('product.name'), unit: first('product.baseUnit'), wholeBaseUnits: first('product.wholeBaseUnits'), productCode: first('product.sku'), lotId: 1, warehouseId: 1, locationId: 1, locationCode: 1, ownerType: 1, ownerId: 1, qualityCode: '$qualityStatus', qtyBase: '$quantityBase', baseUnitsPerPackage: { $arrayElemAt: ['$packagingPortions.packagingSnapshot.baseUnitsPerPackage', 0] } } }];
+      { $project: { code: '$manufacturerLot', name: first('product.name'), unit: first('product.baseUnit'), wholeBaseUnits: first('product.wholeBaseUnits'), productCode: first('product.sku'), lotId: 1, warehouseId: 1, locationId: 1, locationCode: 1, ownerType: 1, ownerId: 1, qualityCode: '$qualityStatus', qtyBase: '$quantityBase', baseUnitsPerPackage: { $arrayElemAt: ['$packagingPortions.packagingSnapshot.baseUnitsPerPackage', 0] },
+        ...(query.purpose === 'supplier-returns' && { lotCartonSize: first('batch.piecesPerCarton') }) } }];
   } else if (query.kind === 'stocktakes') {
     Model = m.Stocktake;
     if (query.purpose === 'supplier-returns') {
@@ -202,6 +207,8 @@ export async function lookup(user, query) {
   if (query.kind === 'balances') {
     const frozen = await stocktakeLockedLocations(result.items.map(row => row.locationId));
     for (const row of result.items) {
+      if (row.lotCartonSize != null) row.baseUnitsPerPackage ??= String(row.lotCartonSize);
+      delete row.lotCartonSize;
       row.lockedByStocktake = frozen.has(String(row.locationId));
       const balance = await m.InventoryBalance.findById(row._id), free = await freeQuantity(balance);
       row.availableQty = !row.lockedByStocktake && free.gt(0) ? free.toFixed() : '0';
