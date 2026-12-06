@@ -1,3 +1,7 @@
+## 06/12/2026 — Kiểm sức chứa khi ghi tồn
+
+`checkBinCapacity` kiểm lưới thùng cho ô STORAGE sàn và chặn vượt sức chứa ở ô kệ đích. Dữ liệu kích thước, quy cách lô và tồn hiện có tiếp tục được dùng. Xem [quy tắc vận hành](../../git_doc/docs/08_api/RACK_STORAGE.md).
+
 ## 01/12/2026 - Chứng cứ thỏa thuận trả NCC tùy chọn
 
 Dòng đã xác minh giữ số lượng thỏa thuận, phiên bản, người xác minh và thời điểm xác minh. `agreementEvidenceId` chỉ lưu khi có tệp được chọn. Dữ liệu cũ vẫn đọc được và không cần migration.

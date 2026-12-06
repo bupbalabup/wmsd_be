@@ -1,5 +1,7 @@
 ## Phạm vi hiện hành
 
+**Nghiệp vụ kho của HieuDT** — [Luồng chính BF04 TransferWarehouse và luồng hỗ trợ BF03 LocationMove](docs/02_nghiep_vu/LocationMove_TransferWarehouse.md).
+
 Phạm vi hiện hành ngày 26/11/2026 gồm đơn bán mới theo lịch giao và giữ tồn FIFO, cùng phiếu SALE độc lập theo mã ngoài (Sales gửi chờ duyệt, Owner khác duyệt, Kho vận chọn lô và ghi xuất). Khách trả bắt đầu từ phiếu xuất đã ghi sổ, hiển thị lô thực xuất và hạn mức còn lại; kiểm hàng không đổi tồn, chỉ phần được Sales chấp nhận mới ghi nhập. Trả NCC dùng thỏa thuận theo nguồn; Accountant ghi ACK riêng rồi đối chiếu/đóng, không ghi tồn lần hai. Không có danh mục khách hàng; thông tin khách là snapshot trên chứng từ. Xem [phạm vi và nguồn yêu cầu](PROJECT_GUIDE.md#phạm-vi-chức-năng-hiện-hành).
 
 > Mới 15/11/2026: [Báo cáo vận hành UC-113](docs/08_api/OPERATIONAL_REPORTS.md) — nhóm báo cáo theo vai trò, bộ lọc, chỉ đọc và giới hạn vai trò tùy chỉnh.

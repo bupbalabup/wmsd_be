@@ -1,3 +1,13 @@
+## 06/12/2026 — Phân loại luồng kho HieuDT
+
+Theo xác nhận của người phụ trách, BF04 chuyển kho là luồng chính duy nhất, BF03 chuyển vị trí là luồng hỗ trợ. Đã đồng bộ hướng dẫn dự án, cách gọi trong kiểm thử và [tài liệu nghiệp vụ gộp](docs/02_nghiep_vu/LocationMove_TransferWarehouse.md).
+
+## 06/12/2026 — Sức chứa kho đích và tài khoản đang xử lý chứng từ
+
+Theo yêu cầu cập nhật nghiệp vụ kho, BF04 kiểm sức chứa trước bàn giao. BF03, BF04 và nhập tồn đầu chặn ghi quá kích thước hoặc dung tích. Trang chọn ô và xác nhận cất hàng bỏ thao tác bỏ qua cảnh báo. Quản trị tài khoản kiểm công việc kho khi gỡ kho, đổi vai trò hoặc khóa tài khoản. Các thay đổi dùng dữ liệu kho, lô, tồn và phiên bản tài khoản hiện có. [Quy tắc cất hàng](docs/08_api/RACK_STORAGE.md) · [Quản trị tài khoản](docs/08_api/USER_ACCESS_STATUS.md).
+
+Kiểm thử cục bộ gồm BF03 và BF04 qua HTTP trên database cô lập, bộ tích hợp chuyển kho và tồn đầu kỳ, kiểm tra hàm tính sức chứa, hai bộ component frontend (23 ca), TypeScript và tài liệu. Ca hai chuyến đến cùng kho xác nhận chuyến sau bị chặn cả khi chuyến trước đang đi và khi đã nhận chờ cất. Phiếu cất chia hai ô ghi đúng số lượng từng ô. Ca quản trị trả mã đơn mở và cho khóa sau khi hoàn tất.
+
 ## 04/12/2026 - Chuẩn hóa mã lô sang chữ hoa
 
 Theo yêu cầu người dùng, API tạo và sửa lô cùng luồng nhập danh mục Excel lưu `manufacturerLot` dạng chữ hoa. Các luồng ghi kiểm tra mã trùng trong cùng sản phẩm, kể cả mã cũ khác kiểu chữ. Luồng nhập tồn đầu ưu tiên mã khớp chính xác và chấp nhận một kết quả khớp khi bỏ qua hoa thường. Lô đã khóa giữ nhận diện đang lưu. Thay đổi nằm ở các module lô, nhập danh mục và nhập tồn đầu. Cấu trúc dữ liệu hiện tại tiếp tục được dùng, không chạy migration. [API lô](docs/08_api/NATIVE_MODEL_RUNTIME.md) · [API nhập Excel](docs/08_api/EXCEL_AND_OPENING_STOCK.md)

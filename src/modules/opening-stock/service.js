@@ -1,3 +1,4 @@
+import { registerWarehouseWork } from '../../shared/utils/warehouse-work.js';
 import * as m from '../../models/runtime.js';
 import { exact, ExactDecimal } from '../../models/model-utils.js';
 import { checkBinCapacity } from '../../models/capacity.js';
@@ -177,11 +178,7 @@ async function capacityErrors(warehouse, rows, batchesById, session) {
         if (new Set(added.map(row => String(row.batchId))).size > 1) throw new Error('Ô chỉ chứa một lô');
       }
       checkBinCapacity({ warehouses: [warehouse], warehouse_locations: locations, product_batches: [...batchesById.values()],
-        stock_holding_points: [point], inventory_balances: [...balances.filter(b => same(b.holdingPointId, point._id)), ...added] }, (_slot, _balance, message) => {
-          for (const row of rows.filter(r => same(r.items[0]?.locationId, locationId))) {
-            if (!row.warnings.some(w => w.message === message)) row.warnings.push({field: 'locationCode', message});
-          }
-        });
+        stock_holding_points: [point], inventory_balances: [...balances.filter(b => same(b.holdingPointId, point._id)), ...added] }, new Set([String(locationId)]));
     } catch (error) {
       errors.set(locationId, CAPACITY_MESSAGES[error.message] ?? error.message);
     }
@@ -338,6 +335,7 @@ export function create(user, input) {
     if (!fixed) await m.Warehouse.updateOne({ _id: warehouse._id }, { $set: { openingCutoffAt: cutoffAt } }, { session });
     let lineNo = 0;
     const items = result.rows.flatMap(r => r.items).map(item => ({ _id: newId(), lineNo: ++lineNo, ...item }));
+    await registerWarehouseWork([actor._id], session);
     const document = await new m.OpeningStock({ ...await nextDocumentFields(m.OpeningStock, 'OPENING', input.warehouseId, session),
       workflowStatus: 'DRAFT', version: 1, createdBy: actor._id, occurredAt: cutoffAt,
       header: { warehouseId: input.warehouseId, openingImportSource: input.openingImportSource, cutoverKey: 'TONDAU-' + warehouse.code, openingAt: cutoffAt,
@@ -382,7 +380,7 @@ export function act(user, id, action, input) {
         // Adds to any balance already there (D3).
         await receiveStock(balance, item, [portionFor(item)], posting, actor, session);
       }
-      await verifyCapacity(covered, session, {destinations: covered, accepted: input.acceptedRackFit});
+      await verifyCapacity(covered, session, covered);
       await posting.save({ session });
     }
     Object.assign(document.header, { verifiedBy: actor._id, verifiedAt: new Date(), verifiedVersion: before, verificationNote: input.reason });

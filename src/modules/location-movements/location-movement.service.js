@@ -1,3 +1,4 @@
+import { registerWarehouseWork } from '../../shared/utils/warehouse-work.js';
 import { rackContents } from '../../shared/utils/rack-contents.js';
 import { databaseId } from "../../models/document-identity.js";
 import { escapeRegex } from "../../shared/utils/domain.js";
@@ -243,6 +244,7 @@ export function createLocationMovement(user, input) {
     replay,
     async (session, actor) => {
       requireWarehouseAccess(actor, input.warehouseId);
+      await registerWarehouseWork([actor._id], session);
       const document = await new TransferOrder({
         ...(await nextDocumentFields(
           TransferOrder,
@@ -570,7 +572,7 @@ export function confirmLocationMovement(user, id, input) {
           },
         );
       }
-      await verifyCapacity(locations, session, {destinations: selected.map(({item}) => item.details.toLocationId), accepted: input.acceptedRackFit});
+      await verifyCapacity(locations, session, selected.map(({item}) => item.details.toLocationId));
       await posting.save({ session });
       const after = await InventoryBalance.find({
         _id: { $in: before.map((b) => b._id) },

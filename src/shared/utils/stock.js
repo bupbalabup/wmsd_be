@@ -12,8 +12,8 @@ import {
   TransferOrder,
 } from "../../models/runtime.js";
 import { exact } from "../../models/model-utils.js";
-import { checkBinCapacity, rackGeometry } from "../../models/capacity.js";
-import { ApiError, validationError, versionConflict } from "./ApiError.js";
+import { checkBinCapacity } from "../../models/capacity.js";
+import { validationError, versionConflict } from "./ApiError.js";
 import { newId, same, hash } from "./document-command.js";
 
 export const remainingReservation = (row) =>
@@ -728,7 +728,7 @@ export async function moveStock(
   });
   return destination;
 }
-export async function verifyCapacity(locationIds, session, fitDecision) {
+export async function verifyCapacity(locationIds, session, destinations = []) {
   const points = await StockHoldingPoint.find({
     type: "LOCATION",
     locationId: { $in: locationIds },
@@ -753,7 +753,6 @@ export async function verifyCapacity(locationIds, session, fitDecision) {
   })
     .session(session)
     .lean();
-  const warnings = [];
   try {
     checkBinCapacity({
       stock_holding_points: points,
@@ -761,23 +760,9 @@ export async function verifyCapacity(locationIds, session, fitDecision) {
       warehouse_locations: locations,
       warehouses,
       product_batches: batches,
-    }, fitDecision && ((location, balance, message) => {
-      if (!fitDecision.destinations.some(id => same(id, location._id))) throw new Error(message);
-      warnings.push({ balance, geometry: rackGeometry(location), message });
-    }));
+    }, new Set(destinations.map(String)));
   } catch (error) {
     throw validationError(error.message);
-  }
-  if (warnings.length) {
-    const messages = [...new Set(warnings.map(w => w.message))].sort();
-    const token = hash(warnings.map(w => [String(w.balance.batchId),
-      String(w.balance.quantityBase), w.geometry, w.message].join('|')).sort());
-    if (fitDecision.accepted !== token) throw new ApiError(400, messages.join('\n'), {
-      code: 'RACK_FIT_WARNING', details: { token }
-    });
-    for (const {balance, geometry} of warnings) {
-      await InventoryBalance.updateOne({_id: balance._id}, {$set: {fitAcceptedFor: geometry}}, {session});
-    }
   }
 }
 

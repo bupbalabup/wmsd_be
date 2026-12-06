@@ -76,9 +76,10 @@ export function assertBatchPackaging(batch, packaging) {
 
 // Pure validation. A write service must call this with the post-operation balances
 // inside its stock transaction and conditionally update the location version.
-export function checkBinCapacity(data, onRackFitWarning) {
+export function checkBinCapacity(data, destinations = new Set()) {
   const used = new Map();
   const rackLoads = new Map();
+  const cartonCounts = new Map();
   const find = (name, id) =>
     data[name].find((row) => String(row._id) === String(id));
   for (const balance of data.inventory_balances) {
@@ -97,11 +98,10 @@ export function checkBinCapacity(data, onRackFitWarning) {
     const batch = find("product_batches", balance.batchId);
     if (!batch) throw new Error("Missing product batch");
     const reportFit = message => {
-      if (!location?.rack || !onRackFitWarning) {
-        if (location?.rack && balance.fitAcceptedFor === rackGeometry(location)) return;
-        throw new Error(message);
-      }
-      if (balance.fitAcceptedFor !== rackGeometry(location)) onRackFitWarning(location, balance, message);
+      // Historical oversized stock may leave its old slot. New placements must fit.
+      if (location?.rack && !destinations.has(String(location._id)) &&
+          balance.fitAcceptedFor === rackGeometry(location)) return;
+      throw new Error(message);
     };
     if (location?.rack && exact(balance.quantityBase).gt(0)) {
       const key = String(location._id);
@@ -122,7 +122,15 @@ export function checkBinCapacity(data, onRackFitWarning) {
       qty = qty.plus(String(portion.quantityBase));
       if (portion.packagingState === "SEALED") {
         assertBatchPackaging(batch, portion.packagingSnapshot);
-        if (!estimateCartonCapacity(location, warehouse, batch).fits)
+        const capacity = estimateCartonCapacity(location, warehouse, batch);
+        if (!location.rack && location.locationType === 'STORAGE') {
+          const key = [location._id, batch.cartonLengthMm, batch.cartonWidthMm, batch.cartonHeightMm].join('/');
+          const count = (cartonCounts.get(key) ?? exact(0)).plus(portion.sealedPackCount);
+          cartonCounts.set(key, count);
+          if (count.gt(capacity.cartonsInEmptyBinByGrid))
+            throw new Error(`Ô ${location.code} xếp được ${capacity.cartonsInEmptyBinByGrid} thùng theo lưới, yêu cầu ${count} thùng`);
+        }
+        if (!capacity.fits)
           reportFit(location?.rack ? `Ô ${location.code}: kích thước hộp vượt kích thước ô.` : "Carton dimensions do not fit bin");
       }
       if (portion.packagingState === "SEALED") {
