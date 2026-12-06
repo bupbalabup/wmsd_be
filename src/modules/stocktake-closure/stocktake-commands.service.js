@@ -297,7 +297,7 @@ async function discoverSnapshot(session, document, actor, input) {
     if (header.scope.productIds.length && !header.scope.productIds.some(row => same(row, product._id)))
         throw validationError('Sản phẩm nằm ngoài bộ lọc của đợt');
     if (product.wholeBaseUnits && !exact(input.countedQtyBase).isInteger())
-        throw validationError('Sản phẩm nguyên thùng/viên phải đếm nguyên theo đơn vị gốc');
+        throw validationError('Sản phẩm nguyên hộp/viên phải đếm nguyên theo đơn vị gốc');
     // Serialize with physical-stock writers like activation does, then make sure no
     // positive balance exists for this identity (it would belong in the book snapshot).
     await m.WarehouseLocation.updateOne({ _id: location._id }, { $inc: { operationVersion: 1 } }, { session });
@@ -412,7 +412,7 @@ function recordCountCommand(user, id, input, operationCode) {
             const batch = await m.ProductBatch.findById(snapshot.batchId).session(session);
             const product = batch && await m.Product.findById(batch.productId).session(session);
             if (product?.wholeBaseUnits && !exact(countedQtyBase).isInteger())
-                throw validationError('Sản phẩm nguyên thùng/viên phải đếm nguyên theo đơn vị gốc');
+                throw validationError('Sản phẩm nguyên hộp/viên phải đếm nguyên theo đơn vị gốc');
         }
         const quantityEntries = input.quantityEntries ?? (snapshot && exact(countedQtyBase).gt(0)
             ? [{ enteredQty: countedQtyBase, enteredUnit: snapshot.baseUnitSnapshot, baseUnitsPerUnit: '1', quantityBase: countedQtyBase }]

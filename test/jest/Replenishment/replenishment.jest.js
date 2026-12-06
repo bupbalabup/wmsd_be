@@ -92,7 +92,7 @@ suite('Replenishment (Report 5.1)', () => {
 
   test('UTC-RR-006 rejects a fractional carton', async () => {
     await expect(create({ lines: [requestLine(fixture, { enteredUnit: 'BOX', enteredQty: '2.5' })] }))
-      .rejects.toMatchObject({ statusCode: 400, message: 'Số thùng phải là số nguyên' });
+      .rejects.toMatchObject({ statusCode: 400, message: 'Số hộp phải là số nguyên' });
   });
 
   test('UTC-RR-035 converts a carton line without a lot by the newest lot conversion, else the product level', async () => {

@@ -77,3 +77,7 @@ The four import endpoints (`POST /api/products/import/preview`, `/api/products/i
 ## History: 16/11 opening-stock contract (superseded 27/11/2026)
 
 The 16/11 version allowed one POSTED file import per warehouse (unique partial index `opening_stock_file_import_once`), created missing products and lots from the opening file, put all stock into an auto-created `TONDAU-NHAN` RECEIVING location, accepted `confirmEmpty` for empty warehouses and reported Zod row errors through `previewRowErrors`. On 17/11 the additive setup (permissions, Owner grants, that index) was applied to the Atlas database `sep490`; no stock or business documents were seeded. Owner-only access and the posting rules (TDK identities, idempotent post, stock history) carry over unchanged.
+
+## Lưu theo ô kệ ngày 05/12/2026
+
+Ô kệ có địa chỉ kho/kệ/tầng/ô ngang và chứa tối đa một pallet của một lô. Chiều cao sử dụng lấy từ tầng sau khi trừ khoảng nâng. Quy cách lô và số đo thực tế xác định kích thước cả khối gồm đế. [Quy cách và cách chuyển đổi](RACK_STORAGE.md).

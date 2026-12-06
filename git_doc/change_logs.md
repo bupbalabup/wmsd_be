@@ -1,3 +1,11 @@
+## 06/12/2026 - Merge main into minhtd for the purchasing and return flows
+
+The merge keeps carton codes from the catalogue and preserves historical packaging snapshots. RR and PO read fallbacks return a carton size and a unit code from the same lot. Return detail also returns the unit code for return lines and related documents, while preserving the source lot's size and the pallet restoration checks from main. Opening stock keeps measured-load validation and saves the packaging unit from the catalogue. The [conversion contract](docs/08_api/CONVERSIONS.md) and [return contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-inspection-and-stock-screens) describe the resulting behavior.
+
+FE keeps QĐ-02 carton and loose-piece quantities with catalogue labels, including desktop and mobile customer-return receipts. The staged merge follows main's removal of the FE test tree. FE checks reuse the earlier test files in a temporary copy. The merge does not require another Atlas migration.
+
+BE verification on local MongoDB passed 63 Node tests and 101 Jest tests across opening stock, returns, catalogue codes, migration, quantity DTOs, RR and PO. The documentation check passed. FE verification passed 153 targeted checks across the main run and the inspection rerun in a temporary copy, including customer-return receipt rendering in both viewport modes. The production build, typecheck and lint on the affected files passed. Repository-wide lint still flags the agent hook and warehouse 3D code. The configured visual-check script is absent.
+
 ## 06/12/2026 - Documentation and handover (plan "Đơn vị tính lấy từ danh mục", part 5)
 
 Docs only. [Native runtime](docs/08_api/NATIVE_MODEL_RUNTIME.md#mua-và-nhập) now records rule 5 of the plan (one catalogue lookup for a newly picked unit, stored factor and snapshot for a kept unit, line-based carton check, FE shows `name`) and the remaining direct lookups in `replenishment.commands.js` and `goods-inspection.service.js`. New [migration guide](docs/09_phat_trien/UNIT_CODE_RENAME.md) with commands, error codes and the 06/12/2026 local and Atlas results; indexed in the [README](README.md). Handover note for the owners of goods issue, transfer, location move, custody and returns: [plan, part 5](../../PLAN_don_vi_thung_tu_danh_muc.md#phần-5-tài-liệu-và-bàn-giao). Open: the `BOX` line of `PNĐC-KG2-261113-000001`; nobody has been told yet (the user forwards the note); FE part 3 not checked by hand in the browser.
@@ -45,6 +53,40 @@ Tests: frontend Vitest `test/features/inspections` 60/60. Backend `test/quantity
 Reason: decision QĐ-02 of 02/12/2026 and the 03/12/2026 rule for lines without a lot. RR, PO and inspection screens show "X Thùng + Y Viên" instead of m², with pieces per carton taken from the line's lot, then its `packagingSnapshot`, then a new read-only `fallbackPiecesPerCarton`. The server sets that field on RR list/detail and PO list/detail lines that lack a carton snapshot: the newest lot by `createdAt` with positive stock at a location of the document's warehouse, else the product's newest lot. RR detail lines now also carry `lotSpec`, so the chosen lot shows on the RR. Code: `src/shared/utils/document-items.js` (`latestLotPiecesPerCarton`, `addFallbackPiecesPerCarton`), `replenishment.service.js`, `purchase-order.service.js`. No schema, permission or stored-data change. Frontend: `formatCartons` groups thousands and is the shared display; `quantityBreakdown` and the inspection totals drop m². The stock screens (`warehouse-stock`, another module) and `describeVariance` are unchanged. [API](docs/08_api/NATIVE_MODEL_RUNTIME.md) · [rules BR-CM-08](docs/03_thiet_ke/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md) · [decision QĐ-02](docs/03_thiet_ke/WMSD_Quyet_dinh_mua_nhap_hang_2026-12-02.md)
 
 Tests on local MongoDB: `test/jest/PurchaseOrder/purchase-order.jest.js` and `test/jest/Replenishment/replenishment.jest.js` 85/85 (UTC-PO-039 fixed: its no-lot request asked 4 pieces but the PO default line orders 10), `test/native-api.integration.test.js` 51/51.
+
+## 06/12/2026 - Rack capacity for restored pallets
+
+Direct-sales completion and supplier dispatch reversal check the restored rack load using the lot's stacking specification and the resulting quantity. A saved measurement or fit approval from an earlier load cannot authorize the restored load. [Rack storage rules](docs/08_api/RACK_STORAGE.md)
+
+Both integration regressions cover stale measurements and stale approvals, rollback on a rack that is one millimeter too short, and a retry that posts once when the load fits. All 54 focused backend tests passed on an isolated MongoDB replica set, including the rack unit and return contract suites. Eight location-move, warehouse-transfer and opening-stock tests also passed. A rack lot without a stacking specification cannot use these commands to restore stock based on an old pallet measurement.
+
+## 06/12/2026 - Direct-sales completion restores stock to the original pallet
+
+Completing a direct sale can return undelivered stock to the original pallet if part of it remains in the source slot. Warehouse still checks for other occupied balances and verifies rack capacity against the resulting load. A capacity error leaves the issue open and rolls back both receipts. [Direct-sales completion](docs/08_api/GOODS_ISSUES.md) · [Rack storage](docs/08_api/RACK_STORAGE.md)
+
+The regression reproduced the occupied-slot error before the fix. It verifies that completion restores stock, rolls back when the rack is one millimeter too short, and posts once when retried. All 50 tests in the focused backend run passed, along with the documentation check. The separate manual undelivered-receipt test still reports the occupied-slot error observed before this change.
+
+## 06/12/2026 - Partial supplier dispatch reversal and Hộp + Viên display
+
+Supplier dispatch reversal can restore recorded stock and reservation debits to the original balance while the source pallet remains in its slot. Another occupied balance or a later movement that emptied the original balance prevents that exception. Capacity checks still run when the reversal posts. [Return API](docs/08_api/RETURN_WORKFLOWS_NATIVE.md) · [Rack storage](docs/08_api/RACK_STORAGE.md)
+
+The return queue and quantity changes were integrated with the latest backend and frontend main branches. The shared formatter displays **Hộp + Viên** using the source lot's saved carton size, including records with a legacy packaging code. Missing sizes and mixed-lot source totals use base units. The linked-shipment test now uses separate source slots to respect the rack occupancy rule.
+
+The regression failed before the fix with HTTP 400 for an occupied source slot. The backend run passed 50 tests, including reversal retry and rejection when a different pallet occupies the slot. The frontend run passed 133 tests with four exclusions for receipt attachment and older transfer-label expectations. Chromium checked the return request and posted receipt at 1440 px and 390 px with API fixtures.
+
+## 05/12/2026 - Carton and base-unit display on return screens
+
+Customer and supplier return screens use the saved carton size for each original lot. A missing carton size falls back to the base unit, and source totals spanning several lots use base units. The source lookup exposes the size per lot for mixed sales issues. Request entry still accepts the units supported by the source. This change affects display and read data. Stock posting continues to use base-unit quantities. [Return inspection and stock screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-inspection-and-stock-screens)
+
+The return contract and integration suites passed 45 tests on local MongoDB. The frontend run passed 129 tests, including two carton sizes on a mixed-source return and the shared source allowance. The run excluded two receipt attachment tests after both failed on the baseline branch. Chromium checks with API fixtures verified a customer return and its posted receipt at 1440 px and 390 px. Type checking, changed-file lint and the documentation check passed.
+
+## 05/12/2026 - Next actions in the return inspection queue
+
+The queue uses linked stock documents to guide Warehouse Staff to a draft receipt, a draft dispatch, or the inspection that needs review after a reversal. Replacement inspections retain their original round. The API adds optional action fields to the queue rows. The change is confined to the queue read and its links. [Return inspection contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-inspection-list)
+
+The return integration suite verifies that reversing six units from a ten-unit request keeps the six on the original inspection. Reposting that batch leaves four units eligible for a later arrival. The frontend queue test checks the action links for customer receipts and supplier dispatches.
+
+Verification passed for 44 backend tests on an isolated MongoDB replica set and 93 frontend tests. A Chromium check with API fixtures verified the queue at 1440 px and 390 px, keyboard navigation, and denial for Sales. Frontend type checking and lint for the changed files passed. Repository-wide lint reports an existing hook parse error, and the checkout lacks the scripts referenced by `ui:check` and `ui:cleanup`.
 
 ## 04/12/2026 - Chuẩn hóa mã lô sang chữ hoa
 
@@ -3611,3 +3653,9 @@ Theo yêu cầu người dùng, gỡ Dockerfile của BE và cập nhật hướ
 - **Pull request:** BE #40–#44 và FE #36–#39 được merge riêng từng file. Không có thay đổi dữ liệu hoặc triển khai production.
 - **Kiểm chứng:** BE `npm run docs:check` đạt với 1.235 liên kết nội bộ; `git diff --check` đạt. Không chạy FE tests hoặc kiểm tra trình duyệt cho các thay đổi tài liệu. Kết quả demo FE ngày 25/11 vẫn là 27/32, còn 5 lỗi tương tác jsdom/Ant Design; không có visual review cho acceptance run đó.
 - **Giới hạn CI:** Backend CI trên các PR tài liệu báo lỗi ở test/fixture hiện có (thiếu export `evidenceStorage` và kỳ vọng cũ rằng SALE phải có Sales Order). Các thay đổi ở đây chỉ là tài liệu; không sửa code hoặc test để che các lỗi đó.
+
+## Lưu theo ô kệ ngày 05/12/2026
+
+Ô kệ có địa chỉ kho/kệ/tầng/ô ngang và chứa tối đa một pallet của một lô. Chiều cao sử dụng lấy từ tầng sau khi trừ khoảng nâng. Quy cách lô và số đo thực tế xác định kích thước cả khối gồm đế. [Quy cách và cách chuyển đổi](docs/08_api/RACK_STORAGE.md).
+
+05/12/2026 · Ô kệ: `inventory_balances.fitAcceptedFor` lưu cấu hình kích thước ô đã được chấp nhận khi pallet vượt chỗ trống. Trường tùy chọn cho số dư cũ, xóa khi hết hàng. Xem `RACK_STORAGE.md` cho quy trình xác nhận.

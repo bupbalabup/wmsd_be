@@ -109,15 +109,15 @@ async function resolveCutoff(warehouse, openingAt, session) {
 
 const CAPACITY_MESSAGES = {
   'Bin capacity exceeded': 'Vượt sức chứa của vị trí (tính cả tồn hiện có)',
-  'Carton dimensions do not fit bin': 'Thùng không vừa vị trí',
+  'Carton dimensions do not fit bin': 'Hộp không vừa vị trí',
   'Bin capacity dimensions required': 'Vị trí hoặc kho chưa khai báo kích thước',
-  'Carton packaging differs from fixed batch specification': 'Quy cách thùng khác quy cách lô',
+  'Carton packaging differs from fixed batch specification': 'Quy cách hộp khác quy cách lô',
 };
 
 function allowedUnit(uoms, product, entered) {
   const isAllowed = uom => uom.code === product.baseUnit || (uom.isCarton && uom.areaMm2 == null);
   const byCode = uoms.find(uom => fold(uom.code) === fold(entered));
-  const rule = `chỉ nhận đơn vị gốc (${product.baseUnit}) hoặc đơn vị thùng`;
+  const rule = `chỉ nhận đơn vị gốc (${product.baseUnit}) hoặc đơn vị hộp`;
   if (byCode) return isAllowed(byCode) ? { uom: byCode } : { error: `ĐVT ${byCode.code} không dùng được cho tồn đầu; ${rule}` };
   const byName = uoms.filter(uom => isAllowed(uom) && fold(uom.name) === fold(entered));
   if (byName.length > 1) return { error: `Tên ĐVT trùng nhiều mã (${byName.map(u => u.code).sort().join(', ')}), hãy nhập mã` };
@@ -169,10 +169,19 @@ async function capacityErrors(warehouse, rows, batchesById, session) {
   for (const locationId of locationIds) {
     const point = points.find(p => same(p.locationId, locationId)) ?? { _id: locationId, type: 'LOCATION', locationId };
     const added = rows.flatMap(r => r.items).filter(i => same(i.locationId, locationId))
-      .map(item => ({ holdingPointId: point._id, batchId: item.lotId, quantityBase: item.qtyBase, packagingPortions: [portionFor(item)] }));
+      .map(item => ({ holdingPointId: point._id, batchId: item.lotId, measuredLoad:item.measuredLoad, quantityBase: item.qtyBase, packagingPortions: [portionFor(item)] }));
     try {
+      if (locations.find(row => same(row._id, locationId))?.locationType === 'STORAGE') {
+        if (balances.some(row => same(row.holdingPointId, point._id) && exact(row.quantityBase).gt(0)))
+          throw new Error('Ô đã chứa một pallet, hãy chọn ô trống');
+        if (new Set(added.map(row => String(row.batchId))).size > 1) throw new Error('Ô chỉ chứa một lô');
+      }
       checkBinCapacity({ warehouses: [warehouse], warehouse_locations: locations, product_batches: [...batchesById.values()],
-        stock_holding_points: [point], inventory_balances: [...balances.filter(b => same(b.holdingPointId, point._id)), ...added] });
+        stock_holding_points: [point], inventory_balances: [...balances.filter(b => same(b.holdingPointId, point._id)), ...added] }, (_slot, _balance, message) => {
+          for (const row of rows.filter(r => same(r.items[0]?.locationId, locationId))) {
+            if (!row.warnings.some(w => w.message === message)) row.warnings.push({field: 'locationCode', message});
+          }
+        });
     } catch (error) {
       errors.set(locationId, CAPACITY_MESSAGES[error.message] ?? error.message);
     }
@@ -223,11 +232,12 @@ async function resolveRows(input, warehouse, session, { warnings = false } = {})
       if (!batch && matches.length > 1) error('manufacturerLot', 'Có nhiều lô khớp mã. Nhập đúng chữ hoa và chữ thường của lô cần dùng');
       else if (!batch) error('manufacturerLot', `Lô chưa có trong danh mục của SKU ${product.sku}`);
       else if (batch.identificationStatus !== 'VERIFIED') { error('manufacturerLot', 'Lô chưa xác minh'); batch = null; }
-      else if (!Number.isSafeInteger(batch.piecesPerCarton) || batch.piecesPerCarton < 1) { error('manufacturerLot', 'Lô thiếu số viên mỗi thùng hợp lệ'); batch = null; }
+      else if (!Number.isSafeInteger(batch.piecesPerCarton) || batch.piecesPerCarton < 1) { error('manufacturerLot', 'Lô thiếu số viên mỗi hộp hợp lệ'); batch = null; }
     }
     const location = locations.find(l => fold(l.code) === fold(row.locationCode));
     if (!location) error('locationCode', `Vị trí chưa có trong kho ${warehouse.code}`);
     else if (!location.isActive) error('locationCode', 'Vị trí đã ngừng hoạt động');
+    else if (location.rackSetupPending) error('locationCode','Hãy cấu hình kệ và tầng cho vị trí');
     else if (location.locationType !== 'STORAGE') error('locationCode', 'Vị trí không phải khu lưu trữ');
     else if (locks.some(lock => same(lock.locationId, location._id))) error('locationCode', 'Vị trí đang khóa kiểm kê');
     let uom;
@@ -256,10 +266,16 @@ async function resolveRows(input, warehouse, session, { warnings = false } = {})
       continue;
     }
     if (result.errors.length) continue;
+    const size = {lengthMm:row.loadLengthMm,widthMm:row.loadWidthMm,heightMm:row.loadHeightMm};
+    const measured = Object.values(size).some(Boolean);
+    if (measured && Object.values(size).some(v=>!v || !/^\d{1,14}(\.\d{1,3})?$/.test(v) || !exact(v).gt(0))) {
+      error('loadHeightMm','Nhập đủ dài, rộng, cao thực đo gồm đế (mm), lớn hơn 0'); continue;
+    }
     let packageUnit;
     try { packageUnit = await cartonUnitCode(product, batch, uom, session ?? null); }
     catch (err) { error('enteredUnit', err.message); continue; }
     result.items = openingItems(product, batch, uom, qty, location, result.errors, packageUnit);
+    if (measured) for (const item of result.items) item.measuredLoad = size;
     Object.assign(result, { product: product.name, sku: product.sku, batch: batch.manufacturerLot, tone: batch.tone ?? null, calibre: batch.calibre ?? null,
       location: location.code, quantityBase: qty.toFixed(), unit: product.baseUnit, pair: `${batch._id}|${location._id}` });
   }
@@ -369,7 +385,7 @@ export function act(user, id, action, input) {
         // Adds to any balance already there (D3).
         await receiveStock(balance, item, [portionFor(item)], posting, actor, session);
       }
-      await verifyCapacity(covered, session);
+      await verifyCapacity(covered, session, {destinations: covered, accepted: input.acceptedRackFit});
       await posting.save({ session });
     }
     Object.assign(document.header, { verifiedBy: actor._id, verifiedAt: new Date(), verifiedVersion: before, verificationNote: input.reason });

@@ -5,7 +5,11 @@ import { PERMISSION_CATALOGUE, ROLE_PERMISSIONS } from '../../src/seeds/data/per
 
 export async function openTestDatabase(t, port, replicaSet) {
   const database = 'hieudt_test_' + new mongoose.Types.ObjectId();
-  await mongoose.connect('mongodb://127.0.0.1:' + port + '/' + database + '?replicaSet=' + replicaSet, { serverSelectionTimeoutMS: 5000 });
+  const online = process.env.RUN_WAREHOUSE_ONLINE_TESTS === '1';
+  const uri = online ? process.env.MONGODB_URI : 'mongodb://127.0.0.1:' + port + '/?replicaSet=' + replicaSet;
+  if (!uri) throw new Error('MONGODB_URI is required for online tests');
+  await mongoose.connect(uri, { dbName: database, serverSelectionTimeoutMS: online ? 15000 : 5000 });
+  assert.equal(mongoose.connection.name, database);
   t.after(async () => {
     try {
       assert.equal(mongoose.connection.name, database);

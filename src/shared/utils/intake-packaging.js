@@ -11,7 +11,7 @@ export async function intakePortions(item, condition, portions, session) {
   if (!portions?.length) {
     if (perCarton.gt(0) && !exact(item.qtyBase).mod(perCarton).isZero()) {
       throw validationError(
-        "Dòng nguyên thùng phải đủ số viên theo quy cách lô; phần lẻ ghi dòng riêng là hàng lẻ",
+        "Dòng nguyên hộp phải đủ số viên theo quy cách lô; phần lẻ ghi dòng riêng là hàng lẻ",
       );
     }
     return undefined;
@@ -27,26 +27,26 @@ export async function intakePortions(item, condition, portions, session) {
       exact(portion.extraOccupiedVolumeMm3 ?? "0").gt(0)
     ) {
       throw validationError(
-        "Thùng nguyên tính thể tích theo kích thước lô, không khai thể tích",
+        "Hộp nguyên tính thể tích theo kích thước lô, không khai thể tích",
       );
     }
     try {
       assertBatchPackaging(batch, portion.packagingSnapshot);
     } catch {
-      throw validationError("Quy cách thùng khác quy cách lô");
+      throw validationError("Quy cách hộp khác quy cách lô");
     }
     if (
       !portion.sealedPackCount ||
       !exact(portion.quantityBase).eq(perCarton.mul(portion.sealedPackCount))
     ) {
-      throw validationError("Số viên thùng nguyên khác quy cách lô");
+      throw validationError("Số viên hộp nguyên khác quy cách lô");
     }
   }
   if (condition === "SEALED" && opened)
-    throw validationError("Dòng kiểm nguyên thùng chỉ khai thùng nguyên");
+    throw validationError("Dòng kiểm nguyên hộp chỉ khai hộp nguyên");
   if (condition && condition !== "SEALED" && !opened)
     throw validationError(
-      "Dòng kiểm không nguyên thùng phải có phần hàng mở/lẻ",
+      "Dòng kiểm không nguyên hộp phải có phần hàng mở/lẻ",
     );
   return portions;
 }

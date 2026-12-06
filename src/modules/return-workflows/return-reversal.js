@@ -2,6 +2,7 @@ import { eligible, checkDependentDocuments } from '../stock-reversals/stock-reve
 import { transferCustodyStock } from '../custody/custody-stock.js';
 import { newDocument } from '../../shared/utils/purchase-core.js';
 import { copyItem } from '../../shared/utils/document-copy.js';
+import { restorableDispatchBalances } from '../../shared/utils/stock.js';
 import { m, beginStock, savePosted, saveVersion, guardLocations, source, sourceContext, receiveStock, verifyCapacity, exact, same, validationError } from './native.shared.js';
 
 export async function eligibleCustomerReceipt(receipt, actor, session) {
@@ -83,10 +84,12 @@ export async function reverseSupplierDispatchStock(parent, dispatch, input, acto
   reversal.evidenceIds = input.evidenceIds;
   const posting = beginStock(reversal, actor, 'REVERSAL', input);
   posting.reversedTransactionId = original._id;
+  const partialBalances = await restorableDispatchBalances(original, session);
   for (const move of original.movements) {
     const item = reversal.items.find(row => row.sources.some(link => same(link.itemId, move._id)));
     const { balance } = await sourceContext(move.fromBalanceId, session);
-    await receiveStock(balance, item, move.dispatchPortions.map(portion => portion.toObject()), posting, actor, session);
+    await receiveStock(balance, item, move.dispatchPortions.map(portion => portion.toObject()), posting, actor, session,
+      undefined, { restorePartialDispatch: partialBalances.has(String(balance._id)) });
     for (const debit of move.dispatchReservations) {
       const reservation = await m.StockReservation.findOne({
         _id: debit.reservationId, balanceId: balance._id, 'demandRef.documentId': parent._id,

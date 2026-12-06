@@ -424,3 +424,9 @@ Thay bốn collection phiếu nhập bằng `goods_receipts`, đăng ký GoodsRe
 additive snapshots used by customer-return source lookup; no collection,
 index, migration or backfill is required.
 
+
+## Lưu theo ô kệ ngày 05/12/2026
+
+Ô kệ có địa chỉ kho/kệ/tầng/ô ngang và chứa tối đa một pallet của một lô. Chiều cao sử dụng lấy từ tầng sau khi trừ khoảng nâng. Quy cách lô và số đo thực tế xác định kích thước cả khối gồm đế. [Quy cách và cách chuyển đổi](../../git_doc/docs/08_api/RACK_STORAGE.md).
+
+05/12/2026 · Ô kệ: `inventory_balances.fitAcceptedFor` lưu cấu hình kích thước ô đã được chấp nhận khi pallet vượt chỗ trống. Trường tùy chọn cho số dư cũ, xóa khi hết hàng. Xem `RACK_STORAGE.md` cho quy trình xác nhận.

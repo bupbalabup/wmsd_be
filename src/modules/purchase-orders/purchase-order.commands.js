@@ -193,7 +193,7 @@ async function draftItems(
     )
       throw validationError(
         isCarton
-          ? "Số thùng phải là số nguyên"
+          ? "Số hộp phải là số nguyên"
           : "Số lượng theo đơn vị gốc phải là số nguyên",
       );
     const picked = saved

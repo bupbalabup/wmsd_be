@@ -1,3 +1,4 @@
+import { createMeasuredLoadSchema } from './measured-load.schema.js';
 import {
   Schema,
   options,
@@ -52,6 +53,7 @@ export function createOpeningStockSchema() {
     ownerId: id(false),
     qualityStatus: opt(30),
     packagingState: code(['SEALED', 'OPEN', 'LOOSE'], { required: false }),
+    measuredLoad: { type: createMeasuredLoadSchema(), default: undefined },
     measuredVolumeMm3: decimal({ positive: true, required: false, scale: 3 }),
   });
   attachDocumentItems(schema, item);

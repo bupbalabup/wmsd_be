@@ -145,7 +145,7 @@ async function items(input, actor, session, previous = [], requestId) {
         session,
       ))
     )
-      throw validationError("Số thùng phải là số nguyên");
+      throw validationError("Số hộp phải là số nguyên");
     //verify items, đồng thời thêm các thông tin về đơn vị, quy đổi
     const value = await makeItem(line, index + 1, session, {
       previous: old,
@@ -704,7 +704,7 @@ export function reviewReplenishment(user, id, input) {
         const uom = uoms.find((row) => row.code === item.enteredUnit);
         const factor = String(item.baseUnitsPerUnit);
         if (uom?.isCarton && !quantity.mod(factor).isZero())
-          throw validationError("Số thùng duyệt phải là số nguyên");
+          throw validationError("Số hộp duyệt phải là số nguyên");
         normalizedEnteredQty(quantity, factor, product, uom);
         item.approvedQtyBase = quantity.toFixed();
         return {

@@ -221,6 +221,7 @@ export async function updateLot(user, id, input) {
       "manufacturerLot",
       "tone",
       "calibre",
+      "stacking",
       "piecesPerCarton",
       "cartonLengthMm",
       "cartonWidthMm",
@@ -228,7 +229,9 @@ export async function updateLot(user, id, input) {
     ];
     // null and missing are the same "unset" value for the optional tone/calibre.
     const same = (a, b) => String(a ?? "") === String(b ?? "");
-    const changed = (field) => field in changes && !same(changes[field], before[field]);
+    const changed = (field) => field in changes && (field === 'stacking'
+      ? Object.entries(changes.stacking).some(([key,value])=>!same(value,before.stacking?.[key]))
+      : !same(changes[field], before[field]));
     if (immutable.some(changed) && (await lotHasReferences(id, session))) {
       // Let clients resubmit a legacy code while editing notes on a locked lot.
       if (changes.manufacturerLot === normalizeCode(before.manufacturerLot).replace(/\s+/g, " "))

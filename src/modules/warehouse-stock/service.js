@@ -6,6 +6,8 @@ import { isOwner, requirePermission, requireWarehouseAccess, hasPermission } fro
 import { currentRole } from '../../shared/utils/userRole.js';
 import { dto, serialize, page, transaction } from '../../shared/utils/persistence.js';
 import { command, checkVersion, same, saveVersion } from '../../shared/utils/document-command.js';
+import { rackContents } from '../../shared/utils/rack-contents.js';
+import { availableHeight, rackLoadSize } from '../../models/capacity.js';
 import { remainingReservation, verifyCapacity, guardWarehouses } from '../../shared/utils/stock.js';
 import { stockQuantities } from '../../shared/utils/stock-availability-read.js';
 import { ApiError, ERROR_CODES, notFoundError, validationError } from '../../shared/utils/ApiError.js';
@@ -64,6 +66,16 @@ export function saveWarehouse(user, id, input) {
         const openTasks = await m.TransferOrder.exists({ workflowStatus: { $in: ['OPEN', 'PARTIAL', 'DRAFT'] }, $or: [{ 'items.details.fromLocationId': { $in: locationIds } }, { 'items.details.toLocationId': { $in: locationIds } }] }).session(session);
         if (balances.length || reservations.some(r => remainingReservation(r).gt(0)) || openTasks) throw validationError('Không thể ngừng kho còn tồn, giữ hàng hoặc nhiệm vụ mở');
       }
+      if (Number(fields.clearHeightMm) < Number(row.clearHeightMm)) {
+        const slots = await m.WarehouseLocation.find({warehouseId:row._id,'rack.code':{$exists:true}}).select('rack').session(session).lean();
+        const racks = new Map();
+        for (const {rack} of slots) {
+          if (!racks.has(rack.code)) racks.set(rack.code,new Map());
+          racks.get(rack.code).set(rack.level,Number(rack.heightMm));
+        }
+        for (const tiers of racks.values()) if ([...tiers.values()].reduce((a,h)=>a+h,0)>Number(fields.clearHeightMm))
+          throw validationError('Chiều cao kho thấp hơn kệ đang sử dụng');
+      }
       const nextUpdatedAt = new Date(Math.max(Date.now(), row.updatedAt.getTime() + 1));
       const updated = await m.Warehouse.findOneAndUpdate({ _id: row._id, updatedAt: row.updatedAt }, { $set: { ...fields, updatedAt: nextUpdatedAt } }, { session, timestamps: false, returnDocument: 'after', runValidators: true });
       if (!updated) throw validationError('Kho đã thay đổi, hãy tải lại');
@@ -75,7 +87,8 @@ export function saveWarehouse(user, id, input) {
     return { document: row, versionBefore: 0 };
   });
 }
-export async function warehouseDetail(user, id) { requirePermission(user, 'warehouse_location:read'); const row = await warehouseReplay(id, user); const locations = await m.WarehouseLocation.find({ warehouseId: row._id }).select('_id code name locationType isActive').sort({ code: 1 }).lean(); return { ...dto(row), locations: locations.map(dto) }; }
+export async function warehouseDetail(user, id) { requirePermission(user, 'warehouse_location:read'); const row = await warehouseReplay(id, user); const locations = await m.WarehouseLocation.find({ warehouseId: row._id }).select('_id code name locationType isActive rack usableWidthMm usableLengthMm').sort({ code: 1 }).lean(); const contents = await rackContents(locations);
+  return { ...dto(row), locations: locations.map(location => ({ ...dto(location), contents: contents.get(String(location._id)) })) }; }
 export async function locations(user, query) {
   requirePermission(user, 'warehouse_location:read');
   const context = await scopeContext(user, query);
@@ -98,15 +111,25 @@ export async function locationDetail(user,id) {
     const tasks = await m.TransferOrder.countDocuments({workflowStatus:{$in:['OPEN','PARTIAL','DRAFT']},$or:[{'items.details.fromLocationId':id},{'items.details.toLocationId':id}]}).session(session);
     const batches = await m.ProductBatch.find({_id:{$in:balances.map(b=>b.batchId)}}).session(session).lean();
     const products = await m.Product.find({_id:{$in:batches.map(b=>b.productId)}}).session(session).lean();
-    const volume = await verifyLocationVolume(row,warehouse,balances);
+    const volume = verifyLocationVolume(row,warehouse,balances,batches);
     return {...dto(row),warehouse:warehouse?dto(warehouse):null,locked:locks.length>0,openTaskCount:tasks,capacity:volume,
-      stock:balances.filter(b=>exact(b.quantityBase).gt(0)).map(b=>{const batch=batches.find(l=>same(l._id,b.batchId)),product=products.find(p=>same(p._id,batch?.productId));return {id:String(b._id),batch:batch?.manufacturerLot??null,product:product?.name??null,sku:product?.sku??null,unit:product?.baseUnit??null,quality:b.qualityStatus,ownerType:b.ownerType,quantityBase:String(b.quantityBase)};})};
+      stock:balances.filter(b=>exact(b.quantityBase).gt(0)).map(b=>{const batch=batches.find(l=>same(l._id,b.batchId)),product=products.find(p=>same(p._id,batch?.productId));return {id:String(b._id),cartons:(b.packagingPortions??[]).reduce((sum,part)=>sum+(part.sealedPackCount??0),0),batch:batch?.manufacturerLot??null,product:product?.name??null,sku:product?.sku??null,unit:product?.baseUnit??null,quality:b.qualityStatus,ownerType:b.ownerType,quantityBase:String(b.quantityBase)};})};
   });
 }
-async function verifyLocationVolume(location,warehouse,balances) {
+function verifyLocationVolume(location,warehouse,balances,batches) {
   if(!location.usableLengthMm||!location.usableWidthMm||!warehouse?.clearHeightMm)return null;
-  const capacity=exact(location.usableLengthMm).mul(String(location.usableWidthMm)).mul(String(warehouse.clearHeightMm));
+  const capacity=exact(location.usableLengthMm).mul(String(location.usableWidthMm)).mul(availableHeight(location,warehouse));
   let used=exact('0');
+  if (location.rack) {
+    const positive=balances.filter(row=>exact(row.quantityBase).gt(0));
+    if (positive.length) {
+      const batch=batches.find(row=>same(row._id,positive[0].batchId));
+      const quantity=positive.reduce((sum,row)=>sum.plus(String(row.quantityBase)),exact(0));
+      const size=rackLoadSize(batch,quantity,positive.find(row=>row.measuredLoad)?.measuredLoad);
+      used=exact(size.lengthMm).mul(String(size.widthMm)).mul(String(size.heightMm));
+    }
+    return {capacityMm3:capacity.toFixed(),occupiedMm3:used.toFixed()};
+  }
   for(const b of balances)for(const p of b.packagingPortions??[]){const volume=p.measuredVolumeMm3??p.volumeUpperBoundMm3;if(volume!=null)used=used.plus(String(volume));else if(p.packagingState==='SEALED'&&p.packagingSnapshot?.outerLengthMm)used=used.plus(exact(p.packagingSnapshot.outerLengthMm).mul(String(p.packagingSnapshot.outerWidthMm)).mul(String(p.packagingSnapshot.outerHeightMm)).mul(p.sealedPackCount));else if(exact(p.quantityBase).gt(0))return {capacityMm3:capacity.toFixed(),occupiedMm3:null};used=used.plus(String(p.extraOccupiedVolumeMm3??'0'));}
   return {capacityMm3:capacity.toFixed(),occupiedMm3:used.toFixed()};
 }
@@ -118,6 +141,7 @@ async function bindLocationSlots(actor, location, binding, session) {
   if (!warehouse) throw validationError('Bản vẽ kho đã thay đổi. Hãy tải lại trước khi chọn ô.');
   const requested = new Set(binding.slotIds);
   const locationId = String(location._id);
+  if (location.rack && requested.size>1) throw validationError('Chọn một hình chiếu mặt bằng cho cột ô kệ');
   for (const zone of warehouse.layout3d?.zones ?? []) {
     for (const slot of zone.slots) {
       if (requested.delete(slot.id)) {
@@ -221,7 +245,7 @@ export async function createLocationsForNewSlots(actor, warehouseId, layout, pre
     const locationType = locationTypeForFunction(functionName);
     const row = await new m.WarehouseLocation({
       warehouseId, code, name: `${zone.name} / ${slot.name}`.slice(0, 160), areaCode: zone.name.trim().slice(0, 50), locationType,
-      isPickable: locationType === 'STORAGE', isActive: true, version: 1,
+      isPickable: locationType === 'STORAGE', rackSetupPending:locationType==='STORAGE', isActive: true, version: 1,
       usableLengthMm: toMm(slot.length), usableWidthMm: toMm(slot.width),
     }).save({ session });
     slot.locationId = String(row._id);
@@ -249,10 +273,25 @@ async function syncSlotSizeFromLocation(location, session) {
   await m.Warehouse.updateOne({ _id: warehouse._id }, { $set: { layout3d: warehouse.layout3d, updatedAt } }, { session, timestamps: false });
 }
 
+async function validateRack(location, warehouse, session) {
+  if (!location.rack) return;
+  const { code, level, heightMm } = location.rack;
+  if (location.locationType !== 'STORAGE') throw validationError('Chỉ ô lưu trữ được gắn với tầng kệ');
+  const others = await m.WarehouseLocation.find({
+    warehouseId: warehouse._id, 'rack.code': code, _id: { $ne: location._id },
+  }).select('rack').session(session).lean();
+  const heights = new Map(others.map(row => [row.rack.level, String(row.rack.heightMm)]));
+  if (heights.has(level) && !exact(heights.get(level)).eq(String(heightMm)))
+    throw validationError('Các ô cùng tầng phải dùng chung chiều cao');
+  heights.set(level, String(heightMm));
+  let total = exact(0);
+  for (const height of heights.values()) total = total.plus(height);
+  if (total.gt(String(warehouse.clearHeightMm))) throw validationError('Tổng chiều cao các tầng vượt chiều cao kho');
+}
 const locationReplay = (id,user,session) => getLocation(user,id,session);
 export function saveLocation(user,id,input) {
   return command(user,id?'UPDATE_STORAGE_LOCATION':'CREATE_STORAGE_LOCATION',id?'warehouse_location:update':'warehouse_location:create',id,input,locationReplay,async(session,actor)=>{
-    const {idempotencyKey,expectedVersion,layoutBinding,...fields}=input;
+    const {idempotencyKey,expectedVersion,layoutBinding,adoptLoad,...fields}=input;
     let row;
     if(id){
       row=await getLocation(actor,id,session);
@@ -276,12 +315,30 @@ export function saveLocation(user,id,input) {
         const changesSize=['usableLengthMm','usableWidthMm'].some(k=>fields[k]!==undefined&&(row[k]==null||!exact(fields[k]).eq(exact(row[k]))));
         if(changesCode||changesSize)throw validationError('Vị trí còn nhiệm vụ mở');
       }
-      row.set(fields);row.operationVersion+=1;row=await saveVersion(row,expectedVersion,session);await verifyCapacity([id],session);
+      const positive = balances.filter(balance=>exact(balance.quantityBase).gt(0));
+      const canAdopt = !row.rack && fields.rack && adoptLoad && positive.length===1 && !openTask &&
+        !reservations.some(r=>remainingReservation(r).gt(0));
+      if (adoptLoad && !canAdopt) throw validationError('Chỉ ánh xạ một pallet đã kiểm đếm, một số dư, không có nhiệm vụ hoặc giữ hàng');
+      if (canAdopt && adoptLoad.measuredLoad) {
+        const balance = positive[0];
+        balance.measuredLoad = adoptLoad.measuredLoad;
+        balance.version++;
+        await balance.save({session});
+      }
+      const changedRack = fields.rack && (!row.rack || Object.entries(fields.rack).some(([key,v])=>String(row.rack[key])!==String(v)));
+      if (row.locationType!=='STORAGE' && fields.locationType==='STORAGE' && !fields.rack) row.rackSetupPending=true;
+      row.set(fields);
+      if (row.rack || row.locationType!=='STORAGE') row.rackSetupPending=false;
+      if (changedRack && busy && !canAdopt) throw validationError('Chỉ đổi cấu hình kệ khi ô trống và hết nhiệm vụ');
+      await validateRack(row, warehouse, session);
+      row.operationVersion+=1;row=await saveVersion(row,expectedVersion,session);await verifyCapacity([id],session);
     }else{
       requireWarehouseAccess(actor,input.warehouseId);
       await guardWarehouses([input.warehouseId],session);
       const warehouse=await m.Warehouse.findOne({_id:input.warehouseId,isActive:true}).session(session);if(!warehouse)throw validationError('Kho không hoạt động');
-      row=await new m.WarehouseLocation({...fields,version:1}).save({session});
+      row=new m.WarehouseLocation({...fields,rackSetupPending:fields.locationType==='STORAGE'&&!fields.rack,version:1});
+      await validateRack(row, warehouse, session);
+      await row.save({session});
     }
     if (layoutBinding) await bindLocationSlots(actor, row, layoutBinding, session);
     if (fields.usableLengthMm !== undefined || fields.usableWidthMm !== undefined) await syncSlotSizeFromLocation(row, session);

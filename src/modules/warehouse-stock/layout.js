@@ -64,6 +64,11 @@ export const layoutSchema = z.object({
 export const saveLayoutSchema=z.object({layout:layoutSchema,expectedUpdatedAt:z.string().datetime(),apply:z.boolean().optional(),createLocationForSlots:z.array(id).max(2000).optional()}).strict();
 export async function saveLayout(user,id,input) {
   requirePermission(user,'warehouse_location:update'); requireWarehouseAccess(user,id);
+  // Legacy layouts may carry hand-drawn goods. The operational scene reads inventory.
+  for (const zone of input.layout.zones ?? []) for (const slot of zone.slots) {
+    delete slot.pallets;
+    delete slot.palletPlan;
+  }
   return transaction(async session => {
     const previous=await Warehouse.findOne({_id:id,updatedAt:new Date(input.expectedUpdatedAt)}).session(session);
     if(!previous)throw validationError('Kho đã thay đổi hoặc không tồn tại. Hãy tải lại trước khi lưu.');
@@ -74,9 +79,17 @@ export async function saveLayout(user,id,input) {
     if(linkedSlots.length){
       const previousLinks=new Map((previous.layout3d?.zones||[]).flatMap(zone=>zone.slots).map(slot=>[slot.id,slot.locationId]));
       const ids=[...new Set(linkedSlots.map(slot=>slot.locationId))];
-      const locations=await WarehouseLocation.find({_id:{$in:ids},warehouseId:id}).select('_id isActive').session(session).lean();
+      const locations=await WarehouseLocation.find({_id:{$in:ids},warehouseId:id}).select('_id isActive rack').session(session).lean();
       const activeById=new Map(locations.map(location=>[String(location._id),location.isActive!==false]));
+      const columns=new Set();
+      const byId=new Map(locations.map(row=>[String(row._id),row]));
       for(const slot of linkedSlots){
+        const rack=byId.get(slot.locationId)?.rack;
+        if (rack) {
+          const key=JSON.stringify([rack.code,rack.bay]);
+          if(columns.has(key))throw validationError('Mỗi cột ô của kệ chỉ có một hình chiếu trên mặt bằng');
+          columns.add(key);
+        }
         if(!activeById.has(slot.locationId))throw validationError(`Ô ${slot.name}: hãy chọn vị trí thuộc kho này hoặc bỏ gán.`);
         if(!activeById.get(slot.locationId)&&previousLinks.get(slot.id)!==slot.locationId)throw validationError(`Ô ${slot.name}: vị trí đã ngừng hoạt động. Hãy chọn vị trí khác.`);
       }

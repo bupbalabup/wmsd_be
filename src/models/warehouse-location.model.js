@@ -1,3 +1,4 @@
+import { createRackSlotSchema } from './rack-slot.schema.js';
 import {
   Schema,
   options,
@@ -35,6 +36,8 @@ export function createWarehouseLocationSchema() {
       isActive: active(),
       version: version(),
       operationVersion: integer(0, { default: 0 }),
+      rackSetupPending: Boolean,
+      rack: { type: createRackSlotSchema(), default: undefined },
       usableLengthMm: dimension(),
       usableWidthMm: dimension(),
     },
@@ -42,7 +45,11 @@ export function createWarehouseLocationSchema() {
   );
   dimensionsTogether(locations, ["usableLengthMm", "usableWidthMm"]);
   locations.index({ warehouseId: 1, code: 1 }, { unique: true });
+  locations.index({ warehouseId: 1, "rack.code": 1, "rack.level": 1, "rack.bay": 1 },
+    { unique: true, partialFilterExpression: { "rack.code": { $exists: true } } });
   rules(locations, function () {
+    if (this.rack && (this.locationType !== 'STORAGE' || this.rack.liftMm >= this.rack.heightMm))
+      this.invalidate('rack', 'Ô kệ phải thuộc khu lưu trữ và đủ khoảng nâng');
     if (this.isPickable && this.locationType !== "STORAGE")
       this.invalidate("isPickable", "Only storage bins are pickable");
   });

@@ -102,7 +102,7 @@ test('Owner enters opening stock in parts against existing catalogue codes, then
     });
 
     // Owner only.
-    const input = await setup('A', [{ code: 'ST' }, { code: 'ST2' }, { code: 'RECV', locationType: 'RECEIVING', isPickable: false }, { code: 'OFF', isActive: false }]);
+    const input = await setup('A', [{ code: 'ST' }, { code: 'ST2' }, { code:'ST3' }, { code:'ST4' }, { code: 'RECV', locationType: 'RECEIVING', isPickable: false }, { code: 'OFF', isActive: false }]);
     const other = await setup('B', [{ code: 'BONLY' }]);
     for (const actor of [worker, sales]) {
       await assert.rejects(service.options(actor), /quyền/);
@@ -139,7 +139,7 @@ test('Owner enters opening stock in parts against existing catalogue codes, then
 
     // SKU with several products needs manufacturer and colour.
     const two = { ...row, sku: 'TWO', manufacturerLot: 'L' };
-    const twoPreview = await service.preview(owner, { ...input, rows: [two, { ...two, color: 'red' }, { ...two, manufacturerCode: 'test', color: 'Blue' }] });
+    const twoPreview = await service.preview(owner, { ...input, rows: [two, { ...two, color: 'red' }, { ...two, manufacturerCode: 'test', color: 'Blue', locationCode:'ST2' }] });
     assert.match(twoPreview.rows[0].errors[0].message, /SKU này có 2 sản phẩm/);
     assert.deepEqual(twoPreview.rows.slice(1).map(r => [r.status, r.product]), [['OK', 'Two Red'], ['OK', 'Two Blue']]);
 
@@ -185,6 +185,7 @@ test('Owner enters opening stock in parts against existing catalogue codes, then
       [6, 'B3', 'ST2', 'SEALED', 'PIECE', '6', '1', '6', undefined],
       [7, 'B3', 'ST2', 'LOOSE', 'PIECE', '1', '1', '1', '3600000'],
     ]);
+    assert.equal(firstDocument.items[2].packagingSnapshot.packageUnit, 'BOX');
     assert.ok(firstDocument.items.every(i => i.qualityStatus === 'GOOD' && i.ownerType === 'STORE'));
     await assert.rejects(service.act(worker, first.id, 'post', postBody()), /quyền/);
 
@@ -197,26 +198,27 @@ test('Owner enters opening stock in parts against existing catalogue codes, then
     assert.equal(await balanceQty(input.warehouseId, 'ST'), '20');
     assert.equal(await balanceQty(input.warehouseId, 'ST2', b3), '13');
 
-    // Second part for the same warehouse keeps the warehouse cut-off and warns about the same lot + location.
+    // A second load uses an empty bin even when the lot is the same.
     const secondPreview = await service.preview(owner, { ...input, openingAt: '2026-11-20T00:00:00Z', rows: [{ ...row, enteredQty: '4' }] });
-    assert.equal(secondPreview.valid, true);
+    assert.equal(secondPreview.valid, false);
     assert.equal(secondPreview.cutoffAt, '2026-11-16T00:00:00.000Z');
-    assert.match(secondPreview.rows[0].warnings[0].message, new RegExp(`đã có trong phiếu ${first.id} \\(20 PIECE, Đã ghi\\)`));
-    const second = await service.create(owner, draft({ ...input, openingAt: '2026-11-20T00:00:00Z', rows: [{ ...row, enteredQty: '4' }] }, { openingImportSource: 'MANUAL', sourceDescription: 'Nhập thủ công' }));
+    assert.match(secondPreview.rows[0].errors[0].message,/Ô đã chứa/);
+    const second = await service.create(owner, draft({ ...input, openingAt: '2026-11-20T00:00:00Z', rows: [{ ...row, locationCode:'ST3', enteredQty: '4' }] }, { openingImportSource: 'MANUAL', sourceDescription: 'Nhập thủ công' }));
     const secondDocument = await m.OpeningStock.findById(second.id);
     assert.equal(secondDocument.header.openingAt.toISOString(), '2026-11-16T00:00:00.000Z');
     assert.equal(secondDocument.header.openingImportSource, 'MANUAL');
     const racing = await Promise.allSettled([service.act(owner, second.id, 'post', postBody()), service.act(owner, second.id, 'post', postBody())]);
     assert.equal(racing.filter(r => r.status === 'fulfilled').length, 1);
-    assert.equal(await balanceQty(input.warehouseId, 'ST'), '24');
+    assert.equal(await balanceQty(input.warehouseId, 'ST'), '20');
+    assert.equal(await balanceQty(input.warehouseId,'ST3'),'4');
 
     // Options and closing: no close while a draft exists; a closed warehouse rejects preview, create and post.
-    const pending = await service.create(owner, draft({ ...input, rows: [{ ...row, locationCode: 'ST2' }] }));
+    const pending = await service.create(owner, draft({ ...input, rows: [{ ...row, locationCode: 'ST4' }] }));
     let options = await service.options(owner);
     let summary = options.warehouses.find(w => w.code === 'A');
     assert.deepEqual([summary.closed, summary.draftCount, summary.postedCount, summary.cutoffAt], [false, 1, 2, '2026-11-16T00:00:00.000Z']);
     assert.ok(options.units.every(u => u.code !== 'M2'));
-    assert.deepEqual(options.locations.filter(l => l.warehouseId === input.warehouseId).map(l => l.code).sort(), ['ST', 'ST2']);
+    assert.deepEqual(options.locations.filter(l => l.warehouseId === input.warehouseId).map(l => l.code).sort(), ['ST', 'ST2', 'ST3', 'ST4']);
     await assert.rejects(service.closeWarehouse(owner, input.warehouseId, { reason: 'Đã nhập xong' }), /Còn phiếu nháp/);
     await assert.rejects(service.closeWarehouse(worker, input.warehouseId, { reason: 'x' }), /quyền/);
     await service.act(owner, pending.id, 'cancel', postBody());
@@ -240,17 +242,18 @@ test('Owner enters opening stock in parts against existing catalogue codes, then
     assert.equal((await m.OpeningStock.findById(redraft.id)).header.openingAt.toISOString(), '2026-11-18T00:00:00.000Z');
 
     // D1b: the cut-off must be before the first WMS stock move; later moves add to the opening count (D3).
-    const live = await setup('D');
+    const live = await setup('D',[{code:'ST'},{code:'ST2'}]);
     await ordinaryReceive(live.warehouseId, 'ST', b1, '30', new Date('2026-11-17T00:00:00Z'));
     await assert.rejects(service.preview(owner, { ...live, openingAt: '2026-11-17T00:00:00Z' }), /nghiệp vụ nhập\/xuất từ ngày/);
-    await assert.rejects(service.create(owner, draft({ ...live, openingAt: '2026-11-18T00:00:00Z' })), /Chọn mốc sớm hơn/);
-    const liveRows = [{ ...row, enteredQty: '100' }];
+    await assert.rejects(service.create(owner, draft({ ...live, rows:[{...row,locationCode:'ST2'}], openingAt: '2026-11-18T00:00:00Z' })), /Chọn mốc sớm hơn/);
+    const liveRows = [{ ...row, locationCode:'ST2', enteredQty: '100' }];
     const livePreview = await service.preview(owner, { ...live, rows: liveRows });
     assert.equal(livePreview.valid, true);
     assert.deepEqual(livePreview.rows[0].warnings, []);
     const liveDraft = await service.create(owner, draft({ ...live, rows: liveRows }));
     await service.act(owner, liveDraft.id, 'post', postBody());
-    assert.equal(await balanceQty(live.warehouseId, 'ST'), '130');
+    assert.equal(await balanceQty(live.warehouseId, 'ST'), '30');
+    assert.equal(await balanceQty(live.warehouseId, 'ST2'), '100');
 
     // Capacity in preview counts stock already in the location, including lots outside the file.
     const tight = await setup('E', [{ code: 'ST', usableLengthMm: '700', usableWidthMm: '700' }]);
@@ -259,8 +262,8 @@ test('Owner enters opening stock in parts against existing catalogue codes, then
     const full = await service.preview(owner, tightBody);
     assert.equal(full.valid, false);
     assert.equal(full.rows[0].errors[0].field, 'locationCode');
-    assert.match(full.rows[0].errors[0].message, /Vượt sức chứa/);
-    await assert.rejects(service.create(owner, draft(tightBody)), /Vượt sức chứa/);
+    assert.match(full.rows[0].errors[0].message, /Ô đã chứa/);
+    await assert.rejects(service.create(owner, draft(tightBody)), /Ô đã chứa/);
 
     // Stocktake lock blocks preview rows and posting.
     const frozen = await setup('F');
@@ -272,9 +275,9 @@ test('Owner enters opening stock in parts against existing catalogue codes, then
     assert.equal((await m.OpeningStock.findById(frozenDraft.id)).workflowStatus, 'DRAFT');
 
     // Concurrent create and close on the same warehouse: never a closed warehouse with a draft.
-    const raceInput = await setup('G');
+    const raceInput = await setup('G',[{code:'ST'},{code:'ST2'}]);
     await service.act(owner, (await service.create(owner, draft(raceInput))).id, 'post', postBody());
-    const raced = await Promise.allSettled([service.create(owner, draft(raceInput)), service.closeWarehouse(owner, raceInput.warehouseId, { reason: 'race' })]);
+    const raced = await Promise.allSettled([service.create(owner, draft({...raceInput,rows:[{...row,locationCode:'ST2'}]})), service.closeWarehouse(owner, raceInput.warehouseId, { reason: 'race' })]);
     const raceWarehouse = await m.Warehouse.findById(raceInput.warehouseId);
     const raceDrafts = await m.OpeningStock.countDocuments({ 'header.warehouseId': raceInput.warehouseId, workflowStatus: 'DRAFT' });
     assert.equal(raced.filter(r => r.status === 'fulfilled').length, 1);

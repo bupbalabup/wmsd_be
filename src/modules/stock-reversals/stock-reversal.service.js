@@ -87,7 +87,7 @@ export async function eligible(receipt, actor, session) {
       ({ kept } = splitPortions(chosen, amount, actor._id));
     } catch (error) {
       if (!ids.size || error.statusCode !== 400) throw error;
-      throw validationError(`Hàng của phiếu đã bị chuyển, xuất hoặc mở thùng tại vị trí ${state.location.code}`);
+      throw validationError(`Hàng của phiếu đã bị chuyển, xuất hoặc mở hộp tại vị trí ${state.location.code}`);
     }
     state.required = state.required.plus(amount);
     if (state.required.gt(state.free)) throw validationError(`Hàng đang được giữ chỗ hoặc chờ chuyển, chỉ còn khả dụng ${state.free.toFixed()}`);

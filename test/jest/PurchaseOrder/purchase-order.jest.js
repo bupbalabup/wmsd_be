@@ -143,7 +143,7 @@ suite('PurchaseOrder (Report 5.1)', () => {
   test.each([
     ['UTC-PO-003', 'four cartons against an approval of ten pieces', 'BOX', '4', '200000', 'Sản phẩm hoặc lượng PO vượt nguồn được duyệt'],
     ['UTC-PO-004', 'eleven pieces against an approval of ten', 'PIECE', '11', '50000', 'Sản phẩm hoặc lượng PO vượt nguồn được duyệt'],
-    ['UTC-PO-010', 'a fractional carton', 'BOX', '1.5', '200000', 'Số thùng phải là số nguyên'],
+    ['UTC-PO-010', 'a fractional carton', 'BOX', '1.5', '200000', 'Số hộp phải là số nguyên'],
   ])('%s rejects %s', async (_caseId, _title, uomCode, enteredQty, unitPurchasePrice, message) => {
     const request = await approveRequest(fixture);
     await expect(create(request, { lines: [lineInput(request, { uomCode, enteredQty, unitPurchasePrice })] }))
@@ -660,7 +660,7 @@ suite('PurchaseOrder (Report 5.1)', () => {
     const request = await cartonRequest();
     await withRenamedCarton(async () => {
       await expect(create(request, { lines: [lineInput(request, { uomCode: 'BOX', enteredQty: '1.5' })] }))
-        .rejects.toMatchObject({ statusCode: 400, message: 'Số thùng phải là số nguyên' });
+        .rejects.toMatchObject({ statusCode: 400, message: 'Số hộp phải là số nguyên' });
     });
     expect(await models.PurchaseOrder.exists({ replenishmentRequestId: request._id })).toBeNull();
   });

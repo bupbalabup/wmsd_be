@@ -29,7 +29,7 @@ export const SHOP_PRODUCTS = [
   color:['Trắng vân đá','Trắng mờ','Xám xi măng','Kem bóng','Trắng vân mây','Xám nhạt','Trắng vân đá',
     'Trắng vân đá','Trắng hoa văn xanh','Đỏ đất','Xám giả đá','Xám sáng','Ghi đậm','Nâu sáng','Nâu đậm',
     'Trắng hoa văn đen','Đen vân trắng','Xám vân đá'][index],
-  perBox,buy,sell,packaging:{packageUnit:'Thùng',baseUnitsPerPackage:String(perBox),outerLengthMm,outerWidthMm,outerHeightMm},
+  perBox,buy,sell,packaging:{packageUnit:'Hộp',baseUnitsPerPackage:String(perBox),outerLengthMm,outerWidthMm,outerHeightMm},
 }));
 const same=(a,b)=>String(a)===String(b);
 const id=key=>fixtureId('tile-shop:'+key);
@@ -135,7 +135,7 @@ export function buildTileShopScenario(data) {
       }
       opening.header.coveredLocationIds.push(loc._id);
       const item=addItem(opening,`shop-opening:${i}:${lotNo}`,product,batch,String(qty));
-      Object.assign(item,{enteredUnit:'Thùng',enteredQty:decimalValue(boxes),baseUnitsPerUnit:decimalValue(spec.perBox),
+      Object.assign(item,{enteredUnit:'Hộp',enteredQty:decimalValue(boxes),baseUnitsPerUnit:decimalValue(spec.perBox),
         packagingSnapshot:{...spec.packaging},locationId:loc._id,ownerType:'STORE',qualityStatus:'GOOD'});
       data.stock_movements.push({_id:id(`opening-move:${i}:${lotNo}`),transactionId:opening.stockTransactionId,lineNo:opening.items.length,
         sourceLineId:item._id,toBalanceId:balance._id,quantityBase:qty,toBefore:decimalValue(0),toAfter:qty,createdAt:demoDate(2),updatedAt:demoDate(2)});
@@ -152,7 +152,7 @@ export function buildTileShopScenario(data) {
       const q=exact(item.qtyBase),wholeBoxes=q.mod(spec.perBox).isZero();
       // Physically full cartons are entered as cartons. Inspection splits may be loose pieces.
       if(['ARRIVAL','INSPECTION','GR_PURCHASE'].includes(doc.documentKind)&&wholeBoxes) {
-        item.enteredUnit='Thùng';item.baseUnitsPerUnit=decimalValue(spec.perBox);item.enteredQty=decimalValue(q.div(spec.perBox));
+        item.enteredUnit='Hộp';item.baseUnitsPerUnit=decimalValue(spec.perBox);item.enteredQty=decimalValue(q.div(spec.perBox));
       } else if(String(item.baseUnitsPerUnit)==='1') item.enteredUnit=spec.baseUnit;
       if(doc.documentKind==='PO') {
         // Seeded cartons have only lot-level conversions, so purchase in the base unit.

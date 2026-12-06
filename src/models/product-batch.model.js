@@ -1,3 +1,4 @@
+import { createStackingSchema } from './stacking.schema.js';
 import {
   Schema,
   options,
@@ -24,6 +25,7 @@ export function createProductBatchSchema() {
       verifiedAt: date(false),
       verifiedBy: ref("User", false),
       manufacturedOn: date(false),
+      stacking: { type: createStackingSchema(), default: undefined },
       piecesPerCarton: integer(1),
       cartonLengthMm: decimal({ positive: true, scale: 3 }),
       cartonWidthMm: decimal({ positive: true, scale: 3 }),

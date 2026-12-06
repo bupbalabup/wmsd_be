@@ -86,7 +86,7 @@ export function palletIssues(layout) {
     for(const layer of layers){
       if(!Number.isFinite(layer.height)||layer.height<0.01||layer.height>100||!layer.items.length||layer.items.length>100)fail('lớp hàng cần chiều cao dương và từ 1 đến 100 dòng hàng.');
       if(new Set(layer.items.map(item=>item.id)).size!==layer.items.length)fail('dòng hàng bị trùng mã trong lớp.');
-      if(layer.items.some(item=>!item.productCode.trim()||!item.lotCode.trim()||!Number.isSafeInteger(item.cartons)||item.cartons<1))fail('điền mã sản phẩm, lô và số thùng nguyên dương cho từng dòng.');
+      if(layer.items.some(item=>!item.productCode.trim()||!item.lotCode.trim()||!Number.isSafeInteger(item.cartons)||item.cartons<1))fail('điền mã sản phẩm, lô và số hộp nguyên dương cho từng dòng.');
     }
   }
   return issues;

@@ -1,10 +1,11 @@
+import { measuredLoad } from '../../shared/utils/measured-load.validation.js';
 import { documentIdentifier } from '../../shared/utils/document-id.validation.js';
 import { movementListFields, validDateRange } from '../../shared/utils/movement-list.js';
 import { z } from 'zod';
 import { exact } from '../../models/model-utils.js';
 
 const objectId = z.string().regex(/^[a-f\d]{24}$/i, 'Invalid ObjectId').transform((s) => s.toLowerCase());
-const quantity = z.string().regex(/^\d{1,14}$/, 'Số thùng hoặc viên phải là số nguyên')
+const quantity = z.string().regex(/^\d{1,14}$/, 'Số hộp hoặc viên phải là số nguyên')
   .refine((s) => exact(s).gt(0), 'Quantity must be positive')
   .transform((s) => exact(s).toFixed());
 
@@ -59,7 +60,8 @@ export const cancelSchema = z.object({ params: z.object({ id: documentIdentifier
 export const confirmSchema = z.object({ params: z.object({ id: documentIdentifier }).strict(), body: z.object({
   expectedVersion: z.number().int().min(1),
   idempotencyKey: z.string().trim().min(1).max(64).regex(/^[\w.-]+$/),
-  lines: z.array(z.object({ lineId: objectId, actualQtyBase: quantity }).strict()).min(1).max(100),
+  acceptedRackFit: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  lines: z.array(z.object({ lineId: objectId, actualQtyBase: quantity, measuredLoad }).strict()).min(1).max(100),
 }).strict().superRefine((body, ctx) => {
   const ids = new Set();
   body.lines.forEach((line, index) => {

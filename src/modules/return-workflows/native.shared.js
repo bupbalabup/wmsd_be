@@ -117,16 +117,22 @@ export async function effectivePosted(doc,itemId,session) {
 }
 export async function postedIssueLots(doc,itemId,session) {
  if(doc.workflowStatus!=='POSTED')return [];
+ const item=doc.items.id(itemId);
  const totals=new Map();
  for(const transaction of await activeSourceTransactions(doc,session))for(const movement of transaction.movements.filter(row=>same(row.sourceLineId,itemId)&&row.fromBalanceId)){
   const key=String(movement.fromBalanceId);totals.set(key,(totals.get(key)??exact('0')).plus(String(movement.quantityBase)));
  }
  const balances=await m.InventoryBalance.find({_id:{$in:[...totals.keys()]}}).select('batchId').session(session);
- const batches=await m.ProductBatch.find({_id:{$in:balances.map(row=>row.batchId).filter(Boolean)}}).select('manufacturerLot').session(session);
+ const batches=await m.ProductBatch.find({_id:{$in:balances.map(row=>row.batchId).filter(Boolean)}}).select('manufacturerLot piecesPerCarton').session(session);
  const byLot=new Map();
  for(const balance of balances){if(!balance.batchId)continue;const batch=batches.find(row=>same(row._id,balance.batchId));if(!batch)continue;const key=String(balance.batchId);byLot.set(key,(byLot.get(key)??exact('0')).plus(totals.get(String(balance._id))??'0'));}
- if(!byLot.size){const item=doc.items.id(itemId);if(item?.lotId){const batch=await m.ProductBatch.findById(item.lotId).select('manufacturerLot').session(session);const quantity=await effectivePosted(doc,itemId,session);if(batch&&quantity.gt(0)){batches.push(batch);byLot.set(String(item.lotId),quantity);}}}
- return [...byLot].map(([lotId,quantityBase])=>({lotId,manufacturerLot:batches.find(row=>String(row._id)===lotId)?.manufacturerLot??'—',quantityBase:quantityBase.toFixed()})).sort((a,b)=>a.manufacturerLot.localeCompare(b.manufacturerLot)||a.lotId.localeCompare(b.lotId));
+ if(!byLot.size&&item?.lotId){const batch=await m.ProductBatch.findById(item.lotId).select('manufacturerLot piecesPerCarton').session(session);const quantity=await effectivePosted(doc,itemId,session);if(batch&&quantity.gt(0)){batches.push(batch);byLot.set(String(item.lotId),quantity);}}
+ return [...byLot].map(([lotId,quantityBase])=>{
+  const lot=batches.find(row=>String(row._id)===lotId);
+  const cartonSize=(item&&same(item.lotId,lotId)?item.packagingSnapshot?.baseUnitsPerPackage:undefined)??lot?.piecesPerCarton;
+  return {lotId,manufacturerLot:lot?.manufacturerLot??'—',quantityBase:quantityBase.toFixed(),
+   ...(cartonSize!=null&&{baseUnitsPerPackage:String(cartonSize)})};
+ }).sort((a,b)=>a.manufacturerLot.localeCompare(b.manufacturerLot)||a.lotId.localeCompare(b.lotId));
 }
 export async function committedCustomerReturnLot(sourceLineId,lotId,session) {
  const docs=await m.CustomerReturn.find({'items.details.originalIssueLineId':sourceLineId,'items.lotId':lotId}).select('items').session(session);
@@ -189,12 +195,13 @@ export async function takeStock(balanceId,quantity,itemId,posting,user,session,{
  posting.movements.push({transactionId:posting._id,lineNo:posting.movements.length+1,sourceLineId:itemId,fromBalanceId:balance._id,quantityBase:amount.toFixed(),fromBefore:before.toFixed(),fromAfter:balance.quantityBase,...(captureReversal&&{dispatchReservations,dispatchPortions:taken})});
  return {ctx,portions:taken};
 }
-export async function postIn(doc,item,user,session,posting,{locationId,qualityCode,ownerType='STORE',ownerId=null,portions}={}) {
+export async function postIn(doc,item,user,session,posting,{locationId,qualityCode,ownerType='STORE',ownerId=null,portions}={},{restoreBalanceId}={}) {
  const loc=await locationAt(locationId,doc.header.warehouseId,qualityCode==='GOOD'?['RECEIVING','STORAGE','CUSTODY']:['QUARANTINE','CUSTODY'],session);
  if(ownerType==='STORE'&&loc.locationType==='CUSTODY')throw validationError('Hàng sở hữu không nhập vào ô giữ hộ');
  await guardLocations([loc._id],session);
  const balance=await balanceAt({type:'LOCATION',locationId:loc._id},{batchId:item.lotId,ownerType,ownerId},qualityCode,session);
- await receiveStock(balance,item,portions,posting,user,session);await verifyCapacity([loc._id],session);return balance;
+ await receiveStock(balance,item,portions,posting,user,session,undefined,{restorePartialDispatch:restoreBalanceId!=null&&same(balance._id,restoreBalanceId)});
+ await verifyCapacity([loc._id],session);return balance;
 }
 export async function savePosted(doc,posting,user,session) {
  await posting.save({session});doc.stockTransactionId=posting._id;doc.postedBy=user._id;doc.postedAt=new Date();doc.workflowStatus='POSTED';if(doc.isNew)await doc.save({session});else return saveVersion(doc,doc.version,session);return doc;

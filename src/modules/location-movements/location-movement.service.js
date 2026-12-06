@@ -1,3 +1,4 @@
+import { rackContents } from '../../shared/utils/rack-contents.js';
 import { databaseId } from "../../models/document-identity.js";
 import { escapeRegex } from "../../shared/utils/domain.js";
 import mongoose from "mongoose";
@@ -87,7 +88,7 @@ async function movementDisplay(documents, includeLines = false) {
       : [],
     includeLines
       ? ProductBatch.find({ _id: { $in: items.map((i) => i.lotId) } })
-          .select("_id manufacturerLot")
+          .select("_id manufacturerLot piecesPerCarton")
           .lean()
       : [],
   ]);
@@ -120,6 +121,7 @@ async function movementDisplay(documents, includeLines = false) {
         lot: batches.find((b) => same(b._id, item.lotId))
           ? {
               id: String(item.lotId),
+              piecesPerCarton: batches.find((b) => same(b._id, item.lotId))?.piecesPerCarton,
               manufacturerLot: batches.find((b) => same(b._id, item.lotId))
                 .manufacturerLot,
             }
@@ -159,7 +161,7 @@ export async function relocationItems(
     if (same(ctx.location._id, line.toLocationId))
       throw validationError("Vị trí nguồn và đích trùng nhau");
     if (typeof line.enteredQty !== "string" || !/^\d+$/.test(line.enteredQty))
-      throw validationError("Số thùng hoặc viên phải là số nguyên");
+      throw validationError("Số hộp hoặc viên phải là số nguyên");
     const old = previous.find(
       (item) =>
         same(item.details.sourceBalanceId, line.sourceBalanceId) &&
@@ -173,7 +175,7 @@ export async function relocationItems(
       { lineKind: "WAREHOUSE_TASK", previous: old },
     );
     if (!exact(item.qtyBase).isInteger())
-      throw validationError("Số thùng hoặc viên phải là số nguyên");
+      throw validationError("Số hộp hoặc viên phải là số nguyên");
     const portions =
       packaging.get(String(ctx.balance._id)) ?? ctx.balance.packagingPortions;
     const inPool = (portion) =>
@@ -352,6 +354,7 @@ export async function locationMovementOptions(user, warehouseId) {
     .select(optionFields.point)
     .lean();
   // Stocktake-locked locations (any role): their balances are not offered as relocation sources; the location stays listed with lockedByStocktake.
+  const occupiedRacks = await rackContents(locations);
   const frozen = await stocktakeLockedLocations(
     locations.map((row) => row._id),
   );
@@ -367,7 +370,7 @@ export async function locationMovementOptions(user, warehouseId) {
     })
       .select(
         optionFields.balance +
-          " packagingPortions.sealedPackCount packagingPortions.quantityBase",
+          " measuredLoad packagingPortions.sealedPackCount packagingPortions.quantityBase",
       )
       .lean()
   ).filter((row) => !frozenPoints.has(String(row.holdingPointId)));
@@ -397,6 +400,7 @@ export async function locationMovementOptions(user, warehouseId) {
     warehouses: warehouses.map(dto),
     locations: locations.map((row) => ({
       ...dto(row),
+      rackOccupied: occupiedRacks.has(String(row._id)),
       lockedByStocktake: frozen.has(String(row._id)),
     })),
     holdingPoints: points.map(dto),
@@ -508,7 +512,7 @@ export function confirmLocationMovement(user, id, input) {
           throw validationError(
             "Lượng thực chuyển phải lớn hơn 0 và không vượt phần còn lại",
           );
-        return { item, quantity: actual.actualQtyBase };
+        return { item, quantity: actual.actualQtyBase, measuredLoad:actual.measuredLoad };
       });
       const before = await InventoryBalance.find({
         _id: { $in: document.items.map((i) => i.details.sourceBalanceId) },
@@ -542,7 +546,7 @@ export function confirmLocationMovement(user, id, input) {
       ]);
       await guardLocations(locations, session);
       const posting = beginStock(document, actor, "RELOCATE", input);
-      for (const { item, quantity } of selected) {
+      for (const { item, quantity, measuredLoad } of selected) {
         const ctx = await sourceContext(item.details.sourceBalanceId, session);
         const destination = await balanceAt(
           { type: "LOCATION", locationId: item.details.toLocationId },
@@ -559,13 +563,14 @@ export function confirmLocationMovement(user, id, input) {
           actor,
           session,
           {
+            measuredLoad,
             preserveReservations: true,
             excludeTaskId: id,
             packagingState: item.details.packagingState,
           },
         );
       }
-      await verifyCapacity(locations, session);
+      await verifyCapacity(locations, session, {destinations: selected.map(({item}) => item.details.toLocationId), accepted: input.acceptedRackFit});
       await posting.save({ session });
       const after = await InventoryBalance.find({
         _id: { $in: before.map((b) => b._id) },

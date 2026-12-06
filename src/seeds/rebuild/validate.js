@@ -35,7 +35,7 @@ export async function validateReviewedDemo(data,models) {
     for(const link of doc.sources??[]) checkReference(link,doc.documentNo);
     for(const item of doc.items??[]) {
       if(item.lotId) ensure(same(byId('product_batches',item.lotId).productId,item.productId),'batch/product mismatch');
-      if(item.enteredUnit==='Thùng'&&['ARRIVAL','GR_PURCHASE','OPENING'].includes(doc.documentKind)) {
+      if(item.enteredUnit==='Hộp'&&['ARRIVAL','GR_PURCHASE','OPENING'].includes(doc.documentKind)) {
         ensure(item.lotId&&item.packagingSnapshot,'carton needs product batch and packaging');
         ensure(exact(item.enteredQty).isInteger(),'physical carton count must be whole');
         ensure(exact(item.baseUnitsPerUnit).eq(String(item.packagingSnapshot.baseUnitsPerPackage)),'carton conversion mismatch');

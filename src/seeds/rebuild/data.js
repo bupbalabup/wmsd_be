@@ -92,6 +92,7 @@ export function dataContext(data) {
 
 export async function buildReviewedDemo({ consolidate = true } = {}) {
   const source = buildHistoricalSource();
+  for (const unit of source.uoms ?? []) if (unit.name === 'Thùng') unit.name = 'Hộp';
   const data = transformSnapshot(source).target;
   for (const rows of Object.values(data)) for (const row of rows) {
     row.createdAt ??= row.occurredAt ?? row.postedAt ?? demoDate(1);
@@ -127,7 +128,7 @@ export async function buildReviewedDemo({ consolidate = true } = {}) {
     for (const row of document.items || []) {
       row.createdAt=document.createdAt;
       row.updatedAt=document.createdAt;
-      row.packagingSnapshot={packageUnit:'Thùng',baseUnitsPerPackage:decimalValue(String(row.productId)===String(data.products[0]._id)?'4':'8'),outerLengthMm:620,outerWidthMm:620,outerHeightMm:50};
+      row.packagingSnapshot={packageUnit:'Hộp',baseUnitsPerPackage:decimalValue(String(row.productId)===String(data.products[0]._id)?'4':'8'),outerLengthMm:620,outerWidthMm:620,outerHeightMm:50};
     }
   }
   for (const po of data.purchase_orders) {
@@ -193,12 +194,12 @@ export async function buildReviewedDemo({ consolidate = true } = {}) {
   buildTileShopScenario(data);
   const categorized=addTileCategories(data);
   const areaCode='Mét vuông';
-  const codes=new Set(['Viên','Thùng',areaCode,...categorized.products.map(p=>p.baseUnit)]);
+  const codes=new Set(['Viên','Hộp',areaCode,...categorized.products.map(p=>p.baseUnit)]);
   for(const rows of Object.values(categorized))for(const row of rows)for(const item of row.items||[])if(item.enteredUnit)codes.add(item.enteredUnit);
   categorized.uoms=[...codes].map(code=>({
     // Keep the existing area UOM ID so conversion references stay valid.
-    _id:fixtureId('uom:'+(code===areaCode?'M2':code)),code,name:code,
-    isActive:true,isCarton:code==='Thùng',areaMm2:code===areaCode?decimalValue('1000000'):null,createdAt:demoDate(1),updatedAt:demoDate(1),
+    _id:fixtureId('uom:'+(code===areaCode?'M2':code==='Hộp'?'Thùng':code)),code,name:code,
+    isActive:true,isCarton:code==='Hộp',areaMm2:code===areaCode?decimalValue('1000000'):null,createdAt:demoDate(1),updatedAt:demoDate(1),
   }));
   for(const supplier of categorized.suppliers){if(supplier.status!=='ACTIVE')supplier.status='SUSPENDED';}
   convertPurchasePutawayExamples(categorized);

@@ -67,7 +67,7 @@ test('buildCompleteSeedData compiles all 62 models and validates every document'
   assert.equal(data.categories.length, 5, 'Must have 5 product categories');
 
   // Verify UOMs
-  assert.deepEqual(data.uoms.map(uom => uom.code).sort(), ['Mét vuông', 'Thùng', 'Viên'].sort());
+  assert.deepEqual(data.uoms.map(uom => uom.code).sort(), ['Mét vuông', 'Hộp', 'Viên'].sort());
 });
 
 test('seedDatabaseIfEmpty skips execution when database already contains data', async () => {
