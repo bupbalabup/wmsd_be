@@ -85,10 +85,10 @@ Every new document must use the identity contract in git_doc/docs/08_api/DOCUMEN
 
 ## Test classification and workflow priority
 
-These rules apply to every contributor, agent and feature, including changes to existing tests and test reports.
+Create new test files only when the user explicitly requests them. The following rules apply when working on tests or test reports.
 
 - **Unit test (Report 5.1):** exercise a named backend function directly. Set up its inputs inside the case, isolate external dependencies, and assert the return value, error or intended side effect. Record the function and its report module. Track frontend presentation and component checks separately from the UT count.
 - **Integration test (Report 5.2):** exercise a business workflow across collaborating modules or services and persistence. Identify the feature, actors and starting state. Follow the commands in business order and verify persisted transitions and the final business outcome.
 - **System test (Report 5.3 FR):** exercise a complete workflow through the running application’s public entry point using the actual application and an isolated database. Verify the result as the relevant actor can observe it. Record whether execution used the UI or HTTP API. Scenarios that specify UI interactions require UI evidence.
-- For every feature, implement and run the main successful business workflow first. Then cover alternate paths, permissions, validation, boundary conditions and retries. For HieuDT’s warehouse scope, the primary flows are BF03 (intra-warehouse relocation) and BF04 (inter-warehouse transfer).
+- For every feature, implement and run the main successful business workflow first. Then cover alternate paths, permissions, validation, boundary conditions and retries. For HieuDT’s warehouse scope, BF04 (inter-warehouse transfer) is the only main workflow. Prioritize its end-to-end success case. BF03 (intra-warehouse relocation) is a supporting workflow with its own success and exception cases.
 - Use the report’s module or feature name when one exists. Count individual business cases once at their actual test level. Grouping functions and setup are not additional cases.
