@@ -20,6 +20,8 @@ Phép tính xét cả hàng đang vận chuyển tới kho và hàng tốt của
 
 Bản vẽ 2D đặt hình chiếu của một cột ô (cùng kệ, cùng ô ngang), gán một vị trí của cột vào hình chiếu. 3D hiển thị các tầng ở trên cùng hình chiếu, dùng tồn kho của từng vị trí. Bấm tầng kệ hoặc khối hàng để xem mã ô, lô, số thùng nguyên. Lối đi bố trí trên mặt bằng để xe nâng tiếp cận. Sơ đồ vận hành không dùng shuttle.
 
+Khi hoàn tác phiếu xuất trả nhà cung cấp hoặc hoàn tất phiếu xuất bán giao trực tiếp, hệ thống cho phép đưa hàng về số dư gốc nếu pallet xuất một phần vẫn còn trong ô. Nếu số dư đã về 0 sau lần xuất, ô phải trống. Hệ thống chặn ô có số dư khác và kiểm tra sức chứa theo quy cách xếp của lô và tổng lượng sau khi nhập lại. Số đo pallet và xác nhận sức chứa của lần xếp cũ hết hiệu lực khi nhập thêm vào pallet. Nếu lô thiếu quy cách xếp hoặc tải sau khi nhập vượt sức chứa, giao dịch trả lỗi và giữ nguyên tồn kho, chứng từ và giữ chỗ. [Hoàn tác chứng từ trả hàng](RETURN_WORKFLOWS_NATIVE.md#return-drafts-inspections-short-closure-and-reversals-28-november-2026) · [Hoàn tất phiếu xuất bán](GOODS_ISSUES.md)
+
 ## Chuyển đổi dữ liệu
 
 1. Chạy `node scripts/audit-rack-locations.mjs mongodb://127.0.0.1:27326/TEN_DB?replicaSet=wireframe` với DB cục bộ đã chọn. Lưu kết quả trước khi ánh xạ. Mỗi dòng liệt kê ID vị trí, lô và lượng cơ sở. Dòng cuối tổng hợp theo kho/lô.

@@ -8,6 +8,40 @@ Theo yêu cầu cập nhật nghiệp vụ kho, BF04 kiểm sức chứa trướ
 
 Kiểm thử cục bộ gồm BF03 và BF04 qua HTTP trên database cô lập, bộ tích hợp chuyển kho và tồn đầu kỳ, kiểm tra hàm tính sức chứa, hai bộ component frontend (23 ca), TypeScript và tài liệu. Ca hai chuyến đến cùng kho xác nhận chuyến sau bị chặn cả khi chuyến trước đang đi và khi đã nhận chờ cất. Phiếu cất chia hai ô ghi đúng số lượng từng ô. Ca quản trị trả mã đơn mở và cho khóa sau khi hoàn tất.
 
+## 06/12/2026 - Rack capacity for restored pallets
+
+Direct-sales completion and supplier dispatch reversal check the restored rack load using the lot's stacking specification and the resulting quantity. A saved measurement or fit approval from an earlier load cannot authorize the restored load. [Rack storage rules](docs/08_api/RACK_STORAGE.md)
+
+Both integration regressions cover stale measurements and stale approvals, rollback on a rack that is one millimeter too short, and a retry that posts once when the load fits. All 54 focused backend tests passed on an isolated MongoDB replica set, including the rack unit and return contract suites. Eight location-move, warehouse-transfer and opening-stock tests also passed. A rack lot without a stacking specification cannot use these commands to restore stock based on an old pallet measurement.
+
+## 06/12/2026 - Direct-sales completion restores stock to the original pallet
+
+Completing a direct sale can return undelivered stock to the original pallet if part of it remains in the source slot. Warehouse still checks for other occupied balances and verifies rack capacity against the resulting load. A capacity error leaves the issue open and rolls back both receipts. [Direct-sales completion](docs/08_api/GOODS_ISSUES.md) · [Rack storage](docs/08_api/RACK_STORAGE.md)
+
+The regression reproduced the occupied-slot error before the fix. It verifies that completion restores stock, rolls back when the rack is one millimeter too short, and posts once when retried. All 50 tests in the focused backend run passed, along with the documentation check. The separate manual undelivered-receipt test still reports the occupied-slot error observed before this change.
+
+## 06/12/2026 - Partial supplier dispatch reversal and Hộp + Viên display
+
+Supplier dispatch reversal can restore recorded stock and reservation debits to the original balance while the source pallet remains in its slot. Another occupied balance or a later movement that emptied the original balance prevents that exception. Capacity checks still run when the reversal posts. [Return API](docs/08_api/RETURN_WORKFLOWS_NATIVE.md) · [Rack storage](docs/08_api/RACK_STORAGE.md)
+
+The return queue and quantity changes were integrated with the latest backend and frontend main branches. The shared formatter displays **Hộp + Viên** using the source lot's saved carton size, including records with a legacy packaging code. Missing sizes and mixed-lot source totals use base units. The linked-shipment test now uses separate source slots to respect the rack occupancy rule.
+
+The regression failed before the fix with HTTP 400 for an occupied source slot. The backend run passed 50 tests, including reversal retry and rejection when a different pallet occupies the slot. The frontend run passed 133 tests with four exclusions for receipt attachment and older transfer-label expectations. Chromium checked the return request and posted receipt at 1440 px and 390 px with API fixtures.
+
+## 05/12/2026 - Carton and base-unit display on return screens
+
+Customer and supplier return screens use the saved carton size for each original lot. A missing carton size falls back to the base unit, and source totals spanning several lots use base units. The source lookup exposes the size per lot for mixed sales issues. Request entry still accepts the units supported by the source. This change affects display and read data. Stock posting continues to use base-unit quantities. [Return inspection and stock screens](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-inspection-and-stock-screens)
+
+The return contract and integration suites passed 45 tests on local MongoDB. The frontend run passed 129 tests, including two carton sizes on a mixed-source return and the shared source allowance. The run excluded two receipt attachment tests after both failed on the baseline branch. Chromium checks with API fixtures verified a customer return and its posted receipt at 1440 px and 390 px. Type checking, changed-file lint and the documentation check passed.
+
+## 05/12/2026 - Next actions in the return inspection queue
+
+The queue uses linked stock documents to guide Warehouse Staff to a draft receipt, a draft dispatch, or the inspection that needs review after a reversal. Replacement inspections retain their original round. The API adds optional action fields to the queue rows. The change is confined to the queue read and its links. [Return inspection contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-inspection-list)
+
+The return integration suite verifies that reversing six units from a ten-unit request keeps the six on the original inspection. Reposting that batch leaves four units eligible for a later arrival. The frontend queue test checks the action links for customer receipts and supplier dispatches.
+
+Verification passed for 44 backend tests on an isolated MongoDB replica set and 93 frontend tests. A Chromium check with API fixtures verified the queue at 1440 px and 390 px, keyboard navigation, and denial for Sales. Frontend type checking and lint for the changed files passed. Repository-wide lint reports an existing hook parse error, and the checkout lacks the scripts referenced by `ui:check` and `ui:cleanup`.
+
 ## 04/12/2026 - Chuẩn hóa mã lô sang chữ hoa
 
 Theo yêu cầu người dùng, API tạo và sửa lô cùng luồng nhập danh mục Excel lưu `manufacturerLot` dạng chữ hoa. Các luồng ghi kiểm tra mã trùng trong cùng sản phẩm, kể cả mã cũ khác kiểu chữ. Luồng nhập tồn đầu ưu tiên mã khớp chính xác và chấp nhận một kết quả khớp khi bỏ qua hoa thường. Lô đã khóa giữ nhận diện đang lưu. Thay đổi nằm ở các module lô, nhập danh mục và nhập tồn đầu. Cấu trúc dữ liệu hiện tại tiếp tục được dùng, không chạy migration. [API lô](docs/08_api/NATIVE_MODEL_RUNTIME.md) · [API nhập Excel](docs/08_api/EXCEL_AND_OPENING_STOCK.md)
