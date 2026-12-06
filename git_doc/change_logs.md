@@ -1,3 +1,13 @@
+## 06/12/2026 — Phân loại luồng kho HieuDT
+
+Theo xác nhận của người phụ trách, BF04 chuyển kho là luồng chính duy nhất, BF03 chuyển vị trí là luồng hỗ trợ. Đã đồng bộ hướng dẫn dự án, cách gọi trong kiểm thử và [tài liệu nghiệp vụ gộp](docs/02_nghiep_vu/LocationMove_TransferWarehouse.md).
+
+## 06/12/2026 — Sức chứa kho đích và tài khoản đang xử lý chứng từ
+
+Theo yêu cầu cập nhật nghiệp vụ kho, BF04 kiểm sức chứa trước bàn giao. BF03, BF04 và nhập tồn đầu chặn ghi quá kích thước hoặc dung tích. Trang chọn ô và xác nhận cất hàng bỏ thao tác bỏ qua cảnh báo. Quản trị tài khoản kiểm công việc kho khi gỡ kho, đổi vai trò hoặc khóa tài khoản. Các thay đổi dùng dữ liệu kho, lô, tồn và phiên bản tài khoản hiện có. [Quy tắc cất hàng](docs/08_api/RACK_STORAGE.md) · [Quản trị tài khoản](docs/08_api/USER_ACCESS_STATUS.md).
+
+Kiểm thử cục bộ gồm BF03 và BF04 qua HTTP trên database cô lập, bộ tích hợp chuyển kho và tồn đầu kỳ, kiểm tra hàm tính sức chứa, hai bộ component frontend (23 ca), TypeScript và tài liệu. Ca hai chuyến đến cùng kho xác nhận chuyến sau bị chặn cả khi chuyến trước đang đi và khi đã nhận chờ cất. Phiếu cất chia hai ô ghi đúng số lượng từng ô. Ca quản trị trả mã đơn mở và cho khóa sau khi hoàn tất.
+
 ## 06/12/2026 - Merge main into minhtd for the purchasing and return flows
 
 The merge keeps carton codes from the catalogue and preserves historical packaging snapshots. RR and PO read fallbacks return a carton size and a unit code from the same lot. Return detail also returns the unit code for return lines and related documents, while preserving the source lot's size and the pallet restoration checks from main. Opening stock keeps measured-load validation and saves the packaging unit from the catalogue. The [conversion contract](docs/08_api/CONVERSIONS.md) and [return contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-inspection-and-stock-screens) describe the resulting behavior.

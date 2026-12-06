@@ -1,5 +1,7 @@
 # BF04 — Inter-warehouse transfer
 
+Từ ngày 06/12/2026, lệnh xác nhận PICK kiểm khả năng lưu số hàng thực xuất ở kho đích trước khi bàn giao. Thiếu vị trí phù hợp trả HTTP 400 và giữ nguyên phiếu lấy, tồn nguồn, lượng giữ hàng. PUTAWAY kiểm lại các ô đã chọn và cho chia dòng sang nhiều ô đủ chỗ. [Cách tính sức chứa](../RACK_STORAGE.md).
+
 Các endpoint đi qua Route → Controller → Service → Model. Module dùng chung `transfer.routes.js`, `transfer.controller.js`, `transfer.service.js` và `transfer.validation.js` cho thao tác đọc và ghi. Controller kiểm tra dữ liệu HTTP, gọi service và trả response theo hợp đồng bên dưới.
 
 Base path: `/api/warehouse-transfers`.  All endpoints use authenticated users,

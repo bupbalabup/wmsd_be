@@ -1,3 +1,7 @@
+## 06/12/2026 — Kiểm sức chứa khi ghi tồn
+
+`checkBinCapacity` kiểm lưới thùng cho ô STORAGE sàn và chặn vượt sức chứa ở ô kệ đích. Dữ liệu kích thước, quy cách lô và tồn hiện có tiếp tục được dùng. Xem [quy tắc vận hành](../../git_doc/docs/08_api/RACK_STORAGE.md).
+
 ## 06/12/2026 - Đổi mã đơn vị thùng cũ "Thùng" thành "Hộp" trên dữ liệu mua hàng và tồn kho
 
 Không đổi schema. Dữ liệu: `items[].enteredUnit`, `items[].priceUnit`, `items[].packagingSnapshot.packageUnit` của `replenishment_requests`, `purchase_orders`, `goods_inspections`, `goods_receipts` và `packagingPortions[].packagingSnapshot.packageUnit` của `inventory_balances` đổi từ "Thùng" sang mã hiện tại của cùng đơn vị (`uoms` `_id 6845204b…15ae`, "Hộp"); `version` của tài liệu bị đổi tăng 1. Đã chạy trên Atlas `wmsd_database` ngày 06/12/2026 bằng `scripts/rename-unit-code-snapshots.mjs`. Không đổi chứng từ của module khác, `stock_transactions`, `audit_logs` và lịch sử gửi duyệt RR (`submissions[].lines`). Xem [change log](../../git_doc/change_logs.md).

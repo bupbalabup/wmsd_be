@@ -2,6 +2,8 @@
 
 Bản này đối chiếu bảng người dùng dán mới nhất; thay cách xác định phạm vi HieuDT theo bảng 18 UC cũ. Những chức năng bán/kiểm kê/báo cáo đã làm trước được giữ nguyên. Nguồn thiết kế: phiếu duyệt kho/vị trí 05, H06–H08 ở phiếu 16 và H09–H11 ở phiếu 17. Không thêm collection/model, không seed hoặc ghi DB nhóm.
 
+**Phân loại ngày 06/12/2026.** BF04 chuyển kho là luồng chính duy nhất của phần kho HieuDT. BF03 chuyển vị trí là luồng hỗ trợ. [Bối cảnh và luồng nghiệp vụ](../02_nghiep_vu/LocationMove_TransferWarehouse.md).
+
 ## Đối chiếu màn hình và API
 
 Tất cả API có tiền tố /api, yêu cầu xác thực và quyền thật từ session.

@@ -1,3 +1,4 @@
+import { guardWarehouseAccessChange, saveAccessChange } from '../../shared/utils/warehouse-work.js';
 import bcrypt from 'bcryptjs';
 import { User, Role, Warehouse } from '../../models/runtime.js';
 import { ApiError } from '../../shared/utils/ApiError.js';
@@ -127,6 +128,9 @@ export const updateUser = async (id, updates) => {
     throw new ApiError(404, 'Không tìm thấy người dùng');
   }
 
+  const assigned = updates.warehouseIds && new Set(updates.warehouseIds.map(String));
+  const removed = assigned ? user.warehouseIds.filter(id => !assigned.has(String(id))) : [];
+  let roleChanged = false;
   if(updates.warehouseIds){if(await Warehouse.countDocuments({_id:{$in:updates.warehouseIds},isActive:true})!==updates.warehouseIds.length)throw new ApiError(400,'Kho phân công không hợp lệ');user.warehouseIds=updates.warehouseIds;}
   if (updates.fullName) user.fullName = updates.fullName.trim();
   if (updates.phone !== undefined) user.phone = updates.phone;
@@ -136,12 +140,14 @@ export const updateUser = async (id, updates) => {
     if (!roleDoc) {
       throw new ApiError(400, 'Vai trò không hợp lệ');
     }
+    roleChanged = String(user.roleId?._id ?? user.roleId) !== String(roleDoc._id);
     user.roleId = roleDoc._id;
   }
 
+  if (roleChanged || removed.length) await guardWarehouseAccessChange(user, roleChanged ? undefined : removed);
   // Admin edits bump the version so a concurrent self-service profile edit (PATCH /auth/me) gets 409 instead of overwriting.
   user.version = (user.version ?? 1) + 1;
-  await user.save();
+  await saveAccessChange(user);
   return getUserById(user._id);
 };
 
@@ -166,9 +172,11 @@ export const toggleUserStatus = async (id, isActive, currentUserId, reason) => {
   const trimmedReason = reason?.trim();
   if (!isActive && !trimmedReason) throw new ApiError(400, 'Cần nhập lý do khóa tài khoản');
   const needsAudit = user.isActive !== isActive || (!isActive && user.lockReason !== trimmedReason);
+  if (user.isActive && !isActive) await guardWarehouseAccessChange(user);
+  if (needsAudit) user.version = (user.version ?? 1) + 1;
   user.isActive = isActive;
   user.lockReason = isActive ? undefined : trimmedReason;
-  await user.save();
+  await saveAccessChange(user);
   if (needsAudit) await appendAudit({ actorId: currentUserId, action: isActive ? 'UNLOCK_USER' : 'LOCK_USER', entityType: 'users', entityId: user._id, details: { reason: trimmedReason || 'Kích hoạt tài khoản' } });
   return getUserById(user._id);
 };
