@@ -75,6 +75,18 @@ Từ 05/12/2026 (QĐ-02): `GET /api/replenishments`, `GET /api/replenishments/:i
 
 Từ 06/12/2026 (plan "Đơn vị tính lấy từ danh mục", Phần 2): cùng các API trên gắn thêm `items[].fallbackPackageUnit` (chuỗi) cạnh `fallbackPiecesPerCarton`. Đó là mã đơn vị thùng của chính lô đã cho `fallbackPiecesPerCarton`, tra theo `cartonUnitCode` ([CONVERSIONS](CONVERSIONS.md)); không tra được thì không có trường và FE chỉ hiện theo đơn vị gốc. `GET` chi tiết chứng từ trả hàng (`native.read.js`, nguồn của màn nhận hàng từ chứng từ) trả thêm `items[].packageUnit`: `packagingSnapshot.packageUnit` của dòng, không có thì mã đơn vị thùng của lô. Các trường chỉ để hiển thị, không lưu. Snapshot do backend tạo mới lưu mã đơn vị thùng thật thay cho chữ "Thùng".
 
+**Tra và nhận diện đơn vị trong luồng mua (06/12/2026, plan "Đơn vị tính lấy từ danh mục", quyết định 5).** Dòng chứng từ lưu và tra đơn vị theo `code`; giao diện hiện `name`.
+
+| Tình huống | Xử lý |
+|---|---|
+| Người dùng chọn đơn vị mới (tạo dòng, đổi đơn vị, đổi lô) | `findUom` (`src/shared/utils/conversions.js`) tra danh mục. Đơn vị phải tồn tại và đang hoạt động, không thì 400 "Đơn vị X không tồn tại hoặc đã ngừng hoạt động" (thay câu cũ "Đơn vị X không tồn tại" của dòng PO). Không fallback. |
+| Dòng đã lưu, giữ nguyên đơn vị (sửa RR, lập/sửa PO giữ đơn vị RR hoặc PO, kiểm hàng, nhận hàng) | Không tra danh mục. Dùng `baseUnitsPerUnit` và `packagingSnapshot` đã lưu, nên mã đã rời danh mục vẫn lập/sửa được PO. |
+| Dòng có nhập theo thùng không | `isCartonLine`: dòng có `packagingSnapshot.baseUnitsPerPackage` bằng `baseUnitsPerUnit` là thùng. Dòng không có snapshot mới so `enteredUnit` với mã các đơn vị `isCarton` trong danh mục. Dùng cho kiểm số thùng nguyên, hạn mức RR của PO, đối soát và `enteredUomIsCarton` của RR. |
+| Tên đơn vị thùng của dòng (FE) | `packagingSnapshot.packageUnit`, không có thì `fallbackPackageUnit`, không có nữa thì chỉ hiện theo đơn vị gốc. Không gõ cứng "Thùng". |
+| Hiện một mã ra màn hình (FE) | `name` trong `GET /api/uoms?limit=100`, kể cả đơn vị đã tắt; mã không có trong danh mục hiện chính mã đó. Ô chọn đơn vị: `label = name`, `value = code`; giá trị đã lưu không có trong danh sách thành một lựa chọn bị khoá. |
+
+Chưa theo quy tắc này: kiểm số thùng lẻ ở `replenishment.commands.js` và kiểm số thùng ở `goods-inspection.service.js` vẫn tra danh mục theo mã. Dữ liệu cũ ghi "Thùng" của luồng mua và tồn kho đã đổi sang "Hộp" trên Atlas ([migration](../09_phat_trien/UNIT_CODE_RENAME.md)).
+
 `GET /api/purchase-orders` phân trang tại MongoDB khi không lọc theo lượng còn nhận. Backend đọc các phiếu nhập `POSTED` và `DRAFT` của cả trang bằng một truy vấn để tính số lượng cho từng PO. Khi lọc `outstanding=YES` hoặc `NO`, backend đọc phiếu nhập theo nhóm PO khớp các điều kiện khác, tính lượng còn nhận rồi mới phân trang để giữ đúng tổng kết quả. `outstanding=UNKNOWN` trả trang rỗng vì lượng luôn được tính từ dữ liệu chứng từ.
 
 `POST /api/purchase-orders/:id/supplier-confirmations` và `POST /api/purchase-orders/:id/amendments` đã được gỡ và trả 404. DTO PO bỏ thông tin xác nhận NCC trên đầu phiếu và dòng. Chi tiết FE hiện vẫn có cột “NCC xác nhận” với giá trị rỗng từ bộ ánh xạ phía FE.

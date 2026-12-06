@@ -1,3 +1,7 @@
+## 06/12/2026 - Đổi mã đơn vị thùng cũ "Thùng" thành "Hộp" trên dữ liệu mua hàng và tồn kho
+
+Không đổi schema. Dữ liệu: `items[].enteredUnit`, `items[].priceUnit`, `items[].packagingSnapshot.packageUnit` của `replenishment_requests`, `purchase_orders`, `goods_inspections`, `goods_receipts` và `packagingPortions[].packagingSnapshot.packageUnit` của `inventory_balances` đổi từ "Thùng" sang mã hiện tại của cùng đơn vị (`uoms` `_id 6845204b…15ae`, "Hộp"); `version` của tài liệu bị đổi tăng 1. Đã chạy trên Atlas `wmsd_database` ngày 06/12/2026 bằng `scripts/rename-unit-code-snapshots.mjs`. Không đổi chứng từ của module khác, `stock_transactions`, `audit_logs` và lịch sử gửi duyệt RR (`submissions[].lines`). Xem [change log](../../git_doc/change_logs.md).
+
 ## 01/12/2026 - Chứng cứ thỏa thuận trả NCC tùy chọn
 
 Dòng đã xác minh giữ số lượng thỏa thuận, phiên bản, người xác minh và thời điểm xác minh. `agreementEvidenceId` chỉ lưu khi có tệp được chọn. Dữ liệu cũ vẫn đọc được và không cần migration.

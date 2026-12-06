@@ -1,0 +1,40 @@
+{
+  "mode": "PREVIEW",
+  "target": "local",
+  "database": "wmsd_unit_rename_rehearsal_261206",
+  "from": "Thùng",
+  "to": "Hộp",
+  "uomId": "6845204b853f0030798315ae",
+  "collections": {
+    "replenishment_requests": {
+      "documents": 0,
+      "lines": 0
+    },
+    "purchase_orders": {
+      "documents": 0,
+      "lines": 0
+    },
+    "goods_inspections": {
+      "documents": 0,
+      "lines": 0
+    },
+    "goods_receipts": {
+      "documents": 0,
+      "lines": 0
+    },
+    "inventory_balances": {
+      "documents": 0,
+      "lines": 0
+    }
+  },
+  "manualCheck": [
+    {
+      "collection": "goods_receipts",
+      "documentId": "PNĐC-KG2-261113-000001",
+      "itemId": "6af6cd8457836911b5a7b096",
+      "packageUnit": "BOX"
+    }
+  ],
+  "recordedAt": "2026-12-06T15:10:52.468Z",
+  "changes": []
+}
