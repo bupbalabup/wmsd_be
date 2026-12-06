@@ -15,6 +15,7 @@ import { hasPermission, requirePermission } from "../../shared/utils/access.js";
 import { dto, serialize } from "../../shared/utils/persistence.js";
 import { notFoundError } from "../../shared/utils/ApiError.js";
 import { escapeRegex } from "../../shared/utils/domain.js";
+import { isCartonLine, loadCartonCodes } from "../../shared/utils/conversions.js";
 import { replenishmentScope } from "./replenishment.access.js";
 import { readRequest } from "./replenishment.commands.js";
 import { creationDateRange } from "./replenishment.validation.js";
@@ -282,7 +283,7 @@ export async function getReplenishment(user, id) {
     ],
   })
     .select(
-      "_id documentNo workflowStatus items._id items.requestItemId items.sources items.qtyBase items.enteredQty items.enteredUnit items.baseUnitsPerUnit",
+      "_id documentNo workflowStatus items._id items.requestItemId items.sources items.qtyBase items.enteredQty items.enteredUnit items.baseUnitsPerUnit items.packagingSnapshot",
     )
     .lean();
 
@@ -310,7 +311,7 @@ export async function getReplenishment(user, id) {
       );
     }
   }
-  const cartonUnits = new Set(await Uom.distinct("code", { isCarton: true }));
+  const cartonCodes = await loadCartonCodes();
   const poAccess = hasPermission(user, "purchase_order:read")
     ? "READABLE"
     : "UNAVAILABLE";
@@ -330,7 +331,7 @@ export async function getReplenishment(user, id) {
         receivedQtyBase: received.toFixed(),
         // BR-08: a whole-carton line lets the RR line total pass its approval by strictly less than one carton.
         roundingAllowanceQtyBase:
-          cartonUnits.has(row.enteredUnit) && exact(String(row.enteredQty ?? "0")).isInteger()
+          isCartonLine(row, cartonCodes) && exact(String(row.enteredQty ?? "0")).isInteger()
             ? exact(String(row.baseUnitsPerUnit ?? "0")).toFixed()
             : "0",
         purchaseOrder: {
@@ -448,14 +449,13 @@ export async function getReplenishment(user, id) {
   });
 
   const baseDoc = dto(document);
-  const [areaUoms, cartonCodes] = await Promise.all([
+  const [areaUoms, cartonCodeSet] = await Promise.all([
     Uom.find({ areaMm2: { $ne: null } }).select("code areaMm2").lean(),
-    Uom.distinct("code", { isCarton: true }),
+    loadCartonCodes(),
   ]);
   const areaByCode = new Map(
     areaUoms.map((u) => [u.code, String(u.areaMm2)]),
   );
-  const cartonCodeSet = new Set(cartonCodes);
   if (baseDoc.items) {
     baseDoc.items = baseDoc.items.map((item) => {
       const prod = productMap.get(String(item.productId));
@@ -485,7 +485,7 @@ export async function getReplenishment(user, id) {
         productImageUrl: prod?.imageUrls?.[0] || null,
         productWholeBaseUnits: prod?.wholeBaseUnits,
         enteredUomAreaMm2: areaByCode.get(item.enteredUnit) ?? null,
-        enteredUomIsCarton: cartonCodeSet.has(item.enteredUnit),
+        enteredUomIsCarton: isCartonLine(item, cartonCodeSet),
         details,
       };
     });

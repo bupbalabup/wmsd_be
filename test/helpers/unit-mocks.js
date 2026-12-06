@@ -136,6 +136,9 @@ function documentStorage(Model, warehouse) {
 function productUnit(product) {
   read(m.Product, "findOne", product);
   read(m.Uom, "findOne", { code: "PIECE", isActive: true, decimalPlaces: 0 });
+  // Lot packaging asks for the carton unit code (cartonUnitCode): no carton conversion, one active carton unit.
+  read(m.Uom, "find", [{ _id: id(90), code: "BOX", isCarton: true, isActive: true }]);
+  read(m.Conversion, "findOne", null);
 }
 
 afterEach(() => mock.restoreAll());

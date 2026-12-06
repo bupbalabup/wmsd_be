@@ -4,12 +4,13 @@ import {
   Supplier,
   Warehouse,
   Product,
-  Uom,
   ApprovalHistory,
 } from "../../models/runtime.js";
 import { exact } from "../../models/model-utils.js";
 import {
-  isWholeUnit,
+  findUom,
+  isCartonLine,
+  loadCartonCodes,
   normalizedEnteredQty,
   resolvePurchaseConversion,
   resolvePurchasePriceFactor,
@@ -69,13 +70,11 @@ async function orderedByRrLine(requestId, session, excludePoId = null) {
   };
   const existing = await PurchaseOrder.find(query)
     .select(
-      "items.requestItemId items.sources items.qtyBase items.enteredQty items.baseUnitsPerUnit items.enteredUnit",
+      "items.requestItemId items.sources items.qtyBase items.enteredQty items.baseUnitsPerUnit items.enteredUnit items.packagingSnapshot",
     )
     .session(session)
     .lean();
-  const cartonUnits = new Set(
-    await Uom.distinct("code", { isCarton: true }).session(session),
-  );
+  const cartonCodes = await loadCartonCodes(session);
   const byLine = new Map();
   for (const po of existing) {
     for (const row of po.items ?? []) {
@@ -85,7 +84,7 @@ async function orderedByRrLine(requestId, session, excludePoId = null) {
       if (!byLine.has(key)) byLine.set(key, []);
       byLine
         .get(key)
-        .push({ ...row, isCarton: cartonUnits.has(row.enteredUnit) });
+        .push({ ...row, isCarton: isCartonLine(row, cartonCodes) });
     }
   }
   return byLine;
@@ -124,6 +123,7 @@ async function draftItems(
     throw validationError("Kho hoặc nhà cung cấp không hoạt động");
   // One PO line per RR line within a single PO; an RR may span multiple POs across suppliers.
   let request, existingByLine;
+  const cartonCodes = await loadCartonCodes(session);
   const items = [],
     seen = new Set();
   for (const [index, line] of input.lines.entries()) {
@@ -174,25 +174,33 @@ async function draftItems(
       throw validationError("Không đổi nguồn của dòng đã lưu");
     // An edit that omits the unit keeps the saved one; reading it in the RR unit would silently rescale the quantity.
     const uomCode = line.uomCode ?? old?.enteredUnit ?? source.enteredUnit;
-    const enteredUom = await Uom.findOne({ code: uomCode }).session(session);
-    if (!enteredUom) throw validationError(`Đơn vị ${uomCode} không tồn tại`);
-    if (isWholeUnit(product, enteredUom) && !exact(line.enteredQty).isInteger())
+    // A kept unit keeps the saved factor and carton spec; the RR unit keeps the RR snapshot (a lot carton may differ from the product default).
+    // Neither asks the catalogue to exist, so a unit code renamed after saving (Thùng -> Hộp) still works.
+    const changedUnit = uomCode !== source.enteredUnit;
+    const kept = old && uomCode === old.enteredUnit ? old : null;
+    const saved = kept ?? (changedUnit ? null : source);
+    const enteredUom = await findUom(
+      uomCode,
+      session,
+      saved ? { allowInactive: true, required: false } : {},
+    );
+    const isCarton = saved
+      ? isCartonLine(saved, cartonCodes)
+      : enteredUom.isCarton;
+    if (
+      (isCarton || (uomCode === product.baseUnit && product.wholeBaseUnits)) &&
+      !exact(line.enteredQty).isInteger()
+    )
       throw validationError(
-        enteredUom.isCarton
+        isCarton
           ? "Số thùng phải là số nguyên"
           : "Số lượng theo đơn vị gốc phải là số nguyên",
       );
-    // A kept unit keeps the saved factor and carton spec; the RR unit keeps the RR snapshot (a lot carton may differ from the product default).
-    const changedUnit = uomCode !== source.enteredUnit;
-    const kept = old && uomCode === old.enteredUnit ? old : null;
-    const picked =
-      !kept && changedUnit
-        ? await resolvePurchaseConversion(product, null, uomCode, session)
-        : null;
+    const picked = saved
+      ? null
+      : await resolvePurchaseConversion(product, null, uomCode, session);
     const factor = String(
-      kept?.baseUnitsPerUnit ??
-        picked?.factor.toFixed() ??
-        source.baseUnitsPerUnit,
+      saved?.baseUnitsPerUnit ?? picked.factor.toFixed(),
     );
     const amount = toBaseQuantity(line.enteredQty, factor, product, enteredUom);
     if (product.wholeBaseUnits && !amount.isInteger())
@@ -208,7 +216,7 @@ async function draftItems(
     const total = othersTotal.plus(amount);
     if (
       (isNewLine || amount.gt(String(old.qtyBase))) &&
-      (enteredUom.isCarton
+      (isCarton
         ? total.minus(factor).gte(approved)
         : total.gt(approved))
     )
@@ -217,7 +225,7 @@ async function draftItems(
       qtyBase: amount,
       enteredQty: line.enteredQty,
       baseUnitsPerUnit: factor,
-      isCarton: enteredUom.isCarton,
+      isCarton,
     };
     if (!groupWithinApproved([...others, current], decision.approvedQtyBase))
       throw validationError(
@@ -392,12 +400,7 @@ export function confirmPurchaseOrder(user, id, input) {
         subjectRevision: rr.header.approvedRevision,
         decision: "APPROVE",
       }).session(session);
-      const cartonUnits = new Set(
-        await Uom.distinct("code", {
-          code: { $in: po.items.map((item) => item.enteredUnit) },
-          isCarton: true,
-        }).session(session),
-      );
+      const cartonCodes = await loadCartonCodes(session);
       await touchReplenishment(rr, session);
       const existingByLine = await orderedByRrLine(rr._id, session, po._id);
       const seen = new Set();
@@ -420,7 +423,7 @@ export function confirmPurchaseOrder(user, id, input) {
           qtyBase: item.qtyBase,
           enteredQty: item.enteredQty,
           baseUnitsPerUnit: item.baseUnitsPerUnit,
-          isCarton: cartonUnits.has(item.enteredUnit),
+          isCarton: isCartonLine(item, cartonCodes),
         };
         if (
           !source ||

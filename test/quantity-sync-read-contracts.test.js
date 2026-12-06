@@ -121,6 +121,10 @@ test('inspectionContext returns wholeBaseUnits on products for FE inspection val
     ),
   );
   mock.method(m.Uom, 'find', (_filter, projection) => mockQuery([{ _id: 'u-box', code: 'BOX' }], { initialFields: projection }));
+  // Fallback carton of lines without a snapshot (QĐ-02): no stock in the warehouse, no carton conversion.
+  for (const model of [m.WarehouseLocation, m.StockHoldingPoint, m.InventoryBalance])
+    mock.method(model, 'distinct', () => mockQuery([]));
+  mock.method(m.Conversion, 'findOne', () => mockQuery(null, { single: true }));
 
   const user = {
     _id: 'u1',

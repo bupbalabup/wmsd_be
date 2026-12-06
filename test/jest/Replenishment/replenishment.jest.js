@@ -540,7 +540,7 @@ suite('Replenishment (Report 5.1)', () => {
     expect(line.lotId).toBeUndefined();
     expect(String(line.baseUnitsPerUnit)).toBe('5');
     expect(String(line.qtyBase)).toBe('50');
-    expect(line.packagingSnapshot.packageUnit).toBe('Thùng');
+    expect(line.packagingSnapshot.packageUnit).toBe('BOX');
     expect(['baseUnitsPerPackage', 'outerLengthMm', 'outerWidthMm', 'outerHeightMm']
       .map((field) => String(line.packagingSnapshot[field]))).toEqual(['5', '630', '610', '50']);
   });
@@ -553,7 +553,7 @@ suite('Replenishment (Report 5.1)', () => {
     const request = await create({ lines: [requestLine(fixture, { enteredUnit: 'BOX', enteredQty: '10' })] });
     const { packagingSnapshot } = request.items[0];
     expect(String(request.items[0].qtyBase)).toBe('40');
-    expect(packagingSnapshot.packageUnit).toBe('Thùng');
+    expect(packagingSnapshot.packageUnit).toBe('BOX');
     expect(String(packagingSnapshot.baseUnitsPerPackage)).toBe('4');
     expect([packagingSnapshot.outerLengthMm, packagingSnapshot.outerWidthMm, packagingSnapshot.outerHeightMm])
       .toEqual([undefined, undefined, undefined]);
@@ -650,5 +650,68 @@ suite('Replenishment (Report 5.1)', () => {
       independentNeedConfirmed: true, independentNeedReason: 'No lot product',
     })] });
     expect((await getReplenishment(fixture.worker, id(withoutLots))).items[0].fallbackPiecesPerCarton).toBeUndefined();
+  });
+
+  // 06/12/2026 (plan "Đơn vị tính lấy từ danh mục", Phần 1): a carton line keeps reading as cartons after its unit code
+  // left the catalogue (Atlas renamed "Thùng" to "Hộp"), because the line's own snapshot says so.
+  test('UTC-RR-046 still flags a saved carton line as cartons after its unit code left the catalogue', async () => {
+    const request = await create({ lines: [requestLine(fixture, { enteredUnit: 'BOX', enteredQty: '3' })] });
+    expect(String(request.items[0].packagingSnapshot.baseUnitsPerPackage)).toBe('4');
+    await models.Uom.collection.updateOne({ code: 'BOX' }, { $set: { code: 'HOP' } });
+    try {
+      const [line] = (await getReplenishment(fixture.worker, id(request))).items;
+      expect(line.enteredUnit).toBe('BOX');
+      expect(line.enteredUomIsCarton).toBe(true);
+    } finally {
+      await models.Uom.collection.updateOne({ code: 'HOP' }, { $set: { code: 'BOX' } });
+    }
+  });
+
+  // 06/12/2026 (plan "Đơn vị tính lấy từ danh mục", Phần 2): snapshots store the carton unit's catalogue code
+  // (the fixture carton is code BOX, name "Thùng"), never the typed word "Thùng".
+  test('UTC-RR-047 stores the catalogue carton code on lot, newest-lot and product-level snapshots', async () => {
+    const lot = await createCartonLot(fixture, 'LOT-PICKED', 6, { validFrom: new Date(1000) });
+    const line = (fields) => requestLine(fixture, {
+      independentNeedConfirmed: true, independentNeedReason: 'Carton code check', ...fields,
+    });
+    const lotCarton = await create({ lines: [line({ enteredUnit: 'BOX', enteredQty: '2', lotId: id(lot) })] });
+    expect(lotCarton.items[0].packagingSnapshot.packageUnit).toBe('BOX');
+    const lotPieces = await create({ lines: [line({ enteredUnit: 'PIECE', enteredQty: '12', lotId: id(lot) })] });
+    expect(lotPieces.items[0].packagingSnapshot.packageUnit).toBe('BOX');
+    expect(String(lotPieces.items[0].packagingSnapshot.baseUnitsPerPackage)).toBe('6');
+    const newestLot = await create({ lines: [line({ enteredUnit: 'BOX', enteredQty: '2' })] });
+    expect(newestLot.items[0].packagingSnapshot.packageUnit).toBe('BOX');
+    expect(String(newestLot.items[0].packagingSnapshot.baseUnitsPerPackage)).toBe('6');
+
+    const productLevel = await createProduct();
+    await models.Conversion.create({
+      productId: productLevel._id, productBatchId: null, uomId: (await models.Uom.findOne({ code: 'BOX' }))._id,
+      basePerUnit: '4', validFrom: new Date(0), version: 1, verificationReference: 'Product carton', createdBy: fixture.owner._id,
+    });
+    const plain = await create({ lines: [line({ productId: id(productLevel), enteredUnit: 'BOX', enteredQty: '2' })] });
+    expect(plain.items[0].packagingSnapshot).toMatchObject({ packageUnit: 'BOX' });
+    expect(String(plain.items[0].packagingSnapshot.baseUnitsPerPackage)).toBe('4');
+  });
+
+  test('UTC-RR-048 names the fallback carton unit next to fallbackPiecesPerCarton on detail and list', async () => {
+    await createCartonLot(fixture, 'LOT-FALLBACK', 6);
+    const request = await create({ lines: [requestLine(fixture)] });
+    expect(request.items[0].packagingSnapshot?.baseUnitsPerPackage).toBeUndefined();
+    const [detailLine] = (await getReplenishment(fixture.worker, id(request))).items;
+    expect(String(detailLine.fallbackPiecesPerCarton)).toBe('6');
+    expect(detailLine.fallbackPackageUnit).toBe('BOX');
+    const listed = (await listReplenishments(fixture.worker, { page: 1, limit: 10 })).items.find((row) => row.id === id(request));
+    expect(listed.items[0].fallbackPackageUnit).toBe('BOX');
+
+    const carton = await create({ lines: [requestLine(fixture, {
+      enteredUnit: 'BOX', enteredQty: '1', independentNeedConfirmed: true, independentNeedReason: 'Carton line',
+    })] });
+    expect((await getReplenishment(fixture.worker, id(carton))).items[0].fallbackPackageUnit).toBeUndefined();
+
+    const noLotProduct = await createProduct();
+    const withoutLots = await create({ lines: [requestLine(fixture, {
+      productId: id(noLotProduct), enteredQty: '4', independentNeedConfirmed: true, independentNeedReason: 'No lot product',
+    })] });
+    expect((await getReplenishment(fixture.worker, id(withoutLots))).items[0].fallbackPackageUnit).toBeUndefined();
   });
 });

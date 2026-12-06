@@ -3,10 +3,11 @@ import {
   Product,
   ProductBatch,
   StockHoldingPoint,
-  Uom,
   WarehouseLocation,
 } from "../../models/runtime.js";
 import {
+  cartonUnitCode,
+  findUom,
   lotPackaging,
   normalizedEnteredQty,
   resolveConversion,
@@ -55,8 +56,12 @@ export async function makeItem(
     if (!batch)
       throw validationError("Lô chưa xác minh hoặc không thuộc sản phẩm");
     await lockLotIdentity(batch._id, session);
-    packagingSnapshot = lotPackaging(batch);
   }
+  // A reused snapshot keeps its factor even when the unit code left the catalogue.
+  const enteredUom = await findUom(enteredUnit, session, {
+    allowInactive: reuseSnapshot || allowInactiveUom,
+    required: !reuseSnapshot,
+  });
   if (reuseSnapshot) {
     factor = exact(previous.baseUnitsPerUnit);
     packagingSnapshot = previous.packagingSnapshot;
@@ -69,8 +74,12 @@ export async function makeItem(
     factor = await resolveConversion(product, batch, enteredUnit, session, {
       allowInactiveUom,
     });
+    if (batch)
+      packagingSnapshot = lotPackaging(
+        batch,
+        await cartonUnitCode(product, batch, enteredUom, session),
+      );
   }
-  const enteredUom = await Uom.findOne({ code: enteredUnit }).session(session);
   const quantity = toBaseQuantity(
     input.enteredQty,
     factor,
@@ -221,7 +230,7 @@ export async function enrichLineItems(items = []) {
 }
 
 /**
- * QĐ-02: carton size per product for display when a line has no packaging snapshot.
+ * QĐ-02: lot whose carton size is shown when a line has no packaging snapshot.
  * Newest lot (by createdAt) with positive stock in the warehouse, else the product's newest lot.
  */
 export async function latestLotPiecesPerCarton(productIds, warehouseId, session = null) {
@@ -248,18 +257,24 @@ export async function latestLotPiecesPerCarton(productIds, warehouseId, session 
   for (const id of ids) {
     const own = lots.filter((lot) => String(lot.productId) === id);
     const lot = own.find((row) => stocked.has(String(row._id))) ?? own[0];
-    if (lot) result.set(id, String(lot.piecesPerCarton));
+    if (lot) result.set(id, lot);
   }
   return result;
 }
 
-/** Sets fallbackPiecesPerCarton on read DTO lines that lack packagingSnapshot.baseUnitsPerPackage. */
+/** Sets fallbackPiecesPerCarton and fallbackPackageUnit (both from the same lot) on read DTO lines that lack packagingSnapshot.baseUnitsPerPackage. */
 export async function addFallbackPiecesPerCarton(items = [], warehouseId, session = null) {
   const missing = items.filter((item) => item?.productId && item.packagingSnapshot?.baseUnitsPerPackage == null);
-  const pieces = await latestLotPiecesPerCarton(missing.map((item) => item.productId), warehouseId, session);
+  const lots = await latestLotPiecesPerCarton(missing.map((item) => item.productId), warehouseId, session);
+  const units = new Map();
+  for (const lot of lots.values())
+    units.set(String(lot._id), await cartonUnitCode({ _id: lot.productId }, lot, null, session, { required: false }));
   for (const item of missing) {
-    const value = pieces.get(String(item.productId));
-    if (value) item.fallbackPiecesPerCarton = value;
+    const lot = lots.get(String(item.productId));
+    if (!lot) continue;
+    item.fallbackPiecesPerCarton = String(lot.piecesPerCarton);
+    const unit = units.get(String(lot._id));
+    if (unit) item.fallbackPackageUnit = unit;
   }
   return items;
 }

@@ -13,6 +13,7 @@ import {
 } from "../../shared/utils/ApiError.js";
 import { same } from "../../shared/utils/document-command.js";
 import {
+  findUom,
   resolveConversion,
   toBaseQuantity,
 } from "../../shared/utils/conversions.js";
@@ -457,7 +458,10 @@ async function previewQuantity(line, product, previous, session) {
   const factor = reuseSnapshot
     ? number(previous.baseUnitsPerUnit)
     : await resolveConversion(product, batch, enteredUnit, session, { lotFirstCarton: true });
-  const uom = await m.Uom.findOne({ code: enteredUnit }).session(session);
+  const uom = await findUom(enteredUnit, session, {
+    allowInactive: true,
+    required: !reuseSnapshot,
+  });
   const quantity = toBaseQuantity(line.enteredQty, factor, product, uom);
   if (
     !quantity.gt(0) ||

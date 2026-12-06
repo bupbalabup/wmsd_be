@@ -98,7 +98,10 @@ suite('PurchaseOrder (Report 5.1)', () => {
   }
 
   async function receive(order, quantity) {
-    const { inspection, location } = await inspect(order, quantity);
+    return postInspection(order, await inspect(order, quantity));
+  }
+
+  async function postInspection(order, { inspection, location }) {
     const confirmed = await confirmInspection(fixture.worker, id(inspection), commandInput(inspection, {
       expectedPoVersion: order.version,
       destinations: [{ inspectionItemId: id(inspection.items[0]), locationId: id(location) }],
@@ -611,5 +614,99 @@ suite('PurchaseOrder (Report 5.1)', () => {
     const detail = await getPurchaseOrder(fixture.accountant, created.id);
     expect(String(detail.items[0].packagingSnapshot.baseUnitsPerPackage)).toBe('4');
     expect(detail.items[0].fallbackPiecesPerCarton).toBeUndefined();
+    expect(detail.items[0].fallbackPackageUnit).toBeUndefined();
+  });
+
+  // 06/12/2026 (plan "Đơn vị tính lấy từ danh mục", Phần 1): on Atlas the carton unit's code changed from "Thùng"
+  // to "Hộp" while old documents still store "Thùng". A kept unit must use the saved snapshot, not the catalogue.
+  async function withRenamedCarton(work) {
+    await models.Uom.collection.updateOne({ code: 'BOX' }, { $set: { code: 'HOP' } });
+    try {
+      return await work();
+    } finally {
+      await models.Uom.collection.updateOne({ code: 'HOP' }, { $set: { code: 'BOX' } });
+    }
+  }
+  const cartonRequest = (enteredQty = '10') =>
+    approveRequest(fixture, { lines: [requestLine(fixture, { enteredUnit: 'BOX', enteredQty })] });
+
+  test('UTC-PO-044 creates a PO that keeps the RR carton unit after that unit code left the catalogue', async () => {
+    const request = await cartonRequest();
+    await withRenamedCarton(async () => {
+      const created = await create(request, { lines: [lineInput(request, { uomCode: 'BOX', enteredQty: '10' })] });
+      const [line] = (await loadOrder(created.id)).items;
+      expect(line.enteredUnit).toBe('BOX');
+      expect(String(line.baseUnitsPerUnit)).toBe('4');
+      expect(String(line.qtyBase)).toBe('40');
+      expect(String(line.packagingSnapshot.baseUnitsPerPackage)).toBe('4');
+    });
+  });
+
+  test('UTC-PO-045 edits a draft line that keeps its saved carton unit after that unit code left the catalogue', async () => {
+    const request = await cartonRequest();
+    const created = await create(request, { lines: [lineInput(request, { uomCode: 'BOX', enteredQty: '10' })] });
+    const order = await loadOrder(created.id);
+    await withRenamedCarton(async () => {
+      await po.updatePurchaseOrder(fixture.accountant, created.id, editInput(order, request, [
+        lineInput(request, { id: id(order.items[0]), uomCode: 'BOX', enteredQty: '9' }),
+      ]));
+    });
+    const [line] = (await loadOrder(created.id)).items;
+    expect(String(line.qtyBase)).toBe('36');
+    expect(String(line.baseUnitsPerUnit)).toBe('4');
+  });
+
+  test('UTC-PO-046 still refuses a fractional carton count on a kept carton unit that left the catalogue', async () => {
+    const request = await cartonRequest();
+    await withRenamedCarton(async () => {
+      await expect(create(request, { lines: [lineInput(request, { uomCode: 'BOX', enteredQty: '1.5' })] }))
+        .rejects.toMatchObject({ statusCode: 400, message: 'Số thùng phải là số nguyên' });
+    });
+    expect(await models.PurchaseOrder.exists({ replenishmentRequestId: request._id })).toBeNull();
+  });
+
+  test('UTC-PO-047 refuses a newly picked unit missing from the catalogue with the shared unit message', async () => {
+    const request = await approveRequest(fixture);
+    await expect(create(request, { lines: [lineInput(request, { uomCode: 'NOPE', enteredQty: '10' })] }))
+      .rejects.toMatchObject({ statusCode: 400, message: 'Đơn vị NOPE không tồn tại hoặc đã ngừng hoạt động' });
+  });
+
+  // 06/12/2026 (plan "Đơn vị tính lấy từ danh mục", Phần 2): every packaging snapshot stores the carton unit's
+  // catalogue code (the fixture carton is code BOX, name "Thùng"), never the typed word "Thùng".
+  test('UTC-PO-048 stores the catalogue carton code in every snapshot from RR through PO, inspection and receipt to stock', async () => {
+    const request = await cartonRequest('3');
+    expect(request.items[0].packagingSnapshot.packageUnit).toBe('BOX');
+    const created = await create(request, { lines: [lineInput(request, { uomCode: 'BOX', enteredQty: '3' })] });
+    expect((await loadOrder(created.id)).items[0].packagingSnapshot.packageUnit).toBe('BOX');
+    await confirm(await loadOrder(created.id));
+    const order = await loadOrder(created.id);
+
+    const inspected = await inspect(order, '12');
+    const [inspectionLine] = inspected.inspection.items;
+    expect(inspectionLine.packagingSnapshot.packageUnit).toBe('BOX');
+    const receipt = await postInspection(order, inspected);
+    expect(receipt.workflowStatus).toBe('POSTED');
+    expect(receipt.items[0].packagingSnapshot.packageUnit).toBe('BOX');
+    const balance = await models.InventoryBalance.findOne({ batchId: inspectionLine.lotId }).orFail();
+    expect(balance.packagingPortions.map((portion) => portion.packagingSnapshot?.packageUnit)).toEqual(['BOX']);
+  });
+
+  test('UTC-PO-049 stores the catalogue carton code when a PO line switches a piece RR line to cartons', async () => {
+    const request = await approveRequest(fixture);
+    const created = await create(request, { lines: [lineInput(request, { uomCode: 'BOX', enteredQty: '3' })] });
+    const [line] = (await loadOrder(created.id)).items;
+    expect(line.packagingSnapshot.packageUnit).toBe('BOX');
+    expect(String(line.packagingSnapshot.baseUnitsPerPackage)).toBe('4');
+  });
+
+  test('UTC-PO-050 names the fallback carton unit next to fallbackPiecesPerCarton on detail and list', async () => {
+    await createCartonLot(fixture, 'LOT-FALLBACK', 6);
+    const order = await draftOrder();
+    expect(order.items[0].packagingSnapshot?.baseUnitsPerPackage).toBeUndefined();
+    const [detailLine] = (await getPurchaseOrder(fixture.accountant, id(order))).items;
+    expect(String(detailLine.fallbackPiecesPerCarton)).toBe('6');
+    expect(detailLine.fallbackPackageUnit).toBe('BOX');
+    const listed = (await listPurchaseOrders(fixture.accountant, { page: 1, limit: 10 })).items.find((row) => row.id === id(order));
+    expect(listed.items[0].fallbackPackageUnit).toBe('BOX');
   });
 });

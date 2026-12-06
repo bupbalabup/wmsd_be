@@ -7,6 +7,7 @@ import * as s from './native.shared.js';
 import { inspectFile, evidenceStorage } from '../../shared/utils/evidence-storage.js';
 import { currentRole } from '../../shared/utils/userRole.js';
 import { stocktakeLockedLocations } from '../../shared/utils/stock.js';
+import { cartonUnitCode } from '../../shared/utils/conversions.js';
 const {m,serialize,scoped,hasPermission,requirePermission,requireWarehouseAccess,canAccessWarehouse,notFoundError,validationError,same,exact,newId,source,ref,command,saveVersion,checkVersion}=s;
 const rootEntries=[[m.SalesGoodsIssue,'goods_issue:read'],...Object.values(s.resources),[m.SupplierReturnIssue,'supplier_return:read'],[m.CustodyRelease,'supplier_return:read'],[m.PurchaseOrder,'external_reference:create'],[m.PurchaseReceipt,'goods_receipt_inspection:read'],[m.CustomerReturnReceipt,'customer_return:read'],[m.FailedDeliveryReceipt,'failed_delivery:read'],[m.TransferReceipt,'stock_transfer:read'],[m.OtherGoodsReceipt,'goods_receipt_other:read'],[m.SalesOrder,'external_reference:create']];
 const scope=user=>currentRole(user)?.code==='OWNER'?{}:{'header.warehouseId':{$in:user.warehouseIds??[]}};
@@ -163,9 +164,12 @@ export async function detail(user,resource,id){
  const history=await m.AuditLog.find({subjectId:doc._id}).sort({createdAt:1}).select('-changes');
  const displayItems=[...doc.items,...related.flatMap(document=>document.items??[])];
  const [lots,products]=await Promise.all([
-  m.ProductBatch.find({_id:{$in:displayItems.map(item=>item.lotId).filter(Boolean)}}).select('manufacturerLot piecesPerCarton'),
+  m.ProductBatch.find({_id:{$in:displayItems.map(item=>item.lotId).filter(Boolean)}}).select('productId manufacturerLot piecesPerCarton'),
   m.Product.find({_id:{$in:displayItems.map(item=>item.productId)}}).select('wholeBaseUnits sku imageUrls'),
  ]);
+ // Carton unit code of each lot, shown when a line has no packaging snapshot (plan "Đơn vị tính lấy từ danh mục", Phần 2).
+ const lotPackageUnits=new Map();
+ for(const lot of lots) lotPackageUnits.set(String(lot._id),await cartonUnitCode({_id:lot.productId},lot,null,null,{required:false}));
  const productById=new Map(products.map(product=>[String(product._id),product]));
  const lotById=new Map(lots.map(lot=>[String(lot._id),lot]));
  const itemDisplay=item=>{
@@ -181,7 +185,8 @@ export async function detail(user,resource,id){
   return {...serialize(item),...itemDisplay(item),sourceBinCode:supplierBins.get(String(item.details?.sourceBalanceId)),
     ...(resource==='supplier-returns'&&{sourcePhysicalQty:supplierPhysical.get(String(item.details?.sourceBalanceId))??'0'}),
     progress:progress.find(row=>row.lineId===String(item._id)),wholeBaseUnits:product?.wholeBaseUnits,
-    baseUnitsPerPackage:item.packagingSnapshot?.baseUnitsPerPackage != null ? String(item.packagingSnapshot.baseUnitsPerPackage) : lot?.piecesPerCarton == null ? undefined : String(lot.piecesPerCarton)};
+    baseUnitsPerPackage:item.packagingSnapshot?.baseUnitsPerPackage != null ? String(item.packagingSnapshot.baseUnitsPerPackage) : lot?.piecesPerCarton == null ? undefined : String(lot.piecesPerCarton),
+    packageUnit:item.packagingSnapshot?.packageUnit ?? (lot && lotPackageUnits.get(String(lot._id)))};
  }),...customerInspectionState,...(relatedStocktake&&{relatedStocktake:{id:String(relatedStocktake._id),documentNo:relatedStocktake.documentNo}}),canWithdraw,withdrawBlock,...(Model===m.DefectReport&&{unresolvedQty:doc.holds.filter(h=>h.status==='ACTIVE').reduce((n,h)=>n.plus(s.sum(h.allocations,'quantityBase').minus(s.sum(h.events,'quantityBase'))),exact('0')).toFixed()}),resolutionPlans: (doc.resolutionPlans ?? []).map(plan => ({...serialize(plan),items:plan.items.map(item=>({...serialize(item),remainingQtyBase:exact(item.approvedQtyBase ?? item.qtyBase).minus(s.sum(doc.inspections.filter(event=>same(event.itemId,item._id)),'quantityBase')).toFixed()}))})),relatedDocuments:related,receivableLines:await receivableLines(resource,doc,related),evidence:attachments.map(serialize),history:history.map(serialize)};if(activeLineIds){
   const retired=result.items.filter(item=>!activeLineIds.has(String(item._id)));
   result.items=result.items.filter(item=>activeLineIds.has(String(item._id)));
