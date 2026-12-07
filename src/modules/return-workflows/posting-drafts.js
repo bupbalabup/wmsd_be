@@ -1,4 +1,4 @@
-import { m, exact, sum, same, envelope, copy, source, saveVersion, validationError } from './native.shared.js';
+import { m, exact, sum, same, envelope, copyReturnLine, source, saveVersion, validationError } from './native.shared.js';
 
 export const customerPostingDraft = (parent, session) =>
   m.CustomerReturnReceipt.findOne({ 'header.returnId': parent._id, workflowStatus: 'DRAFT' }).session(session);
@@ -24,17 +24,18 @@ export async function prepareCustomerPosting(parent, actor, session, rows, input
   if (prior && !input.replaceDraft) return prior;
   const draft = prior ?? await envelope(m.CustomerReturnReceipt, actor,
     { warehouseId: parent.header.warehouseId, returnId: parent._id }, [], 'DRAFT');
-  draft.items = rows.map((row, index) => {
+  draft.items = [];
+  for (const [index, row] of rows.entries()) {
     const item = parent.items.id(row.lineId);
     if (!item) throw validationError('Dòng không thuộc đề nghị trả');
     const inspection = parent.inspections.findLast(record => same(record.returnLineId, item._id));
-    return copy(item, row.qtyBase, index + 1, {
+    draft.items.push(await copyReturnLine(item, row.qtyBase, index + 1, {
       ...(inspection && { inspectionId: inspection._id }),
       ...(row.locationId && { destinationLocationId: row.locationId }),
       ...(row.qualityCode && { qualityCode: row.qualityCode }),
       sources: [source(parent, item, 'ACCEPTED_RETURN', row.qtyBase)],
-    });
-  });
+    }, session));
+  }
   if (input.replaceDraft) {
     draft.note = input.note || '';
     draft.evidenceIds = input.evidenceIds ?? [];
@@ -56,10 +57,11 @@ export async function prepareSupplierPostings(parent, actor, session, rows, inpu
       ownerType === 'STORE' ? { warehouseId, supplierReturnId: parent._id }
         : { warehouseId, ownerType, ownerId: parent.header.supplierId }, [], 'DRAFT');
     draft.sources = [source(parent, null, 'SUPPLIER_RETURN')];
-    draft.items = supplierDispatchParts(lines, checked).map((row, index) => {
+    draft.items = [];
+    for (const [index, row] of supplierDispatchParts(lines, checked).entries()) {
       const item = parent.items.id(row.lineId);
-      return copy(item, row.qtyBase, index + 1, { ...(row.condition && { note: row.condition }), sources: [source(parent, item, 'SUPPLIER_DISPATCH', row.qtyBase)] });
-    });
+      draft.items.push(await copyReturnLine(item, row.qtyBase, index + 1, { ...(row.condition && { note: row.condition }), sources: [source(parent, item, 'SUPPLIER_DISPATCH', row.qtyBase)] }, session));
+    }
     if (input.replaceDraft) {
       draft.note = input.note || '';
       draft.evidenceIds = input.evidenceIds ?? [];

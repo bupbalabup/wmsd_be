@@ -4,6 +4,7 @@ import { exact } from '../../models/model-utils.js';
 import { ApiError, validationError, notFoundError, versionConflict } from '../../shared/utils/ApiError.js';
 import { requirePermission, requireWarehouseAccess, canAccessWarehouse, hasPermission, isOwner } from '../../shared/utils/access.js';
 import { command, newId, same, saveVersion, checkVersion, hash } from '../../shared/utils/document-command.js';
+import { cartonUnitCode, findUom } from '../../shared/utils/conversions.js';
 import { transaction, serialize } from '../../shared/utils/persistence.js';
 import { balanceAt, sourceContext, guardLocations, locationAt, beginStock, splitPortions, retainPortions, remainingReservation, pendingTaskQuantity, heldQuantity, verifyCapacity, receiveStock } from '../../shared/utils/stock.js';
 export { m, exact, ApiError, validationError, notFoundError, versionConflict, requirePermission, requireWarehouseAccess, canAccessWarehouse, hasPermission, command, newId, same, saveVersion, checkVersion, hash, transaction, serialize, balanceAt, sourceContext, guardLocations, locationAt, beginStock, splitPortions, remainingReservation, pendingTaskQuantity, heldQuantity, verifyCapacity, receiveStock };
@@ -15,11 +16,38 @@ export const sum = (rows, field = 'qtyBase') => rows.reduce((n,row) => n.plus(St
 export const source = (doc,item,relationCode='SOURCE',qty) => ({ subjectCollection: doc.constructor.collection.name, documentId:doc._id, ...(item && {itemId:item._id}), relationCode, ...(qty && {linkedQty:String(qty)}) });
 export const ref = (doc,item) => ({ documentType:doc.constructor.collection.name, documentId:doc._id, ...(item && {itemId:item._id}), revision:doc.version });
 export function envelope(Model,user,header,items=[],status='OPEN',note) {return newBusinessDocument(Model,user,header,items,status,note);}
+const legacyCartonCode = code => ['box', 'thung', 'thùng', 'hop'].includes(code?.trim().toLowerCase());
+
+export async function returnUnitCode(code, productId, lotId, session) {
+ if (!legacyCartonCode(code) || await findUom(code, session, { required: false })) return code;
+ return await cartonUnitCode({ _id: productId }, lotId && { _id: lotId }, null, session,
+  { required: false, activeOnly: true }) ?? code;
+}
+
+export async function returnPackagingSnapshot(snapshot, productId, lotId, session) {
+ const packageUnit = await returnUnitCode(snapshot?.packageUnit, productId, lotId, session);
+ if (!snapshot || packageUnit === snapshot.packageUnit) return snapshot;
+ return { ...(snapshot.toObject?.() ?? snapshot), packageUnit };
+}
+
+export async function returnDocumentUnits({enteredUnit,baseUnitSnapshot,packagingSnapshot,productId,lotId},session) {
+ return {
+  enteredUnit: await returnUnitCode(enteredUnit, productId, lotId, session),
+  baseUnitSnapshot: await returnUnitCode(baseUnitSnapshot, productId, lotId, session),
+  packagingSnapshot: await returnPackagingSnapshot(packagingSnapshot, productId, lotId, session),
+ };
+}
+
 export function copy(sourceItem,quantity,lineNo=1,extra={}) {
  const amount=exact(quantity),factor=exact(sourceItem.baseUnitsPerUnit),entered=amount.div(factor);
  if(!amount.gt(0)||!entered.mul(factor).eq(amount)||entered.decimalPlaces()>6) throw validationError('Lượng không biểu diễn chính xác theo quy đổi lịch sử');
  return {_id:newId(),lineNo,lineKind:'STANDARD',productId:sourceItem.productId,lotId:sourceItem.lotId,enteredUnit:sourceItem.enteredUnit,baseUnitSnapshot:sourceItem.baseUnitSnapshot,baseUnitsPerUnit:String(sourceItem.baseUnitsPerUnit),packagingSnapshot:sourceItem.packagingSnapshot,enteredQty:entered.toFixed(),qtyBase:amount.toFixed(),productNameSnapshot:sourceItem.productNameSnapshot,...extra};
 }
+export async function copyReturnLine(sourceItem, quantity, lineNo, extra, session) {
+ const line = copy(sourceItem, quantity, lineNo, extra);
+ return { ...line, ...await returnDocumentUnits(line, session) };
+}
+
 export async function fromBalance(balance,quantity,session,extra={}) {
  const batch=await m.ProductBatch.findById(balance.batchId).session(session),product=batch&&await m.Product.findById(batch.productId).session(session);
  if(!batch||!product?.isActive||batch.identificationStatus!=='VERIFIED'||(product.wholeBaseUnits&&!exact(quantity).isInteger()))throw validationError('Lô hoặc số lượng không hợp lệ');
@@ -123,16 +151,21 @@ export async function postedIssueLots(doc,itemId,session) {
   const key=String(movement.fromBalanceId);totals.set(key,(totals.get(key)??exact('0')).plus(String(movement.quantityBase)));
  }
  const balances=await m.InventoryBalance.find({_id:{$in:[...totals.keys()]}}).select('batchId').session(session);
- const batches=await m.ProductBatch.find({_id:{$in:balances.map(row=>row.batchId).filter(Boolean)}}).select('manufacturerLot piecesPerCarton').session(session);
+ const batches=await m.ProductBatch.find({_id:{$in:balances.map(row=>row.batchId).filter(Boolean)}}).select('productId manufacturerLot piecesPerCarton').session(session);
  const byLot=new Map();
  for(const balance of balances){if(!balance.batchId)continue;const batch=batches.find(row=>same(row._id,balance.batchId));if(!batch)continue;const key=String(balance.batchId);byLot.set(key,(byLot.get(key)??exact('0')).plus(totals.get(String(balance._id))??'0'));}
- if(!byLot.size&&item?.lotId){const batch=await m.ProductBatch.findById(item.lotId).select('manufacturerLot piecesPerCarton').session(session);const quantity=await effectivePosted(doc,itemId,session);if(batch&&quantity.gt(0)){batches.push(batch);byLot.set(String(item.lotId),quantity);}}
- return [...byLot].map(([lotId,quantityBase])=>{
+ if(!byLot.size&&item?.lotId){const batch=await m.ProductBatch.findById(item.lotId).select('productId manufacturerLot piecesPerCarton').session(session);const quantity=await effectivePosted(doc,itemId,session);if(batch&&quantity.gt(0)){batches.push(batch);byLot.set(String(item.lotId),quantity);}}
+ const result=[];
+ for(const [lotId,quantityBase] of byLot){
   const lot=batches.find(row=>String(row._id)===lotId);
   const cartonSize=(item&&same(item.lotId,lotId)?item.packagingSnapshot?.baseUnitsPerPackage:undefined)??lot?.piecesPerCarton;
-  return {lotId,manufacturerLot:lot?.manufacturerLot??'—',quantityBase:quantityBase.toFixed(),
-   ...(cartonSize!=null&&{baseUnitsPerPackage:String(cartonSize)})};
- }).sort((a,b)=>a.manufacturerLot.localeCompare(b.manufacturerLot)||a.lotId.localeCompare(b.lotId));
+  const packageUnit=cartonSize==null ? undefined :
+   (same(item?.lotId,lotId) ? item?.packagingSnapshot?.packageUnit : undefined) ??
+   await cartonUnitCode({_id:lot.productId},lot,null,session,{required:false});
+  result.push({lotId,manufacturerLot:lot?.manufacturerLot??'—',quantityBase:quantityBase.toFixed(),
+   ...(cartonSize!=null&&{baseUnitsPerPackage:String(cartonSize),packageUnit})});
+ }
+ return result.sort((a,b)=>a.manufacturerLot.localeCompare(b.manufacturerLot)||a.lotId.localeCompare(b.lotId));
 }
 export async function committedCustomerReturnLot(sourceLineId,lotId,session) {
  const docs=await m.CustomerReturn.find({'items.details.originalIssueLineId':sourceLineId,'items.lotId':lotId}).select('items').session(session);
@@ -201,7 +234,7 @@ export async function postIn(doc,item,user,session,posting,{locationId,qualityCo
  await guardLocations([loc._id],session);
  const balance=await balanceAt({type:'LOCATION',locationId:loc._id},{batchId:item.lotId,ownerType,ownerId},qualityCode,session);
  await receiveStock(balance,item,portions,posting,user,session,undefined,{restorePartialDispatch:restoreBalanceId!=null&&same(balance._id,restoreBalanceId)});
- await verifyCapacity([loc._id],session);return balance;
+ await verifyCapacity([loc._id],session,[loc._id]);return balance;
 }
 export async function savePosted(doc,posting,user,session) {
  await posting.save({session});doc.stockTransactionId=posting._id;doc.postedBy=user._id;doc.postedAt=new Date();doc.workflowStatus='POSTED';if(doc.isNew)await doc.save({session});else return saveVersion(doc,doc.version,session);return doc;

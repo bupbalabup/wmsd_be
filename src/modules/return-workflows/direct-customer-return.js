@@ -19,7 +19,7 @@ async function sealedSnapshot(item, inspection, session) {
     outerLengthMm: batch.cartonLengthMm, outerWidthMm: batch.cartonWidthMm, outerHeightMm: batch.cartonHeightMm };
   try { assertBatchPackaging(batch, snapshot); }
   catch { throw validationError('Quy cách hộp đã lưu khác lô đã xác minh'); }
-  return snapshot;
+  return s.returnPackagingSnapshot(snapshot, item.productId, item.lotId, session);
 }
 
 function sealedCount(snapshot, quantity) {
@@ -79,7 +79,7 @@ export async function directReceiptPortions(item, inspection, quantity, session,
   if (supplied && (measured ? !exactPortions : ['SEALED', 'OPEN', 'LOOSE'].some(state => !total(supplied, state).eq(total(portions, state)))))
     throw validationError('Quy cách nhận phải khớp tình trạng bao bì đã kiểm');
   const snapshot = portions.some(portion => portion.packagingState === 'SEALED')
-    ? await sealedSnapshot(item, inspection, session) : item.packagingSnapshot;
+    ? await sealedSnapshot(item, inspection, session) : await s.returnPackagingSnapshot(item.packagingSnapshot, item.productId, item.lotId, session);
   return (supplied ?? portions).map((portion, i) => {
     const observed = measured ? portions[i] : undefined;
     const result = { ...portion, packagingSnapshot: snapshot };
@@ -125,7 +125,7 @@ export async function receiveDirect(doc, actor, input, session, operationId, app
     if (exact(row.qtyBase).plus(prior).gt(accepted.approvedQtyBase)) throw validationError('Vượt lượng được chấp nhận còn lại');
     if (inspection.portions.some(p => p.damageCause !== 'NONE') && row.qualityCode === 'GOOD') throw validationError('Hàng lỗi phải nhập khu lỗi');
     const portions = await directReceiptPortions(item, inspection, row.qtyBase, session, { received: prior, supplied: row.portions });
-    receipt.items.push(s.copy(item, row.qtyBase, receipt.items.length + 1, { packagingSnapshot: portions[0].packagingSnapshot, inspectionId: inspection._id, destinationLocationId: row.locationId, qualityCode: row.qualityCode, sources: [s.source(doc, item, 'ACCEPTED_RETURN', row.qtyBase)] }));
+    receipt.items.push(await s.copyReturnLine(item, row.qtyBase, receipt.items.length + 1, { packagingSnapshot: portions[0].packagingSnapshot, inspectionId: inspection._id, destinationLocationId: row.locationId, qualityCode: row.qualityCode, sources: [s.source(doc, item, 'ACCEPTED_RETURN', row.qtyBase)] }, session));
     await s.postIn(receipt, receipt.items.at(-1), actor, session, posting, { ...row, portions });
     await s.resolveClaim(item._id, row.qtyBase, 'RECEIVED', receipt, actor, session);
   }

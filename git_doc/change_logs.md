@@ -38,6 +38,19 @@ BE: `capacity.js` (`checkBinCapacity` nhận ô đích và hàm báo cảnh báo
 
 Kiểm tra cục bộ trên replica set riêng 127.0.0.1:27330, database `wmsd_demo_rackui`, qua giao diện (BE 3350, FE 5176). BF04 lần 1 (`YCĐC-KG1-261207-000001`) cất 2 Hộp lô RACKUI-250 vào ô vừa K01-T01-O02 trong hộp thoại. Lần 2 (`LCV-KG2-261207-000002`) chọn K04-T01-O01 trên bản đồ ở trang cất hàng: hiện "Thiếu 1 mm khoảng nâng"; hạ tầng còn 368 mm trong DB rồi bấm bỏ qua thì API từ chối, không ghi, giao diện hiện thiếu 2 mm và "Điều kiện thực tế đã thay đổi"; trả lại 369 mm, giao diện hiện lại 1 mm, một lần bấm thì cất xong và đơn tự hoàn thành. Tải lại xác nhận mỗi ô có 8 viên lô RACKUI-250, ô K04 có `fitAcceptedFor`. Thêm tầng 3 cho K01 với 3 ô, nhập khoảng nâng 1200 > 1150 bị báo ở trường và giữ giá trị, sau khi sửa thì tạo K01-T03-O01..O03 và tự chọn tầng mới. FE build và TypeScript đạt. Hai lỗi ESLint `react-hooks/immutability` trong `Scene.tsx` có sẵn từ trước. Repo không còn thư mục test nên không có bộ kiểm thử tự động liên quan để chạy.
 
+
+## 07/12/2026 - Catalogue units in returns
+
+Customer and supplier returns, related stock documents and the custody screens use the catalogue unit name and the original lot's saved conversion. New copies of retired carton codes use the active catalogue code when one is available. Mixed-lot totals and lines that lack a carton size show base units. Returns use strict destination capacity validation when restoring stock. [Return quantity and stock contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-inspection-and-stock-screens)
+
+Verified 54 backend tests on isolated MongoDB and 128 frontend tests. The custody suite passed again after the final label update. Coverage includes reversing six of ten without creating a new arrival and rejecting both stale measurements and stale fit approvals on stock restoration. Both branches had removed their test directories, so the regressions ran with temporary copies of the earlier suites and updated catalogue fixtures.
+
+## 06/12/2026 - Hộp labels for return documents
+
+New return records, receipts and reversals normalize legacy carton labels to Hộp when copying source units. They keep the original lot conversion and dimensions. Return screens and Excel display Hộp for legacy carton labels in existing records. [Return quantity display](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-inspection-and-stock-screens)
+
+The linked-sales regression reproduced a new failed-delivery receipt copying the old BOX label. The regression checks that the new receipt saves Hộp, preserves four pieces per carton and retains the original issue's recorded unit. A separate historical-source test verifies the new Hộp label and saved conversion factor. The focused run passed 54 backend tests and 124 frontend tests. Type checking and documentation checks passed.
+
 ## 06/12/2026 — Phân loại luồng kho HieuDT
 
 Theo xác nhận của người phụ trách, BF04 chuyển kho là luồng chính duy nhất, BF03 chuyển vị trí là luồng hỗ trợ. Đã đồng bộ hướng dẫn dự án, cách gọi trong kiểm thử và [tài liệu nghiệp vụ gộp](docs/02_nghiep_vu/LocationMove_TransferWarehouse.md).
