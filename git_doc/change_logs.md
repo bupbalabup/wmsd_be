@@ -1,3 +1,12 @@
+## 07/12/2026 - Nhận diện đơn vị hộp và giữ quy đổi khi sửa nháp
+
+RR và PO phân biệt đơn vị hộp với m² và đơn vị gốc theo mã nhập, kể cả khi các hệ số trùng nhau. Khi giữ sản phẩm, lô và mã, RR và phiếu kiểm dùng quy đổi đã lưu. PO nháp ưu tiên quy đổi của chính dòng đang sửa. Phiếu kiểm giữ ID dòng hàng đến khi hai chứng từ có mã đơn vị khác nhau. Mã đã tắt chỉ được dùng cho lựa chọn kiểm nhận mới khi đáp ứng ngoại lệ của PO đang mở nhận. Thay đổi áp dụng khi đọc chứng từ và lưu chứng từ theo luồng thông thường. Migration mã lịch sử là công việc riêng. [Quy đổi](docs/08_api/CONVERSIONS.md) · [API mua và nhập](docs/08_api/NATIVE_MODEL_RUNTIME.md#mua-và-nhập) · [API kiểm hàng](docs/08_api/GOODS_RECEIPTS.md#kiểm-hàng-hàng-tạm-giữ-và-hàng-đợi-ghi-nhập)
+
+Kiểm thử MongoDB cục bộ trên replica set cô lập đạt 101 ca từ các bộ `Conversions`, `Replenishment` và `PurchaseOrder`. Năm ca hồi quy đạt gồm `CARTON-01` (1,25 m² thành 5 viên và phát hành PO), `CARTON-02` (hạn mức nhiều PO và BR-08), `CARTON-03` (sửa RR/PO nháp với mã đã rời danh mục), `CARTON-04` (giữ quy đổi và liên kết dòng hàng đến tới khi ghi nhập), và `CARTON-05` (ngoại lệ mã tắt của PO và quy đổi lô thực nhận). Fixture có mã cũ lệch mã snapshot xác nhận rằng RR/PO chỉ nhận diện được mã đó khi có cờ từ danh mục. Phiếu kiểm suy ra loại đơn vị từ các đơn vị được phép đếm.
+
+Ba ca tích hợp lịch sử về lượng diện tích, sửa và phát hành PO, và thứ tự phát hành theo BR-08 cũng đạt. FE đạt `CARTON-FE-01` đến `CARTON-FE-04` và năm kiểm tra hiển thị theo tên danh mục. Trong lượt đối chiếu 93 ca FE lịch sử, bản làm việc và bản trước sửa cùng đạt 62 ca và cùng lỗi ở 31 ca.
+
+Playwright kiểm qua FE và API cục bộ. `CARTON-UI-01` xác nhận kiểm hàng và phiếu nhập mua hiển thị `2 Hộp + 2 Viên` khi có mã và `10 Viên` khi thiếu mã ở 1440 px và 390 px. `CARTON-UI-02` kiểm lựa chọn mã cũ bị khóa, số hộp nguyên và tách dòng kiểm. `CARTON-UI-03` và `CARTON-UI-04` kiểm chặn số hộp lẻ trước khi gọi API và lưu nháp RR/PO theo quy đổi cũ. `CARTON-UI-05` lập và phát hành PO giữ 1,25 m² từ RR. `CARTON-UI-06` xác nhận vai trò Sales không thể mở phiếu kiểm. Kiểm tài liệu, TypeScript và lint các file FE chỉnh sửa đều đạt. Lint toàn repo còn lỗi có sẵn. Checkout thiếu script `ui:check` và `ui:cleanup`. Các ca kiểm thử dùng bản sao tạm từ commit lịch sử và fixture cục bộ.
 ## 07/12/2026 — Tạo kệ từ ô chưa có vị trí
 
 - Lý do: người dùng báo "chưa thể tạo kệ" ở Kho Chính; nút Tạo kệ tự ẩn khi các ô đã chọn chưa gắn vị trí (ô vẽ mới), nên không có cách tạo kệ.

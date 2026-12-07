@@ -284,7 +284,7 @@ export async function getReplenishment(user, id) {
     ],
   })
     .select(
-      "_id documentNo workflowStatus items._id items.requestItemId items.sources items.qtyBase items.enteredQty items.enteredUnit items.baseUnitsPerUnit items.packagingSnapshot",
+      "_id documentNo workflowStatus items._id items.requestItemId items.sources items.qtyBase items.enteredQty items.enteredUnit items.baseUnitSnapshot items.baseUnitsPerUnit items.packagingSnapshot",
     )
     .lean();
 
@@ -453,10 +453,7 @@ export async function getReplenishment(user, id) {
   });
 
   const baseDoc = dto(document);
-  const [areaUoms, cartonCodeSet] = await Promise.all([
-    Uom.find({ areaMm2: { $ne: null } }).select("code areaMm2").lean(),
-    loadCartonCodes(),
-  ]);
+  const areaUoms = await Uom.find({ areaMm2: { $ne: null } }).select("code areaMm2").lean();
   const areaByCode = new Map(
     areaUoms.map((u) => [u.code, String(u.areaMm2)]),
   );
@@ -490,7 +487,7 @@ export async function getReplenishment(user, id) {
         productWholeBaseUnits: prod?.wholeBaseUnits,
         lot: lotById.get(String(item.lotId)),
         enteredUomAreaMm2: areaByCode.get(item.enteredUnit) ?? null,
-        enteredUomIsCarton: isCartonLine(item, cartonCodeSet),
+        enteredUomIsCarton: isCartonLine(item, cartonCodes),
         details,
       };
     });

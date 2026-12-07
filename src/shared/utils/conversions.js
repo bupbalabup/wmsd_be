@@ -77,15 +77,17 @@ export async function cartonUnitCode(
 export const loadCartonCodes = async (session = null) =>
   new Set(await Uom.distinct("code", { isCarton: true }).session(session));
 
-// A line with a carton snapshot is a carton line when one entered unit is one package; only a line without a snapshot asks the catalogue.
 export function isCartonLine(item, cartonCodes) {
-  const snapshot = item.packagingSnapshot;
-  if (!snapshot) return cartonCodes.has(item.enteredUnit);
-  return (
-    snapshot.baseUnitsPerPackage != null &&
-    item.baseUnitsPerUnit != null &&
-    exact(snapshot.baseUnitsPerPackage).eq(exact(item.baseUnitsPerUnit))
-  );
+  const { enteredUnit, baseUnitSnapshot, packagingSnapshot, baseUnitsPerUnit } = item;
+  if (!enteredUnit?.trim()) return false;
+  if (cartonCodes?.has(enteredUnit)) return true;
+  if (enteredUnit === baseUnitSnapshot || enteredUnit !== packagingSnapshot?.packageUnit)
+    return false;
+  const perPackage = packagingSnapshot.baseUnitsPerPackage;
+  if (!String(perPackage ?? "").trim() || !String(baseUnitsPerUnit ?? "").trim())
+    return false;
+  const factor = exact(baseUnitsPerUnit);
+  return factor.gt(0) && factor.eq(exact(perPackage));
 }
 
 export async function resolveConversion(
@@ -142,9 +144,9 @@ async function findConversion(
   batch,
   enteredUnit,
   session,
-  { allowInactiveUom = false, lotFirstCarton = false } = {},
+  { allowInactiveUom = false, lotFirstCarton = false, enteredUom } = {},
 ) {
-  const uom = await findUom(enteredUnit, session, {
+  const uom = enteredUom ?? await findUom(enteredUnit, session, {
     allowInactive: allowInactiveUom,
   });
   if (enteredUnit === product.baseUnit) return { factor: exact("1"), uom };

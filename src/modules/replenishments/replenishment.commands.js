@@ -11,6 +11,9 @@ import {
 } from "../../models/runtime.js";
 import { exact } from "../../models/model-utils.js";
 import {
+  findUom,
+  isCartonLine,
+  loadCartonCodes,
   normalizedEnteredQty,
   purchasePriceFactorFor,
 } from "../../shared/utils/conversions.js";
@@ -37,7 +40,7 @@ import {
   same,
   hash,
 } from "../../shared/utils/document-command.js";
-import { makeItem } from "../../shared/utils/document-items.js";
+import { keepsItemConversion, makeItem } from "../../shared/utils/document-items.js";
 import {
   evaluateLines,
   reviewRequired,
@@ -121,6 +124,7 @@ async function items(input, actor, session, previous = [], requestId) {
   const previousById = new Map(
     previous.map((item) => [String(item._id), item]),
   );
+  const cartonCodes = previous.length ? await loadCartonCodes(session) : undefined;
   for (const [index, line] of input.lines.entries()) {
     const lineId = idString(line.id);
     const old = previousById.get(lineId);
@@ -139,16 +143,18 @@ async function items(input, actor, session, previous = [], requestId) {
       throw validationError(
         "Không đổi nguồn của dòng đã lưu; xóa dòng và chọn nguồn hợp lệ",
       );
-    if (
-      !exact(line.enteredQty).isInteger() &&
-      (await Uom.exists({ code: line.enteredUnit, isCarton: true }).session(
-        session,
-      ))
-    )
+    const kept = keepsItemConversion(line, old);
+    const enteredUom = await findUom(
+      line.enteredUnit,
+      session,
+      kept ? { allowInactive: true, required: false } : {},
+    );
+    const carton = kept ? isCartonLine(old, cartonCodes) : enteredUom.isCarton;
+    if (carton && !exact(line.enteredQty).isInteger())
       throw validationError("Số hộp phải là số nguyên");
-    //verify items, đồng thời thêm các thông tin về đơn vị, quy đổi
     const value = await makeItem(line, index + 1, session, {
       previous: old,
+      enteredUom,
       lineKind: "REPLENISHMENT",
       purchasing: true,
     });
@@ -686,6 +692,7 @@ export function reviewReplenishment(user, id, input) {
       const uoms = await Uom.find({
         code: { $in: document.items.map((item) => item.enteredUnit) },
       }).session(session);
+      const cartonCodes = new Set(uoms.filter((row) => row.isCarton).map((row) => row.code));
       const itemDecisions = (revise ? [] : document.items).map((item) => {
         const decision = input.lines.find((row) => same(row.lineId, item._id));
         const product = products.find((row) => same(row._id, item.productId));
@@ -703,7 +710,7 @@ export function reviewReplenishment(user, id, input) {
           );
         const uom = uoms.find((row) => row.code === item.enteredUnit);
         const factor = String(item.baseUnitsPerUnit);
-        if (uom?.isCarton && !quantity.mod(factor).isZero())
+        if (isCartonLine(item, cartonCodes) && !quantity.mod(factor).isZero())
           throw validationError("Số hộp duyệt phải là số nguyên");
         normalizedEnteredQty(quantity, factor, product, uom);
         item.approvedQtyBase = quantity.toFixed();

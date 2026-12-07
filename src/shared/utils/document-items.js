@@ -19,6 +19,15 @@ import { validationError } from "./ApiError.js";
 import { newId } from "./document-command.js";
 import { lockLotIdentity } from "./lotIdentity.js";
 
+export function keepsItemConversion(input, previous) {
+  return Boolean(
+    previous &&
+    String(previous.productId) === String(input.productId) &&
+    previous.enteredUnit === input.enteredUnit &&
+    String(previous.lotId ?? "") === String(input.lotId ?? ""),
+  );
+}
+
 export async function makeItem(
   input,
   lineNo,
@@ -28,6 +37,7 @@ export async function makeItem(
     previous,
     includeLotLabel = false,
     allowInactiveUom = false,
+    enteredUom: resolvedUom,
     allowInactiveProduct = false,
     purchasing = false,
   } = {},
@@ -39,11 +49,7 @@ export async function makeItem(
   if (!product)
     throw validationError("Sản phẩm không tồn tại hoặc đã ngừng sử dụng");
   const enteredUnit = input.enteredUnit;
-  const reuseSnapshot =
-    previous &&
-    String(previous.productId) === String(product._id) &&
-    previous.enteredUnit === enteredUnit &&
-    String(previous.lotId ?? "") === String(input.lotId ?? "");
+  const reuseSnapshot = keepsItemConversion({ ...input, productId: product._id }, previous);
   let factor;
   let packagingSnapshot;
   let batch;
@@ -58,7 +64,7 @@ export async function makeItem(
     await lockLotIdentity(batch._id, session);
   }
   // A reused snapshot keeps its factor even when the unit code left the catalogue.
-  const enteredUom = await findUom(enteredUnit, session, {
+  const enteredUom = resolvedUom !== undefined ? resolvedUom : await findUom(enteredUnit, session, {
     allowInactive: reuseSnapshot || allowInactiveUom,
     required: !reuseSnapshot,
   });
@@ -69,10 +75,12 @@ export async function makeItem(
     ({ factor, packagingSnapshot } =
       await resolvePurchaseConversion(product, batch, enteredUnit, session, {
         allowInactiveUom,
+        enteredUom: resolvedUom,
       }));
   } else {
     factor = await resolveConversion(product, batch, enteredUnit, session, {
       allowInactiveUom,
+      enteredUom: resolvedUom,
     });
     if (batch)
       packagingSnapshot = lotPackaging(

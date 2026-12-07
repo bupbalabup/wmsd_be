@@ -62,7 +62,7 @@ function rrItemIdOf(item) {
     null
   );
 }
-async function orderedByRrLine(requestId, session, excludePoId = null) {
+async function orderedByRrLine(requestId, session, cartonCodes, excludePoId = null) {
   const query = {
     replenishmentRequestId: requestId,
     workflowStatus: { $ne: "CANCELLED" },
@@ -70,11 +70,10 @@ async function orderedByRrLine(requestId, session, excludePoId = null) {
   };
   const existing = await PurchaseOrder.find(query)
     .select(
-      "items.requestItemId items.sources items.qtyBase items.enteredQty items.baseUnitsPerUnit items.enteredUnit items.packagingSnapshot",
+      "items.requestItemId items.sources items.qtyBase items.enteredQty items.baseUnitsPerUnit items.enteredUnit items.baseUnitSnapshot items.packagingSnapshot",
     )
     .session(session)
     .lean();
-  const cartonCodes = await loadCartonCodes(session);
   const byLine = new Map();
   for (const po of existing) {
     for (const row of po.items ?? []) {
@@ -139,7 +138,7 @@ async function draftItems(
       throw validationError("Một PO phải thuộc một RR đã duyệt và cùng kho");
     if (!request) {
       request = rr;
-      existingByLine = await orderedByRrLine(rr._id, session, excludePoId);
+      existingByLine = await orderedByRrLine(rr._id, session, cartonCodes, excludePoId);
     }
     const approval = await ApprovalHistory.findOne({
       _id: line.approvalId,
@@ -198,7 +197,7 @@ async function draftItems(
       );
     const picked = saved
       ? null
-      : await resolvePurchaseConversion(product, null, uomCode, session);
+      : await resolvePurchaseConversion(product, null, uomCode, session, { enteredUom });
     const factor = String(
       saved?.baseUnitsPerUnit ?? picked.factor.toFixed(),
     );
@@ -268,13 +267,12 @@ async function draftItems(
         unitPurchasePrice: line.unitPurchasePrice,
         lineAmount: value.toFixed(),
         enteredUnit: uomCode,
+        baseUnitSnapshot: saved ? saved.baseUnitSnapshot : product.baseUnit,
         baseUnitsPerUnit: factor,
         enteredQty,
         // The lot chosen on the request stays there; a PO line never carries one.
         lotId: undefined,
-        ...(changedUnit && {
-          packagingSnapshot: (kept ?? picked).packagingSnapshot,
-        }),
+        packagingSnapshot: (saved ?? picked).packagingSnapshot,
         ...(line.note && { note: line.note }),
         sources: [
           sourceLink(rr, source, amount.toFixed(), "REPLENISHMENT_PURCHASE"),
@@ -402,7 +400,7 @@ export function confirmPurchaseOrder(user, id, input) {
       }).session(session);
       const cartonCodes = await loadCartonCodes(session);
       await touchReplenishment(rr, session);
-      const existingByLine = await orderedByRrLine(rr._id, session, po._id);
+      const existingByLine = await orderedByRrLine(rr._id, session, cartonCodes, po._id);
       const seen = new Set();
       for (const item of po.items) {
         if (
@@ -425,6 +423,8 @@ export function confirmPurchaseOrder(user, id, input) {
           baseUnitsPerUnit: item.baseUnitsPerUnit,
           isCarton: isCartonLine(item, cartonCodes),
         };
+        if (current.isCarton && !exact(item.enteredQty).isInteger())
+          throw validationError("Số hộp phải là số nguyên");
         if (
           !source ||
           !decision ||

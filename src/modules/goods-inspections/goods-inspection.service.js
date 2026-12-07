@@ -12,6 +12,7 @@ import {
 import { exact } from "../../models/model-utils.js";
 import { requirePermission } from "../../shared/utils/access.js";
 import { validationError } from "../../shared/utils/ApiError.js";
+import { findUom, loadCartonCodes } from "../../shared/utils/conversions.js";
 import { saigonDateOnly } from "../../shared/utils/domain.js";
 import {
   command,
@@ -33,6 +34,7 @@ import { locationAt } from "../../shared/utils/stock.js";
 import {
   addFallbackPiecesPerCarton,
   enrichLineItems,
+  keepsItemConversion,
   makeItem,
 } from "../../shared/utils/document-items.js";
 import { redactPrices } from "../sales-orders/sales-read.service.js";
@@ -51,6 +53,11 @@ export async function inspectionSource(user, id, session) {
 
 const LOOSE_BASE_UNIT_ERROR =
   "Hàng lẻ phải nhập theo đơn vị gốc dùng để đếm hàng rời, ví dụ Viên";
+
+const canReceiveWithInactiveUnit = (source, product, uom) =>
+  uom?.isActive === false &&
+  uom.code === source.enteredUnit &&
+  (uom.isCarton || uom.code === product.baseUnit);
 
 async function assertLooseBaseUnits(items, session) {
   const loose = items.filter(
@@ -72,6 +79,7 @@ export async function prepare(po, input, actor, session, arrival, inspection) {
   const arrivalItems = [];
   const inspectionItems = [];
   const seen = new Set();
+  const cartonCodes = inspection.items.length ? await loadCartonCodes(session) : new Set();
   for (const [i, row] of input.lines.entries()) {
     if (row.qualityCode !== "GOOD" && row.ownershipDecision !== "CUSTODY") {
       throw validationError("Hàng chưa đạt phải tạm giữ chờ trả nhà cung cấp");
@@ -100,19 +108,28 @@ export async function prepare(po, input, actor, session, arrival, inspection) {
         session,
       );
     }
-    // Staff count what they physically handle: whole cartons or base units (never the PO unit, e.g. m2).
     const product = await Product.findById(source.productId).session(session);
-    const enteredUnit = row.enteredUnit ?? product?.baseUnit;
-    const carton = enteredUnit !== product?.baseUnit;
-    if (
-      !product ||
-      (carton &&
-        !(await Uom.exists({ code: enteredUnit, isCarton: true }).session(
-          session,
-        )))
-    ) {
+    if (!product)
       throw validationError("Kiểm hàng đếm theo hộp hoặc đơn vị gốc");
+    const enteredUnit = row.enteredUnit ?? prior?.enteredUnit ?? product.baseUnit;
+    const itemInput = { productId: source.productId, lotId: row.lotId, enteredUnit, enteredQty: row.enteredQty };
+    const kept = keepsItemConversion(itemInput, prior);
+    let enteredUom = null;
+    let allowInactiveUom = false;
+    if (!kept) {
+      enteredUom = await findUom(enteredUnit, session, {
+        allowInactive: enteredUnit === source.enteredUnit,
+      });
+      allowInactiveUom = canReceiveWithInactiveUnit(source, product, enteredUom);
+      if (enteredUom.isActive === false && !allowInactiveUom)
+        await findUom(enteredUnit, session);
+      if (!enteredUom.isCarton && enteredUnit !== product.baseUnit)
+        throw validationError("Kiểm hàng đếm theo hộp hoặc đơn vị gốc");
     }
+    // An inspection only counts whole cartons or loose/base units, even after a catalogue rename.
+    const carton = kept
+      ? enteredUnit !== prior.baseUnitSnapshot || cartonCodes.has(enteredUnit)
+      : enteredUom.isCarton;
     if (carton && row.packagingCondition === "LOOSE") {
       throw validationError(LOOSE_BASE_UNIT_ERROR);
     }
@@ -122,18 +139,14 @@ export async function prepare(po, input, actor, session, arrival, inspection) {
       );
     }
     const item = await makeItem(
-      {
-        productId: source.productId,
-        lotId: row.lotId,
-        enteredUnit,
-        enteredQty: row.enteredQty,
-      },
+      itemInput,
       i + 1,
       session,
       {
-        previous: oldArrival,
+        previous: prior,
+        enteredUom,
         includeLotLabel: true,
-        allowInactiveUom: true,
+        allowInactiveUom,
         allowInactiveProduct: true,
       },
     );
@@ -162,6 +175,7 @@ export async function prepare(po, input, actor, session, arrival, inspection) {
     }
     const arrived = {
       ...item,
+      _id: oldArrival?._id ?? newId(),
       productNameSnapshot: source.productNameSnapshot,
       purchaseOrderItemId: source._id,
       packagingCondition: row.packagingCondition,
@@ -187,7 +201,6 @@ export async function prepare(po, input, actor, session, arrival, inspection) {
       }),
     );
   }
-  await assertLooseBaseUnits(inspectionItems, session);
   arrival.items = arrivalItems;
   inspection.items = inspectionItems;
 }
@@ -444,11 +457,24 @@ export async function inspectionContext(user, id) {
     { _id: { $in: po.items.map((row) => row.productId) } },
     "sku name manufacturerCode material surface color description baseUnit lengthMm widthMm heightMm wholeBaseUnits",
   ).lean();
-  const cartonUnits = await Uom.find(
-    { isCarton: true, isActive: true },
-    "code",
+  const units = await Uom.find(
+    { $or: [
+      { isCarton: true },
+      { code: { $in: [...products.map((row) => row.baseUnit), ...po.items.map((row) => row.enteredUnit).filter(Boolean)] } },
+    ] },
+    "code isActive isCarton",
   ).lean();
+  const unitByCode = new Map(units.map((unit) => [unit.code, unit]));
+  const productById = new Map(products.map((product) => [String(product._id), product]));
   const poDto = redactPrices(dto(po));
+  if (["OPEN", "PARTIAL"].includes(po.workflowStatus)) {
+    for (const line of poDto.items) {
+      const product = productById.get(String(line.productId));
+      const unit = unitByCode.get(line.enteredUnit);
+      if (product && canReceiveWithInactiveUnit(line, product, unit))
+        line.inactiveInspectionUom = { code: unit.code, isCarton: unit.isCarton };
+    }
+  }
   await enrichLineItems(poDto.items);
   // QĐ-02: PO lines without a packaging snapshot still show "X Thùng + Y Viên".
   await addFallbackPiecesPerCarton(poDto.items, po.header.warehouseId);
@@ -468,11 +494,13 @@ export async function inspectionContext(user, id) {
       color: row.color ?? null,
       description: row.description ?? null,
       baseUnit: row.baseUnit,
+      baseUnitAvailable: unitByCode.get(row.baseUnit)?.isActive === true,
       wholeBaseUnits: row.wholeBaseUnits ?? true,
       lengthMm: row.lengthMm == null ? null : exact(row.lengthMm).toFixed(),
       widthMm: row.widthMm == null ? null : exact(row.widthMm).toFixed(),
       heightMm: row.heightMm == null ? null : exact(row.heightMm).toFixed(),
     })),
-    cartonUnits: cartonUnits.map((row) => row.code),
+    cartonUnits: units.filter((row) => row.isCarton && row.isActive).map((row) => row.code),
+    inactiveCartonUnits: units.filter((row) => row.isCarton && !row.isActive).map((row) => row.code),
   };
 }

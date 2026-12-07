@@ -7,6 +7,7 @@ import {
   ApprovalHistory,
   Warehouse,
   ReplenishmentRequest,
+  Uom,
 } from "../../models/runtime.js";
 import { exact } from "../../models/model-utils.js";
 import {
@@ -18,6 +19,7 @@ import { dto, serialize } from "../../shared/utils/persistence.js";
 import { escapeRegex, calendarDateRange } from "../../shared/utils/domain.js";
 import { same } from "../../shared/utils/document-command.js";
 import { addFallbackPiecesPerCarton, enrichLineItems } from "../../shared/utils/document-items.js";
+import { isCartonLine, loadCartonCodes } from "../../shared/utils/conversions.js";
 import { findPurchase } from "../../shared/utils/purchase-core.js";
 import { redactPrices } from "../sales-orders/sales-read.service.js";
 function findQuantityReceipts(purchaseOrderId, session) {
@@ -223,6 +225,12 @@ export async function getPurchaseOrder(user, id) {
         if (appr) approvalId = String(appr._id);
       }
     }
+    const [cartonCodes, areaUoms] = await Promise.all([
+      loadCartonCodes(),
+      Uom.find({ code: { $in: po.items.map((item) => item.enteredUnit).filter(Boolean) }, areaMm2: { $ne: null } })
+        .select("code areaMm2").lean(),
+    ]);
+    const areaByCode = new Map(areaUoms.map((unit) => [unit.code, String(unit.areaMm2)]));
     draftEdit = {
       lines: (po.items || []).map((item) => ({
         id: String(item._id),
@@ -234,6 +242,10 @@ export async function getPurchaseOrder(user, id) {
         approvalId,
         enteredQty: String(item.enteredQty ?? item.qtyBase ?? "0"),
         enteredUomCode: item.enteredUnit || item.baseUnitSnapshot || null,
+        baseUnitsPerUnit: item.baseUnitsPerUnit?.toString(),
+        baseUnitSnapshot: item.baseUnitSnapshot,
+        enteredUomIsCarton: isCartonLine(item, cartonCodes),
+        enteredUomAreaMm2: areaByCode.get(item.enteredUnit) ?? null,
         priceUnit: item.priceUnit,
         // Stripped by redactPrices for roles without financial scope.
         unitPurchasePrice:
