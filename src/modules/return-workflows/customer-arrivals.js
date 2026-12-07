@@ -103,9 +103,9 @@ export async function allocateArrival(doc, actor, session, operationId, lines) {
         allocated.push(row);
         continue;
       }
-      const child = s.copy(basis, row.qtyReceived, doc.items.length + 1, {
+      const child = await s.copyReturnLine(basis, row.qtyReceived, doc.items.length + 1, {
         lineKind: original.lineKind, details: basis.details, sources: basis.sources.map(link => ({ ...link, linkedQty: row.qtyReceived })),
-      });
+      }, session);
       doc.items.push(child);
       await s.resolveClaim(original._id, row.qtyReceived, 'RELEASED', doc, actor, session);
       await new s.m.ReturnQuantityClaim({ claimKind: 'CR', requestLineId: child._id, sourceKind: claim.sourceKind,

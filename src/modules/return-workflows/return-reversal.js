@@ -3,7 +3,7 @@ import { transferCustodyStock } from '../custody/custody-stock.js';
 import { newDocument } from '../../shared/utils/purchase-core.js';
 import { copyItem } from '../../shared/utils/document-copy.js';
 import { restorableDispatchBalances } from '../../shared/utils/stock.js';
-import { m, beginStock, savePosted, saveVersion, guardLocations, source, sourceContext, receiveStock, verifyCapacity, exact, same, validationError } from './native.shared.js';
+import { m, beginStock, savePosted, saveVersion, guardLocations, source, sourceContext, receiveStock, verifyCapacity, exact, same, validationError, returnDocumentUnits, returnPackagingSnapshot } from './native.shared.js';
 
 export async function eligibleCustomerReceipt(receipt, actor, session) {
   const { original, locations, portionIds } = await eligible(receipt, actor, session);
@@ -21,10 +21,14 @@ export async function reverseCustomerReceiptStock(parent, receipt, input, actor,
     sourceDocument: { documentType: receipt.constructor.collection.name, documentId: receipt._id, revision: receipt.version },
     sourceVersion: receipt.version, warehouseIds: [parent.header.warehouseId],
     requestedBy: actor._id, requestedAt: new Date(), reason: input.note,
-  }, original.movements.map((move, index) => copyItem(receipt.items.id(move.sourceLineId), move.quantityBase, {
-    lineNo: index + 1,
-    sources: [{ subjectCollection: 'stock_transactions', documentId: original._id, itemId: move._id, relationCode: 'REVERSES' }],
-  })));
+  }, []);
+  for (const [index, move] of original.movements.entries()) {
+    const line = receipt.items.id(move.sourceLineId);
+    reversal.items.push(copyItem(line, move.quantityBase, {
+      ...await returnDocumentUnits(line, session), lineNo: index + 1,
+      sources: [{ subjectCollection: 'stock_transactions', documentId: original._id, itemId: move._id, relationCode: 'REVERSES' }],
+    }));
+  }
   reversal.sources = [source(parent, null, 'REVERSAL')];
   reversal.evidenceIds = input.evidenceIds;
   const posting = beginStock(reversal, actor, 'REVERSAL', input);
@@ -76,10 +80,14 @@ export async function reverseSupplierDispatchStock(parent, dispatch, input, acto
     sourceDocument: { documentType: dispatch.constructor.collection.name, documentId: dispatch._id, revision: dispatch.version },
     sourceVersion: dispatch.version, warehouseIds: [parent.header.warehouseId],
     requestedBy: actor._id, requestedAt: new Date(), reason: input.note,
-  }, original.movements.map((move, index) => copyItem(dispatch.items.id(move.sourceLineId), move.quantityBase, {
-    lineNo: index + 1,
-    sources: [{ subjectCollection: 'stock_transactions', documentId: original._id, itemId: move._id, relationCode: 'REVERSES' }],
-  })));
+  }, []);
+  for (const [index, move] of original.movements.entries()) {
+    const line = dispatch.items.id(move.sourceLineId);
+    reversal.items.push(copyItem(line, move.quantityBase, {
+      ...await returnDocumentUnits(line, session), lineNo: index + 1,
+      sources: [{ subjectCollection: 'stock_transactions', documentId: original._id, itemId: move._id, relationCode: 'REVERSES' }],
+    }));
+  }
   reversal.sources = [source(parent, null, 'REVERSAL')];
   reversal.evidenceIds = input.evidenceIds;
   const posting = beginStock(reversal, actor, 'REVERSAL', input);
@@ -88,7 +96,12 @@ export async function reverseSupplierDispatchStock(parent, dispatch, input, acto
   for (const move of original.movements) {
     const item = reversal.items.find(row => row.sources.some(link => same(link.itemId, move._id)));
     const { balance } = await sourceContext(move.fromBalanceId, session);
-    await receiveStock(balance, item, move.dispatchPortions.map(portion => portion.toObject()), posting, actor, session,
+    const portions = [];
+    for (const portion of move.dispatchPortions) {
+      portions.push({ ...portion.toObject(),
+        packagingSnapshot: await returnPackagingSnapshot(portion.packagingSnapshot, item.productId, item.lotId, session) });
+    }
+    await receiveStock(balance, item, portions, posting, actor, session,
       undefined, { restorePartialDispatch: partialBalances.has(String(balance._id)) });
     for (const debit of move.dispatchReservations) {
       const reservation = await m.StockReservation.findOne({
@@ -102,7 +115,7 @@ export async function reverseSupplierDispatchStock(parent, dispatch, input, acto
       await reservation.save({ session });
     }
   }
-  await verifyCapacity(locations, session);
+  await verifyCapacity(locations, session, locations);
   await savePosted(reversal, posting, actor, session);
   dispatch.workflowStatus = 'REVERSED';
   await saveVersion(dispatch, dispatch.version, session);

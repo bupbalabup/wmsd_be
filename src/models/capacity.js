@@ -128,7 +128,7 @@ export function checkBinCapacity(data, destinations = new Set()) {
           const count = (cartonCounts.get(key) ?? exact(0)).plus(portion.sealedPackCount);
           cartonCounts.set(key, count);
           if (count.gt(capacity.cartonsInEmptyBinByGrid))
-            throw new Error(`Ô ${location.code} xếp được ${capacity.cartonsInEmptyBinByGrid} thùng theo lưới, yêu cầu ${count} thùng`);
+            throw new Error(`Ô ${location.code} xếp được ${capacity.cartonsInEmptyBinByGrid} hộp theo lưới, yêu cầu ${count} hộp`);
         }
         if (!capacity.fits)
           reportFit(location?.rack ? `Ô ${location.code}: kích thước hộp vượt kích thước ô.` : "Carton dimensions do not fit bin");

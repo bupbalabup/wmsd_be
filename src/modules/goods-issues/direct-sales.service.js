@@ -189,7 +189,8 @@ export function complete(user, id, input) {
       for (const { item, qtyBase } of back) {
         const ctx = await s.sourceContext(item.sourceBalanceId, session);
         if (!ctx.location) throw validationError('Không xác định được vị trí lấy hàng để nhập lại');
-        receipt.items.push(copyItem(item, qtyBase, { lineNo: receipt.items.length + 1, lineKind: 'FAILED_DELIVERY_RECEIPT', details: { salesIssueLineId: item._id }, sources: [sourceLink(issue, item, qtyBase, 'UNDELIVERED_RETURN')] }));
+        receipt.items.push(copyItem(item, qtyBase, { lineNo: receipt.items.length + 1, lineKind: 'FAILED_DELIVERY_RECEIPT', details: { salesIssueLineId: item._id }, sources: [sourceLink(issue, item, qtyBase, 'UNDELIVERED_RETURN')],
+          ...await s.returnDocumentUnits(item, session) }));
         const restoreBalanceId = restorable.has(String(item.sourceBalanceId)) ? item.sourceBalanceId : undefined;
         await s.postIn(receipt, receipt.items.at(-1), actor, session, posting, { locationId: ctx.location._id, qualityCode: 'GOOD' }, { restoreBalanceId });
       }
@@ -241,7 +242,8 @@ export function receiveUndelivered(user, id, input) {
       await s.lockSource(issue, item, session);
       if (exact(row.qtyBase).plus(confirmedQuantity(issue, item._id)).plus(await returnedQuantity(item._id, session)).plus(await s.claimTotal(item._id, 'FD', session)).gt(await s.effectivePosted(issue, item._id, session))) throw validationError('Vượt lượng chưa khách nhận');
       await s.assertWholeQuantity(item.productId, row.qtyBase, session);
-      receipt.items.push(copyItem(item, row.qtyBase, { lineNo: receipt.items.length + 1, lineKind: 'FAILED_DELIVERY_RECEIPT', details: { salesIssueLineId: item._id }, sources: [sourceLink(issue, item, row.qtyBase, 'UNDELIVERED_RETURN')] }));
+      receipt.items.push(copyItem(item, row.qtyBase, { lineNo: receipt.items.length + 1, lineKind: 'FAILED_DELIVERY_RECEIPT', details: { salesIssueLineId: item._id }, sources: [sourceLink(issue, item, row.qtyBase, 'UNDELIVERED_RETURN')],
+        ...await s.returnDocumentUnits(item, session) }));
       await s.postIn(receipt, receipt.items.at(-1), actor, session, posting, row);
     }
     receipt.evidenceIds = input.evidenceIds;

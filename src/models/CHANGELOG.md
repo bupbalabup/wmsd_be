@@ -1,3 +1,7 @@
+## 07/12/2026 - Nhãn hộp khi kiểm sức chứa
+
+Cảnh báo kiểm lưới bao bì của ô sàn dùng nhãn hộp. [Quy tắc sức chứa](../../git_doc/docs/08_api/RACK_STORAGE.md)
+
 ## 06/12/2026 — Kiểm sức chứa khi ghi tồn
 
 `checkBinCapacity` kiểm lưới thùng cho ô STORAGE sàn và chặn vượt sức chứa ở ô kệ đích. Dữ liệu kích thước, quy cách lô và tồn hiện có tiếp tục được dùng. Xem [quy tắc vận hành](../../git_doc/docs/08_api/RACK_STORAGE.md).

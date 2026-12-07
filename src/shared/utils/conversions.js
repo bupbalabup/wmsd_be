@@ -48,10 +48,10 @@ export async function cartonUnitCode(
   batch,
   enteredUom,
   session = null,
-  { required = true } = {},
+  { required = true, activeOnly = false } = {},
 ) {
   if (enteredUom?.isCarton) return enteredUom.code;
-  const cartons = await Uom.find({ isCarton: true })
+  const cartons = await Uom.find({ isCarton: true, ...(activeOnly && { isActive: true }) })
     .select("_id code isActive")
     .session(session)
     .lean();
@@ -70,7 +70,7 @@ export async function cartonUnitCode(
     (batch && (await fromConversion(batch._id))) ??
     (await fromConversion(null)) ??
     cartons.find((uom) => uom.isActive)?.code;
-  if (!code && required) throw validationError("Chưa cấu hình đơn vị thùng");
+  if (!code && required) throw validationError("Chưa cấu hình đơn vị hộp");
   return code;
 }
 

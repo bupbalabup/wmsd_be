@@ -47,7 +47,7 @@ The list reads existing records and has no schema migration or stock effect. Sav
 
 ### Return inspection and stock screens
 
-Customer and supplier return screens display each line in cartons and loose base units. They use the saved carton size associated with the source lot and the current packaging label. Ten pieces from a lot with four pieces per carton appear as **2 Hộp + 2 Viên**. A line with no carton size appears in its base unit. Source totals spanning multiple lots use base units because the lots can have different carton sizes.
+Customer and supplier return screens use the original lot's saved packaging conversion and show unit names from the catalogue. Ten pieces from a lot with four pieces per carton appear as **2 Hộp + 2 Viên**. Lines without a carton size and source totals spanning multiple lots display base units. Source lookup returns the packaging code and size for each issued lot. When a new return document copies a retired carton code, it resolves an active code using the lot conversion, the product conversion, then the active carton unit. The recorded conversion factor and carton dimensions carry over. Historical records stay readable as Hộp in screens and Excel. If the catalogue cannot resolve a replacement code, the copy keeps the saved source code.
 
 The [source lookup](../../../src/modules/return-workflows/native.lookup.js) includes optional `baseUnitsPerPackage` on each `sourceLots[]` entry for a sales issue. It also exposes a carton size at the source-row level when the issue has one lot. Supplier receipt and stock lookups use saved source packaging or the size recorded on that same lot. The [detail response](../../../src/modules/return-workflows/native.read.js) exposes the matching size on return lines and related document lines where available. It also returns the read-only `packageUnit` code, using the saved snapshot first and the lot's catalogue unit when no code was saved.
 
@@ -175,7 +175,7 @@ Sales starts a linked return from **Tạo đề nghị khách trả hàng** on t
 - `POST /customer-returns` accepts optional `salesOrderId` as a document identifier. When supplied, every line must resolve to that request. Mismatches fail validation and the transaction rolls back. When omitted, the server derives the grouping from the source lines. The optional `salesOrderReference` remains a manual text field.
 - Return detail includes `sourceOrders` and `sourceIssues` arrays of readable `{id, documentNo}` references derived from the saved source lines. The goods issue list supports `salesOrderId` and `warehouseId` together.
 
-See the [transaction tests](../../../test/customer-return-order-links.integration.test.js) and [original design review](CUSTOMER_RETURN_PURCHASE_REQUEST_LINK_PLAN.md).
+See the [transaction tests](https://github.com/minhoa2005/building-material-management/blob/10e963e8bb435f70bf9ebd7e47a5c7d96e952bb5/test/customer-return-order-links.integration.test.js) and [original design review](CUSTOMER_RETURN_PURCHASE_REQUEST_LINK_PLAN.md).
 
 ## Partial returns and unresolved cases
 

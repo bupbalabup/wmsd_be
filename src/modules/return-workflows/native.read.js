@@ -174,9 +174,7 @@ export async function detail(user,resource,id){
  const lotById=new Map(lots.map(lot=>[String(lot._id),lot]));
  const itemDisplay=item=>{
   const product=productById.get(String(item.productId)),lot=lotById.get(String(item.lotId));
-  const cartonSize=resource==='customer-returns' && item.details?.originalIssueLineId
-    ? lot?.piecesPerCarton??item.packagingSnapshot?.baseUnitsPerPackage
-    : item.packagingSnapshot?.baseUnitsPerPackage??lot?.piecesPerCarton;
+  const cartonSize=item.packagingSnapshot?.baseUnitsPerPackage??lot?.piecesPerCarton;
   return {productSku:product?.sku,productImageUrl:product?.imageUrls?.[0],lotCode:lot?.manufacturerLot,
     ...(cartonSize!=null&&{baseUnitsPerPackage:String(cartonSize)}),
     packageUnit:item.packagingSnapshot?.packageUnit??lotPackageUnits.get(String(item.lotId))};
@@ -253,7 +251,7 @@ export async function recordExternalReference(user,input){
  if(historical&&await m.SalesOrder.exists({'header.externalReferenceId':{$in:doc.externalReferenceIds??[]}}).session(session))throw validationError('Đã có chuỗi WMS cạnh tranh');
  const external=new m.ExternalReference({sourceSystem:input.sourceSystem,referenceKind:input.referenceKind,referenceNo:input.referenceNo,referenceDate:input.referenceDate,sourceVersion:input.sourceVersion,correlationId:input.correlationId,status:input.status,customerId:input.customerId,warehouseId:input.warehouseId??doc.header.warehouseId,evidenceIds:[input.evidenceId],note:input.note,...(input.status==='VERIFIED'&&{verifiedBy:actor._id,verifiedAt:new Date()}),items:[]});
  for(const row of input.lines){const item=doc.items.id(row.lineId);if(!item)throw validationError('Dòng không thuộc chứng từ');const matched=await m.ExternalReference.find({referenceKind:input.referenceKind,'items.lineKey':String(item._id)}).session(session);const alreadyMatched=s.sum(matched.flatMap(r=>r.items).filter(i=>i.lineKey===String(item._id)),'eligibleQty');if(!historical&&exact(row.qtyBase).plus(alreadyMatched).gt(String(item.qtyBase)))throw validationError('Vượt lượng nguồn');const lot=await m.ProductBatch.findById(row.lotId??item.lotId).session(session);if(!lot||!same(lot.productId,item.productId))throw validationError('Lô sai sản phẩm');const factor=row.baseUnitsPerUnit??String(item.baseUnitsPerUnit);if(exact(row.returnedQty??'0').gt(row.qtyBase))throw validationError('Lượng đã trả vượt nguồn');
-  external.items.push({_id:newId(),lineKey:String(item._id),productId:item.productId,eligibleQty:row.qtyBase,lotId:lot._id,enteredUnit:row.enteredUnit??item.enteredUnit,baseUnitSnapshot:item.baseUnitSnapshot,baseUnitsPerUnit:factor,previouslyReturnedQty:row.returnedQty??'0'});
+  external.items.push({_id:newId(),lineKey:String(item._id),productId:item.productId,eligibleQty:row.qtyBase,lotId:lot._id,enteredUnit:await s.returnUnitCode(row.enteredUnit??item.enteredUnit,item.productId,lot._id,session),baseUnitSnapshot:await s.returnUnitCode(item.baseUnitSnapshot,item.productId,lot._id,session),baseUnitsPerUnit:factor,previouslyReturnedQty:row.returnedQty??'0'});
  }await external.save({session});doc.externalReferenceIds.addToSet(external._id);return {document:await saveVersion(doc,input.expectedVersion,session),versionBefore:input.expectedVersion,resultRefs:[ref(external)]};
  });
 }
@@ -265,7 +263,7 @@ export async function createHistoricalSource(user,input,stored){
   if(await m.SalesOrder.exists({'header.externalReferenceId':{$in:(await m.ExternalReference.find({sourceSystem:input.sourceSystem,referenceNo:input.referenceNo}).session(session)).map(r=>r._id)}}).session(session))throw validationError('An existing WMS order already represents this source');
   const external=new m.ExternalReference({sourceSystem:input.sourceSystem,referenceKind:'HISTORICAL_DELIVERY',referenceNo:input.referenceNo,referenceDate:input.referenceDate,correlationId:input.correlationId,customerName:input.customerName,customerPhone:input.customerPhone,warehouseId:input.warehouseId,note:input.note,status:'VERIFIED',verifiedBy:actor._id,verifiedAt:new Date(),items:[]});
   for(const [index,row] of input.lines.entries()){const batch=await m.ProductBatch.findOne({_id:row.lotId,identificationStatus:'VERIFIED'}).session(session),product=batch&&await m.Product.findById(batch.productId).session(session);if(!product||!same(batch.productId,row.productId)||(product.wholeBaseUnits&&(!exact(row.qtyBase).isInteger()||!exact(row.returnedQty??'0').isInteger()))||exact(row.returnedQty??'0').gt(row.qtyBase))throw validationError('Historical product, batch or quantity is invalid');
-   external.items.push({_id:newId(),lineKey:row.lineKey??String(index+1),productId:product._id,lotId:batch._id,eligibleQty:row.qtyBase,enteredUnit:row.enteredUnit,baseUnitSnapshot:product.baseUnit,baseUnitsPerUnit:row.baseUnitsPerUnit,previouslyReturnedQty:row.returnedQty??'0'});
+   external.items.push({_id:newId(),lineKey:row.lineKey??String(index+1),productId:product._id,lotId:batch._id,eligibleQty:row.qtyBase,enteredUnit:await s.returnUnitCode(row.enteredUnit,product._id,batch._id,session),baseUnitSnapshot:await s.returnUnitCode(product.baseUnit,product._id,batch._id,session),baseUnitsPerUnit:row.baseUnitsPerUnit,previouslyReturnedQty:row.returnedQty??'0'});
   }await attachStored(external,stored,actor,session);await external.save({session});return {document:external};
  });
 }
