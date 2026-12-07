@@ -386,3 +386,11 @@ Yêu cầu chuyển kho dùng `workflowStatus` và tiến độ thực xuất/nh
 **07/12/2026 — cảnh báo thiếu khoảng nâng.** Thân lệnh xác nhận PUTAWAY nhận thêm `acceptedRackFit` (64 ký tự hex, tùy chọn). Lần gửi đầu không có token. Nếu một ô đích chỉ thiếu khoảng nâng, API trả 400 `RACK_FIT_WARNING` với token và chi tiết từng ô, không ghi tồn. Gửi lại với token đó để cất. Điều kiện thay đổi thì token không còn khớp và API trả cảnh báo mới (`changed: true`). Quy tắc đầy đủ: [cảnh báo thiếu khoảng nâng](../RACK_STORAGE.md#cảnh-báo-thiếu-khoảng-nâng-khi-cất-hàng-bf04--07122026).
 
 Ô kệ có địa chỉ kho/kệ/tầng/ô ngang và chứa tối đa một pallet của một lô. Chiều cao sử dụng lấy từ tầng sau khi trừ khoảng nâng. Quy cách lô và số đo thực tế xác định kích thước cả khối gồm đế. [Quy cách và cách chuyển đổi](../RACK_STORAGE.md).
+
+## Shared put-away queue (8 December 2026)
+
+GET /warehouse-transfers/tasks lists scoped purchase and transfer tasks. Transfer confirmation retains the existing BF04 completion rules. See [Goods receipts](../GOODS_RECEIPTS.md) for the queue contract.
+
+## Owner decisions before dispatch (8 December 2026)
+
+The transfer list includes requested product names, creator and whether a non-cancelled dispatch exists. An authorized reviewer other than the creator can approve the requested quantities, adjust them within the existing stock limits, or reject with a reason. The owner with stock_transfer:approve can edit or cancel another user's pending, returned or approved request until a non-cancelled dispatch exists. Edits return the request to pending approval and preserve its approval history. Cancellation requires a reason. The creator's existing update and cancel rules still apply. Commands recheck warehouse access, version and dispatch state in the transaction.

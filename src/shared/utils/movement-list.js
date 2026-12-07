@@ -38,7 +38,7 @@ export function movementListPipeline(scope, query, warehouseFields, warehouseCol
       { $unwind: '$warehouse' }, { $replaceRoot: { newRoot: '$warehouse' } }, { $project: { _id: 1, name: 1, code: 1 } }, { $sort: { name: 1, _id: 1 } }],
     items: [{ $match: filters }, ...lookups, { $sort: { [sortField ? '_warehouseName' : query.sortBy || 'createdAt']: direction, _id: -1 } },
       { $skip: ((query.page || 1) - 1) * (query.limit || 20) }, { $limit: Number(query.limit || 20) },
-      { $project: query.view==='summary'?movementSummaryProjection:movementFullProjection }],
+      { $project: query.view==='summary'?(query.summaryProjection ?? movementSummaryProjection):movementFullProjection }],
     total: [{ $match: filters }, { $count: 'value' }],
   } }];
 }
