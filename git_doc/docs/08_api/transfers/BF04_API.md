@@ -383,4 +383,6 @@ Yêu cầu chuyển kho dùng `workflowStatus` và tiến độ thực xuất/nh
 
 ## Lưu theo ô kệ ngày 05/12/2026
 
+**07/12/2026 — cảnh báo thiếu khoảng nâng.** Thân lệnh xác nhận PUTAWAY nhận thêm `acceptedRackFit` (64 ký tự hex, tùy chọn). Lần gửi đầu không có token. Nếu một ô đích chỉ thiếu khoảng nâng, API trả 400 `RACK_FIT_WARNING` với token và chi tiết từng ô, không ghi tồn. Gửi lại với token đó để cất. Điều kiện thay đổi thì token không còn khớp và API trả cảnh báo mới (`changed: true`). Quy tắc đầy đủ: [cảnh báo thiếu khoảng nâng](../RACK_STORAGE.md#cảnh-báo-thiếu-khoảng-nâng-khi-cất-hàng-bf04--07122026).
+
 Ô kệ có địa chỉ kho/kệ/tầng/ô ngang và chứa tối đa một pallet của một lô. Chiều cao sử dụng lấy từ tầng sau khi trừ khoảng nâng. Quy cách lô và số đo thực tế xác định kích thước cả khối gồm đế. [Quy cách và cách chuyển đổi](../RACK_STORAGE.md).

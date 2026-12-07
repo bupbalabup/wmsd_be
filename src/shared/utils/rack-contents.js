@@ -23,6 +23,7 @@ export async function rackContents(locations) {
     const size = rackLoadSize(batch, quantity, balance.measuredLoad);
     contents.set(key, { balanceIds:[...(previous?.balanceIds??[]),String(balance._id)], cartonsPerLayer:batch.stacking?.cartonsPerLayer, lot:batch.manufacturerLot, cartons, quantityBase:quantity.toFixed(),
       baseHeightMm:batch.stacking ? String(batch.stacking.baseHeightMm) : undefined,
+      cartonLengthMm:batch.cartonLengthMm != null ? String(batch.cartonLengthMm) : undefined, cartonWidthMm:batch.cartonWidthMm != null ? String(batch.cartonWidthMm) : undefined,
       lengthMm:String(size.lengthMm), widthMm:String(size.widthMm), heightMm:String(size.heightMm) });
   }
   return contents;

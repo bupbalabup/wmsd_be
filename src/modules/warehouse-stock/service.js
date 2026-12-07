@@ -289,6 +289,91 @@ async function validateRack(location, warehouse, session) {
   if (total.gt(String(warehouse.clearHeightMm))) throw validationError('Tổng chiều cao các tầng vượt chiều cao kho');
 }
 const locationReplay = (id,user,session) => getLocation(user,id,session);
+export function createRackTier(user,input) {
+  return command(user,'CREATE_RACK_TIER','warehouse_location:create',input.warehouseId,input,locationReplay,async(session,actor)=>{
+    const {warehouseId,rackCode,level,bayCount,heightMm,liftMm}=input;
+    requireWarehouseAccess(actor,warehouseId);
+    await guardWarehouses([warehouseId],session);
+    const warehouse=await m.Warehouse.findOne({_id:warehouseId,isActive:true}).session(session);
+    if (!warehouse) throw validationError('Kho không hoạt động');
+    const bins=await m.WarehouseLocation.find({warehouseId,'rack.code':rackCode}).sort({'rack.bay':1,'rack.level':1}).session(session);
+    if (!bins.length || level!==1+Math.max(...bins.map(bin=>bin.rack.level))) throw validationError('Kệ đã thay đổi. Hãy tải lại để chọn tầng kế tiếp.');
+    const bays=new Map();
+    for (const bin of bins) if (bin.isActive && !bays.has(bin.rack.bay)) bays.set(bin.rack.bay,bin);
+    if (bayCount>bays.size) throw validationError('Số ô vượt số khoang hiện có của kệ.');
+    const rows=[...bays.values()].slice(0,bayCount).map(base=>{
+      const code=rackCode+'-T'+String(level).padStart(2,'0')+'-O'+String(base.rack.bay).padStart(2,'0');
+      return new m.WarehouseLocation({warehouseId,code,name:code,areaCode:base.areaCode,locationType:'STORAGE',
+        isActive:true,isPickable:base.isPickable,usableLengthMm:base.usableLengthMm,usableWidthMm:base.usableWidthMm,
+        rack:{code:rackCode,level,bay:base.rack.bay,heightMm,liftMm},version:1});
+    });
+    await validateRack(rows[0],warehouse,session);
+    await m.WarehouseLocation.insertMany(rows,{session});
+    rows[0].status='ACTIVE';
+    return {document:rows[0],reason:'Thêm tầng '+level+' cho kệ '+rackCode+' ('+bayCount+' ô)'};
+  });
+}
+// 07/12/2026 (user decision): "Tạo kệ" on the design screen. The chosen storage locations, in the given order, become
+// bays 1..n of tier 1 of a rack (or the next bays of an existing rack, whose tier 1 height must match). Each location is
+// renamed {rack}-T01-O{bay} and so are the 3D slots linked to it. Only empty locations without rack, open task or
+// stocktake lock qualify; one failing location refuses them all. Tiers are added afterwards with createRackTier.
+export function createRack(user, input) {
+  return command(user, 'CREATE_RACK', 'warehouse_location:update', input.warehouseId, input, locationReplay, async (session, actor) => {
+    const { warehouseId, locationIds, heightMm, liftMm } = input;
+    const rackCode = input.rackCode.trim().toUpperCase();
+    requireWarehouseAccess(actor, warehouseId);
+    await guardWarehouses([warehouseId], session);
+    const warehouse = await m.Warehouse.findOne({ _id: warehouseId, isActive: true }).session(session);
+    if (!warehouse) throw validationError('Kho không hoạt động');
+    if (!(Number(warehouse.clearHeightMm) > 0)) throw validationError('Kho chưa có chiều cao thông thủy. Hãy nhập chiều cao kho trước khi tạo kệ.');
+    const rows = await m.WarehouseLocation.find({ _id: { $in: locationIds }, warehouseId }).session(session);
+    if (rows.length !== locationIds.length) throw validationError('Có ô không thuộc kho này. Hãy tải lại bản thiết kế.');
+    const ordered = locationIds.map(id => rows.find(row => same(row._id, id)));
+    const refuse = (code, reason) => validationError(`Không tạo được kệ: ô ${code} ${reason}.`);
+    for (const row of ordered) {
+      if (row.rack) throw refuse(row.code, `đã thuộc kệ ${row.rack.code}`);
+      if (row.locationType !== 'STORAGE' || !row.isActive) throw refuse(row.code, 'không phải vị trí lưu trữ đang hoạt động');
+    }
+    await m.WarehouseLocation.updateMany({ _id: { $in: locationIds } }, { $inc: { operationVersion: 1 } }, { session });
+    for (const row of ordered) {
+      const points = await m.StockHoldingPoint.find({ locationId: row._id }).select('_id').session(session).lean();
+      if (await m.InventoryBalance.exists({ holdingPointId: { $in: points.map(p => p._id) }, quantityBase: { $gt: 0 } }).session(session))
+        throw refuse(row.code, 'đang có hàng; hãy cấu hình kệ cho ô này ở trang sửa vị trí để nhập kích thước pallet');
+      if (await m.TransferOrder.exists({ workflowStatus: { $in: ['OPEN', 'PARTIAL', 'DRAFT'] }, $or: [{ 'items.details.fromLocationId': row._id }, { 'items.details.toLocationId': row._id }] }).session(session))
+        throw refuse(row.code, 'còn nhiệm vụ mở');
+      if (await m.StocktakeLocationLock.exists({ locationId: row._id, status: 'LOCKED' }).session(session)) throw refuse(row.code, 'đang khóa kiểm kê');
+    }
+    const existing = await m.WarehouseLocation.find({ warehouseId, 'rack.code': rackCode }).select('rack').session(session).lean();
+    const firstBay = 1 + Math.max(0, ...existing.map(row => row.rack.bay));
+    const codes = ordered.map((_row, index) => `${rackCode}-T01-O${String(firstBay + index).padStart(2, '0')}`);
+    const clash = await m.WarehouseLocation.findOne({ warehouseId, code: { $in: codes }, _id: { $nin: locationIds } }).select('code').session(session).lean();
+    if (clash) throw validationError(`Không tạo được kệ: mã ${clash.code} đã có trong kho.`);
+    const renamed = new Map();
+    for (const [index, row] of ordered.entries()) {
+      const before = row.version;
+      row.set({ code: codes[index], name: codes[index], rack: { code: rackCode, level: 1, bay: firstBay + index, heightMm, liftMm }, rackSetupPending: false });
+      if (index === 0) await validateRack(row, warehouse, session);
+      row.operationVersion += 1;
+      await saveVersion(row, before, session);
+      renamed.set(String(row._id), codes[index]);
+    }
+    const set = {};
+    for (const field of ['layout3d', 'layout3dApplied']) {
+      let changed = false;
+      for (const zone of warehouse[field]?.zones ?? []) for (const slot of zone.slots ?? [])
+        if (slot.locationId && renamed.has(String(slot.locationId))) { slot.name = renamed.get(String(slot.locationId)); changed = true; }
+      if (changed) set[field] = warehouse[field];
+    }
+    if (Object.keys(set).length) {
+      set.updatedAt = new Date(Math.max(Date.now(), warehouse.updatedAt.getTime() + 1));
+      await m.Warehouse.updateOne({ _id: warehouse._id }, { $set: set }, { session, timestamps: false });
+    }
+    const document = ordered[0];
+    document.status = 'ACTIVE';
+    return { document, auditChanges: ordered.map(row => ({ field: 'rack', before: null, after: row.code })),
+      reason: `Tạo kệ ${rackCode} tầng 1 với ${ordered.length} khoang: ${codes.join(', ')}` };
+  });
+}
 export function saveLocation(user,id,input) {
   return command(user,id?'UPDATE_STORAGE_LOCATION':'CREATE_STORAGE_LOCATION',id?'warehouse_location:update':'warehouse_location:create',id,input,locationReplay,async(session,actor)=>{
     const {idempotencyKey,expectedVersion,layoutBinding,adoptLoad,...fields}=input;
@@ -360,22 +445,7 @@ export function deleteLocation(user, id, input) {
     if (row.version !== input.expectedVersion) throw deleteRefusal(row.code, 'thông tin vị trí vừa được cập nhật', 'Lưu ý: có người vừa sửa vị trí này sau khi bạn mở trang; tải lại trang để xem bản mới rồi xóa lại.', 409, ERROR_CODES.VERSION_CONFLICT);
     // Contend with every stock command and stocktake activation on the same location.
     await m.WarehouseLocation.updateOne({ _id: id, version: input.expectedVersion }, { $inc: { operationVersion: 1 } }, { session });
-    const points = await m.StockHoldingPoint.find({ locationId: id }).select('_id').session(session).lean();
-    const balances = await m.InventoryBalance.find({ holdingPointId: { $in: points.map(p => p._id) } }).select('quantityBase').session(session).lean();
-    if (balances.some(b => exact(b.quantityBase).gt(0))) throw deleteRefusal(row.code, 'vị trí còn hàng', 'Lưu ý: chỉ xóa được vị trí trống; hãy chuyển hết hàng sang vị trí khác trước khi xóa.');
-    if (points.length) throw deleteRefusal(row.code, 'vị trí đã từng chứa hàng', 'Lưu ý: lịch sử nhập, xuất tại vị trí này phải được giữ để tra cứu, nên chỉ có thể chọn Ngừng hoạt động thay vì xóa.');
-    const usedBy = [
-      [m.TransferOrder, { $or: [{ 'items.details.fromLocationId': id }, { 'items.details.toLocationId': id }] }, 'phiếu điều chuyển'],
-      [m.StocktakeLocationLock, { locationId: id }, 'đợt kiểm kê'],
-      [m.StocktakeSnapshot, { locationId: id }, 'đợt kiểm kê'],
-      [m.StocktakeCount, { locationId: id }, 'đợt kiểm kê'],
-      [m.Stocktake, { 'header.scope.locationIds': id }, 'đợt kiểm kê'],
-      [m.StocktakePlan, { 'header.scope.locationIds': id }, 'kế hoạch kiểm kê'],
-      [m.OpeningStock, { 'items.locationId': id }, 'phiếu tồn đầu kỳ'],
-    ];
-    for (const [Model, filter, label] of usedBy) {
-      if (Model && await Model.exists(filter).session(session)) throw deleteRefusal(row.code, `vị trí có trong ${label}`, `Lưu ý: ${label} vẫn ghi vị trí này, xóa sẽ làm chứng từ mất thông tin, nên chỉ có thể chọn Ngừng hoạt động thay vì xóa.`);
-    }
+    await refuseUnsafeDelete(row, session);
     const warehouse = await m.Warehouse.findById(row.warehouseId).select('layout3d updatedAt').session(session);
     const linked = slotsByLocation(warehouse?.layout3d).get(String(id)) ?? [];
     if (linked.length) {
@@ -386,6 +456,70 @@ export function deleteLocation(user, id, input) {
     await m.WarehouseLocation.deleteOne({ _id: id }, { session });
     row.status = 'DELETED';
     return { document: row, versionBefore: input.expectedVersion, auditChanges: [{ field: 'code', before: row.code, after: null }] };
+  });
+}
+// Refuses deleting a location that holds or ever held stock or is named by a document; the rules of deleteLocation.
+async function refuseUnsafeDelete(row, session) {
+  const id = row._id;
+  const points = await m.StockHoldingPoint.find({ locationId: id }).select('_id').session(session).lean();
+  const balances = await m.InventoryBalance.find({ holdingPointId: { $in: points.map(p => p._id) } }).select('quantityBase').session(session).lean();
+  if (balances.some(b => exact(b.quantityBase).gt(0))) throw deleteRefusal(row.code, 'vị trí còn hàng', 'Lưu ý: chỉ xóa được vị trí trống; hãy chuyển hết hàng sang vị trí khác trước khi xóa.');
+  if (points.length) throw deleteRefusal(row.code, 'vị trí đã từng chứa hàng', 'Lưu ý: lịch sử nhập, xuất tại vị trí này phải được giữ để tra cứu, nên chỉ có thể chọn Ngừng hoạt động thay vì xóa.');
+  const usedBy = [
+    [m.TransferOrder, { $or: [{ 'items.details.fromLocationId': id }, { 'items.details.toLocationId': id }] }, 'phiếu điều chuyển'],
+    [m.StocktakeLocationLock, { locationId: id }, 'đợt kiểm kê'],
+    [m.StocktakeSnapshot, { locationId: id }, 'đợt kiểm kê'],
+    [m.StocktakeCount, { locationId: id }, 'đợt kiểm kê'],
+    [m.Stocktake, { 'header.scope.locationIds': id }, 'đợt kiểm kê'],
+    [m.StocktakePlan, { 'header.scope.locationIds': id }, 'kế hoạch kiểm kê'],
+    [m.OpeningStock, { 'items.locationId': id }, 'phiếu tồn đầu kỳ'],
+  ];
+  for (const [Model, filter, label] of usedBy) {
+    if (Model && await Model.exists(filter).session(session)) throw deleteRefusal(row.code, `vị trí có trong ${label}`, `Lưu ý: ${label} vẫn ghi vị trí này, xóa sẽ làm chứng từ mất thông tin, nên chỉ có thể chọn Ngừng hoạt động thay vì xóa.`);
+  }
+}
+// 07/12/2026 (user decision): select rack cells in 3D and press Delete. Each selected cell takes every cell above it in
+// the same bay with it, so a bay never has a gap. All or nothing: one cell with stock (or any other deleteLocation
+// refusal) keeps every cell. Slots linked to a deleted cell lose their link in the draft and the applied layout.
+export function deleteRackCells(user, input) {
+  const replay = async (_subject, actor) => requirePermission(actor, 'warehouse_location:update');
+  return command(user, 'DELETE_RACK_CELLS', 'warehouse_location:update', input.warehouseId, input, replay, async (session, actor) => {
+    const { warehouseId, locationIds } = input;
+    requireWarehouseAccess(actor, warehouseId);
+    await guardWarehouses([warehouseId], session);
+    const warehouse = await m.Warehouse.findById(warehouseId).session(session);
+    if (!warehouse) throw notFoundError();
+    const picked = await m.WarehouseLocation.find({ _id: { $in: locationIds }, warehouseId }).session(session);
+    if (picked.length !== locationIds.length || picked.some(row => !row.rack)) throw validationError('Có ô không thuộc kệ của kho này. Hãy tải lại sơ đồ.');
+    const rows = await m.WarehouseLocation.find({ warehouseId, $or: picked.map(row => ({ 'rack.code': row.rack.code, 'rack.bay': row.rack.bay, 'rack.level': { $gte: row.rack.level } })) })
+      .sort({ code: 1 }).session(session);
+    const ids = rows.map(row => row._id);
+    // Contend with every stock command and stocktake activation on these locations.
+    await m.WarehouseLocation.updateMany({ _id: { $in: ids } }, { $inc: { operationVersion: 1 } }, { session });
+    const full = [];
+    for (const row of rows) {
+      const points = await m.StockHoldingPoint.find({ locationId: row._id }).select('_id').session(session).lean();
+      if (await m.InventoryBalance.exists({ holdingPointId: { $in: points.map(p => p._id) }, quantityBase: { $gt: 0 } }).session(session)) full.push(row.code);
+    }
+    if (full.length) throw new ApiError(400, `Không xóa được: ô ${full.join(', ')} đang có hàng.`, { code: ERROR_CODES.VALIDATION,
+      details: { note: 'Lưu ý: xóa một ô sẽ xóa cả các ô phía trên cùng khoang; hãy chuyển hết hàng ra trước khi xóa.', cells: full } });
+    for (const row of rows) await refuseUnsafeDelete(row, session);
+    const gone = new Set(ids.map(String)), set = {};
+    for (const field of ['layout3d', 'layout3dApplied']) {
+      let changed = false;
+      for (const zone of warehouse[field]?.zones ?? []) for (const slot of zone.slots ?? [])
+        if (slot.locationId && gone.has(String(slot.locationId))) { delete slot.locationId; changed = true; }
+      if (changed) set[field] = warehouse[field];
+    }
+    if (Object.keys(set).length) {
+      set.updatedAt = new Date(Math.max(Date.now(), warehouse.updatedAt.getTime() + 1));
+      await m.Warehouse.updateOne({ _id: warehouse._id }, { $set: set }, { session, timestamps: false });
+    }
+    await m.WarehouseLocation.deleteMany({ _id: { $in: ids } }, { session });
+    const document = rows[0];
+    document.status = 'DELETED';
+    return { document,
+      auditChanges: rows.map(row => ({ field: 'code', before: row.code, after: null })), reason: `Xóa ${rows.length} ô kệ: ${rows.map(row => row.code).join(', ')}` };
   });
 }
 

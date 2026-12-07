@@ -742,7 +742,7 @@ export function confirmTask(user,id,input) {
         await moveStock(destination._id,transit._id,item.qtyBase,origin._id,posting,actor,session,{excludeTaskId:id,allowOpening:true});
       }
     }
-    await verifyCapacity(locations,session, picking ? undefined : task.items.map(item => item.details.toLocationId));await posting.save({session});
+    await verifyCapacity(locations,session, picking ? undefined : task.items.map(item => item.details.toLocationId), picking ? undefined : {accepted: input.acceptedRackFit});await posting.save({session});
     if(picking){outbound.handovers ??= [];outbound.handovers.push({...await nextDocumentFields(TransferDispatch,'HO',outbound.header.sourceWarehouseId,session),workflowStatus:'CONFIRMED',version:1,createdBy:actor._id,header:{relatedDocumentId:outbound._id,recipientName:input.recipientName,vehiclePlate:input.vehiclePlate,driverName:input.driverName,driverPhone:input.driverPhone,note:input.note,handedOverAt:new Date(),confirmedBy:actor._id},items:outbound.items.map((i,index)=>copyItem(i,i.qtyBase,{lineNo:index+1,sources:[sourceLink(outbound,i,i.qtyBase)]}))});outbound.workflowStatus='POSTED';outbound.header.dispatchedBy=actor._id;outbound.header.dispatchedAt=new Date();outbound.stockTransactionId=posting._id;await saveVersion(outbound,outbound.version,session);
       let draftReceipt = await TransferReceipt.findOne({ 'header.dispatchId': outbound._id, workflowStatus: 'DRAFT' }).session(session);
       if (!draftReceipt) {

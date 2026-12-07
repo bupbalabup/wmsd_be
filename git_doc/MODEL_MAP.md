@@ -163,3 +163,5 @@ Mốc Iteration 1 ngày 06/11: [Data Dictionary 60 collections](docs/03_thiet_ke
 Ô kệ có địa chỉ kho/kệ/tầng/ô ngang và chứa tối đa một pallet của một lô. Chiều cao sử dụng lấy từ tầng sau khi trừ khoảng nâng. Quy cách lô và số đo thực tế xác định kích thước cả khối gồm đế. [Quy cách và cách chuyển đổi](docs/08_api/RACK_STORAGE.md).
 
 05/12/2026 · Ô kệ: `inventory_balances.fitAcceptedFor` lưu cấu hình kích thước ô đã được chấp nhận khi pallet vượt chỗ trống. Trường tùy chọn cho số dư cũ, xóa khi hết hàng. Xem `RACK_STORAGE.md` cho quy trình xác nhận.
+
+07/12/2026 · Không đổi schema. `fitAcceptedFor` được ghi lại khi cất hàng BF04 vào ô đích chỉ thiếu khoảng nâng và người dùng gửi lại đúng token `acceptedRackFit` của cảnh báo `RACK_FIT_WARNING`. Các trường hợp vượt khác vẫn bị chặn. Xem `git_doc/docs/08_api/RACK_STORAGE.md`.

@@ -12,8 +12,8 @@ import {
   TransferOrder,
 } from "../../models/runtime.js";
 import { exact } from "../../models/model-utils.js";
-import { checkBinCapacity } from "../../models/capacity.js";
-import { validationError, versionConflict } from "./ApiError.js";
+import { checkBinCapacity, rackGeometry } from "../../models/capacity.js";
+import { ApiError, validationError, versionConflict } from "./ApiError.js";
 import { newId, same, hash } from "./document-command.js";
 import { cartonUnitCode } from "./conversions.js";
 
@@ -749,7 +749,13 @@ export async function moveStock(
   });
   return destination;
 }
-export async function verifyCapacity(locationIds, session, destinations = []) {
+/**
+ * Checks bin capacity inside the stock transaction. With `liftWarning` (BF04 putaway, 07/12/2026) a destination
+ * pallet that only lacks forklift lift clearance is not rejected outright: the attempt fails with RACK_FIT_WARNING
+ * and a token for the exact conditions. Sending that token back accepts exactly those conditions; any change
+ * (slot height/lift/size, lot, quantity or load height) yields a different token and needs a new check.
+ */
+export async function verifyCapacity(locationIds, session, destinations = [], liftWarning) {
   const points = await StockHoldingPoint.find({
     type: "LOCATION",
     locationId: { $in: locationIds },
@@ -774,6 +780,7 @@ export async function verifyCapacity(locationIds, session, destinations = []) {
   })
     .session(session)
     .lean();
+  const warnings = [];
   try {
     checkBinCapacity({
       stock_holding_points: points,
@@ -781,10 +788,25 @@ export async function verifyCapacity(locationIds, session, destinations = []) {
       warehouse_locations: locations,
       warehouses,
       product_batches: batches,
-    }, new Set(destinations.map(String)));
+    }, new Set(destinations.map(String)), liftWarning && (warning => warnings.push(warning)));
   } catch (error) {
     throw validationError(error.message);
   }
+  if (!warnings.length) return;
+  const rows = warnings.map(({ location, balance, load, availableMm, deficitMm }) => ({
+    locationId: String(location._id), locationCode: location.code, batchId: String(balance.batchId),
+    quantityBase: String(balance.quantityBase), geometry: rackGeometry(location), loadHeightMm: String(load.heightMm),
+    rackHeightMm: String(location.rack.heightMm), liftMm: String(location.rack.liftMm), availableMm, deficitMm,
+  })).sort((a, b) => a.locationId.localeCompare(b.locationId));
+  const token = hash(rows.map(row => [row.locationId, row.batchId, row.quantityBase, row.geometry, row.loadHeightMm].join('|')));
+  if (liftWarning.accepted !== token) {
+    throw new ApiError(400, rows.map(row => `Ô ${row.locationCode} thiếu ${row.deficitMm} mm khoảng nâng.`).join(' '), {
+      code: 'RACK_FIT_WARNING',
+      details: { token, changed: Boolean(liftWarning.accepted), warnings: rows.map(({ geometry, batchId, quantityBase, ...row }) => row) },
+    });
+  }
+  for (const { balance, location } of warnings)
+    await InventoryBalance.updateOne({ _id: balance._id }, { $set: { fitAcceptedFor: rackGeometry(location) } }, { session });
 }
 
 const missingVolumeDimensions =

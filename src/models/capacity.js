@@ -76,7 +76,9 @@ export function assertBatchPackaging(batch, packaging) {
 
 // Pure validation. A write service must call this with the post-operation balances
 // inside its stock transaction and conditionally update the location version.
-export function checkBinCapacity(data, destinations = new Set()) {
+// onLiftWarning (BF04 putaway only, 07/12/2026): a pallet whose footprint fits but whose height eats into the
+// forklift lift clearance of a destination rack slot is reported instead of rejected, so the user can accept it.
+export function checkBinCapacity(data, destinations = new Set(), onLiftWarning) {
   const used = new Map();
   const rackLoads = new Map();
   const cartonCounts = new Map();
@@ -113,7 +115,11 @@ export function checkBinCapacity(data, destinations = new Set()) {
       const length = exact(location.usableLengthMm), width = exact(location.usableWidthMm);
       const fits = (length.gte(String(load.lengthMm)) && width.gte(String(load.widthMm))) ||
         (length.gte(String(load.widthMm)) && width.gte(String(load.lengthMm)));
-      if (!fits || availableHeight(location, warehouse).lt(String(load.heightMm)))
+      const available = availableHeight(location, warehouse);
+      if (fits && available.lt(String(load.heightMm)) && onLiftWarning && destinations.has(key))
+        onLiftWarning({ location, balance, load, availableMm: available.toFixed(),
+          deficitMm: exact(String(load.heightMm)).minus(available).toFixed() });
+      else if (!fits || available.lt(String(load.heightMm)))
         reportFit(`Ô ${location.code}: pallet ${load.lengthMm} × ${load.widthMm} × ${load.heightMm} mm; ô ${length} × ${width} mm, cao khả dụng ${availableHeight(location, warehouse)} mm sau khi trừ khoảng nâng.`);
     }
     let qty = exact(0),

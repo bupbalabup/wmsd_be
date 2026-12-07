@@ -1,3 +1,7 @@
+## 07/12/2026 — Cảnh báo thiếu khoảng nâng ở ô đích BF04
+
+Không đổi schema. `checkBinCapacity(data, destinations, onLiftWarning)` báo riêng trường hợp ô đích vừa mặt đáy nhưng thiếu khoảng nâng, thay vì chặn ngay. `verifyCapacity` dùng báo cáo này để trả `RACK_FIT_WARNING` hoặc ghi `inventory_balances.fitAcceptedFor` khi token khớp. Xem [quy tắc vận hành](../../git_doc/docs/08_api/RACK_STORAGE.md).
+
 ## 06/12/2026 — Kiểm sức chứa khi ghi tồn
 
 `checkBinCapacity` kiểm lưới thùng cho ô STORAGE sàn và chặn vượt sức chứa ở ô kệ đích. Dữ liệu kích thước, quy cách lô và tồn hiện có tiếp tục được dùng. Xem [quy tắc vận hành](../../git_doc/docs/08_api/RACK_STORAGE.md).

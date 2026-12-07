@@ -20,6 +20,17 @@ router.put('/warehouse-catalogue/:id/layout',authenticate,catchAsync(async(req,r
   formatApiResponse(res,{data:await saveLayout(req.user,parse(v.oid,req.params.id),body.data)});
 }));
 get('/warehouse-locations',(user,query)=>service.locations(user,query));
+router.post('/warehouse-locations/rack',authenticate,catchAsync(async(req,res)=>{
+  const body=v.rackCreateBody.safeParse(req.body);
+  if (!body.success) throw validationError(body.error.issues[0].message);
+  formatApiResponse(res,{data:await service.createRack(req.user,body.data)});
+}));
+router.post('/warehouse-locations/rack-cells/delete',authenticate,catchAsync(async(req,res)=>formatApiResponse(res,{data:await service.deleteRackCells(req.user,parse(v.rackCellsDeleteBody,req.body))})));
+router.post('/warehouse-locations/rack-tier',authenticate,catchAsync(async(req,res)=>{
+  const body=v.rackTierBody.safeParse(req.body);
+  if (!body.success) throw validationError(body.error.issues[0].message);
+  formatApiResponse(res,{data:await service.createRackTier(req.user,body.data)});
+}));
 get('/warehouse-locations/:id',(user,q,params)=>service.locationDetail(user,parse(v.oid,params.id)));
 router.post('/warehouse-locations',authenticate,catchAsync(async(req,res)=>formatApiResponse(res,{data:await service.saveLocation(req.user,null,parse(v.createBody,req.body))})));
 router.delete('/warehouse-locations/:id',authenticate,catchAsync(async(req,res)=>formatApiResponse(res,{data:await service.deleteLocation(req.user,parse(v.oid,req.params.id),parse(v.deleteBody,req.body))})));
