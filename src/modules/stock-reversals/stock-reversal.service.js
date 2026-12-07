@@ -1,5 +1,6 @@
 import {
   StockReversal,
+  InternalTransferRequirement,
   StockTransaction,
   TransferOrder,
   StocktakeCount,
@@ -17,10 +18,11 @@ import { purchaseOrderQuantities, receivingStatus } from '../purchase-orders/pur
 import { findPurchase, newDocument, evidenceFor } from '../../shared/utils/purchase-core.js';
 import { restoredCustodyPortions, transferCustodyStock } from '../custody/custody-stock.js';
 
-export async function checkDependentDocuments(receipt, custody, session) {
+export async function checkDependentDocuments(receipt, custody, session, pendingRequirement) {
   for (const [collection, Model] of models) {
     if (!Model.schema.path('items') || collection === 'stock_reversals' || (custody && collection === 'goods_inspections')) continue;
     const dependent = await Model.findOne({
+      ...(pendingRequirement && collection === 'internal_transfer_requirements' && { _id: { $ne: pendingRequirement._id } }),
       workflowStatus: { $nin: ['CANCELLED', 'REJECTED', 'REVERSED'] },
       $or: [{ 'sources.documentId': receipt._id }, { 'items.sources.documentId': receipt._id }],
     }).select('documentKind documentNo workflowStatus').session(session);
@@ -96,8 +98,14 @@ export async function eligible(receipt, actor, session) {
       : kept;
     portionIds.set(String(move._id), [...ids]);
   }
-  if (!custody) await checkDependentDocuments(receipt, custody, session);
-  return { original, locations, portionIds };
+  const requirement = !custody && await InternalTransferRequirement.findOne({
+    'header.sourceDocumentId': receipt._id, 'header.taskKind': 'PUTAWAY', workflowStatus: 'OPEN', 'items.0': { $exists: false },
+  }).session(session);
+  const pendingTask = requirement && await TransferOrder.findOne({
+    'header.requirementId': requirement._id, 'header.taskKind': 'PUTAWAY', workflowStatus: 'OPEN', 'items.0': { $exists: false },
+  }).session(session);
+  if (!custody) await checkDependentDocuments(receipt, custody, session, pendingTask && requirement);
+  return { original, locations, portionIds, requirement, pendingTask };
 }
 
 export async function reversalPreflight(user, id, kind = 'GR_PURCHASE') {
@@ -136,7 +144,7 @@ export function reverseReceipt(user, id, input, kind = 'GR_PURCHASE') {
       const receipt = await findPurchase(id, actor, session, { kind });
       checkVersion(receipt, input.expectedVersion);
       await evidenceFor(actor, receipt, input.evidenceIds, session);
-      const { original, locations, portionIds } = await eligible(receipt, actor, session);
+      const { original, locations, portionIds, requirement, pendingTask } = await eligible(receipt, actor, session);
       await guardLocations(locations, session);
       const po = custody ? null : await findPurchase(receipt.header.purchaseOrderId, actor, session, { kind: 'PO' });
       if (po) checkVersion(po, input.expectedPoVersion);
@@ -183,6 +191,15 @@ export function reverseReceipt(user, id, input, kind = 'GR_PURCHASE') {
       }
       await verifyCapacity(locations, session);
       await posting.save({ session });
+      if (pendingTask) {
+        for (const document of [pendingTask, requirement]) {
+          document.workflowStatus = 'CANCELLED';
+          document.cancelReason = input.reason;
+          document.cancelledAt = new Date();
+          document.cancelledBy = actor._id;
+          await saveVersion(document, document.version, session);
+        }
+      }
       receipt.workflowStatus = 'REVERSED';
       await saveVersion(receipt, receipt.version, session);
       if (po) {

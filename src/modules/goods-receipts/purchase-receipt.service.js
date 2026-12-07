@@ -27,6 +27,8 @@ import {
 } from "../../shared/utils/stock.js";
 import { postOwnedCustody } from "../custody/custody-stock.js";
 
+import { automaticPutaway } from "../transfers/transfer.service.js";
+
 export function postReceipt(user, id, input) {
   return command(
     user,
@@ -117,6 +119,7 @@ export function postReceipt(user, id, input) {
       receipt.postedAt = new Date();
       receipt.header.receivedAt = new Date();
       const saved = await saveVersion(receipt, input.expectedVersion, session);
+      await automaticPutaway(saved, actor, session);
       const remaining = await purchaseOrderQuantities(po, session);
       if (remaining.every((row) => exact(row.outstandingQtyBase).isZero())) {
         // Fully settled with a short-closed line: CLOSED, not COMPLETED (user decision 23/11/2026).

@@ -37,7 +37,11 @@ remain in quarantine with defect records and need no PUTAWAY. The transfer reque
 groups linked receipts/dispatches under Đơn phiếu and TOs under Nhiệm vụ. Exact
 full completion is automatic after related tasks/variance checks; stopping a short
 transfer remains explicit with a reason. See [BF04 lifecycle and task API](transfers/BF04_API.md#main-flow).
-This does not restore the retired purchase putaway routes or modify purchase receipts.
+### Purchase and transfer put-away queue (8 December 2026)
+
+Posting a purchase receipt now creates one OPEN ITR and PUTAWAY order for the accepted GOOD lines in the same transaction, including approved custody accepted into ownership. Posting records stock at RECEIVING. Confirmation moves the quantity to STORAGE and records PURCHASE_PUTAWAY. A reversal cancels an unplanned OPEN task and its requirement atomically. A completed put-away remains a dependent document.
+
+The warehouse screen at /putaways reads GET /warehouse-transfers/tasks with status (OPEN by default, CONFIRMED or CANCELLED), page, limit and optional search q across requirement, source receipt and task numbers before pagination. Each row returns the requirement number (requirementNo), task ID, source receipt, source kind and warehouse. The list labels the put-away purpose from the source kind. List, detail and confirmation use stock_transfer:read and stock_transfer:receive within warehouse scope. Purchase receipt detail returns putawayTaskId for authorized operators. Existing posted purchase receipts without a requirement retain the relocation action. Opening the list never backfills tasks.
 
 ## Kiểm hàng, hàng tạm giữ và hàng đợi ghi nhập
 
