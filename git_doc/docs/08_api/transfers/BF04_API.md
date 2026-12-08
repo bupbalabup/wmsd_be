@@ -2,6 +2,41 @@
 
 Từ ngày 06/12/2026, lệnh xác nhận PICK kiểm khả năng lưu số hàng thực xuất ở kho đích trước khi bàn giao. Thiếu vị trí phù hợp trả HTTP 400 và giữ nguyên phiếu lấy, tồn nguồn, lượng giữ hàng. PUTAWAY kiểm lại các ô đã chọn và cho chia dòng sang nhiều ô đủ chỗ. [Cách tính sức chứa](../RACK_STORAGE.md).
 
+## Cất hàng một phần, gợi ý vị trí, Mixed SKU — 09/12/2026
+
+Nguồn quyết định: chỉ thị duyệt và triển khai của người dùng ngày 09/12/2026. **Quyết định 17/11/2026 "xác nhận TO cất hàng một lần cho mọi dòng hàng tốt" bị thay thế** bởi cất hàng nhiều lần. Ô lưu trữ được chứa nhiều mã hàng và nhiều lô ([sức chứa và Mixed SKU](../RACK_STORAGE.md)). Tải trọng (kg) hoãn lại; không có trường unitWeightKg/maxLoadKg, không có migration hay seed.
+
+**Trạng thái TO PUTAWAY:** `OPEN → PARTIAL → CONFIRMED`. TO PICK giữ `OPEN → CONFIRMED`. Không đổi schema: `PARTIAL` đã có trong danh sách trạng thái của transfer_orders (BF03 dùng sẵn).
+
+**`POST /tasks/:id/confirm` (PUTAWAY)** nhận lệnh khi TO đang OPEN hoặc PARTIAL. `destinations` chỉ cần liệt kê các dòng phiếu nhận được cất trong lần này:
+
+- Một dòng có một ô và không gửi `qtyBase`: cất toàn bộ lượng còn lại của dòng. Client cũ gửi đủ mọi dòng trong một lần vẫn hoàn tất ngay như trước.
+- Có `qtyBase`: tổng của dòng được nhỏ hơn lượng còn lại (cất một phần) nhưng không được vượt. Chia nhiều ô thì mọi dòng ô phải có `qtyBase`. Dòng đã cất đủ bị từ chối. Phải có ít nhất một đích.
+- Lượng còn lại tính từ các giao dịch kho (stock_transactions) mà chính TO này đã ghi, không lấy từ client.
+- Mỗi lần xác nhận là một giao dịch nguyên tử: kiểm phiên bản, nguồn, tồn khả dụng, giữ chỗ, ô đích, khóa kiểm kê, sức chứa và truy vết lô; chỉ di chuyển lượng của lần này. Lỗi (kể cả `RACK_FIT_WARNING` ở một ô) hoàn tác cả lần đó; các lần trước giữ nguyên. `expectedVersion` cũ trả 409. Mỗi lần tăng version của TO nên mỗi lần có giao dịch kho riêng (eventKey = version).
+- Idempotency theo `idempotencyKey`: gửi lại đúng khóa và thân lệnh trả kết quả gốc (`replayed: true`) với số liệu của chính lần đó, không ghi thêm.
+- Còn lượng chờ cất: TO `PARTIAL`, ITR giữ `OPEN`. Hết lượng: TO `CONFIRMED` (ghi confirmedBy/confirmedAt), ITR `COMPLETED`, rồi mới xét hoàn thành đơn chuyển. Đơn BF04 không hoàn thành khi còn hàng tốt chưa cất; putawayBlocker báo "Còn hàng tốt chưa cất" khi có TO PARTIAL. `stockTransactionId` của TO là giao dịch gần nhất; mỗi operation record giữ giao dịch của lần đó.
+- Dòng TO đã lập trước nhưng chưa ghi tồn chỉ là kế hoạch: lần xác nhận có `destinations` thay chúng bằng đích mới; dòng đã ghi tồn không bị sửa. Gửi không có `destinations` thì xác nhận các dòng đã lập sẵn nếu không vượt lượng còn lại.
+
+Phản hồi giữ các trường cũ (`id, version, workflowStatus, operationId, resultRefs, replayed`) và thêm khối `putaway`:
+
+```json
+{ "putaway": { "taskStatus": "PARTIAL", "requirementStatus": "OPEN",
+  "requestedQtyBase": "100", "previouslyConfirmedQtyBase": "0", "confirmedQtyBase": "40", "remainingQtyBase": "60",
+  "lines": [{ "receiptLineId": "...", "requestedQtyBase": "100", "previouslyConfirmedQtyBase": "0", "confirmedQtyBase": "40", "remainingQtyBase": "60" }],
+  "transferRequestId": "TR-...", "transferRequestStatus": "APPROVED", "transferCompleted": false } }
+```
+
+Với phiếu nhập mua, `transferRequestId`, `transferRequestStatus` và `transferCompleted` là null.
+
+**`GET /tasks/:id`** thêm cho mỗi dòng `requestedQtyBase`, `confirmedQtyBase` (đã cất), `remainingQtyBase`; `placements` chỉ liệt kê các ô đã thật sự ghi tồn. `GET /tasks?status=PARTIAL` lọc các lệnh cất dở.
+
+**`GET /tasks/:id/putaway-suggestions`** (`stock_transfer:read` + `stock_transfer:receive`, quyền kho đích; query tùy chọn `receiptLineId`). Chỉ đọc: không ghi, không giữ chỗ; TO phải OPEN hoặc PARTIAL. Trả `{taskId, documentNo, version, status, warehouseId, generatedAt, advisory: true, excluded: {unknownSize, lockedByStocktake}, lines: [{receiptLineId, productId, lotId, productName, lotLabel, baseUnit, requestedQtyBase, confirmedQtyBase, remainingQtyBase, plan: [{locationId, locationCode, qtyBase, priority, priorityCode}], unplacedQtyBase, candidates: [{locationId, locationCode, priority, priorityCode, remainingQuantityBase, fitsWholeRemaining}], dimensionMismatchCount, reason?}]}`. `priorityCode` là `SAME_PRODUCT_SAME_LOT`, `SAME_PRODUCT_OTHER_LOT`, `OTHER_PRODUCTS` hoặc `EMPTY` (Existing SKU First, Best Fit trong nhóm, chia nhiều ô khi cần). `reason: PRODUCT_DIMENSIONS_MISSING` khi sản phẩm thiếu kích thước. Thứ tự và cách tính: [RACK_STORAGE](../RACK_STORAGE.md).
+
+**FE:** hộp thoại Cất hàng có nút "Gợi ý vị trí" điền sẵn các ô, luôn hiện ô nhập số lượng, cho cất một phần (dòng chưa chọn ô chờ lần sau) và hiện đã cất/còn lại. Danh sách cất hàng có lọc "Đã cất một phần"; trang chuyển kho mở được lệnh PARTIAL.
+
+Kiểm tra ngày 09/12/2026 trên replica set local: test/putaway-capacity.test.js (21 unit) và test/putaway-mixed-partial.integration.test.js (9 integration, gồm BF04 liên kho: cất một phần giữ đơn APPROVED, cất hết thì đơn COMPLETED).
+
 Các endpoint đi qua Route → Controller → Service → Model. Module dùng chung `transfer.routes.js`, `transfer.controller.js`, `transfer.service.js` và `transfer.validation.js` cho thao tác đọc và ghi. Controller kiểm tra dữ liệu HTTP, gọi service và trả response theo hợp đồng bên dưới.
 
 Base path: `/api/warehouse-transfers`.  All endpoints use authenticated users,
@@ -121,7 +156,7 @@ the destination automatically creates an OPEN ITR and PUTAWAY TO for GOOD lines
 in the same transaction. The task initially has no item destinations; the source
 receipt retains the exact product/lot/quantity/stock links. Destination staff open
 `/transfer-tasks/:id`, select a STORAGE location for every GOOD receipt line, and
-confirm the TO once. Planning and stock posting happen atomically on confirmation.
+confirm the TO once (superseded 09/12/2026: the TO may be confirmed several times, OPEN → PARTIAL → CONFIRMED; see the 09/12/2026 section at the top). Planning and stock posting happen atomically on confirmation.
 An all-DAMAGED receipt needs no PUTAWAY; its quarantine/defect records remain. Since 20 November 2026, each generated damage report also creates an ACTIVE hold for its own report item, destination balance and received quantity in the same receipt transaction. The quantity is blocked until its evidenced disposition resolves that hold; progress and proposal commands use the existing hold workflow. This corrects newly created reports and does not backfill historical reports.
 
 Per user decision on 17 November, the request page groups dispatches/receipts under
@@ -151,7 +186,7 @@ second Goods Issue is created.
 | 5 | `POST /tasks/:pickToId/confirm` | `stock_transfer:dispatch` | Creator confirms PICK; source → staging → transit posts atomically, and dispatch becomes `POSTED`. |
 | 6 | `POST /dispatches/:dispatchId/receipts` | `stock_transfer:receive` | A different destination user receives into RECEIVING/QUARANTINE; GOOD lines automatically produce one waiting ITR/PUTAWAY TO. |
 | 7 | `GET /tasks/:putawayToId` | `stock_transfer:read` + `stock_transfer:receive` | Open the separate destination-selection page. |
-| 8 | `POST /tasks/:putawayToId/confirm` | `stock_transfer:receive` | Select all GOOD receipt-line destinations, confirm receiving → storage, and automatically complete the parent when ready. |
+| 8 | `POST /tasks/:putawayToId/confirm` | `stock_transfer:receive` | Select destinations for some or all GOOD receipt lines (partial putaway since 09/12/2026), move receiving → storage, and automatically complete the parent once nothing is left to put away. |
 | 9 | `POST /:id/close-partial` | `stock_transfer:receive` | Explicitly stop remaining short quantities with a reason after actual deliveries are settled. The legacy full-close API remains guarded for compatibility; the paired FE no longer calls it. |
 
 An ITR is one-to-one with its source dispatch or receipt, and a TO is one-to-one
@@ -220,7 +255,7 @@ Receive dispatch:
 Confirm an automatically created PUTAWAY TO with
 `{idempotencyKey,expectedVersion,destinations:[{receiptLineId,locationId}]}`.
 Exactly one destination STORAGE location in the same warehouse is required for
-every GOOD receipt line; duplicate, missing/foreign lines and destinations on PICK
+every GOOD receipt line (superseded 09/12/2026: only the lines put away in this confirmation; see the top section); duplicate, missing/foreign lines and destinations on PICK
 are rejected. Existing planned tasks can still confirm without destinations, or
 select updated destinations through the separate page. Versions, quantities,
 packaging, freeze and capacity checks are revalidated on confirmation.
@@ -385,7 +420,7 @@ Yêu cầu chuyển kho dùng `workflowStatus` và tiến độ thực xuất/nh
 
 **07/12/2026 — cảnh báo thiếu khoảng nâng.** Thân lệnh xác nhận PUTAWAY nhận thêm `acceptedRackFit` (64 ký tự hex, tùy chọn). Lần gửi đầu không có token. Nếu một ô đích chỉ thiếu khoảng nâng, API trả 400 `RACK_FIT_WARNING` với token và chi tiết từng ô, không ghi tồn. Gửi lại với token đó để cất. Điều kiện thay đổi thì token không còn khớp và API trả cảnh báo mới (`changed: true`). Quy tắc đầy đủ: [cảnh báo thiếu khoảng nâng](../RACK_STORAGE.md#cảnh-báo-thiếu-khoảng-nâng-khi-cất-hàng-bf04--07122026).
 
-Ô kệ có địa chỉ kho/kệ/tầng/ô ngang và chứa tối đa một pallet của một lô. Chiều cao sử dụng lấy từ tầng sau khi trừ khoảng nâng. Quy cách lô và số đo thực tế xác định kích thước cả khối gồm đế. [Quy cách và cách chuyển đổi](../RACK_STORAGE.md).
+Ô kệ có địa chỉ kho/kệ/tầng/ô ngang và chứa tối đa một pallet của một lô (quy tắc một lô bị thay thế ngày 09/12/2026: ô chứa nhiều mã hàng và nhiều lô trong sức chứa thể tích). Chiều cao sử dụng lấy từ tầng sau khi trừ khoảng nâng. Quy cách lô và số đo thực tế xác định kích thước cả khối gồm đế. [Quy cách và cách chuyển đổi](../RACK_STORAGE.md).
 
 ## Shared put-away queue (8 December 2026)
 

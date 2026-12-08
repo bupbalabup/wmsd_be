@@ -3,6 +3,7 @@ import { formatApiResponse } from '../../shared/utils/ApiResponse.js';
 import { ApiError } from '../../shared/utils/ApiError.js';
 import * as validation from './transfer.validation.js';
 import * as service from './transfer.service.js';
+import * as suggestions from './putaway-suggestions.js';
 
 export const listTransfers = catchAsync(async (req, res) => {
   const parsed = validation.listQuery.safeParse(req.query);
@@ -44,6 +45,12 @@ export const getPutawayTask = catchAsync(async(req,res)=>{
   const parsed=validation.detailParams.safeParse(req.params);
   if(!parsed.success)throw new ApiError(400,'Mã nhiệm vụ điều chuyển không hợp lệ');
   formatApiResponse(res,{data:await service.getPutawayTask(req.user,parsed.data.id)});
+});
+
+export const putawaySuggestions = catchAsync(async(req,res)=>{
+  const parsed=validation.detailParams.safeParse(req.params),query=validation.putawaySuggestionsQuery.safeParse(req.query);
+  if(!parsed.success||!query.success)throw new ApiError(400,'Yêu cầu gợi ý vị trí cất không hợp lệ');
+  formatApiResponse(res,{data:await suggestions.putawaySuggestions(req.user,parsed.data.id,query.data)});
 });
 
 export const getTransfer = catchAsync(async (req, res) => {

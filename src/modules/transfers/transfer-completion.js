@@ -41,6 +41,8 @@ export async function writtenOffByRequestLine(dispatchIds,requestByDispatchLine,
   }
   return totals;
 }
+// A BF04 request completes only when every GOOD quantity is put away: its ITRs are COMPLETED and its TOs CONFIRMED.
+// 09/12/2026: a PUTAWAY TO in PARTIAL still has quantity waiting, so it blocks completion but stays confirmable.
 export async function putawayBlocker(receipts,session,dispatchIds=[]) {
   const good=receipts.filter(row=>row.items.some(item=>item.details.qualityCode!=='DAMAGED'));
   if(good.length||dispatchIds.length){
@@ -48,7 +50,7 @@ export async function putawayBlocker(receipts,session,dispatchIds=[]) {
       .select('_id workflowStatus header.sourceDocumentId').session(session).lean();
     const tasks=await TransferOrder.find({'header.requirementId':{$in:requirements.map(row=>row._id)}})
       .select('_id workflowStatus header.requirementId').session(session).lean();
-    if(requirements.some(row=>row.workflowStatus!=='COMPLETED')||tasks.some(row=>row.workflowStatus!=='CONFIRMED'))return 'Chưa cất xong mọi phiếu nhận hoặc TO liên quan';
+    if(requirements.some(row=>row.workflowStatus!=='COMPLETED')||tasks.some(row=>row.workflowStatus!=='CONFIRMED'))return tasks.some(row=>row.workflowStatus==='PARTIAL')?'Còn hàng tốt chưa cất (lệnh cất hàng mới cất một phần)':'Chưa cất xong mọi phiếu nhận hoặc TO liên quan';
     for(const receipt of good){
       const requirement=requirements.find(row=>String(row.header.sourceDocumentId)===String(receipt._id));
       const related=tasks.filter(row=>String(row.header.requirementId)===String(requirement?._id));

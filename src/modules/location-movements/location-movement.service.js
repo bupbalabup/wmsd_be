@@ -403,7 +403,7 @@ export async function locationMovementOptions(user, warehouseId) {
     locations: locations.map((row) => ({
       ...dto(row),
       rackOccupied: occupiedRacks.has(String(row._id)),
-      occupiedBatchId:occupiedRacks.get(String(row._id))?.batchId,occupiedVolumeMm3:occupiedRacks.get(String(row._id))?.occupiedVolumeMm3,
+      occupiedBatchId:occupiedRacks.get(String(row._id))?.batchId,occupiedBatchIds:occupiedRacks.get(String(row._id))?.batchIds,occupiedProductIds:occupiedRacks.get(String(row._id))?.productIds,occupiedVolumeMm3:occupiedRacks.get(String(row._id))?.occupiedVolumeMm3,
       clearHeightMm:String(warehouses.find(w=>String(w._id)===String(row.warehouseId))?.clearHeightMm??0),
       lockedByStocktake: frozen.has(String(row._id)),
     })),

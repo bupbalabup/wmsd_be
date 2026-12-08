@@ -28,6 +28,7 @@ router.get('/pick-assignees', readPermission, controller.pickAssignees);
 router.get('/dispatches', readPermission, controller.listDispatches);
 router.get('/dispatches/:id', readPermission, controller.getDispatch);
 router.get('/tasks', readPermission, controller.listPutaways);
+router.get('/tasks/:id/putaway-suggestions', readPermission, controller.putawaySuggestions);
 router.get('/tasks/:id', readPermission, controller.getPutawayTask);
 router.get('/:id', readPermission, controller.getTransfer);
 

@@ -173,9 +173,7 @@ async function capacityErrors(warehouse, rows, batchesById, session) {
     const added = rows.flatMap(r => r.items).filter(i => same(i.locationId, locationId))
       .map(item => ({ holdingPointId: point._id, batchId: item.lotId, measuredLoad:item.measuredLoad, quantityBase: item.qtyBase, packagingPortions: [portionFor(item)] }));
     try {
-      if (locations.find(row => same(row._id, locationId))?.locationType === 'STORAGE') {
-        if (new Set(added.map(row => String(row.batchId))).size > 1) throw new Error('Ô chỉ chứa một lô');
-      }
+      // 09/12/2026: several products/lots may share a STORAGE location; only the combined volume is checked.
       checkBinCapacity({ products, warehouses: [warehouse], warehouse_locations: locations, product_batches: [...batchesById.values()],
         stock_holding_points: [point], inventory_balances: [...balances.filter(b => same(b.holdingPointId, point._id)), ...added] }, new Set([String(locationId)]));
     } catch (error) {

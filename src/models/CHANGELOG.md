@@ -1,3 +1,7 @@
+## 09/12/2026 — Mixed SKU, gợi ý vị trí, cất hàng một phần
+
+Không đổi schema, index hay collection; không migration. `checkBinCapacity` bỏ lỗi "Ô chỉ chứa một lô", cộng thể tích mọi số dư của ô và báo cảnh báo theo m³ khi ô có nhiều mã hàng (`productCount`, các trường số lượng một mã để null; có nhiều lô thì kèm `batchIds`). Thêm hàm thuần `fitsDimensions`, `putawayPriority`, `allocateBins` trong `capacity.js`. `transfer_orders.workflowStatus = 'PARTIAL'` nay dùng cho cả TO PUTAWAY. Tải trọng (unitWeightKg/maxLoadKg) hoãn. [Quy tắc](../../git_doc/docs/08_api/RACK_STORAGE.md)
+
 ## 08/12/2026 - Ngày dự kiến theo dòng khách trả
 
 Dòng đề nghị khách trả có `details.plannedDate` tùy chọn. Phần tách từ một đợt kiểm giữ cùng ngày với dòng nguồn. Ngày cấp phiếu cũ vẫn đọc được. Xem [hợp đồng trả hàng](../../git_doc/docs/08_api/RETURN_WORKFLOWS_NATIVE.md).

@@ -107,7 +107,7 @@ receipts without an ITR use the explicit legacy open-task command. See [BF04 API
 | `goods_arrivals` | Mỗi lần hàng mua thực đến; giữ lịch sử kể cả khi từ chối toàn bộ, chưa tự tăng tồn sở hữu. | [goods-arrival.model.js](../src/models/goods-arrival.model.js) |
 | `goods_inspections` | Phiếu nhập kho theo từng phần hàng đến. Phiếu mới lưu `GOOD`, `ACCEPT` và nguyên/lẻ theo đơn vị nhập. Vị trí tiếp nhận do BE gán lúc nhập kho. Thông tin kiểm nhận cũ còn nằm trên chứng từ lịch sử. | [goods-inspection.model.js](../src/models/goods-inspection.model.js) |
 | `goods_receipts` | Phiếu nhập PURCHASE, CUSTOMER_RETURN, FAILED_DELIVERY, TRANSFER, OTHER; `documentKind` chọn header và ràng buộc dòng, ghi tồn theo luồng nguồn. | [goods-receipt.model.js](../src/models/goods-receipt.model.js) |
-| `transfer_orders` | TO dùng chung cho chuyển ô, lấy hàng và xếp hàng; ghi nguồn/đích và xác nhận trọn lệnh một lần. BF03 hỗ trợ nhiều chuyến OPEN/PARTIAL→CONFIRMED; mỗi chuyến là StockTransaction, hủy chỉ phần còn lại. | [transfer-order.model.js](../src/models/transfer-order.model.js) |
+| `transfer_orders` | TO dùng chung cho chuyển ô, lấy hàng và xếp hàng; ghi nguồn/đích. PICK xác nhận trọn lệnh một lần. BF03 và từ 09/12/2026 cả PUTAWAY hỗ trợ nhiều lần OPEN/PARTIAL→CONFIRMED (PUTAWAY: lượng còn lại tính từ stock_transactions của TO, không đổi schema); mỗi chuyến là StockTransaction, hủy chỉ phần còn lại. | [transfer-order.model.js](../src/models/transfer-order.model.js) |
 | `warehouse_transfer_requests` | TR chuyển giữa hai kho: lượng đề nghị/duyệt, lô và phân bổ ô nguồn tùy chọn trên mỗi dòng (`sourceLocations[]`). Một TR có nhiều phiếu xuất; lượng chưa phân bổ có thể lấy từ tồn khả dụng của cùng lô khi xuất. | [warehouse-transfer-request.model.js](../src/models/warehouse-transfer-request.model.js), [transfer-source-location.schema.js](../src/models/transfer-source-location.schema.js) |
 | `internal_transfer_requirements` | Yêu cầu lấy/xếp hàng theo phiếu xuất hoặc nhận, là căn cứ tự sinh TO. | [internal-transfer-requirement.model.js](../src/models/internal-transfer-requirement.model.js) |
 | `transfer_dispatches` | Phiếu xuất điều chuyển từng đợt theo TR; chứa bàn giao và lượng thực xuất sang đang chuyển. | [transfer-dispatch.model.js](../src/models/transfer-dispatch.model.js) |
@@ -160,7 +160,7 @@ Mốc Iteration 1 ngày 06/11: [Data Dictionary 60 collections](docs/03_thiet_ke
 
 ## Lưu theo ô kệ ngày 05/12/2026
 
-Ô kệ có địa chỉ kho/kệ/tầng/ô ngang và chứa tối đa một pallet của một lô. Chiều cao sử dụng lấy từ tầng sau khi trừ khoảng nâng. Quy cách lô và số đo thực tế xác định kích thước cả khối gồm đế. [Quy cách và cách chuyển đổi](docs/08_api/RACK_STORAGE.md).
+Ô kệ có địa chỉ kho/kệ/tầng/ô ngang và chứa tối đa một pallet của một lô (thay thế 09/12/2026: một ô STORAGE chứa nhiều mã hàng, nhiều lô trong sức chứa thể tích; mỗi số dư vẫn tách theo lô, chất lượng, chủ sở hữu). Chiều cao sử dụng lấy từ tầng sau khi trừ khoảng nâng. Quy cách lô và số đo thực tế xác định kích thước cả khối gồm đế. [Quy cách và cách chuyển đổi](docs/08_api/RACK_STORAGE.md).
 
 05/12/2026 · Ô kệ: `inventory_balances.fitAcceptedFor` lưu cấu hình kích thước ô đã được chấp nhận khi pallet vượt chỗ trống. Trường tùy chọn cho số dư cũ, xóa khi hết hàng. Xem `RACK_STORAGE.md` cho quy trình xác nhận.
 

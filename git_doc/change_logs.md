@@ -1,3 +1,26 @@
+## 09/12/2026 - Quyết định và triển khai: Mixed SKU, gợi ý vị trí, cất hàng một phần BF04
+
+Nguồn: chỉ thị duyệt và triển khai của người dùng ngày 09/12/2026.
+
+- **Mixed SKU, nhiều lô:** một ô STORAGE chứa được nhiều mã hàng và nhiều lô; thay quy tắc "mỗi ô một lô" ngày 08/12/2026. Áp dụng cho nhập mua, nhập khác, cất hàng BF04, chuyển vị trí BF03 và các thao tác ghi tồn khác. Giữ truy vết lô, tách chất lượng, chủ sở hữu, hàng cách ly/khóa, ô ngưng hoạt động.
+- **Existing SKU First + Best Fit:** API gợi ý `GET /api/warehouse-transfers/tasks/:id/putaway-suggestions` (chỉ đọc, không giữ chỗ): cùng mã cùng lô → cùng mã khác lô → mã khác → ô trống; trong nhóm chọn ô nhỏ nhất đủ chứa; hòa theo dãy kệ, tầng, khoang, mã ô.
+- **Nhiều ô (multi-bin):** chia một dòng ra nhiều ô `[{locationId, qtyBase}]` và báo lượng chưa xếp được.
+- **Cất hàng một phần BF04:** TO PUTAWAY `OPEN → PARTIAL → CONFIRMED`; thay quyết định 17/11/2026 "xác nhận một lần". Lượng còn lại tính từ sổ kho; idempotent; phiên bản cũ bị từ chối; lỗi chỉ hoàn tác lần hiện tại; đơn BF04 chỉ hoàn thành khi cất hết hàng tốt. Phản hồi thêm khối `putaway`.
+- **Tải trọng hoãn:** không thêm `unitWeightKg`/`maxLoadKg`, không migration, không seed.
+- **Kích thước:** giữ tính thể tích, `RACK_FIT_WARNING`, token bỏ qua; ô không lọt một đơn vị được tách khỏi thiếu thể tích (`fitsDimensions`); thể tích không bảo đảm xếp vừa.
+
+Tài liệu: [RACK_STORAGE.md](docs/08_api/RACK_STORAGE.md), [BF04_API.md](docs/08_api/transfers/BF04_API.md), [PUTAWAY_CAPACITY_GAP_ANALYSIS.md](docs/08_api/PUTAWAY_CAPACITY_GAP_ANALYSIS.md) mục 5, [MODEL_MAP.md](MODEL_MAP.md), `src/models/CHANGELOG.md`.
+
+Dữ liệu: không đổi schema, index, collection; không migration; không ghi database online. Test (người dùng yêu cầu): test/putaway-capacity.test.js 21/21, test/putaway-mixed-partial.integration.test.js 9/9, toàn bộ test backend 98 đạt / 3 bỏ qua có sẵn / 0 lỗi trên replica set local tạm; FE typecheck, eslint và test/features/transfers/putawayAllocation.test.ts 6/6.
+
+Còn lại: màn thiết kế 3D (`features/warehouse-3d/RackMoveDialog.tsx`) chưa sửa theo chỉ thị nên vẫn chặn chọn ô đang có hàng phía giao diện; nhãn ô 3D chỉ hiện lô đầu tiên. Chi tiết và đề xuất sửa: PUTAWAY_CAPACITY_GAP_ANALYSIS.md mục 5.1.
+
+Kiểm tra trước phát hành (09/12/2026): thêm ca integration "phiếu hai dòng chia nhiều ô, dòng đã cất đủ không cất lại, đích sai loại/kho khác hoàn tác" (10/10 đạt). Kiểm tra trên trình duyệt với DB local `wmsd_api_test_phase4_ui`. Sửa hiển thị FE: dòng đã cất đủ hiện "Đã cất đủ …" thay cho "Còn 0 PIECE"; ô lọc trạng thái danh sách cất hàng mở rộng theo nội dung. Trước khi commit: chưa chọn ô thì hiện "Chưa chọn vị trí cất · còn …" thay cho "Lần này cất 0 …"; cảnh báo gợi ý và gợi ý sức chứa dùng tên đơn vị trong danh mục (ví dụ "Viên") và quy ra hộp, không in mã PIECE; mỗi ô được điền từ gợi ý có nhãn P1–P4, nhãn mất khi người dùng đổi ô. Đã xem trên trình duyệt với DB local `wmsd_api_test_phase4_ui2`; vitest putawayAllocation 6/6. Giới hạn: test Nhập khác gắn chứng cứ bằng cách ghi thẳng DB, không qua API tải lên.
+
+## 09/12/2026 - Phân tích sức chứa và gợi ý vị trí cất hàng (đã duyệt, xem mục triển khai cùng ngày)
+
+Thêm [PUTAWAY_CAPACITY_GAP_ANALYSIS.md](docs/08_api/PUTAWAY_CAPACITY_GAP_ANALYSIS.md): khảo sát hiện trạng có dẫn chứng file:line, bảng khoảng trống 12 yêu cầu, đề xuất A (gợi ý vị trí, không đổi schema), B (tải trọng tùy chọn) và C (cất một phần BF04), kèm API, migration/rollback và kế hoạch kiểm thử. Chỉ là tài liệu; chưa đổi code, schema hay database, chưa ghi Atlas. Đang chờ người dùng duyệt.
+
 ## Xem hàng trong bin trên sơ đồ kho 3D
 
 Chọn ô để tra cứu mã sản phẩm, lô, tồn vật lý và lượng khả dụng theo quyền xem tồn kho.

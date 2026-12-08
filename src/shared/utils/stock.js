@@ -585,22 +585,20 @@ export async function restorableDispatchBalances(dispatch, session) {
   return balances;
 }
 
-export async function assertEmptyRackDestination(balance, session, posting, sourceId, { restorePartialDispatch = false } = {}) {
+// A STORAGE destination must have its rack/size set up. 09/12/2026 (user decision): a STORAGE location may hold
+// several products and lots, so stock already there no longer blocks the write; verifyCapacity adds every
+// balance at the location. Lots, quality and owners stay separate balances (unique balance key).
+export async function assertStorageDestinationReady(balance, session, posting, sourceId) {
   // A document may split one physical load from the same source into sealed and loose lines.
   if (posting?.movements?.some(row => same(row.toBalanceId, balance._id) &&
       String(row.fromBalanceId ?? '') === String(sourceId ?? ''))) return;
   const point = await StockHoldingPoint.findById(balance.holdingPointId).session(session);
   if (point?.type !== "LOCATION") return;
   const rack = await WarehouseLocation.findOne({ _id: point.locationId, locationType: "STORAGE" }).select("rackSetupPending").session(session);
-  if (!rack) return;
-  if (rack.rackSetupPending) throw validationError("Hãy cấu hình kệ, tầng và kích thước ô trước khi cất hàng");
-  const occupied = await InventoryBalance.exists({
-    holdingPointId: point._id,
-    quantityBase: { $gt: 0 },
-    batchId: { $ne: balance.batchId },
-  }).session(session);
-  if (occupied) throw validationError("Ô đã chứa lô khác, hãy chọn ô khác");
+  if (rack?.rackSetupPending) throw validationError("Hãy cấu hình kệ, tầng và kích thước ô trước khi cất hàng");
 }
+/** @deprecated name kept for existing callers; the location no longer has to be empty or single-lot. */
+export const assertEmptyRackDestination = assertStorageDestinationReady;
 
 export async function moveStock(
   sourceId,
@@ -632,7 +630,7 @@ export async function moveStock(
     String(source.ownerId) !== String(destination.ownerId)
   )
     throw validationError("Không đổi lô hoặc chủ hàng khi chuyển tồn");
-  if (!same(source.holdingPointId, destination.holdingPointId)) await assertEmptyRackDestination(destination, session, stockTransaction, sourceId);
+  if (!same(source.holdingPointId, destination.holdingPointId)) await assertStorageDestinationReady(destination, session, stockTransaction, sourceId);
   const amount = exact(quantity),
     from = exact(source.quantityBase),
     to = exact(destination.quantityBase);
@@ -826,7 +824,7 @@ export async function receiveStock(
   condition,
   { allowInactiveProduct = false, restorePartialDispatch = false } = {},
 ) {
-  await assertEmptyRackDestination(balance, session, posting, undefined, { restorePartialDispatch });
+  await assertStorageDestinationReady(balance, session, posting, undefined);
   balance.fitAcceptedFor = null;
   if (restorePartialDispatch || exact(balance.quantityBase).isZero()) {
     // Preserve legacy measurements without using them for capacity.
