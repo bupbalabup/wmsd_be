@@ -4,11 +4,10 @@ import { idString } from "./domain.js";
 
 export function hasPermission(user, permission, roles = []) {
   const role = currentRole(user);
-  return Boolean(
-    user?.isActive &&
-      role &&
-      rolePermissions(user).includes(permission),
-  );
+  if (!user?.isActive || !role) return false;
+  const granted = rolePermissions(user);
+  const required = Array.isArray(permission) ? permission : [permission];
+  return required.some((code) => granted.includes(code));
 }
 
 export function requirePermission(user, permission, roles = []) {

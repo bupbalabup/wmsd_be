@@ -1,9 +1,7 @@
 import {
-  PurchaseOrder,
   GoodsArrival,
   GoodsInspection,
   PurchaseReceipt,
-  CustodyReceipt,
   WarehouseLocation,
   ProductBatch,
   Product,
@@ -13,7 +11,7 @@ import { exact } from "../../models/model-utils.js";
 import { requirePermission } from "../../shared/utils/access.js";
 import { validationError } from "../../shared/utils/ApiError.js";
 import { findUom, loadCartonCodes } from "../../shared/utils/conversions.js";
-import { saigonDateOnly } from "../../shared/utils/domain.js";
+import { escapeRegex, saigonDateOnly } from "../../shared/utils/domain.js";
 import {
   command,
   checkVersion,
@@ -28,9 +26,10 @@ import {
   newDocument,
   activePo,
   lockOpenPo,
+  allReceiptsReversed,
 } from "../../shared/utils/purchase-core.js";
 import { purchaseOrderQuantities } from "../purchase-orders/purchase-order.service.js";
-import { locationAt } from "../../shared/utils/stock.js";
+import { postReceiptInSession } from "../goods-receipts/purchase-receipt.service.js";
 import {
   addFallbackPiecesPerCarton,
   enrichLineItems,
@@ -40,7 +39,7 @@ import {
 import { redactPrices } from "../sales-orders/sales-read.service.js";
 import { dto } from "../../shared/utils/persistence.js";
 
-export async function inspectionSource(user, id, session) {
+async function inspectionSource(user, id, session) {
   const inspection = await findPurchase(id, user, session, {
     kind: "INSPECTION",
   });
@@ -51,39 +50,42 @@ export async function inspectionSource(user, id, session) {
   return { inspection, arrival };
 }
 
-const LOOSE_BASE_UNIT_ERROR =
-  "Hàng lẻ phải nhập theo đơn vị gốc dùng để đếm hàng rời, ví dụ Viên";
-
 const canReceiveWithInactiveUnit = (source, product, uom) =>
   uom?.isActive === false &&
   uom.code === source.enteredUnit &&
   (uom.isCarton || uom.code === product.baseUnit);
 
-async function assertLooseBaseUnits(items, session) {
-  const loose = items.filter(
-    (item) => item.details?.packagingCondition === "LOOSE",
-  );
-  if (!loose.length) return;
-  if (
-    loose.some((item) => item.enteredUnit !== item.baseUnitSnapshot) ||
-    (await Uom.exists({
-      code: { $in: loose.map((item) => item.enteredUnit) },
-      isCarton: true,
-    }).session(session))
-  ) {
-    throw validationError(LOOSE_BASE_UNIT_ERROR);
+async function checkDeliveryReference(po, arrival, deliveryReference, session) {
+  const reference = deliveryReference?.trim();
+  if (!reference) return;
+  const matches = await GoodsArrival.find({
+    _id: { $ne: arrival._id },
+    "header.purchaseOrderId": po._id,
+    "header.deliveryReference": { $regex: `^\\s*${escapeRegex(reference)}\\s*$`, $options: "i" },
+    workflowStatus: { $ne: "CANCELLED" },
+  }).select("documentNo").session(session).lean();
+  for (const match of matches) {
+    const inspection = await GoodsInspection.findOne({
+      "header.arrivalId": match._id,
+      "sources.subjectCollection": { $ne: "custody_receipts" },
+    })
+      .select("documentNo workflowStatus").session(session).lean();
+    if (inspection?.workflowStatus === "CONFIRMED") {
+      const receipts = await PurchaseReceipt.find({ "items.inspectionId": inspection._id })
+        .select("workflowStatus").session(session).lean();
+      if (allReceiptsReversed(receipts)) continue;
+    }
+    throw validationError(`Số chứng từ giao đã dùng cho phiếu ${inspection?.documentNo ?? match.documentNo} của PO này`);
   }
 }
 
-export async function prepare(po, input, actor, session, arrival, inspection) {
+async function prepare(po, input, actor, session, arrival, inspection) {
+  await checkDeliveryReference(po, arrival, input.deliveryReference, session);
   const arrivalItems = [];
   const inspectionItems = [];
   const seen = new Set();
   const cartonCodes = inspection.items.length ? await loadCartonCodes(session) : new Set();
   for (const [i, row] of input.lines.entries()) {
-    if (row.qualityCode !== "GOOD" && row.ownershipDecision !== "CUSTODY") {
-      throw validationError("Hàng chưa đạt phải tạm giữ chờ trả nhà cung cấp");
-    }
     const source = po.items.id(row.poLineId);
     if (!source) throw validationError("Dòng không thuộc PO");
     if (!row.lotId) throw validationError("Kiểm nhận cần lô thực nhận");
@@ -97,20 +99,9 @@ export async function prepare(po, input, actor, session, arrival, inspection) {
     if (oldArrival && !same(oldArrival.purchaseOrderItemId, source._id)) {
       throw validationError("Không đổi nguồn của dòng đã lưu");
     }
-    if (row.receivingLocationId) {
-      if (row.ownershipDecision !== "ACCEPT") {
-        throw validationError("Chỉ chọn bãi tiếp nhận cho hàng được nhận mua");
-      }
-      await locationAt(
-        row.receivingLocationId,
-        po.header.warehouseId,
-        ["RECEIVING"],
-        session,
-      );
-    }
     const product = await Product.findById(source.productId).session(session);
     if (!product)
-      throw validationError("Kiểm hàng đếm theo hộp hoặc đơn vị gốc");
+      throw validationError("Kiểm hàng đếm theo đơn vị đóng gói hoặc đơn vị gốc");
     const enteredUnit = row.enteredUnit ?? prior?.enteredUnit ?? product.baseUnit;
     const itemInput = { productId: source.productId, lotId: row.lotId, enteredUnit, enteredQty: row.enteredQty };
     const kept = keepsItemConversion(itemInput, prior);
@@ -124,18 +115,19 @@ export async function prepare(po, input, actor, session, arrival, inspection) {
       if (enteredUom.isActive === false && !allowInactiveUom)
         await findUom(enteredUnit, session);
       if (!enteredUom.isCarton && enteredUnit !== product.baseUnit)
-        throw validationError("Kiểm hàng đếm theo hộp hoặc đơn vị gốc");
+        throw validationError("Kiểm hàng đếm theo đơn vị đóng gói hoặc đơn vị gốc");
     }
     // An inspection only counts whole cartons or loose/base units, even after a catalogue rename.
     const carton = kept
       ? enteredUnit !== prior.baseUnitSnapshot || cartonCodes.has(enteredUnit)
       : enteredUom.isCarton;
-    if (carton && row.packagingCondition === "LOOSE") {
-      throw validationError(LOOSE_BASE_UNIT_ERROR);
-    }
+    const packagingCondition = carton ? "SEALED" : "LOOSE";
     if (carton && !exact(row.enteredQty).isInteger()) {
+      const label = enteredUom?.name?.toLocaleLowerCase("vi-VN");
       throw validationError(
-        "Số hộp phải là số nguyên; phần lẻ nhập ở dòng riêng theo đơn vị gốc",
+        label
+          ? `Số ${label} phải là số nguyên; phần lẻ nhập ở dòng riêng theo đơn vị gốc`
+          : "Số lượng đóng gói phải là số nguyên; phần lẻ nhập ở dòng riêng theo đơn vị gốc",
       );
     }
     const item = await makeItem(
@@ -151,13 +143,14 @@ export async function prepare(po, input, actor, session, arrival, inspection) {
       },
     );
     if (
-      row.packagingCondition === "SEALED" &&
+      carton &&
+      item.packagingSnapshot?.baseUnitsPerPackage != null &&
       !exact(item.qtyBase)
         .mod(String(item.packagingSnapshot.baseUnitsPerPackage))
         .isZero()
     ) {
       throw validationError(
-        "Dòng nguyên hộp phải đủ số viên theo quy cách lô; phần lẻ ghi dòng riêng là hàng lẻ",
+        "Dòng nguyên kiện phải đủ số lượng gốc theo quy cách lô; phần lẻ ghi dòng riêng là hàng lẻ",
       );
     }
     const lot = await ProductBatch.findById(row.lotId)
@@ -178,7 +171,7 @@ export async function prepare(po, input, actor, session, arrival, inspection) {
       _id: oldArrival?._id ?? newId(),
       productNameSnapshot: source.productNameSnapshot,
       purchaseOrderItemId: source._id,
-      packagingCondition: row.packagingCondition,
+      packagingCondition,
       sources: [sourceLink(po, source, item.qtyBase)],
     };
     arrivalItems.push(arrived);
@@ -191,12 +184,11 @@ export async function prepare(po, input, actor, session, arrival, inspection) {
         sources: [sourceLink(arrival, arrived, item.qtyBase)],
         details: {
           inspectedSourceLineId: arrived._id,
-          receivingLocationId: row.receivingLocationId,
-          qualityCode: row.qualityCode,
-          ownershipDecision: row.ownershipDecision,
+          qualityCode: "GOOD",
+          ownershipDecision: "ACCEPT",
           inspectedBy: actor._id,
           inspectedAt: new Date(),
-          packagingCondition: row.packagingCondition,
+          packagingCondition,
         },
       }),
     );
@@ -275,6 +267,7 @@ export function updateInspection(user, id, input) {
         input.expectedPoVersion,
         session,
       );
+      await lockOpenPo(po, session);
       await prepare(po, input, actor, session, arrival, inspection);
       arrival.header.arrivedAt = new Date(input.arrivedAt);
       arrival.header.deliveryReference = input.deliveryReference;
@@ -288,155 +281,94 @@ export function updateInspection(user, id, input) {
   );
 }
 
-export function confirmInspection(user, id, input) {
+async function confirmInSession(actor, inspection, arrival, po, locationId, expectedVersion, session) {
+  const quantities = await purchaseOrderQuantities(po, session);
+  const free = new Map(quantities.map((row) => [row.lineId, exact(row.acceptanceHeadroomQtyBase)]));
+  const receipt = await newDocument(PurchaseReceipt, "GR", actor, {
+    purchaseOrderId: po._id,
+    arrivalId: arrival._id,
+    warehouseId: po.header.warehouseId,
+    supplierId: po.header.supplierId,
+  });
+  for (const [i, item] of inspection.items.entries()) {
+    const source = arrival.items.id(item.details.inspectedSourceLineId);
+    const poItem = source && po.items.id(source.purchaseOrderItemId);
+    if (!poItem || !same(item.productId, source.productId) || !same(item.lotId, source.lotId)) {
+      throw validationError("Nguồn kiểm nhận không hợp lệ");
+    }
+    const left = free.get(String(poItem._id)).minus(String(item.qtyBase));
+    if (left.lt(0)) throw validationError("Tổng nhận vượt phần PO còn được nhận");
+    free.set(String(poItem._id), left);
+    item.details.receivingLocationId = locationId;
+    receipt.items.push(
+      copyItem(item, item.qtyBase, {
+        lineNo: i + 1,
+        lineKind: "STANDARD",
+        purchaseOrderItemId: poItem._id,
+        arrivalItemId: source._id,
+        inspectionId: inspection._id,
+        inspectionResultId: item._id,
+        destinationLocationId: locationId,
+        sources: [sourceLink(inspection, item, item.qtyBase)],
+      }),
+    );
+  }
+  receipt.sources = [sourceLink(po), sourceLink(inspection)];
+  await receipt.save({ session });
+  const now = new Date();
+  inspection.workflowStatus = "CONFIRMED";
+  inspection.header.confirmedBy = actor._id;
+  inspection.header.confirmedAt = now;
+  arrival.workflowStatus = "RECORDED";
+  arrival.header.recordedAt = now;
+  await saveVersion(arrival, arrival.version, session);
+  await saveVersion(po, po.version, session);
+  return { inspection: await saveVersion(inspection, expectedVersion, session), receipt };
+}
+
+async function replayReceive(id, actor, session) {
+  requirePermission(actor, "goods_receipt_inspection:update");
+  return replayPurchase(id, actor, session);
+}
+
+export function receiveInspection(user, id, input) {
   return command(
     user,
-    "CONFIRM_GOODS_INSPECTION",
-    "goods_receipt_inspection:update",
+    "RECEIVE_GOODS_INSPECTION",
+    "goods_receipt_inspection:post",
     id,
     input,
-    replayPurchase,
+    replayReceive,
     async (session, actor) => {
-      const { inspection, arrival } = await inspectionSource(
-        actor,
-        id,
-        session,
-      );
+      requirePermission(actor, "goods_receipt_inspection:update");
+      const { inspection, arrival } = await inspectionSource(actor, id, session);
       checkVersion(inspection, input.expectedVersion);
-      if (inspection.workflowStatus !== "DRAFT" || !inspection.items.length) {
-        throw validationError("Chỉ xác nhận hồ sơ nháp có dòng hàng");
+      if (inspection.workflowStatus !== "DRAFT" || arrival.workflowStatus !== "DRAFT" || !inspection.items.length) {
+        throw validationError("Chỉ nhập kho phiếu nháp có dòng hàng");
       }
-      if (
-        inspection.items.some(
-          (row) =>
-            row.details.qualityCode !== "GOOD" &&
-            row.details.ownershipDecision !== "CUSTODY",
-        )
-      ) {
-        throw validationError(
-          "Hàng chưa đạt phải tạm giữ chờ trả nhà cung cấp",
-        );
-      }
-      await assertLooseBaseUnits(inspection.items, session);
-      const po = await activePo(
-        actor,
-        arrival.header.purchaseOrderId,
-        input.expectedPoVersion,
-        session,
+      const po = await activePo(actor, arrival.header.purchaseOrderId, input.expectedPoVersion, session);
+      await lockOpenPo(po, session);
+      await checkDeliveryReference(po, arrival, arrival.header.deliveryReference, session);
+      const receiving = await WarehouseLocation.findOne({
+        warehouseId: po.header.warehouseId,
+        locationType: "RECEIVING",
+        isActive: true,
+      }).sort({ code: 1, _id: 1 }).select("_id").session(session);
+      if (!receiving) throw validationError("Kho chưa có khu tiếp nhận đang hoạt động");
+
+      const confirmed = await confirmInSession(
+        actor, inspection, arrival, po, receiving._id, input.expectedVersion, session,
       );
-      const quantities = await purchaseOrderQuantities(po, session);
-      const free = new Map(
-        quantities.map((row) => [
-          row.lineId,
-          exact(row.acceptanceHeadroomQtyBase),
-        ]),
-      );
-      const accepted = inspection.items.filter(
-        (row) => row.details.ownershipDecision === "ACCEPT",
-      );
-      if (accepted.some((row) => row.details.qualityCode !== "GOOD")) {
-        throw validationError("Chỉ GOOD được nhận sở hữu");
-      }
-      const destinations = input.destinations || [];
-      if (
-        destinations.length !== accepted.length ||
-        new Set(destinations.map((row) => row.inspectionItemId)).size !==
-          accepted.length
-      ) {
-        throw validationError("Chọn vị trí nhập cho từng phần nhận sở hữu");
-      }
-      const receipt = accepted.length
-        ? await newDocument(PurchaseReceipt, "GR", actor, {
-            purchaseOrderId: po._id,
-            arrivalId: arrival._id,
-            warehouseId: po.header.warehouseId,
-            supplierId: po.header.supplierId,
-          })
-        : null;
-      for (const [i, item] of accepted.entries()) {
-        const source = arrival.items.id(item.details.inspectedSourceLineId);
-        const poItem = source && po.items.id(source.purchaseOrderItemId);
-        if (
-          !poItem ||
-          !same(item.productId, source.productId) ||
-          !same(item.lotId, source.lotId)
-        ) {
-          throw validationError("Nguồn kiểm nhận không hợp lệ");
-        }
-        const left = free.get(String(poItem._id)).minus(String(item.qtyBase));
-        if (left.lt(0))
-          throw validationError("Tổng nhận vượt phần PO còn được nhận");
-        free.set(String(poItem._id), left);
-        const destination = destinations.find((row) =>
-          same(row.inspectionItemId, item._id),
-        );
-        if (!destination) throw validationError("Thiếu vị trí nhận");
-        await locationAt(
-          destination.locationId,
-          po.header.warehouseId,
-          [item.details.qualityCode === "GOOD" ? "RECEIVING" : "QUARANTINE"],
-          session,
-        );
-        item.details.receivingLocationId = destination.locationId;
-        receipt.items.push(
-          copyItem(item, item.qtyBase, {
-            lineNo: i + 1,
-            lineKind: "STANDARD",
-            purchaseOrderItemId: poItem._id,
-            arrivalItemId: source._id,
-            inspectionId: inspection._id,
-            inspectionResultId: item._id,
-            destinationLocationId: destination.locationId,
-            sources: [sourceLink(inspection, item, item.qtyBase)],
-          }),
-        );
-      }
-      const refs = [];
-      if (receipt) {
-        receipt.sources = [sourceLink(po), sourceLink(inspection)];
-        await receipt.save({ session });
-        refs.push({
-          documentType: "goods_receipts",
-          documentId: receipt._id,
-          revision: 1,
-        });
-      }
-      // Custody is retained as its own document, never added to store-owned stock.
-      const held = inspection.items.filter(
-        (row) => row.details.ownershipDecision === "CUSTODY",
-      );
-      if (held.length) {
-        const custody = await newDocument(CustodyReceipt, "CRCV", actor, {
-          warehouseId: po.header.warehouseId,
-          ownerType: "SUPPLIER",
-          ownerId: po.header.supplierId,
-        });
-        custody.items = held.map((item, i) =>
-          copyItem(item, item.qtyBase, {
-            lineNo: i + 1,
-            lineKind: "STANDARD",
-            sources: [sourceLink(inspection, item, item.qtyBase)],
-          }),
-        );
-        custody.sources = [sourceLink(inspection)];
-        await custody.save({ session });
-        refs.push({
-          documentType: "custody_receipts",
-          documentId: custody._id,
-          revision: 1,
-        });
-      }
-      inspection.workflowStatus = "CONFIRMED";
-      inspection.header.confirmedBy = actor._id;
-      inspection.header.confirmedAt = new Date();
-      arrival.workflowStatus = "RECORDED";
-      arrival.header.recordedAt = new Date();
-      await saveVersion(arrival, arrival.version, session);
-      await saveVersion(po, po.version, session);
+      const { document: posted, stockTransactionId } = await postReceiptInSession(actor, confirmed.receipt, po, {
+        expectedVersion: confirmed.receipt.version,
+        operationKey: input.operationKey,
+        packaging: [],
+      }, session);
       return {
-        document: await saveVersion(inspection, input.expectedVersion, session),
+        document: confirmed.inspection,
         versionBefore: input.expectedVersion,
-        resultRefs: refs,
+        resultRefs: [{ documentType: "goods_receipts", documentId: posted._id, revision: posted.version }],
+        stockTransactionId,
       };
     },
   );

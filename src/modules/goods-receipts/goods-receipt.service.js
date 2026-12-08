@@ -23,7 +23,10 @@ import {
 import { databaseId } from '../../models/document-identity.js';
 import { exact } from '../../models/model-utils.js';
 import { escapeRegex } from '../../shared/utils/movement-list.js';
-import { enrichLineItems } from '../../shared/utils/document-items.js';
+import {
+  addFallbackPiecesPerCarton,
+  enrichLineItems,
+} from '../../shared/utils/document-items.js';
 import { getDocument } from '../po-receiving/purchase-read.service.js';
 import { purchaseOrderRef } from '../../shared/utils/purchase-core.js';
 import { transferDispatchScope } from '../transfers/transfer.service.js';
@@ -99,6 +102,7 @@ async function scopedDetail(user, receipt) {
     }
   }
   await enrichLineItems(value.items);
+  await addFallbackPiecesPerCarton(value.items, receipt.header?.warehouseId);
   return value;
 }
 

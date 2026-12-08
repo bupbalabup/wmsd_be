@@ -18,7 +18,7 @@ export const receivingQueueSchema = schema(empty, empty, paged({
   q: searchText,
   warehouseId: oid.optional(),
   purchaseOrderId: documentIdentifier.optional(),
-  stage: z.enum(['DRAFT_INSPECTION', 'AWAITING_POST', 'CORRECTION']),
+  stage: z.enum(['DRAFT_INSPECTION', 'AWAITING_POST']),
 }));
 
 // Purchase document & evidence schemas

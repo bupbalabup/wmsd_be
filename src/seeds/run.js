@@ -3,11 +3,13 @@
  *
  *   npm run seed                     # chỉ insert khi toàn bộ DB trống
  *   npm run seed -- --sync-permissions   # DB có dữ liệu: chỉ cập nhật quyền role đã có
+ *   npm run seed:purchase-flow-permissions [-- --dry-run]   # quyền đổi luồng mua hàng 07/12/2026
  */
 import 'dotenv/config';
 import mongoose from 'mongoose';
 import { runSeeds, grantPurchaseReadPermissions } from './index.js';
 import { grantGoodsIssueUpdatePermission } from './goods-issue-permissions.js';
+import { syncPurchaseFlowPermissions } from './purchase-flow-permissions.js';
 
 async function main() {
   const uri = process.env.MONGODB_URI;
@@ -20,6 +22,11 @@ async function main() {
 
   if (process.argv.includes('--goods-issue-update-only')) {
     console.info(await grantGoodsIssueUpdatePermission());
+    return;
+  }
+
+  if (process.argv.includes('--purchase-flow-only')) {
+    console.info(await syncPurchaseFlowPermissions({ dryRun: process.argv.includes('--dry-run') }));
     return;
   }
 

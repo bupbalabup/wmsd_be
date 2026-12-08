@@ -47,7 +47,7 @@ import {
   suggestLines,
 } from "./replenishment.evaluation.js";
 import { transaction } from "../../shared/utils/persistence.js";
-import { idString } from "./replenishment.access.js";
+import { CANCEL_PERMISSIONS, idString } from "./replenishment.access.js";
 
 export async function readRequest(id, user, session) {
   const document = await scopedDocument(
@@ -131,18 +131,6 @@ async function items(input, actor, session, previous = [], requestId) {
     if (lineId && (!old || seen.has(lineId)))
       throw validationError("Dòng hàng không thuộc yêu cầu hoặc bị trùng");
     if (lineId) seen.add(lineId);
-    const oldSource = old?.details?.source;
-    // Only a document-backed line is pinned; a manual or threshold line may gain a source.
-    if (
-      oldSource?.documentId &&
-      ((oldSource.documentType ?? null) !==
-        (line.source?.documentType ?? null) ||
-        idString(oldSource.documentId) !== idString(line.source?.documentId) ||
-        idString(oldSource.itemId) !== idString(line.source?.itemId))
-    )
-      throw validationError(
-        "Không đổi nguồn của dòng đã lưu; xóa dòng và chọn nguồn hợp lệ",
-      );
     const kept = keepsItemConversion(line, old);
     const enteredUom = await findUom(
       line.enteredUnit,
@@ -150,8 +138,14 @@ async function items(input, actor, session, previous = [], requestId) {
       kept ? { allowInactive: true, required: false } : {},
     );
     const carton = kept ? isCartonLine(old, cartonCodes) : enteredUom.isCarton;
-    if (carton && !exact(line.enteredQty).isInteger())
-      throw validationError("Số hộp phải là số nguyên");
+    if (carton && !exact(line.enteredQty).isInteger()) {
+      const label = enteredUom?.name?.toLocaleLowerCase("vi-VN");
+      throw validationError(
+        label
+          ? `Số ${label} phải là số nguyên`
+          : "Số lượng đóng gói phải là số nguyên",
+      );
+    }
     const value = await makeItem(line, index + 1, session, {
       previous: old,
       enteredUom,
@@ -181,31 +175,14 @@ async function items(input, actor, session, previous = [], requestId) {
     },
   );
   checkWarnings(input.lines, evaluated);
-  return staged.map(({ value, reasonNote }, index) => {
-    const source = evaluated[index].source;
-    const sources = source.documentId
-      ? [
-          {
-            subjectCollection: source.documentType,
-            documentId: source.documentId,
-            ...(source.itemId && { itemId: source.itemId }),
-            relationCode:
-              source.triggerType === "SALES_SHORTAGE"
-                ? "REPLENISHES_DEMAND"
-                : "STOCKTAKE_REPLENISHMENT",
-            linkedQty: value.qtyBase,
-          },
-        ]
-      : [];
-    return {
-      ...value,
-      sources,
-      details: evaluatedDetails(
-        { ...input.lines[index], reasonNote },
-        evaluated[index],
-      ),
-    };
-  });
+  return staged.map(({ value, reasonNote }, index) => ({
+    ...value,
+    sources: [],
+    details: evaluatedDetails(
+      { ...input.lines[index], reasonNote },
+      evaluated[index],
+    ),
+  }));
 }
 function savedAssessmentInput(document, overrides = []) {
   return {
@@ -342,15 +319,23 @@ async function submission(document, user, session) {
   });
   document.workflowStatus = "SUBMITTED";
 }
-const editableStatuses = ["DRAFT", "SUBMITTED"];
+const editableStatuses = ["DRAFT", "SUBMITTED", "APPROVED"];
+function requireRequestCreator(document, actor) {
+  if (!same(document.createdBy, actor._id))
+    throw forbiddenError("Chỉ người lập được sửa");
+}
+async function requireNoPurchaseOrder(requestId, session) {
+  const po = await PurchaseOrder.findOne({ replenishmentRequestId: requestId })
+    .select("documentNo")
+    .session(session);
+  if (po) throw validationError(`Đã có đơn mua ${po.documentNo}`);
+}
 export async function requireEditableRequest(user, requestId) {
   const document = await readRequest(requestId, user);
-  if (!same(document.createdBy, user._id))
-    throw forbiddenError("Chỉ người lập được sửa");
+  requireRequestCreator(document, user);
   if (!editableStatuses.includes(document.workflowStatus))
     throw validationError("Yêu cầu không còn được sửa");
-  if (await PurchaseOrder.exists({ replenishmentRequestId: requestId }))
-    throw validationError("Yêu cầu đã có đơn mua");
+  await requireNoPurchaseOrder(document._id);
 }
 
 const productSummaryFields = "_id sku name baseUnit lengthMm widthMm imageUrls";
@@ -597,28 +582,31 @@ export function updateReplenishment(user, id, input) {
     "replenishment_request:update",
     id,
     input,
-    replay,
+    async (subjectId, actor, session) => {
+      const document = await readRequest(subjectId, actor, session);
+      requirePermission(actor, "replenishment_request:update");
+      requireRequestCreator(document, actor);
+    },
     async (session, actor) => {
       const document = await readRequest(id, actor, session);
       checkVersion(document, input.expectedVersion);
-      if (!same(document.createdBy, actor._id))
-        throw forbiddenError("Chỉ người lập được sửa");
-      if (!editableStatuses.includes(document.workflowStatus))
+      requireRequestCreator(document, actor);
+      const statusBefore = document.workflowStatus;
+      if (!editableStatuses.includes(statusBefore))
         throw validationError("Yêu cầu không còn được sửa");
-      if (
-        await PurchaseOrder.exists({ replenishmentRequestId: id }).session(
-          session,
-        )
-      )
-        throw validationError("Yêu cầu đã có đơn mua");
+      await requireNoPurchaseOrder(document._id, session);
       // Header first: a changed warehouse gets its own message before line evaluation refuses the scope.
       const nextHeader = await header(input, actor, session, document.header);
       document.items = await items(input, actor, session, document.items, id);
       document.header.set(nextHeader);
       document.note = input.note;
       document.updatedBy = actor._id;
-      // Editing a waiting request re-submits it, so the reviewer's old version is refused.
-      if (document.workflowStatus === "SUBMITTED") {
+      if (statusBefore === "APPROVED") {
+        document.header.approvedRevision = undefined;
+        document.header.latestDecisionId = undefined;
+        for (const item of document.items) item.approvedQtyBase = undefined;
+      }
+      if (statusBefore === "SUBMITTED" || statusBefore === "APPROVED") {
         await assessSavedRequest(document, actor, session);
         document.version = input.expectedVersion + 1;
         await submission(document, actor, session);
@@ -626,6 +614,16 @@ export function updateReplenishment(user, id, input) {
       return {
         document: await saveVersion(document, input.expectedVersion, session),
         versionBefore: input.expectedVersion,
+        statusBefore,
+        ...(statusBefore === "APPROVED" && {
+          auditChanges: [
+            {
+              field: "workflowStatus",
+              before: statusBefore,
+              after: document.workflowStatus,
+            },
+          ],
+        }),
       };
     },
   );
@@ -710,8 +708,14 @@ export function reviewReplenishment(user, id, input) {
           );
         const uom = uoms.find((row) => row.code === item.enteredUnit);
         const factor = String(item.baseUnitsPerUnit);
-        if (isCartonLine(item, cartonCodes) && !quantity.mod(factor).isZero())
-          throw validationError("Số hộp duyệt phải là số nguyên");
+        if (isCartonLine(item, cartonCodes) && !quantity.mod(factor).isZero()) {
+          const label = uom?.name?.toLocaleLowerCase("vi-VN");
+          throw validationError(
+            label
+              ? `Số ${label} duyệt phải là số nguyên`
+              : "Số lượng đóng gói duyệt phải là số nguyên",
+          );
+        }
         normalizedEnteredQty(quantity, factor, product, uom);
         item.approvedQtyBase = quantity.toFixed();
         return {
@@ -762,19 +766,36 @@ export function reviewReplenishment(user, id, input) {
   );
 }
 
+function authorizeCancellation(actor, document, status) {
+  if (status === "APPROVED") {
+    requirePermission(actor, "replenishment_request:approve");
+    return;
+  }
+  if (!["DRAFT", "SUBMITTED"].includes(status) || !same(document.createdBy, actor._id))
+    throw forbiddenError("Chỉ người lập được rút yêu cầu chưa duyệt");
+  requirePermission(actor, "replenishment_request:update");
+}
+
 export function cancelReplenishment(user, id, input) {
-  const permission = isOwner(user)
-    ? "replenishment_request:approve"
-    : "replenishment_request:update";
   return command(
     user,
     "CANCEL_REPLENISHMENT",
-    permission,
+    CANCEL_PERMISSIONS,
     id,
     input,
-    replay,
+    async (subjectId, actor, session, operation) => {
+      const document = await readRequest(subjectId, actor, session);
+      // Older cancellation receipts have no statusBefore. An approved RR keeps its approval revision when cancelled.
+      const statusBefore = operation.statusBefore ??
+        (document.header.approvedRevision != null || !same(document.createdBy, actor._id)
+          ? "APPROVED"
+          : "DRAFT");
+      authorizeCancellation(actor, document, statusBefore);
+    },
     async (session, actor) => {
       const document = await readRequest(id, actor, session);
+      const statusBefore = document.workflowStatus;
+      authorizeCancellation(actor, document, statusBefore);
       checkVersion(document, input.expectedVersion);
       if (
         await PurchaseOrder.exists({ replenishmentRequestId: id }).session(
@@ -782,13 +803,6 @@ export function cancelReplenishment(user, id, input) {
         )
       )
         throw validationError("Yêu cầu đã có PO; xử lý theo luồng PO");
-      if (document.workflowStatus === "APPROVED") {
-        if (!isOwner(actor)) throw forbiddenError("Owner xử lý phần đã duyệt");
-      } else if (
-        !["DRAFT", "SUBMITTED"].includes(document.workflowStatus) ||
-        !same(document.createdBy, actor._id)
-      )
-        throw forbiddenError("Chỉ người lập được rút yêu cầu chưa duyệt");
       if (!input.reason?.trim())
         throw validationError("Cần lý do rút/hủy yêu cầu");
       document.workflowStatus = "CANCELLED";
@@ -798,6 +812,7 @@ export function cancelReplenishment(user, id, input) {
       return {
         document: await saveVersion(document, input.expectedVersion, session),
         versionBefore: input.expectedVersion,
+        statusBefore,
         reason: input.reason,
       };
     },

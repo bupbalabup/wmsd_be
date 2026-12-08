@@ -12,7 +12,6 @@ import {
 import {
   optionalText,
   documentListQuery,
-  reversalBody,
   getDocumentSchema,
   receivingHistorySchema,
 } from '../../shared/utils/purchase-validation.js';
@@ -31,9 +30,9 @@ const line = z.object({
   lotId: oid,
   enteredQty: qty,
   enteredUnit: z.string().trim().min(1).max(60).optional(),
-  qualityCode: z.enum(['GOOD', 'DAMAGED', 'PENDING', 'BLOCKED']),
-  ownershipDecision: z.enum(['ACCEPT', 'CUSTODY', 'REJECT']),
-  packagingCondition: z.enum(PACKAGING_CONDITIONS),
+  qualityCode: z.enum(['GOOD', 'DAMAGED', 'PENDING', 'BLOCKED']).optional(),
+  ownershipDecision: z.enum(['ACCEPT', 'CUSTODY', 'REJECT']).optional(),
+  packagingCondition: z.enum(PACKAGING_CONDITIONS).optional(),
   handlingNote: optionalText(2000),
   receivingLocationId: oid.optional(),
 }).strict();
@@ -51,14 +50,10 @@ export const listInspectionsSchema = schema(empty, empty, documentListQuery(
   { q: optionalText(100) },
 ));
 export const updateInspectionSchema = schema(z.object({ ...form, ...commandBody }).strict());
-export const confirmInspectionSchema = schema(z.object({
+export const receiveInspectionSchema = schema(z.object({
   ...commandBody,
   expectedPoVersion: ver,
-  destinations: z.array(z.object({ inspectionItemId: oid, locationId: oid }).strict()).max(100),
 }).strict());
 export const cancelInspectionSchema = schema(z.object({ ...commandBody, reason }).strict());
-export const correctionPreflightSchema = schema();
-export const reopenInspectionSchema = schema(z.object({ ...commandBody, expectedPoVersion: ver, reason }).strict());
-export const replaceInspectionSchema = schema(z.object({ ...form, ...reversalBody }).strict());
 export const inspectionContextSchema = schema();
 export const createInspectionSchema = schema(z.object({ ...form, creationKey: key }).strict());

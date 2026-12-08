@@ -128,7 +128,6 @@ async function draftItems(
   for (const [index, line] of input.lines.entries()) {
     const rr = await ReplenishmentRequest.findOne({
       "items._id": line.rrLineId,
-      workflowStatus: "APPROVED",
     }).session(session);
     if (
       !rr ||
@@ -136,6 +135,8 @@ async function draftItems(
       (request && !same(request._id, rr._id))
     )
       throw validationError("Một PO phải thuộc một RR đã duyệt và cùng kho");
+    if (rr.workflowStatus !== "APPROVED")
+      throw validationError(`Đề nghị ${rr.documentNo} không ở trạng thái Duyệt`);
     if (!request) {
       request = rr;
       existingByLine = await orderedByRrLine(rr._id, session, cartonCodes, excludePoId);
@@ -148,7 +149,7 @@ async function draftItems(
       decision: "APPROVE",
     }).session(session);
     if (!approval || !same(rr.header.latestDecisionId, approval._id))
-      throw validationError("Quyết định duyệt nguồn không còn hiệu lực");
+      throw validationError("Đề nghị đã được sửa. Hãy tải lại trang");
     const source = rr.items.id(line.rrLineId),
       decision = approval.itemDecisions.find((row) =>
         same(row.itemId, source._id),
@@ -189,12 +190,16 @@ async function draftItems(
     if (
       (isCarton || (uomCode === product.baseUnit && product.wholeBaseUnits)) &&
       !exact(line.enteredQty).isInteger()
-    )
+    ) {
+      const label = enteredUom?.name?.toLocaleLowerCase("vi-VN");
       throw validationError(
         isCarton
-          ? "Số hộp phải là số nguyên"
+          ? label
+            ? `Số ${label} phải là số nguyên`
+            : "Số lượng đóng gói phải là số nguyên"
           : "Số lượng theo đơn vị gốc phải là số nguyên",
       );
+    }
     const picked = saved
       ? null
       : await resolvePurchaseConversion(product, null, uomCode, session, { enteredUom });
@@ -546,7 +551,7 @@ export function closeRemainder(user, id, input) {
       // Closing first would strand the counted goods: the draft could no longer be confirmed (user decision 27/11/2026).
       if (await hasDraftInspection(po, session))
         throw validationError(
-          "PO còn phiếu kiểm nhận nháp. Xác nhận hoặc hủy phiếu kiểm trước khi chốt thiếu",
+          "PO còn phiếu nhập kho nháp. Nhập kho hoặc hủy phiếu trước khi chốt thiếu",
         );
       await evidenceFor(actor, po, input.evidenceIds, session);
       await validateClose(po, input.lines, session);
