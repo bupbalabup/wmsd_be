@@ -21,6 +21,20 @@ Kiểm tra trước phát hành (09/12/2026): thêm ca integration "phiếu hai 
 
 Thêm [PUTAWAY_CAPACITY_GAP_ANALYSIS.md](docs/08_api/PUTAWAY_CAPACITY_GAP_ANALYSIS.md): khảo sát hiện trạng có dẫn chứng file:line, bảng khoảng trống 12 yêu cầu, đề xuất A (gợi ý vị trí, không đổi schema), B (tải trọng tùy chọn) và C (cất một phần BF04), kèm API, migration/rollback và kế hoạch kiểm thử. Chỉ là tài liệu; chưa đổi code, schema hay database, chưa ghi Atlas. Đang chờ người dùng duyệt.
 
+## 08/12/2026 - Chuẩn hóa tên trạng thái đơn mua và phiếu nhập kho
+
+- Người dùng yêu cầu theo góp ý (đối chiếu luồng nhận hàng một bước của Odoo 19). Plan: `PLAN_chuan_hoa_trang_thai_2026-12-08.md`.
+- Đơn mua: nút "Mở đơn" đổi thành "Xác nhận" (API `/confirm` giữ nguyên). `COMPLETED` và `CLOSED` cùng hiện "Hoàn thành"; danh sách gộp hai tab thành tab "Hoàn thành".
+- API: `status` của `GET /api/purchase-orders` nhận nhiều giá trị cách nhau bằng dấu phẩy, lọc bằng `$in` ([NATIVE_MODEL_RUNTIME](docs/08_api/NATIVE_MODEL_RUNTIME.md)). Không đổi dữ liệu.
+- Phiếu nhập kho: nhãn Nháp / Sẵn sàng / Hoàn tất, giữ Đã đảo / Đã hủy ([BR-KH-22](docs/02_nghiep_vu/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md)).
+- Test: `test/purchase-order-status-filter.integration.test.js` (mới) và `test/phase5-direct-po.integration.test.js`, 44/44 đạt trên MongoDB local; 8 file test FE của đơn mua, phiếu nhập kho, phiếu nhập, đề nghị nhập hàng đạt 71/71.
+- Chưa đổi: các màn tồn đầu kỳ, điều chuyển kho, nhà cung cấp và nhãn `CLOSED` của tìm kiếm toàn cục.
+
+## 08/12/2026 - Cập nhật quy tắc nghiệp vụ mua nhập hàng theo plan đổi luồng
+
+- Người dùng yêu cầu đưa `PLAN_doi_luong_mua_nhap_hang_2026-12-07.md` (bản 16, D1–D27) vào [quy tắc BF-01](docs/02_nghiep_vu/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md). Bổ sung vai trò (Owner chỉ quản lý PO độc lập, Thủ kho không xem RR), BR-CM-06 xem giá theo quyền, BR-CM-09 chỉ kiểm quyền, BR-RR-04 bỏ nguồn chứng từ, BR-RR-14 lịch sử sửa sau duyệt và không có hủy duyệt, BR-RR-15 RR của người mất quyền, BR-PO-20 quyền theo dạng PO, BR-PO-21 PO độc lập, BR-KH-05/07/22/23 theo phiếu nhập kho mới, API cũ đã gỡ, script dọn dữ liệu, ma trận trạng thái (sửa RR sau duyệt, "Thu hồi đơn") và các điểm chưa chốt.
+- Chỉ sửa tài liệu. Đối chiếu bằng cách đọc code BE hiện tại; không chạy test. `npm run docs:check` chạy sau khi sửa.
+
 ## Xem hàng trong bin trên sơ đồ kho 3D
 
 Chọn ô để tra cứu mã sản phẩm, lô, tồn vật lý và lượng khả dụng theo quyền xem tồn kho.

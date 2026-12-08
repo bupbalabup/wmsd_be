@@ -31,7 +31,12 @@ Script dùng `MONGODB_URI` trong `.env`. Chạy `--dry-run` trước. Ghi vào D
 - Chạy thật: WAREHOUSE không còn quyền RR nào; OWNER và ACCOUNTANT có `purchase_order:direct`; SALES và role tùy biến không đổi.
 - Chạy lần hai: không có thay đổi.
 
-Chưa chạy trên DB demo hoặc DB remote.
+08/12/2026, trên DB demo cục bộ `wmsd_demo_tile_shop_v9` (`localhost:27017`, replica set `rs0`), đặt `MONGODB_URI` trỏ tới DB này khi chạy `src/seeds/run.js --purchase-flow-only`:
+
+- `--dry-run`: tạo `purchase_order:direct`; `ACCOUNTANT`, `OWNER` += `purchase_order:direct`; `WAREHOUSE` -= `replenishment_request:read/create/update/evaluate`.
+- Chạy thật: đúng các thay đổi trên. Chạy lại `--dry-run`: `created`, `granted`, `revoked` đều rỗng.
+
+Chưa chạy trên DB remote.
 
 ## Quyền PO độc lập
 
