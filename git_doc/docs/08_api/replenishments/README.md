@@ -1,12 +1,14 @@
 # Replenishment request backend — UC-01–UC-06
 
-> Nội dung dưới đây mô tả runtime trước khi chuyển DB. Dùng [hợp đồng RR hiện hành](../REPLENISHMENT_COVERAGE.md) cho API native, bao gồm quy tắc `reasonNote` tùy chọn từ 10/11/2026. Xem thêm [PROJECT_GUIDE](../../../PROJECT_GUIDE.md).
+> Hợp đồng RR native quy định quyền mặc định, dữ liệu nguồn lịch sử và vòng đời RR hiện hành. Từ 08/12/2026, người lập có thể sửa RR đã duyệt khi chưa có PO còn hiệu lực. Lưu sẽ gửi duyệt lại. Chi tiết RR trả `approvalEdits` cùng lịch sử quyết định. Phần còn lại của trang mô tả runtime trước khi chuyển DB. [Hợp đồng RR hiện hành](../REPLENISHMENT_COVERAGE.md) · [PROJECT_GUIDE](../../../PROJECT_GUIDE.md)
 
 This module reads and writes `BusinessDocument` / `DocumentLine` REPLENISHMENT
 discriminators. It never changes stock, reservations, allocations, posting batches,
 stock movements, approvals of other kinds, notifications or POs.
 
 The former `docs/api/iteration-1/README.md` reference is absent from this checkout. The routes, scope and DTO contract maintained below are the available module reference.
+
+Luồng nhập kho sau PO dùng [hợp đồng phiếu nhập kho](../GOODS_RECEIPTS.md#phiếu-nhập-kho-theo-po).
 
 ## Routes
 

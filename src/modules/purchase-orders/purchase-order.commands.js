@@ -21,7 +21,12 @@ import {
   notBeforeSaigonToday,
   saigonDateOnly,
 } from "../../shared/utils/domain.js";
-import { requireWarehouseAccess } from "../../shared/utils/access.js";
+import { requirePermission, requireWarehouseAccess } from "../../shared/utils/access.js";
+import {
+  PO_CREATE_PERMISSIONS,
+  PO_DIRECT_PERMISSION,
+  PO_MANAGE_PERMISSIONS,
+} from "../../shared/utils/purchase-permissions.js";
 import { validationError } from "../../shared/utils/ApiError.js";
 import {
   command,
@@ -31,9 +36,9 @@ import {
   newId,
 } from "../../shared/utils/document-command.js";
 import { copyItem, sourceLink } from "../../shared/utils/document-copy.js";
+import { keepsItemConversion, makeItem } from "../../shared/utils/document-items.js";
 import {
   findPurchase,
-  replayPurchase,
   newDocument,
   evidenceFor,
 } from "../../shared/utils/purchase-core.js";
@@ -44,6 +49,9 @@ import {
   receivingStatus,
   reopenable,
   hasDraftInspection,
+  isRrPo,
+  poPermission,
+  rrItemIdOf,
 } from "./purchase-order.service.js";
 
 // A changed or new expected date may not be in the past; an unchanged saved date stays editable.
@@ -53,16 +61,7 @@ function checkExpectedOn(next, saved) {
   if (!notBeforeSaigonToday(next))
     throw validationError("Ngày dự kiến giao không được trước hôm nay");
 }
-function rrItemIdOf(item) {
-  return (
-    item.requestItemId ??
-    item.sources?.find(
-      (link) => link.subjectCollection === "replenishment_requests",
-    )?.itemId ??
-    null
-  );
-}
-async function orderedByRrLine(requestId, session, excludePoId = null) {
+async function orderedByRrLine(requestId, session, cartonCodes, excludePoId = null) {
   const query = {
     replenishmentRequestId: requestId,
     workflowStatus: { $ne: "CANCELLED" },
@@ -70,11 +69,10 @@ async function orderedByRrLine(requestId, session, excludePoId = null) {
   };
   const existing = await PurchaseOrder.find(query)
     .select(
-      "items.requestItemId items.sources items.qtyBase items.enteredQty items.baseUnitsPerUnit items.enteredUnit items.packagingSnapshot",
+      "items.requestItemId items.sources items.qtyBase items.enteredQty items.baseUnitsPerUnit items.enteredUnit items.baseUnitSnapshot items.packagingSnapshot",
     )
     .session(session)
     .lean();
-  const cartonCodes = await loadCartonCodes(session);
   const byLine = new Map();
   for (const po of existing) {
     for (const row of po.items ?? []) {
@@ -101,6 +99,89 @@ async function touchReplenishment(request, session) {
     { session, timestamps: false },
   );
 }
+
+const createPermission = (isRr) =>
+  isRr ? "purchase_order:create" : PO_DIRECT_PERMISSION;
+
+async function replayPoCreate(id, actor, session) {
+  const po = await findPurchase(id, actor, session, { kind: "PO" });
+  requirePermission(actor, createPermission(isRrPo(po)));
+}
+
+async function findManagedPurchaseOrder(id, actor, session) {
+  const po = await findPurchase(id, actor, session, { kind: "PO" });
+  requirePermission(actor, poPermission(po));
+  return po;
+}
+
+async function activeProduct(productId, session) {
+  const product = await Product.findOne({ _id: productId, isActive: true }).session(session);
+  if (!product)
+    throw validationError("Sản phẩm không tồn tại hoặc đã ngừng hoạt động");
+  return product;
+}
+
+function requireWholeQuantity(line, product, uomCode, enteredUom, isCarton) {
+  if (
+    (isCarton || (uomCode === product.baseUnit && product.wholeBaseUnits)) &&
+    !exact(line.enteredQty).isInteger()
+  ) {
+    const label = enteredUom?.name?.toLocaleLowerCase("vi-VN");
+    throw validationError(
+      isCarton
+        ? label
+          ? `Số ${label} phải là số nguyên`
+          : "Số lượng đóng gói phải là số nguyên"
+        : "Số lượng theo đơn vị gốc phải là số nguyên",
+    );
+  }
+}
+
+async function pricedLine(product, line, qtyBase, session) {
+  const priceFactor = await resolvePurchasePriceFactor(product, line.priceUnit, session);
+  return {
+    priceUnit: line.priceUnit,
+    priceUnitsPerBase: priceFactor.toFixed(),
+    unitPurchasePrice: line.unitPurchasePrice,
+    lineAmount: exact(line.unitPurchasePrice).mul(qtyBase).mul(priceFactor).toDecimalPlaces(6).toFixed(),
+    ...(line.note && { note: line.note }),
+  };
+}
+
+async function directDraftItems(lines, previous, session, cartonCodes) {
+  const items = [];
+  const seenProducts = new Set();
+  const seenIds = new Set();
+  for (const [index, line] of lines.entries()) {
+    const old = line.id ? previous.find((item) => same(item._id, line.id)) : null;
+    if (line.id && (!old || !same(old.productId, line.productId) || seenIds.has(line.id)))
+      throw validationError("Dòng đã lưu bị trùng hoặc sai sản phẩm");
+    if (line.id) seenIds.add(line.id);
+    if (seenProducts.has(line.productId))
+      throw validationError("Mỗi sản phẩm chỉ được có một dòng trên PO không tham chiếu");
+    seenProducts.add(line.productId);
+    const product = await activeProduct(line.productId, session);
+    const input = {
+      productId: product._id,
+      enteredUnit: line.uomCode,
+      enteredQty: line.enteredQty,
+    };
+    const saved = keepsItemConversion(input, old);
+    const enteredUom = await findUom(line.uomCode, session,
+      saved ? { allowInactive: true, required: false } : {});
+    const isCarton = saved ? isCartonLine(old, cartonCodes) : enteredUom.isCarton;
+    requireWholeQuantity(line, product, line.uomCode, enteredUom, isCarton);
+    const item = await makeItem(input, index + 1, session, {
+      purchasing: true,
+      previous: old,
+      enteredUom,
+      product,
+    });
+    items.push({ ...item, ...await pricedLine(product, line, item.qtyBase, session) });
+  }
+  return items;
+}
+
 async function draftItems(
   actor,
   input,
@@ -121,15 +202,18 @@ async function draftItems(
     }).session(session))
   )
     throw validationError("Kho hoặc nhà cung cấp không hoạt động");
+  const cartonCodes = await loadCartonCodes(session);
+  if (!input.lines[0].rrLineId) {
+    const items = await directDraftItems(input.lines, previous, session, cartonCodes);
+    return { request: null, supplier, items, total: orderedAmount(items) };
+  }
   // One PO line per RR line within a single PO; an RR may span multiple POs across suppliers.
   let request, existingByLine;
-  const cartonCodes = await loadCartonCodes(session);
   const items = [],
     seen = new Set();
   for (const [index, line] of input.lines.entries()) {
     const rr = await ReplenishmentRequest.findOne({
       "items._id": line.rrLineId,
-      workflowStatus: "APPROVED",
     }).session(session);
     if (
       !rr ||
@@ -137,9 +221,11 @@ async function draftItems(
       (request && !same(request._id, rr._id))
     )
       throw validationError("Một PO phải thuộc một RR đã duyệt và cùng kho");
+    if (rr.workflowStatus !== "APPROVED")
+      throw validationError(`Đề nghị ${rr.documentNo} không ở trạng thái Duyệt`);
     if (!request) {
       request = rr;
-      existingByLine = await orderedByRrLine(rr._id, session, excludePoId);
+      existingByLine = await orderedByRrLine(rr._id, session, cartonCodes, excludePoId);
     }
     const approval = await ApprovalHistory.findOne({
       _id: line.approvalId,
@@ -149,7 +235,7 @@ async function draftItems(
       decision: "APPROVE",
     }).session(session);
     if (!approval || !same(rr.header.latestDecisionId, approval._id))
-      throw validationError("Quyết định duyệt nguồn không còn hiệu lực");
+      throw validationError("Đề nghị đã được sửa. Hãy tải lại trang");
     const source = rr.items.id(line.rrLineId),
       decision = approval.itemDecisions.find((row) =>
         same(row.itemId, source._id),
@@ -157,13 +243,7 @@ async function draftItems(
     if (seen.has(String(source._id)))
       throw validationError("Gộp lượng của cùng dòng RR");
     seen.add(String(source._id));
-    const product = await Product.findOne({
-      _id: source.productId,
-      isActive: true,
-    }).session(session);
-    if (!product) {
-      throw validationError("Sản phẩm không tồn tại hoặc đã ngừng hoạt động");
-    }
+    const product = await activeProduct(source.productId, session);
 
     if (!decision) {
       throw validationError("Không tìm thấy lượng duyệt cho dòng RR");
@@ -187,18 +267,10 @@ async function draftItems(
     const isCarton = saved
       ? isCartonLine(saved, cartonCodes)
       : enteredUom.isCarton;
-    if (
-      (isCarton || (uomCode === product.baseUnit && product.wholeBaseUnits)) &&
-      !exact(line.enteredQty).isInteger()
-    )
-      throw validationError(
-        isCarton
-          ? "Số hộp phải là số nguyên"
-          : "Số lượng theo đơn vị gốc phải là số nguyên",
-      );
+    requireWholeQuantity(line, product, uomCode, enteredUom, isCarton);
     const picked = saved
       ? null
-      : await resolvePurchaseConversion(product, null, uomCode, session);
+      : await resolvePurchaseConversion(product, null, uomCode, session, { enteredUom });
     const factor = String(
       saved?.baseUnitsPerUnit ?? picked.factor.toFixed(),
     );
@@ -249,61 +321,45 @@ async function draftItems(
       enteredUom,
       line.enteredQty,
     );
-    const priceFactor = await resolvePurchasePriceFactor(
-      product,
-      line.priceUnit,
-      session,
-    );
-    const value = exact(line.unitPurchasePrice)
-      .mul(amount)
-      .mul(priceFactor)
-      .toDecimalPlaces(6);
     items.push(
       copyItem(source, amount.toFixed(), {
         _id: old?._id ?? newId(),
         lineNo: index + 1,
         requestItemId: source._id,
-        priceUnit: line.priceUnit,
-        priceUnitsPerBase: priceFactor.toFixed(),
-        unitPurchasePrice: line.unitPurchasePrice,
-        lineAmount: value.toFixed(),
+        ...await pricedLine(product, line, amount, session),
         enteredUnit: uomCode,
+        baseUnitSnapshot: saved ? saved.baseUnitSnapshot : product.baseUnit,
         baseUnitsPerUnit: factor,
         enteredQty,
         // The lot chosen on the request stays there; a PO line never carries one.
         lotId: undefined,
-        ...(changedUnit && {
-          packagingSnapshot: (kept ?? picked).packagingSnapshot,
-        }),
-        ...(line.note && { note: line.note }),
+        packagingSnapshot: (saved ?? picked).packagingSnapshot,
         sources: [
           sourceLink(rr, source, amount.toFixed(), "REPLENISHMENT_PURCHASE"),
         ],
       }),
     );
   }
-  return {
-    request,
-    supplier,
-    items,
-    total: items
-      .reduce((sum, row) => sum.plus(row.lineAmount), exact("0"))
-      .toFixed(),
-  };
+  return { request, supplier, items, total: orderedAmount(items) };
 }
+
+const orderedAmount = (items) =>
+  items.reduce((sum, item) => sum.plus(item.lineAmount), exact("0")).toFixed();
+
 export function createPurchaseOrder(user, input) {
   return command(
     user,
     "CREATE_PURCHASE_ORDER",
-    "purchase_order:create",
+    PO_CREATE_PERMISSIONS,
     null,
     input,
-    replayPurchase,
+    replayPoCreate,
     async (session, actor) => {
+      requirePermission(actor, createPermission(Boolean(input.lines[0].rrLineId)));
       checkExpectedOn(input.expectedOn);
-      const prepared = await draftItems(actor, input, session);
+      const { request, supplier, items, total } = await draftItems(actor, input, session);
       // Serialize concurrent PO creation/update/confirm and RR close/cancel on the same RR.
-      await touchReplenishment(prepared.request, session);
+      if (request) await touchReplenishment(request, session);
       const po = await newDocument(
         PurchaseOrder,
         "PO",
@@ -312,19 +368,21 @@ export function createPurchaseOrder(user, input) {
           warehouseId: input.warehouseId,
           supplierId: input.supplierId,
           expectedOn: input.expectedOn,
-          approvedRequestRevision: prepared.request.header.approvedRevision,
+          ...(request && { approvedRequestRevision: request.header.approvedRevision }),
           supplierSnapshot: {
-            code: prepared.supplier.code,
-            name: prepared.supplier.name,
-            phone: prepared.supplier.phone,
+            code: supplier.code,
+            name: supplier.name,
+            phone: supplier.phone,
           },
         },
-        prepared.items,
+        items,
       );
-      po.replenishmentRequestId = prepared.request._id;
-      po.totalAmount = prepared.total;
+      if (request) {
+        po.replenishmentRequestId = request._id;
+        po.sources = [sourceLink(request)];
+      }
+      po.totalAmount = total;
       po.currency = input.currency;
-      po.sources = [sourceLink(prepared.request)];
       await po.save({ session });
       return { document: po };
     },
@@ -334,15 +392,19 @@ export function updatePurchaseOrder(user, id, input) {
   return command(
     user,
     "UPDATE_PURCHASE_ORDER",
-    "purchase_order:update",
+    PO_MANAGE_PERMISSIONS,
     id,
     input,
-    replayPurchase,
+    findManagedPurchaseOrder,
     async (session, actor) => {
-      const po = await findPurchase(id, actor, session, { kind: "PO" });
+      const po = await findManagedPurchaseOrder(id, actor, session);
       checkVersion(po, input.expectedVersion);
       if (po.workflowStatus !== "DRAFT")
         throw validationError("Chỉ sửa trực tiếp PO nháp");
+      if (isRrPo(po) !== Boolean(input.lines[0].rrLineId))
+        throw validationError("Không đổi dạng PO");
+      if (!same(po.header.warehouseId, input.warehouseId))
+        throw validationError("Không đổi kho sau khi đã cấp mã đơn mua; hủy và lập đơn mới");
       checkExpectedOn(input.expectedOn, po.header.expectedOn);
       const prepared = await draftItems(
         actor,
@@ -351,13 +413,14 @@ export function updatePurchaseOrder(user, id, input) {
         po.items,
         po._id,
       );
-      if (!same(prepared.request._id, po.replenishmentRequestId))
-        throw validationError("Không đổi RR nguồn của PO");
-      await touchReplenishment(prepared.request, session);
+      if (prepared.request) {
+        if (!same(prepared.request._id, po.replenishmentRequestId))
+          throw validationError("Không đổi RR nguồn của PO");
+        await touchReplenishment(prepared.request, session);
+      }
       po.items = prepared.items;
       po.totalAmount = prepared.total;
       po.currency = input.currency;
-      po.header.warehouseId = input.warehouseId;
       po.header.supplierId = input.supplierId;
       po.header.expectedOn = input.expectedOn;
       po.header.supplierSnapshot = {
@@ -376,33 +439,36 @@ export function confirmPurchaseOrder(user, id, input) {
   return command(
     user,
     "CONFIRM_PURCHASE_ORDER",
-    "purchase_order:update",
+    PO_MANAGE_PERMISSIONS,
     id,
     input,
-    replayPurchase,
+    findManagedPurchaseOrder,
     async (session, actor) => {
-      const po = await findPurchase(id, actor, session, { kind: "PO" });
+      const po = await findManagedPurchaseOrder(id, actor, session);
       checkVersion(po, input.expectedVersion);
       if (po.workflowStatus !== "DRAFT" || !po.items.length)
         throw validationError("PO không phải nháp có dòng hàng");
-      const rr = await ReplenishmentRequest.findById(
-        po.replenishmentRequestId,
-      ).session(session);
-      if (
-        rr?.workflowStatus !== "APPROVED" ||
-        rr.header.approvedRevision !== po.header.approvedRequestRevision
-      )
-        throw validationError("Nguồn RR đã đổi");
-      const approval = await ApprovalHistory.findOne({
-        _id: rr.header.latestDecisionId,
-        subjectType: "replenishment_requests",
-        subjectId: rr._id,
-        subjectRevision: rr.header.approvedRevision,
-        decision: "APPROVE",
-      }).session(session);
       const cartonCodes = await loadCartonCodes(session);
-      await touchReplenishment(rr, session);
-      const existingByLine = await orderedByRrLine(rr._id, session, po._id);
+      let rr, approval, existingByLine;
+      if (isRrPo(po)) {
+        rr = po.replenishmentRequestId
+          ? await ReplenishmentRequest.findById(po.replenishmentRequestId).session(session)
+          : null;
+        if (
+          rr?.workflowStatus !== "APPROVED" ||
+          rr.header.approvedRevision !== po.header.approvedRequestRevision
+        )
+          throw validationError("Nguồn RR đã đổi");
+        approval = await ApprovalHistory.findOne({
+          _id: rr.header.latestDecisionId,
+          subjectType: "replenishment_requests",
+          subjectId: rr._id,
+          subjectRevision: rr.header.approvedRevision,
+          decision: "APPROVE",
+        }).session(session);
+        await touchReplenishment(rr, session);
+        existingByLine = await orderedByRrLine(rr._id, session, cartonCodes, po._id);
+      }
       const seen = new Set();
       for (const item of po.items) {
         if (
@@ -414,29 +480,34 @@ export function confirmPurchaseOrder(user, id, input) {
             "Dòng PO thiếu đơn vị hoặc hệ số tính giá hợp lệ",
           );
         }
-        const sourceId = String(rrItemIdOf(item));
-        const source = rr.items.id(sourceId),
-          decision = approval?.itemDecisions.find((d) =>
-            same(d.itemId, sourceId),
-          );
-        const current = {
-          qtyBase: item.qtyBase,
-          enteredQty: item.enteredQty,
-          baseUnitsPerUnit: item.baseUnitsPerUnit,
-          isCarton: isCartonLine(item, cartonCodes),
-        };
-        if (
-          !source ||
-          !decision ||
-          seen.has(sourceId) ||
-          !same(source.productId, item.productId) ||
-          !groupWithinApproved(
-            [...(existingByLine.get(sourceId) ?? []), current],
-            decision.approvedQtyBase,
+        const isCarton = isCartonLine(item, cartonCodes);
+        if (isCarton && !exact(item.enteredQty).isInteger())
+          throw validationError("Số lượng đóng gói phải là số nguyên");
+        const key = String(rr ? rrItemIdOf(item) : item.productId);
+        if (rr) {
+          const source = rr.items.id(key);
+          const decision = approval?.itemDecisions.find((row) => same(row.itemId, key));
+          const current = {
+            qtyBase: item.qtyBase,
+            enteredQty: item.enteredQty,
+            baseUnitsPerUnit: item.baseUnitsPerUnit,
+            isCarton,
+          };
+          if (
+            !source ||
+            !decision ||
+            seen.has(key) ||
+            !same(source.productId, item.productId) ||
+            !groupWithinApproved(
+              [...(existingByLine.get(key) ?? []), current],
+              decision.approvedQtyBase,
+            )
           )
-        )
-          throw validationError("Nguồn duyệt PO không còn hợp lệ");
-        seen.add(sourceId);
+            throw validationError("Nguồn duyệt PO không còn hợp lệ");
+        } else if (seen.has(key)) {
+          throw validationError("Mỗi sản phẩm chỉ được có một dòng trên PO không tham chiếu");
+        }
+        seen.add(key);
         if (
           !(await Product.exists({
             _id: item.productId,
@@ -472,12 +543,12 @@ export function rescheduleExpectedOn(user, id, input) {
   return command(
     user,
     "RESCHEDULE_PO_EXPECTED_ON",
-    "purchase_order:update",
+    PO_MANAGE_PERMISSIONS,
     id,
     input,
-    replayPurchase,
+    findManagedPurchaseOrder,
     async (session, actor) => {
-      const po = await findPurchase(id, actor, session, { kind: "PO" });
+      const po = await findManagedPurchaseOrder(id, actor, session);
       checkVersion(po, input.expectedVersion);
       if (!["OPEN", "PARTIAL"].includes(po.workflowStatus))
         throw validationError("PO không còn mở");
@@ -534,19 +605,19 @@ export function closeRemainder(user, id, input) {
   return command(
     user,
     "CLOSE_PO_REMAINDER",
-    "purchase_order:update",
+    PO_MANAGE_PERMISSIONS,
     id,
     input,
-    replayPurchase,
+    findManagedPurchaseOrder,
     async (session, actor) => {
-      const po = await findPurchase(id, actor, session, { kind: "PO" });
+      const po = await findManagedPurchaseOrder(id, actor, session);
       checkVersion(po, input.expectedVersion);
       if (!["OPEN", "PARTIAL"].includes(po.workflowStatus))
         throw validationError("PO không còn mở");
       // Closing first would strand the counted goods: the draft could no longer be confirmed (user decision 27/11/2026).
       if (await hasDraftInspection(po, session))
         throw validationError(
-          "PO còn phiếu kiểm nhận nháp. Xác nhận hoặc hủy phiếu kiểm trước khi chốt thiếu",
+          "PO còn phiếu nhập kho nháp. Nhập kho hoặc hủy phiếu trước khi chốt thiếu",
         );
       await evidenceFor(actor, po, input.evidenceIds, session);
       await validateClose(po, input.lines, session);
@@ -579,18 +650,17 @@ export function closeRemainder(user, id, input) {
     },
   );
 }
-// The Accountant reopens a CLOSED PO whose receipt was reversed (user decision 23/11/2026).
 // Only the reversed quantity becomes receivable again; the short-closed quantity stays closed.
 export function reopenPurchaseOrder(user, id, input) {
   return command(
     user,
     "REOPEN_PURCHASE_ORDER",
-    "purchase_order:update",
+    PO_MANAGE_PERMISSIONS,
     id,
     input,
-    replayPurchase,
+    findManagedPurchaseOrder,
     async (session, actor) => {
-      const po = await findPurchase(id, actor, session, { kind: "PO" });
+      const po = await findManagedPurchaseOrder(id, actor, session);
       checkVersion(po, input.expectedVersion);
       if (po.workflowStatus !== "CLOSED")
         throw validationError("PO không ở trạng thái đã đóng");
@@ -619,20 +689,20 @@ export function returnPurchaseOrderToDraft(user, id, input) {
   return command(
     user,
     "RETURN_PURCHASE_ORDER_TO_DRAFT",
-    "purchase_order:update",
+    PO_MANAGE_PERMISSIONS,
     id,
     input,
-    replayPurchase,
+    findManagedPurchaseOrder,
     async (session, actor) => {
-      const po = await findPurchase(id, actor, session, { kind: "PO" });
+      const po = await findManagedPurchaseOrder(id, actor, session);
       checkVersion(po, input.expectedVersion);
       const blocker = await returnToDraftBlocker(po, session);
       if (blocker) throw validationError(blocker);
       // Same RR timestamp write as creation, so a concurrent RR close cannot slip through.
-      const rr = await ReplenishmentRequest.findById(
-        po.replenishmentRequestId,
-      ).session(session);
-      await touchReplenishment(rr, session);
+      if (po.replenishmentRequestId) {
+        const rr = await ReplenishmentRequest.findById(po.replenishmentRequestId).session(session);
+        await touchReplenishment(rr, session);
+      }
       po.workflowStatus = "DRAFT";
       po.header.issuedAt = undefined;
       return {
@@ -647,32 +717,35 @@ export function cancelPurchaseOrder(user, id, input) {
   return command(
     user,
     "CANCEL_PURCHASE_ORDER",
-    "purchase_order:update",
+    PO_MANAGE_PERMISSIONS,
     id,
     input,
-    replayPurchase,
+    findManagedPurchaseOrder,
     async (session, actor) => {
-      const po = await findPurchase(id, actor, session, { kind: "PO" });
+      const po = await findManagedPurchaseOrder(id, actor, session);
       checkVersion(po, input.expectedVersion);
       const blocker = await cancelBlocker(po, session);
       if (blocker) throw validationError(blocker);
       // Same RR timestamp write as creation: a concurrent new PO or RR cancel
       // conflicts with this transaction instead of both committing.
-      const rr = await ReplenishmentRequest.findById(
-        po.replenishmentRequestId,
-      ).session(session);
-      if (rr) await touchReplenishment(rr, session);
+      const rrId = po.replenishmentRequestId;
+      if (rrId) {
+        const rr = await ReplenishmentRequest.findById(rrId).session(session);
+        if (rr) await touchReplenishment(rr, session);
+      }
       po.workflowStatus = "CANCELLED";
       po.cancelReason = input.reason;
       po.cancelledBy = actor._id;
       po.cancelledAt = new Date();
       const saved = await saveVersion(po, input.expectedVersion, session);
       // A cancelled PO drops its RR link so the RR's linked-PO lookup skips it; sources[] keeps history.
-      await PurchaseOrder.updateOne(
-        { _id: po._id, version: saved.version },
-        { $unset: { replenishmentRequestId: 1 } },
-        { session },
-      );
+      if (rrId) {
+        await PurchaseOrder.updateOne(
+          { _id: po._id, version: saved.version },
+          { $unset: { replenishmentRequestId: 1 } },
+          { session },
+        );
+      }
       return {
         document: saved,
         versionBefore: input.expectedVersion,

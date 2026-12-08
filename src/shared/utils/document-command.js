@@ -83,7 +83,7 @@ export async function command(
   const operationKey = hash({ actor: String(user._id), code, requestKey });
   const replay = async (operation, actor, session) => {
     if (operation.requestHash !== requestHash) throw operationConflict();
-    await authorizeReplay(operation.subjectId, actor, session);
+    await authorizeReplay(operation.subjectId, actor, session, operation);
     return receipt(operation, true);
   };
   for (let attempt = 0; ; attempt++)
@@ -102,6 +102,7 @@ export async function command(
           const {
             document,
             versionBefore = 0,
+            statusBefore,
             resultRefs = [],
             stockTransactionId,
             decisionId,
@@ -121,6 +122,7 @@ export async function command(
             subjectId: document._id,
             versionBefore,
             versionAfter: document.version ?? 1,
+            statusBefore,
             resultCode: document.workflowStatus ?? document.status,
             completedAt: new Date(),
             resultRefs,

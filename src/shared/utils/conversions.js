@@ -70,22 +70,24 @@ export async function cartonUnitCode(
     (batch && (await fromConversion(batch._id))) ??
     (await fromConversion(null)) ??
     cartons.find((uom) => uom.isActive)?.code;
-  if (!code && required) throw validationError("Chưa cấu hình đơn vị hộp");
+  if (!code && required) throw validationError("Chưa cấu hình đơn vị đóng gói");
   return code;
 }
 
 export const loadCartonCodes = async (session = null) =>
   new Set(await Uom.distinct("code", { isCarton: true }).session(session));
 
-// A line with a carton snapshot is a carton line when one entered unit is one package; only a line without a snapshot asks the catalogue.
 export function isCartonLine(item, cartonCodes) {
-  const snapshot = item.packagingSnapshot;
-  if (!snapshot) return cartonCodes.has(item.enteredUnit);
-  return (
-    snapshot.baseUnitsPerPackage != null &&
-    item.baseUnitsPerUnit != null &&
-    exact(snapshot.baseUnitsPerPackage).eq(exact(item.baseUnitsPerUnit))
-  );
+  const { enteredUnit, baseUnitSnapshot, packagingSnapshot, baseUnitsPerUnit } = item;
+  if (!enteredUnit?.trim()) return false;
+  if (cartonCodes?.has(enteredUnit)) return true;
+  if (enteredUnit === baseUnitSnapshot || enteredUnit !== packagingSnapshot?.packageUnit)
+    return false;
+  const perPackage = packagingSnapshot.baseUnitsPerPackage;
+  if (!String(perPackage ?? "").trim() || !String(baseUnitsPerUnit ?? "").trim())
+    return false;
+  const factor = exact(baseUnitsPerUnit);
+  return factor.gt(0) && factor.eq(exact(perPackage));
 }
 
 export async function resolveConversion(
@@ -142,9 +144,9 @@ async function findConversion(
   batch,
   enteredUnit,
   session,
-  { allowInactiveUom = false, lotFirstCarton = false } = {},
+  { allowInactiveUom = false, lotFirstCarton = false, enteredUom } = {},
 ) {
-  const uom = await findUom(enteredUnit, session, {
+  const uom = enteredUom ?? await findUom(enteredUnit, session, {
     allowInactive: allowInactiveUom,
   });
   if (enteredUnit === product.baseUnit) return { factor: exact("1"), uom };
@@ -174,7 +176,7 @@ async function findConversion(
     !exact(conversion.basePerUnit).eq(batch.piecesPerCarton)
   ) {
     throw validationError(
-      `Quy đổi hộp cấp sản phẩm (${exact(conversion.basePerUnit).toFixed()}) khác quy cách lô ${batch.manufacturerLot} (${batch.piecesPerCarton})`,
+      `Quy đổi ${uom.name?.toLocaleLowerCase("vi-VN") || "đơn vị đóng gói"} cấp sản phẩm (${exact(conversion.basePerUnit).toFixed()}) khác quy cách lô ${batch.manufacturerLot} (${batch.piecesPerCarton})`,
     );
   }
   if (!conversion) {
@@ -466,7 +468,9 @@ export async function configureConversion(product, input, user, session) {
   const validFrom = input.validFrom ? new Date(input.validFrom) : new Date();
   const factor = exact(input.basePerUnit);
   if (uom.isCarton && product.wholeBaseUnits && !factor.isInteger()) {
-    throw validationError("Quy đổi hộp phải ra số nguyên đơn vị gốc");
+    throw validationError(
+      `Quy đổi ${uom.name?.toLocaleLowerCase("vi-VN") || "đơn vị đóng gói"} phải ra số nguyên đơn vị gốc`,
+    );
   }
   if (input.productBatchId) {
     const batch = await ProductBatch.findOne({
@@ -481,7 +485,7 @@ export async function configureConversion(product, input, user, session) {
       (!factor.eq(batch.piecesPerCarton) || validFrom > new Date())
     ) {
       throw validationError(
-        "Quy đổi hộp của lô phải khớp quy cách đã xác minh và không đặt lịch trước",
+        `Quy đổi ${uom.name?.toLocaleLowerCase("vi-VN") || "đơn vị đóng gói"} của lô phải khớp quy cách đã xác minh và không đặt lịch trước`,
       );
     }
     await lockLotIdentity(batch._id, session);

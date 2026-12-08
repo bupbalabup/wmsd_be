@@ -122,6 +122,10 @@ export async function detail(user,resource,id){
   related.push(...reversals.map(serialize));
  }
  const approval = resource === 'customer-returns' && doc.decisions.at(-1)?.decisionId ? await m.ApprovalHistory.findById(doc.decisions.at(-1).decisionId).lean() : undefined;
+ const isReturnRequest=resource==='customer-returns'||resource==='supplier-returns';
+ const requestReview=isReturnRequest && await m.ApprovalHistory.findOne({
+  subjectType:doc.constructor.collection.name,subjectId:doc._id,decisionScope:resource==='supplier-returns'?'SUPPLIER_RETURN_REQUEST':'CUSTOMER_RETURN_REQUEST',
+ }).sort({subjectRevision:-1}).select('decision reason decidedAt').lean();
  const progress = ['customer-returns', 'supplier-returns', 'defects'].includes(resource) ? quantityProgress(resource, doc, related, approval) : [];
  const attachments=await m.Attachment.find({ownerDocumentId:doc._id,status:'ATTACHED',accessCategory:'BUSINESS'}).select('-storageKey -checksum -uploadSessionId');
  const party = resource === 'customer-returns' && !doc.header.customerName && doc.header.customerId && await m.Customer.findById(doc.header.customerId).select('name').lean();
@@ -182,7 +186,7 @@ export async function detail(user,resource,id){
  for(const document of related) for(const item of document.items??[]) Object.assign(item,itemDisplay(item));
  const references=resource==='supplier-returns' ? await supplierReturnReferences(user,doc)
   : resource==='customer-returns' ? await customerReturnLinks(user,doc) : {};
- const result={...serialize(doc),...references,canEditDraft:doc.workflowStatus==='DRAFT'&&same(doc.createdBy,user._id)&&hasPermission(user,resource==='supplier-returns'?'supplier_return:create':'customer_return:create'),warehouseName:warehouse?.name,counterpartyName:doc.header.customerName || party?.name || supplier?.name,items:doc.items.map(item=>{
+ const result={...serialize(doc),...references,requestReview:requestReview||undefined,canEditDraft:(doc.workflowStatus==='DRAFT'||isReturnRequest&&doc.workflowStatus==='REVISION_REQUIRED')&&same(doc.createdBy,user._id)&&hasPermission(user,resource==='supplier-returns'?'supplier_return:create':'customer_return:create'),warehouseName:warehouse?.name,counterpartyName:doc.header.customerName || party?.name || supplier?.name,items:doc.items.map(item=>{
   const product=productById.get(String(item.productId));
   return {...serialize(item),...itemDisplay(item),sourceBinCode:supplierBins.get(String(item.details?.sourceBalanceId)),
     ...(resource==='supplier-returns'&&{sourcePhysicalQty:supplierPhysical.get(String(item.details?.sourceBalanceId))??'0'}),

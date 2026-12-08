@@ -19,6 +19,15 @@ import { validationError } from "./ApiError.js";
 import { newId } from "./document-command.js";
 import { lockLotIdentity } from "./lotIdentity.js";
 
+export function keepsItemConversion(input, previous) {
+  return Boolean(
+    previous &&
+    String(previous.productId) === String(input.productId) &&
+    previous.enteredUnit === input.enteredUnit &&
+    String(previous.lotId ?? "") === String(input.lotId ?? ""),
+  );
+}
+
 export async function makeItem(
   input,
   lineNo,
@@ -28,22 +37,20 @@ export async function makeItem(
     previous,
     includeLotLabel = false,
     allowInactiveUom = false,
+    enteredUom: resolvedUom,
     allowInactiveProduct = false,
     purchasing = false,
+    product: resolvedProduct,
   } = {},
 ) {
-  const product = await Product.findOne({
+  const product = resolvedProduct ?? await Product.findOne({
     _id: input.productId,
     ...(!allowInactiveProduct && { isActive: true }),
   }).session(session);
   if (!product)
     throw validationError("Sản phẩm không tồn tại hoặc đã ngừng sử dụng");
   const enteredUnit = input.enteredUnit;
-  const reuseSnapshot =
-    previous &&
-    String(previous.productId) === String(product._id) &&
-    previous.enteredUnit === enteredUnit &&
-    String(previous.lotId ?? "") === String(input.lotId ?? "");
+  const reuseSnapshot = keepsItemConversion({ ...input, productId: product._id }, previous);
   let factor;
   let packagingSnapshot;
   let batch;
@@ -58,7 +65,7 @@ export async function makeItem(
     await lockLotIdentity(batch._id, session);
   }
   // A reused snapshot keeps its factor even when the unit code left the catalogue.
-  const enteredUom = await findUom(enteredUnit, session, {
+  const enteredUom = resolvedUom !== undefined ? resolvedUom : await findUom(enteredUnit, session, {
     allowInactive: reuseSnapshot || allowInactiveUom,
     required: !reuseSnapshot,
   });
@@ -69,10 +76,12 @@ export async function makeItem(
     ({ factor, packagingSnapshot } =
       await resolvePurchaseConversion(product, batch, enteredUnit, session, {
         allowInactiveUom,
+        enteredUom: resolvedUom,
       }));
   } else {
     factor = await resolveConversion(product, batch, enteredUnit, session, {
       allowInactiveUom,
+      enteredUom: resolvedUom,
     });
     if (batch)
       packagingSnapshot = lotPackaging(
@@ -262,15 +271,46 @@ export async function latestLotPiecesPerCarton(productIds, warehouseId, session 
   return result;
 }
 
-/** Sets fallbackPiecesPerCarton and fallbackPackageUnit (both from the same lot) on read DTO lines that lack packagingSnapshot.baseUnitsPerPackage. */
+/** Sets fallbackPiecesPerCarton and fallbackPackageUnit (both from the same lot, prioritizing item.lotId) on read DTO lines missing a complete packagingSnapshot. */
 export async function addFallbackPiecesPerCarton(items = [], warehouseId, session = null) {
-  const missing = items.filter((item) => item?.productId && item.packagingSnapshot?.baseUnitsPerPackage == null);
-  const lots = await latestLotPiecesPerCarton(missing.map((item) => item.productId), warehouseId, session);
-  const units = new Map();
-  for (const lot of lots.values())
-    units.set(String(lot._id), await cartonUnitCode({ _id: lot.productId }, lot, null, session, { required: false }));
+  const missing = items.filter(
+    (item) =>
+      item?.productId &&
+      (item.packagingSnapshot?.baseUnitsPerPackage == null || !item.packagingSnapshot?.packageUnit),
+  );
+  if (!missing.length) return items;
+  const lotIds = [...new Set(missing.map((item) => item.lotId).filter(Boolean).map(String))];
+  const ownLots = lotIds.length
+    ? await ProductBatch.find({ _id: { $in: lotIds }, piecesPerCarton: { $gt: 0 } })
+        .select("_id productId piecesPerCarton")
+        .session(session)
+        .lean()
+    : [];
+  const lotById = new Map(ownLots.map((lot) => [String(lot._id), lot]));
+  const unresolvedProductIds = [];
   for (const item of missing) {
-    const lot = lots.get(String(item.productId));
+    const ownLot = item.lotId ? lotById.get(String(item.lotId)) : null;
+    if (!ownLot || String(ownLot.productId) !== String(item.productId)) {
+      unresolvedProductIds.push(item.productId);
+    }
+  }
+  const productLots = unresolvedProductIds.length
+    ? await latestLotPiecesPerCarton(unresolvedProductIds, warehouseId, session)
+    : new Map();
+  const distinctLots = new Map();
+  for (const lot of [...lotById.values(), ...productLots.values()]) {
+    distinctLots.set(String(lot._id), lot);
+  }
+  const units = new Map();
+  for (const lot of distinctLots.values()) {
+    units.set(String(lot._id), await cartonUnitCode({ _id: lot.productId }, lot, null, session, { required: false }));
+  }
+  for (const item of missing) {
+    const ownLot = item.lotId ? lotById.get(String(item.lotId)) : null;
+    const lot =
+      ownLot && String(ownLot.productId) === String(item.productId)
+        ? ownLot
+        : productLots.get(String(item.productId));
     if (!lot) continue;
     item.fallbackPiecesPerCarton = String(lot.piecesPerCarton);
     const unit = units.get(String(lot._id));

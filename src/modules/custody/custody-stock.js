@@ -1,5 +1,6 @@
 import {
   PurchaseReceipt,
+  CustodyRelease,
   GoodsInspection,
   GoodsArrival,
   ApprovalHistory,
@@ -30,6 +31,28 @@ import {
   verifyCapacity,
 } from "../../shared/utils/stock.js";
 import { findPurchase } from "../../shared/utils/purchase-core.js";
+
+export async function custodyResolutionQuantity(receipt, itemId, session, { includeCurrentDecision = false } = {}) {
+  const filter = {
+    workflowStatus: { $nin: ["CANCELLED", "REVERSED"] },
+    "items.sources": { $elemMatch: { documentId: receipt._id, itemId } },
+  };
+  const purchases = await PurchaseReceipt.find(filter).select("items").session(session).lean();
+  const releases = await CustodyRelease.find(filter).select("items").session(session).lean();
+  const approval = includeCurrentDecision && await ApprovalHistory.findOne({
+    subjectId: receipt._id,
+    subjectType: "custody_receipts",
+    subjectRevision: receipt.version - 1,
+    decisionScope: "PURCHASE_CUSTODY",
+    decision: "APPROVE",
+  }).select("itemDecisions").session(session).lean();
+  const resolved = [...purchases, ...releases].flatMap(doc => doc.items)
+    .filter(row => row.sources.some(link => same(link.documentId, receipt._id) && same(link.itemId, itemId)))
+    .reduce((total, row) => total.plus(String(row.qtyBase)), exact("0"));
+  // Creating a resolution advances the receipt version, so its approval no longer counts separately.
+  const approved = approval?.itemDecisions?.find(row => same(row.itemId, itemId));
+  return approved ? resolved.plus(String(approved.approvedQtyBase)) : resolved;
+}
 
 export async function custody(id, actor, session, version) {
   const d = await findPurchase(id, actor, session, { kind: "CUSTODY_RECEIPT" });

@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { objectIdString as oid } from "../../shared/utils/domain.js";
 import {
   empty,
   ver,
@@ -24,18 +23,6 @@ export const listPurchaseReceiptsSchema = schema(
 );
 export const cancelPurchaseReceiptSchema = schema(
   z.object({ ...commandBody, expectedPoVersion: ver, reason }).strict(),
-);
-export const changeReceiptDestinationsSchema = schema(
-  z
-    .object({
-      ...commandBody,
-      reason,
-      lines: z
-        .array(z.object({ lineId: oid, receivingLocationId: oid }).strict())
-        .min(1)
-        .max(100),
-    })
-    .strict(),
 );
 export const reversePurchaseReceiptSchema = schema(
   z.object({ ...reversalBody, expectedPoVersion: ver }).strict(),

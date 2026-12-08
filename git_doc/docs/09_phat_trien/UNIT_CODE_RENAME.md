@@ -8,7 +8,7 @@ Chỉ đổi luồng mua và tồn kho (quyết định người dùng 06/12/202
 
 | Collection | Trường đổi khi bằng mã cũ |
 |---|---|
-| `replenishment_requests`, `purchase_orders`, `goods_inspections`, `goods_receipts` | `items[].enteredUnit`, `items[].priceUnit`, `items[].packagingSnapshot.packageUnit` |
+| `replenishment_requests`, `purchase_orders`, `goods_arrivals`, `goods_inspections`, `goods_receipts` | `items[].enteredUnit`, `items[].priceUnit`, `items[].packagingSnapshot.packageUnit` |
 | `inventory_balances` | `packagingPortions[].packagingSnapshot.packageUnit` (giữ `packagingKey`) |
 
 Không đổi:
@@ -30,7 +30,7 @@ node scripts/rename-unit-code-snapshots.mjs --local --from Thùng --uom-id <_id>
 
 1. Lần đầu chỉ xem trước: in số tài liệu và số dòng sẽ đổi theo collection, ghi báo cáo, không ghi DB.
 2. `--apply` chạy trong một transaction `snapshot`: lập kế hoạch, ghi từng đường dẫn bằng `$set` (lọc theo `_id` + `version`, tăng `version` 1), lập lại kế hoạch phải ra 0, không thì huỷ cả transaction.
-3. Lần chạy lại phải ra 0 ở cả 5 collection.
+3. Lần chạy lại phải ra 0 ở cả 6 collection.
 
 Script dừng trước khi ghi khi:
 

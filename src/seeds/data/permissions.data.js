@@ -40,17 +40,18 @@ export const PERMISSION_CATALOGUE = [
  {code:'purchase_custody:execute',description:'Thực hiện xử lý giữ hộ NCC',uc:[],roles:[WAREHOUSE]},
 
   // ---------- FE-01: Bổ sung hàng, mua hàng, nhập kho (BF-01) ----------
-  { code: 'replenishment_request:evaluate', description: 'Xem cảnh báo và đánh giá lại nhu cầu bổ sung theo nguồn/kho', uc: ['UC-03', 'UC-103'], roles: [OWNER, WAREHOUSE, SALES] },
+  { code: 'replenishment_request:evaluate', description: 'Xem cảnh báo và đánh giá lại nhu cầu bổ sung theo nguồn/kho', uc: ['UC-03', 'UC-103'], roles: [OWNER, SALES] },
   { code: 'notification:read', description: 'Xem thông báo của chính mình trong phạm vi nguồn/kho hiện hành', uc: ['UC-03', 'UC-47', 'UC-48', 'UC-93', 'UC-103'], roles: [OWNER, WAREHOUSE, SALES, ACCOUNTANT] },
   { code: 'notification:mark_read', description: 'Đánh dấu đã đọc thông báo của chính mình', uc: ['UC-03', 'UC-47', 'UC-48', 'UC-93', 'UC-103'], roles: [OWNER, WAREHOUSE, SALES, ACCOUNTANT] },
-  { code: 'replenishment_request:read', description: 'Xem danh sách/chi tiết yêu cầu bổ sung hàng (RR)', uc: ['UC-01', 'UC-02'], roles: BUSINESS_ROLES },
-  { code: 'replenishment_request:create', description: 'Tạo yêu cầu bổ sung hàng', uc: ['UC-03', 'UC-05'], roles: [WAREHOUSE, SALES] },
-  { code: 'replenishment_request:update', description: 'Sửa/gửi lại RR nháp của mình', uc: ['UC-04', 'UC-05'], roles: [WAREHOUSE, SALES] },
+  { code: 'replenishment_request:read', description: 'Xem danh sách/chi tiết yêu cầu bổ sung hàng (RR)', uc: ['UC-01', 'UC-02'], roles: [OWNER, ACCOUNTANT, SALES] },
+  { code: 'replenishment_request:create', description: 'Tạo yêu cầu bổ sung hàng', uc: ['UC-03', 'UC-05'], roles: [SALES] },
+  { code: 'replenishment_request:update', description: 'Sửa/gửi lại RR nháp của mình', uc: ['UC-04', 'UC-05'], roles: [SALES] },
   { code: 'replenishment_request:approve', description: 'Duyệt/từ chối/trả lại RR (không phải người lập)', uc: ['UC-06'], roles: [OWNER] },
 
   { code: 'purchase_order:read', description: 'Xem PO (Warehouse chỉ trong phạm vi nhận hàng)', uc: ['UC-07', 'UC-08'], roles: [OWNER, ACCOUNTANT, WAREHOUSE] },
   { code: 'purchase_order:create', description: 'Lập PO từ RR đã duyệt', uc: ['UC-07'], roles: [ACCOUNTANT] },
-  { code: 'purchase_order:update', description: 'Cập nhật PO và xác nhận của nhà cung cấp', uc: ['UC-07'], roles: [ACCOUNTANT] },
+  { code: 'purchase_order:update', description: 'Quản lý đơn mua từ RR', uc: ['UC-07'], roles: [ACCOUNTANT] },
+  { code: 'purchase_order:direct', description: 'Lập và quản lý đơn mua không tham chiếu RR', uc: ['UC-07'], roles: [OWNER, ACCOUNTANT] },
 
   { code: 'goods_receipt_inspection:read', description: 'Xem phiếu nhập/kiểm nhận', uc: ['UC-14', 'UC-15'], roles: [OWNER, ACCOUNTANT, WAREHOUSE] },
   { code: 'goods_receipt_inspection:create', description: 'Tạo phiếu nhập từ PO tại kho được giao', uc: ['UC-16'], roles: [WAREHOUSE] },
@@ -147,6 +148,7 @@ export const PERMISSION_CATALOGUE = [
   { code: 'customer_return:read', description: 'Xem phiếu khách trả theo phạm vi', uc: ['UC-68', 'UC-69'], roles: BUSINESS_ROLES },
   { code: 'customer_return:create', description: 'Tạo yêu cầu khách trả hàng (CR)', uc: ['UC-70'], roles: [SALES] },
   { code: 'customer_return:accept', description: 'Chốt thiếu đề nghị khách trả hàng', uc: ['UC-71'], roles: [SALES] },
+  { code: 'customer_return:review', description: 'Duyệt hoặc trả lại đề nghị khách trả hàng', uc: ['UC-70'], roles: [OWNER] },
   { code: 'customer_return:inspect', description: 'Kiểm tra hàng khách trả', uc: ['UC-72'], roles: [WAREHOUSE] },
   { code: 'customer_return:post', description: 'Ghi nhận hàng khách trả', uc: ['UC-73'], roles: [WAREHOUSE] },
   { code: 'failed_delivery:read', description: 'Xem phiếu giao thất bại', uc: ['UC-68', 'UC-69'], roles: BUSINESS_ROLES },
@@ -159,6 +161,7 @@ export const PERMISSION_CATALOGUE = [
   { code: 'goods_receipt_other:reverse', description: 'Bỏ ghi phiếu nhập khác', uc: [], roles: [WAREHOUSE] },
 
   { code: 'supplier_return:read', description: 'Xem yêu cầu trả nhà cung cấp (SR)', uc: ['UC-79', 'UC-80'], roles: [OWNER, ACCOUNTANT, WAREHOUSE] },
+  { code: 'supplier_return:review', description: 'Duyệt hoặc trả lại đề nghị trả nhà cung cấp', uc: ['UC-81'], roles: [OWNER] },
   { code: 'supplier_return:create', description: 'Đề xuất trả NCC / cách ly', uc: ['UC-81'], roles: [WAREHOUSE] },
   { code: 'supplier_return:update', description: 'Sửa SR nháp', uc: ['UC-81'], roles: [WAREHOUSE] },
   { code: 'supplier_return:dispatch', description: 'Ghi sổ xuất trả nhà cung cấp theo thỏa thuận', uc: ['UC-82'], roles: [WAREHOUSE] },

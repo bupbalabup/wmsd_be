@@ -4,7 +4,7 @@
 
 // Decision 06/12/2026 (option A): purchase flow + stock. Other modules' documents keep the old code.
 export const MIGRATION_COLLECTIONS = Object.freeze([
-  'replenishment_requests', 'purchase_orders', 'goods_inspections', 'goods_receipts', 'inventory_balances',
+  'replenishment_requests', 'purchase_orders', 'goods_arrivals', 'goods_inspections', 'goods_receipts', 'inventory_balances',
 ]);
 // History that is never rewritten.
 export const APPEND_ONLY_COLLECTIONS = Object.freeze(['stock_transactions', 'audit_logs']);

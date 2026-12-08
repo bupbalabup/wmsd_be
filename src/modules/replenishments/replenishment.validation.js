@@ -137,8 +137,9 @@ const headerShape = {
   note: optionalNote,
 };
 
+const manualSourceSchema = z.object({ triggerType: z.literal('MANUAL_OTHER') }).strict();
 export const sourceSchema = z.discriminatedUnion('triggerType', [
-  z.object({ triggerType: z.literal('MANUAL_OTHER') }).strict(),
+  manualSourceSchema,
   z.object({ triggerType: z.literal('STOCK_THRESHOLD') }).strict(),
   z.object({ triggerType: z.literal('STOCKTAKE_LOW_STOCK'), documentType: z.literal('stocktakes'), documentId: documentIdentifier, version: expectedVersion }).strict(),
   z.object({ triggerType: z.literal('SALES_SHORTAGE'), documentType: z.enum(['sales_orders','warehouse_issue_requests']), documentId: documentIdentifier, itemId: objectIdSchema, version: expectedVersion }).strict(),
@@ -156,7 +157,7 @@ const createLineSchema = z
     enteredUnit: z.string().trim().min(1).max(60), lotId: objectIdSchema.optional(),
     enteredQty: lineQty,
     reasonNote: reasonNote.optional(),
-    source: sourceSchema.optional(),
+    source: manualSourceSchema.optional(),
     ...assessmentFields,
   })
   .strict();
@@ -181,7 +182,7 @@ const updateLineSchema = z
     enteredUnit: z.string().trim().min(1).max(60), lotId: objectIdSchema.optional(),
     enteredQty: lineQty,
     reasonNote: reasonNote.nullable().optional(),
-    source: sourceSchema.optional(),
+    source: manualSourceSchema.optional(),
     ...assessmentFields,
   })
   .strict();
@@ -277,19 +278,6 @@ export const replenishmentProductOptionsSchema = z.object({
   query: emptyQuery,
 });
 
-export const replenishmentSourceOptionsSchema = z.object({
-  params: emptyQuery,
-  body: emptyQuery,
-  query: z.object({
-    type: z.enum(["stocktakes", "saleorders"]),
-    productId: objectIdSchema.optional(),
-    warehouseId: objectIdSchema.optional(),
-    requestId: documentIdentifier.optional(),
-    page: positiveInteger(1),
-    limit: positiveInteger(20, 100),
-  }).strict().refine(({ page, limit }) => Number.isSafeInteger((page - 1) * limit)),
-});
-
 export const evaluateReplenishmentSchema = z.object({
   params: emptyQuery, query: emptyQuery,
   body: z.object({ warehouseId: objectIdSchema, neededOn: calendarDate,
@@ -308,7 +296,7 @@ export const suggestReplenishmentSchema = z.object({
     requestId: documentIdentifier.optional(),
     lines: z.array(z.object({
       productId: objectIdSchema,
-      source: sourceSchema.optional(),
+      source: manualSourceSchema.optional(),
     }).strict()).min(1).max(100),
   }).strict(),
 });
