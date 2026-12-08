@@ -71,6 +71,10 @@ const listFields = {
   page: z.coerce.number().int().min(1).max(100000).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
 };
+export const putawayListQuery = z.object({
+  status: z.enum(['OPEN', 'CONFIRMED', 'CANCELLED']).default('OPEN'),
+  page: listFields.page, limit: listFields.limit, q: movementListFields.q,
+}).strict();
 export const listQuery = z.object(listFields).strict().refine(validDateRange, { message: 'from must be before to' });
 export const dispatchListQuery = z.object({ ...listFields, receivable: z.enum(['true', 'false']).optional() })
   .strict().refine(validDateRange, { message: 'from must be before to' });

@@ -18,10 +18,11 @@ import {
   remainingReservation,
 } from '../../shared/utils/stock.js';
 import mongoose from 'mongoose';
-import { movementList } from '../../shared/utils/movement-list.js';
+import { escapeRegex, movementList } from '../../shared/utils/movement-list.js';
 import {
   optionFields,
   movementDetailFields,
+  movementSummaryProjection,
   requirementFields,
   executionFields,
   differenceFields,
@@ -31,6 +32,8 @@ import {
   WarehouseTransferRequest,
   TransferDispatch,
   TransferReceipt,
+  GoodsReceipt,
+  StockTransaction,
   InternalTransferRequirement,
   TransferOrder,
   ApprovalHistory,
@@ -85,13 +88,16 @@ async function scope(user) {
 }
 export async function listTransfers(user,query){
   requirePermission(user,'stock_transfer:read');
-  const castQuery = { ...query };
+  const castQuery = { ...query, summaryProjection: { ...movementSummaryProjection, createdBy: 1, 'items.productNameSnapshot': 1 } };
   for (const field of ['sourceWarehouseId', 'destinationWarehouseId']) if (query[field]) castQuery[field] = databaseId(query[field]);
   const result = await movementList(WarehouseTransferRequest, await scope(user), castQuery, ['header.sourceWarehouseId', 'header.destinationWarehouseId'], 'COMPLETED');
   const approved = result.items.filter(row => row.workflowStatus === 'APPROVED').map(row => row._id);
-  const [moving, received] = await Promise.all([requestsInTransit(approved), requestsReceived(approved)]);
+  const [moving, received, startedIds] = await Promise.all([requestsInTransit(approved), requestsReceived(approved),
+    TransferDispatch.distinct('header.requestId', { 'header.requestId': { $in: result.items.map(row => databaseId(row._id)) }, workflowStatus: { $ne: 'CANCELLED' } }),
+  ]);
+  const started = new Set(startedIds.map(String));
   const items = await transferWarehouseDisplay(result.items);
-  return { ...result, items: items.map(row => ({ ...row, inTransit: moving.has(String(row._id)), received: received.has(String(row._id)) })) };
+  return { ...result, items: items.map(row => ({ ...row, hasDispatch: started.has(String(row._id)), inTransit: moving.has(String(row._id)), received: received.has(String(row._id)) })) };
 }
 /** Approved requests with at least one posted transfer receipt (30/11/2026: shown as "Đã nhập kho" when nothing is still on the road). */
 async function requestsReceived(requestIds) {
@@ -236,17 +242,65 @@ export async function getTransfer(user,id){
   return {...display,stockCheck,lineProgress,differences:differences.map(dto),progress,dispatches:dispatches.map(dto),receipts:receipts.map(dto),internalRequirements:requirements.map(dto),tasks:tasks.map(task=>({...dto(task),...(plans.has(String(task._id))&&{pickPlan:plans.get(String(task._id))})})),approvals:approvals.map(dto)};
 }
 
+function putawayRows(receipt) {
+  // Purchase receipts contain only inspected and accepted GOOD stock.
+  return receipt.documentKind === 'PURCHASE' ? receipt.items
+    : receipt.items.filter(item => item.details.qualityCode !== 'DAMAGED');
+}
+
+const receivingBin = item => item.destinationLocationId ?? item.details?.receivingLocationId;
+
+export async function listPutaways(user, { status, page, limit, q }) {
+  requirePermission(user, 'stock_transfer:read');
+  requirePermission(user, 'stock_transfer:receive');
+  const warehouseScope = isOwner(user) ? {} : { 'header.warehouseId': { $in: user.warehouseIds ?? [] } };
+  const filter = {
+    'header.taskKind': 'PUTAWAY', 'header.requirementId': { $ne: null }, workflowStatus: status,
+    ...warehouseScope,
+  };
+  if (q) {
+    const number = { $regex: escapeRegex(q), $options: 'i' };
+    const receiptIds = await GoodsReceipt.distinct('_id', {
+      ...warehouseScope, documentKind: { $in: ['PURCHASE', 'TRANSFER'] }, documentNo: number,
+    });
+    const requirementIds = await InternalTransferRequirement.distinct('_id', {
+      ...warehouseScope, 'header.taskKind': 'PUTAWAY',
+      $or: [{ documentNo: number }, { 'header.sourceDocumentId': { $in: receiptIds } }],
+    });
+    filter.$or = [{ documentNo: number }, { 'header.requirementId': { $in: requirementIds } }];
+  }
+  const [tasks, total] = await Promise.all([
+    TransferOrder.find(filter).select('documentNo workflowStatus header.requirementId header.warehouseId')
+      .sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit).lean(),
+    TransferOrder.countDocuments(filter),
+  ]);
+  const [requirements, warehouses] = await Promise.all([
+    InternalTransferRequirement.find({ _id: { $in: tasks.map(t => t.header.requirementId) } }).select('documentNo header.sourceDocumentId').lean(),
+    Warehouse.find({ _id: { $in: tasks.map(t => t.header.warehouseId) } }).select('name').lean(),
+  ]);
+  const receipts = await GoodsReceipt.find({ _id: { $in: requirements.map(r => r.header.sourceDocumentId) } })
+    .select('documentNo documentKind header.warehouseId').lean();
+  return { total, items: tasks.map(task => {
+    const requirement = requirements.find(r => same(r._id, task.header.requirementId));
+    const receipt = receipts.find(r => same(r._id, requirement?.header.sourceDocumentId) && same(r.header.warehouseId, task.header.warehouseId));
+    return { id: String(task._id), documentNo: task.documentNo, status: task.workflowStatus,
+      warehouse: warehouses.find(w => same(w._id, task.header.warehouseId))?.name,
+      requirementNo: requirement?.documentNo, receiptNo: receipt?.documentNo, sourceKind: receipt?.documentKind };
+  }) };
+}
+
 export async function getPutawayTask(user,id) {
   requirePermission(user,'stock_transfer:read');requirePermission(user,'stock_transfer:receive');
   const task=await TransferOrder.findById(id).select('_id documentNo workflowStatus version header.warehouseId header.taskKind header.requirementId items.qtyBase items.details.toLocationId items.sources.documentId items.sources.itemId').lean();
   if(!task||task.header.taskKind!=='PUTAWAY'||!task.header.requirementId)throw notFoundError();
   requireWarehouseAccess(user,task.header.warehouseId);
   const requirement=await InternalTransferRequirement.findById(task.header.requirementId).select('_id header.sourceDocumentId header.taskKind header.warehouseId').lean();
-  const receipt=requirement&&await TransferReceipt.findById(requirement.header.sourceDocumentId).select('_id documentNo header.dispatchId header.warehouseId items._id items.productId items.productNameSnapshot items.lotId items.lotLabelSnapshot items.qtyBase items.baseUnitSnapshot items.details.qualityCode items.details.receivingLocationId').lean();
-  const dispatch=receipt&&await TransferDispatch.findById(receipt.header.dispatchId).select('header.requestId').lean();
+  const receipt=requirement&&await GoodsReceipt.findById(requirement.header.sourceDocumentId).select('_id documentNo documentKind workflowStatus items.destinationLocationId header.dispatchId header.warehouseId items._id items.productId items.productNameSnapshot items.lotId items.lotLabelSnapshot items.qtyBase items.baseUnitSnapshot items.details.qualityCode items.details.receivingLocationId').lean();
+  const purchase = receipt?.documentKind === 'PURCHASE';
+  const dispatch=receipt?.documentKind === 'TRANSFER' && await TransferDispatch.findById(receipt.header.dispatchId).select('header.requestId').lean();
   const request=dispatch&&await WarehouseTransferRequest.findById(dispatch.header.requestId).select('workflowStatus header.destinationWarehouseId').lean();
-  if(!receipt||!request||String(request.header.destinationWarehouseId)!==String(task.header.warehouseId)||String(receipt.header.warehouseId)!==String(task.header.warehouseId)||String(requirement.header.warehouseId)!==String(task.header.warehouseId))throw notFoundError();
-  const locationIds=[...task.items.map(item=>item.details?.toLocationId),...receipt.items.map(item=>item.details?.receivingLocationId)].filter(Boolean);
+  if(!receipt||(!purchase && (!request||String(request.header.destinationWarehouseId)!==String(task.header.warehouseId)))||String(receipt.header.warehouseId)!==String(task.header.warehouseId)||String(requirement.header.warehouseId)!==String(task.header.warehouseId))throw notFoundError();
+  const locationIds=[...task.items.map(item=>item.details?.toLocationId),...receipt.items.map(receivingBin)].filter(Boolean);
   // 30/11/2026: every lot is loaded so the putaway dialog can show cartons (piecesPerCarton).
   const missingLots=receipt.items.filter(item=>item.lotId).map(item=>item.lotId);
   const [locations,warehouse,batches]=await Promise.all([
@@ -254,13 +308,13 @@ export async function getPutawayTask(user,id) {
     Warehouse.findById(task.header.warehouseId).select('code name').lean(),
     missingLots.length?ProductBatch.find({_id:{$in:missingLots}}).select('_id manufacturerLot stacking piecesPerCarton').lean():[],
   ]);
-  return {id:String(task._id),documentNo:task.documentNo,status:task.workflowStatus,version:task.version,warehouseId:String(task.header.warehouseId),warehouseLabel:warehouse?.name||warehouse?.code||null,requestId:String(request._id),requestStatus:request.workflowStatus,receiptId:String(receipt._id),receiptNo:receipt.documentNo,
-    lines:receipt.items.filter(item=>item.details.qualityCode!=='DAMAGED').map(item=>{
+  return {id:String(task._id),documentNo:task.documentNo,status:task.workflowStatus,version:task.version,warehouseId:String(task.header.warehouseId),warehouseLabel:warehouse?.name||warehouse?.code||null,sourceKind:receipt.documentKind,requestId:request ? String(request._id) : null,requestStatus:request?.workflowStatus ?? receipt.workflowStatus,receiptId:String(receipt._id),receiptNo:receipt.documentNo,
+    lines:putawayRows(receipt).map(item=>{
       const plannedRows=task.items.filter(row=>row.sources?.some(link=>String(link.documentId)===String(receipt._id)&&String(link.itemId)===String(item._id))),planned=plannedRows[0];
       const target=locations.find(row=>String(row._id)===String(planned?.details.toLocationId));
-      const source=locations.find(row=>String(row._id)===String(item.details.receivingLocationId));
+      const source=locations.find(row=>String(row._id)===String(receivingBin(item)));
       const batch=batches.find(row=>String(row._id)===String(item.lotId));
-      return {receiptLineId:String(item._id),productId:String(item.productId),lotId:item.lotId?String(item.lotId):null,receivingLocationId:item.details.receivingLocationId?String(item.details.receivingLocationId):null,productName:item.productNameSnapshot,lotLabel:item.lotLabelSnapshot||batch?.manufacturerLot||null,fromLocationLabel:source?.name||source?.code||null,qtyBase:String(item.qtyBase),baseUnit:item.baseUnitSnapshot,stacking:batch?.stacking ? dto(batch).stacking : undefined,piecesPerCarton:batch?.piecesPerCarton!=null?String(batch.piecesPerCarton):null,toLocationId:planned?.details.toLocationId?String(planned.details.toLocationId):null,toLocationLabel:target?.name||target?.code||null,
+      return {receiptLineId:String(item._id),productId:String(item.productId),lotId:item.lotId?String(item.lotId):null,receivingLocationId:receivingBin(item)?String(receivingBin(item)):null,productName:item.productNameSnapshot,lotLabel:item.lotLabelSnapshot||batch?.manufacturerLot||null,fromLocationLabel:source?.name||source?.code||null,qtyBase:String(item.qtyBase),baseUnit:item.baseUnitSnapshot,stacking:batch?.stacking ? dto(batch).stacking : undefined,piecesPerCarton:batch?.piecesPerCarton!=null?String(batch.piecesPerCarton):null,toLocationId:planned?.details.toLocationId?String(planned.details.toLocationId):null,toLocationLabel:target?.name||target?.code||null,
         // 30/11/2026: every bin of a split putaway with its quantity.
         placements:plannedRows.map(row=>{const bin=locations.find(loc=>String(loc._id)===String(row.details.toLocationId));return {locationId:String(row.details.toLocationId),locationLabel:bin?.name||bin?.code||null,qtyBase:String(row.qtyBase)};})};
     })};
@@ -333,8 +387,8 @@ async function taskReplay(id,user,session) {
   return task;
 }
 const document=async(Model,prefix,user,header,session,items=[],status='OPEN')=>new Model({...await nextDocumentFields(Model,prefix,header.warehouseId||header.sourceWarehouseId,session),workflowStatus:status,version:1,createdBy:user._id,header,items});
-async function automaticPutaway(receipt,actor,session) {
-  if(!receipt.items.some(item=>item.details.qualityCode!=='DAMAGED'))return null;
+export async function automaticPutaway(receipt,actor,session) {
+  if(!putawayRows(receipt).length)return null;
   const existing=await InternalTransferRequirement.findOne({'header.sourceDocumentId':receipt._id}).session(session);
   if(existing)return {requirement:existing,task:await TransferOrder.findOne({'header.requirementId':existing._id}).session(session)};
   const requirement=await document(InternalTransferRequirement,'ITR',actor,{warehouseId:receipt.header.warehouseId,sourceDocumentId:receipt._id,sourceType:receipt.constructor.collection.name,taskKind:'PUTAWAY'},session);
@@ -358,7 +412,9 @@ export function putawayParts(rows,destinations){
   });
 }
 async function planPutaway(task,requirement,receipt,destinations,session) {
-  const rows=receipt.items.filter(item=>item.details.qualityCode!=='DAMAGED');
+  const rows=putawayRows(receipt);
+  const posting = receipt.documentKind === 'PURCHASE'
+    ? await StockTransaction.findById(receipt.stockTransactionId).select('movements').session(session) : null;
   const plan=putawayParts(rows,destinations);
   const split=plan.some(entry=>entry.parts.length>1);
   // A split replaces any earlier one-bin plan of this task.
@@ -375,7 +431,9 @@ async function planPutaway(task,requirement,receipt,destinations,session) {
   }
   let lineNo=0;
   for(const {row,parts} of plan){
-    const ctx=await sourceContext(row.details.destinationBalanceId,session);
+    const balanceId = posting?.movements.find(move => same(move.sourceLineId, row._id))?.toBalanceId ?? row.details?.destinationBalanceId;
+    if (!balanceId) throw validationError('Thiếu giao dịch nhập của dòng hàng');
+    const ctx=await sourceContext(balanceId,session);
     if(ctx.balance.qualityStatus!=='GOOD'||ctx.balance.ownerType!=='STORE'||!same(ctx.batch._id,row.lotId)||!same(ctx.product._id,row.productId)||ctx.location?.locationType!=='RECEIVING')throw validationError('Tồn cất hàng không khớp phiếu nhận hàng tốt');
     for(const part of parts){
       const target=await locationAt(part.locationId,task.header.warehouseId,['STORAGE'],session);
@@ -678,13 +736,16 @@ export function confirmTask(user,id,input) {
     const requirement=await find(InternalTransferRequirement,task.header.requirementId,session),picking=task.header.taskKind==='PICK';
     if(picking&&input.destinations)throw validationError('Đích cất hàng chỉ dùng cho TO PUTAWAY');
     requirePermission(actor,picking?'stock_transfer:dispatch':'stock_transfer:receive');
-    const source=await find(picking?TransferDispatch:TransferReceipt,requirement.header.sourceDocumentId,session);
-    const outbound=picking?source:await find(TransferDispatch,source.header.dispatchId,session),request=await find(WarehouseTransferRequest,outbound.header.requestId,session);
-    if(request.workflowStatus!=='APPROVED'||source.workflowStatus!==(picking?'DRAFT':'POSTED')||requirement.workflowStatus!=='OPEN')throw validationError('Nguồn không còn hiệu lực');
+    const source=await find(picking?TransferDispatch:GoodsReceipt,requirement.header.sourceDocumentId,session);
+    const purchase = !picking && source.documentKind === 'PURCHASE';
+    if (!picking && ((!purchase && source.documentKind !== 'TRANSFER') || !same(source.header.warehouseId, task.header.warehouseId))) throw notFoundError();
+    const outbound=picking?source:purchase?null:await find(TransferDispatch,source.header.dispatchId,session);
+    const request=outbound && await find(WarehouseTransferRequest,outbound.header.requestId,session);
+    if((request && request.workflowStatus!=='APPROVED')||source.workflowStatus!==(picking?'DRAFT':'POSTED')||requirement.workflowStatus!=='OPEN')throw validationError('Nguồn không còn hiệu lực');
     if(picking&&!same(outbound.createdBy,actor._id)&&!same(task.header.assignedTo,actor._id))throw forbiddenError('Chỉ người lập phiếu xuất hoặc người được giao lấy hàng được xác nhận');
     if(!picking&&(input.pickedLines||input.allocations||input.shortReason))throw validationError('Lấy thiếu chỉ dùng cho TO lấy hàng');
     if(picking&&input.allocations&&input.pickedLines)throw validationError('Không gửi đồng thời lượng lấy theo dòng và theo ô');
-    await saveVersion(request,request.version,session);
+    if (request) await saveVersion(request,request.version,session);
     if(!picking&&input.destinations)await planPutaway(task,requirement,source,input.destinations,session);
     if(!picking&&!task.items.length)throw validationError('Chọn vị trí đích cho tất cả dòng hàng tốt');
     if(picking&&input.allocations?.length)await reallocatePick({task,requirement,outbound,source,request,input,actor,session});
@@ -727,7 +788,7 @@ export function confirmTask(user,id,input) {
       await checkDestinationSpace(request.header.destinationWarehouseId, outbound.items, session);
     }
     if(picking){const reservations=await StockReservation.find({'executionRef.documentType':'transfer_orders','executionRef.documentId':task._id}).session(session);for(const r of reservations){r.consumedQty=exact(r.consumedQty).plus(remainingReservation(r)).toFixed();r.updatedBy=actor._id;await saveVersion(r,r.version,session);}}
-    const posting=beginStock(picking?outbound:task,actor,picking?'TRANSFER_DISPATCH':'TRANSFER_PUTAWAY',input);
+    const posting=beginStock(picking?outbound:task,actor,picking?'TRANSFER_DISPATCH':purchase?'PURCHASE_PUTAWAY':'TRANSFER_PUTAWAY',input);
     for(const item of task.items){
       const ctx=await sourceContext(item.details.sourceBalanceId,session),origin=source.items.id(item.sources.find(link=>same(link.documentId,source._id))?.itemId);
       if(!origin||!same(ctx.batch._id,item.lotId)||ctx.balance.qualityStatus!==item.details.qualityCode||!ctx.product.isActive)throw validationError('Nguồn không khớp lệnh');
@@ -774,7 +835,7 @@ export function confirmTask(user,id,input) {
     requirement.workflowStatus='COMPLETED';await saveVersion(requirement,requirement.version,session);
     task.workflowStatus='CONFIRMED';task.header.confirmedBy=actor._id;task.header.confirmedAt=new Date();task.stockTransactionId=posting._id;
     const saved=await saveVersion(task,input.expectedVersion,session);
-    if(!picking)await completeTransferIfReady(request,actor,session);
+    if(!picking && request)await completeTransferIfReady(request,actor,session);
     return{document:saved,versionBefore:input.expectedVersion,stockTransactionId:posting._id};
   });
 }
@@ -916,9 +977,9 @@ export function closePartialRequest(user,id,input) {
 }
 
 export function cancelRequest(user,id,input) {
-  return command(user,'CANCEL_TRANSFER_REQUEST','stock_transfer:update',id,input,requestReplay,async(session,actor)=>{
+  return command(user,'CANCEL_TRANSFER_REQUEST',isOwner(user)?'stock_transfer:approve':'stock_transfer:update',id,input,requestReplay,async(session,actor)=>{
     const request=await find(WarehouseTransferRequest,id,session);checkVersion(request,input.expectedVersion);requireRequestWarehouse(actor,request.header.sourceWarehouseId,request.header.destinationWarehouseId);
-    if(!same(request.createdBy,actor._id))throw forbiddenError('Chỉ người lập yêu cầu mới được hủy');
+    if(!isOwner(actor) && !same(request.createdBy,actor._id))throw forbiddenError('Chỉ chủ cửa hàng hoặc người lập yêu cầu mới được hủy');
     if(!['PENDING_APPROVAL','REVISION_REQUIRED','APPROVED'].includes(request.workflowStatus))throw validationError('Đơn không còn ở trạng thái có thể hủy');
     const dispatches=await TransferDispatch.find({'header.requestId':id,workflowStatus:{$ne:'CANCELLED'}}).session(session);
     if(dispatches.length)throw validationError('Đơn đã phát sinh phiếu xuất; hãy hủy phiếu xuất nháp hoặc dùng dừng chuyển tiếp');
@@ -928,12 +989,15 @@ export function cancelRequest(user,id,input) {
 }
 
 export function updateRequest(user,id,input) {
- return command(user,'UPDATE_TRANSFER_REQUEST','stock_transfer:update',id,input,requestReplay,async(session,actor)=>{
+ return command(user,'UPDATE_TRANSFER_REQUEST',isOwner(user)?'stock_transfer:approve':'stock_transfer:update',id,input,requestReplay,async(session,actor)=>{
   const request=await requestReplay(id,actor,session);checkVersion(request,input.expectedVersion);requireRequestWarehouse(actor,request.header.sourceWarehouseId,request.header.destinationWarehouseId);
-  if(!same(request.createdBy,actor._id)||!['REVISION_REQUIRED','PENDING_APPROVAL'].includes(request.workflowStatus))throw validationError('Chỉ người lập được sửa yêu cầu chưa duyệt hoặc được trả lại');
+  const owner = isOwner(actor);
+  if (!owner && !same(request.createdBy,actor._id)) throw forbiddenError('Chỉ chủ cửa hàng hoặc người lập được sửa yêu cầu');
+  if (!['REVISION_REQUIRED','PENDING_APPROVAL'].includes(request.workflowStatus) && !(owner && request.workflowStatus === 'APPROVED')) throw validationError('Trạng thái đơn không cho phép chỉnh sửa');
   if(!same(request.header.sourceWarehouseId,input.sourceWarehouseId)||!same(request.header.destinationWarehouseId,input.destinationWarehouseId))throw validationError('Giữ nguyên kho của yêu cầu; cần kho khác thì lập đơn mới');
   if(await TransferDispatch.exists({'header.requestId':id,workflowStatus:{$ne:'CANCELLED'}}).session(session))throw validationError('Đã phát sinh phiếu xuất');
   const items=[];for(const [i,line]of input.lines.entries()){const previous=request.items.find(p=>same(p.productId,line.productId)&&String(p.lotId??'')===String(line.lotId??''));items.push(await makeRequestItem(line,i+1,request.header.sourceWarehouseId,session,previous));}
+  request.header.approvedVersion=undefined;request.header.approvedRevision=undefined;request.header.reviewedBy=undefined;request.header.reviewedAt=undefined;request.header.rejectionReason=undefined;
   request.items=items;request.header.reason=input.reason;request.header.neededOn=input.neededOn;request.workflowStatus='PENDING_APPROVAL';request.header.approvalStatus='PENDING_APPROVAL';
   return {document:await saveVersion(request,input.expectedVersion,session),versionBefore:input.expectedVersion};
  });

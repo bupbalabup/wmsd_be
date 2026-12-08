@@ -34,6 +34,12 @@ export const getDispatch = catchAsync(async (req, res) => {
   formatApiResponse(res, { data: await service.getDispatch(req.user, parsed.data.id) });
 });
 
+export const listPutaways = catchAsync(async (req, res) => {
+  const parsed = validation.putawayListQuery.safeParse(req.query);
+  if (!parsed.success) throw new ApiError(400, 'Bộ lọc cất hàng không hợp lệ');
+  formatApiResponse(res, { data: await service.listPutaways(req.user, parsed.data) });
+});
+
 export const getPutawayTask = catchAsync(async(req,res)=>{
   const parsed=validation.detailParams.safeParse(req.params);
   if(!parsed.success)throw new ApiError(400,'Mã nhiệm vụ điều chuyển không hợp lệ');

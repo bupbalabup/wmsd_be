@@ -1,5 +1,7 @@
 import {
   GoodsArrival,
+  InternalTransferRequirement,
+  TransferOrder,
   GoodsInspection,
   PurchaseReceipt,
   CustodyReceipt,
@@ -314,7 +316,20 @@ async function enriched(user, document) {
           reversedTransactionId: document.stockTransactionId,
         })),
       );
-    if (posted && !value.reversed && document.stockTransactionId) {
+    let hasPutaway = false;
+    if (posted && !value.reversed) {
+      const requirement = await InternalTransferRequirement.findOne({
+        'header.sourceDocumentId': document._id, 'header.taskKind': 'PUTAWAY',
+      }).select('_id').lean();
+      const task = requirement && await TransferOrder.findOne({
+        'header.requirementId': requirement._id, 'header.warehouseId': warehouseId, 'header.taskKind': 'PUTAWAY',
+      }).select('_id').lean();
+      hasPutaway = Boolean(task);
+      if (task && writeWarehouse && hasPermission(user, 'stock_transfer:read') && hasPermission(user, 'stock_transfer:receive')) {
+        value.putawayTaskId = String(task._id);
+      }
+    }
+    if (posted && !hasPutaway && !value.reversed && document.stockTransactionId) {
       const posting = await StockTransaction.findById(
         document.stockTransactionId,
       )
@@ -366,7 +381,7 @@ async function enriched(user, document) {
       kind === "PURCHASE" &&
       posted &&
       writeWarehouse &&
-      !value.reversed &&
+      !value.reversed && value.items.some(item => item.receivingBalanceId) &&
       hasPermission(user, "stock_relocation:create"),
   };
   if (["PURCHASE", "CUSTODY_RECEIPT"].includes(kind)) {

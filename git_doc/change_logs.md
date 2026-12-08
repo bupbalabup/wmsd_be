@@ -3731,3 +3731,10 @@ Theo yêu cầu người dùng, gỡ Dockerfile của BE và cập nhật hướ
 Ô kệ có địa chỉ kho/kệ/tầng/ô ngang và chứa tối đa một pallet của một lô. Chiều cao sử dụng lấy từ tầng sau khi trừ khoảng nâng. Quy cách lô và số đo thực tế xác định kích thước cả khối gồm đế. [Quy cách và cách chuyển đổi](docs/08_api/RACK_STORAGE.md).
 
 05/12/2026 · Ô kệ: `inventory_balances.fitAcceptedFor` lưu cấu hình kích thước ô đã được chấp nhận khi pallet vượt chỗ trống. Trường tùy chọn cho số dư cũ, xóa khi hết hàng. Xem `RACK_STORAGE.md` cho quy trình xác nhận.
+
+## 2026-12-08 — Shared put-away queue
+
+Warehouse decision: posted purchases and transfer receipts feed the same put-away screen. Purchase posting, pending-task reversal, detail, listing and confirmation use existing ITR/TO records. Historical receipts are not backfilled. See [receipt contract](docs/08_api/GOODS_RECEIPTS.md). Isolated integration checks exercised purchase posting and replay, put-away, reversal and BF04.
+The queue displays the linked requirement number and the purchase or transfer put-away purpose. Search includes source receipt numbers within warehouse scope.
+
+2026-12-08 — BF04 list review, product names and owner edit/cancel before dispatch. Updated the transfer list projection, commands and frontend, using existing document fields and permissions. See the BF04 API contract.
