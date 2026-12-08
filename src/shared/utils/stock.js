@@ -16,6 +16,7 @@ import { checkBinCapacity, rackGeometry } from "../../models/capacity.js";
 import { ApiError, validationError, versionConflict } from "./ApiError.js";
 import { newId, same, hash } from "./document-command.js";
 import { cartonUnitCode } from "./conversions.js";
+import { activeDestinationReservations, assertLocationLoad, increasedLocations, noteIncrease, rowsVolume } from "./location-space.js";
 
 export const remainingReservation = (row) =>
   exact(row.reservedQty)
@@ -588,12 +589,21 @@ export async function restorableDispatchBalances(dispatch, session) {
 // A STORAGE destination must have its rack/size set up. 09/12/2026 (user decision): a STORAGE location may hold
 // several products and lots, so stock already there no longer blocks the write; verifyCapacity adds every
 // balance at the location. Lots, quality and owners stay separate balances (unique balance key).
-export async function assertStorageDestinationReady(balance, session, posting, sourceId) {
+// 09/12/2026 (Phase 5D): with `quantity` (every caller that adds stock) the location load is checked before the
+// write and the location is noted as increased, so verifyCapacity counts other tasks' reserved volume there.
+export async function assertStorageDestinationReady(balance, session, posting, sourceId, { quantity, excludeTaskId } = {}) {
+  const point = await StockHoldingPoint.findById(balance.holdingPointId).session(session);
+  if (point?.type !== "LOCATION") return;
+  if (quantity != null) {
+    const ownTask = excludeTaskId ?? (posting?.sourceType === "transfer_orders" ? posting.sourceId : undefined);
+    noteIncrease(session, point.locationId, ownTask);
+    const batch = await ProductBatch.findById(balance.batchId).select("productId").session(session);
+    const product = batch && await Product.findById(batch.productId).select("_id unitWeightKg").session(session).lean();
+    await assertLocationLoad(point.locationId, [{ product, quantityBase: String(quantity) }], session, { excludeTaskId: ownTask });
+  }
   // A document may split one physical load from the same source into sealed and loose lines.
   if (posting?.movements?.some(row => same(row.toBalanceId, balance._id) &&
       String(row.fromBalanceId ?? '') === String(sourceId ?? ''))) return;
-  const point = await StockHoldingPoint.findById(balance.holdingPointId).session(session);
-  if (point?.type !== "LOCATION") return;
   const rack = await WarehouseLocation.findOne({ _id: point.locationId, locationType: "STORAGE" }).select("rackSetupPending").session(session);
   if (rack?.rackSetupPending) throw validationError("Hãy cấu hình kệ, tầng và kích thước ô trước khi cất hàng");
 }
@@ -630,7 +640,7 @@ export async function moveStock(
     String(source.ownerId) !== String(destination.ownerId)
   )
     throw validationError("Không đổi lô hoặc chủ hàng khi chuyển tồn");
-  if (!same(source.holdingPointId, destination.holdingPointId)) await assertStorageDestinationReady(destination, session, stockTransaction, sourceId);
+  if (!same(source.holdingPointId, destination.holdingPointId)) await assertStorageDestinationReady(destination, session, stockTransaction, sourceId, { quantity, excludeTaskId });
   const amount = exact(quantity),
     from = exact(source.quantityBase),
     to = exact(destination.quantityBase);
@@ -775,8 +785,18 @@ export async function verifyCapacity(locationIds, session, destinations = [], li
     .session(session)
     .lean();
   const products = await Product.find({_id:{$in:batches.map(row=>row.productId)}}).session(session).lean();
+  // 09/12/2026 (Phase 5E): other tasks' active destination reservations take room only where stock grew here.
+  const noted=increasedLocations(session),reserved_volumes=new Map();
+  for(const id of new Set(locationIds.filter(Boolean).map(String))){
+    if(!noted.has(id))continue;
+    const held=await activeDestinationReservations([id],session,{excludeTaskId:noted.get(id)});
+    if(!held.length)continue;
+    const owned=await Product.find({_id:{$in:held.map(row=>row.productId)}}).select("lengthMm widthMm heightMm").session(session).lean();
+    const volume=rowsVolume(held.map(row=>({product:owned.find(item=>same(item._id,row.productId)),quantityBase:row.openQty.toFixed()})));
+    if(volume?.gt(0))reserved_volumes.set(id,volume);
+  }
   const warnings=[];
-  try { checkBinCapacity({stock_holding_points:points,inventory_balances:balances,warehouse_locations:locations,warehouses,product_batches:batches,products},new Set(destinations.map(String)),liftWarning&&(warning=>warnings.push(warning))); }
+  try { checkBinCapacity({stock_holding_points:points,inventory_balances:balances,warehouse_locations:locations,warehouses,product_batches:batches,products,reserved_volumes},new Set(destinations.map(String)),liftWarning&&(warning=>warnings.push(warning))); }
   catch(error){throw validationError(error.message);}
   if(!warnings.length)return;
   const rows=warnings.map(({location,balance,balances,...row})=>({...row,locationId:String(location._id),locationCode:location.code,batchId:String(balance.batchId),geometry:rackGeometry(location)})).sort((a,b)=>a.locationId.localeCompare(b.locationId));
@@ -824,7 +844,7 @@ export async function receiveStock(
   condition,
   { allowInactiveProduct = false, restorePartialDispatch = false } = {},
 ) {
-  await assertStorageDestinationReady(balance, session, posting, undefined);
+  await assertStorageDestinationReady(balance, session, posting, undefined, { quantity: item.qtyBase });
   balance.fitAcceptedFor = null;
   if (restorePartialDispatch || exact(balance.quantityBase).isZero()) {
     // Preserve legacy measurements without using them for capacity.

@@ -1,5 +1,6 @@
 import { registerWarehouseWork } from '../../shared/utils/warehouse-work.js';
 import { checkDestinationSpace } from './destination-capacity.js';
+import { consumeDestinationReservations, reservationDto } from './destination-reservations.js';
 import { putawayRows, putawayProgress, taskPostings, postedItemIds, putawayConfirmationSummary } from './putaway-progress.js';
 import { rackContents } from '../../shared/utils/rack-contents.js';
 import { databaseId } from '../../models/document-identity.js';
@@ -291,7 +292,7 @@ export async function listPutaways(user, { status, page, limit, q }) {
 
 export async function getPutawayTask(user,id) {
   requirePermission(user,'stock_transfer:read');requirePermission(user,'stock_transfer:receive');
-  const task=await TransferOrder.findById(id).select('_id documentNo workflowStatus version header.warehouseId header.taskKind header.requirementId items._id items.qtyBase items.details.toLocationId items.sources.documentId items.sources.itemId').lean();
+  const task=await TransferOrder.findById(id).select('_id documentNo workflowStatus version header.warehouseId header.taskKind header.requirementId items._id items.qtyBase items.details.toLocationId items.sources.documentId items.sources.itemId destinationReservations').lean();
   if(!task||task.header.taskKind!=='PUTAWAY'||!task.header.requirementId)throw notFoundError();
   requireWarehouseAccess(user,task.header.warehouseId);
   const requirement=await InternalTransferRequirement.findById(task.header.requirementId).select('_id header.sourceDocumentId header.taskKind header.warehouseId').lean();
@@ -312,7 +313,7 @@ export async function getPutawayTask(user,id) {
     missingLots.length?ProductBatch.find({_id:{$in:missingLots}}).select('_id manufacturerLot piecesPerCarton').lean():[],
     Product.find({_id:{$in:receipt.items.map(row=>row.productId)}}).select('lengthMm widthMm heightMm baseUnit').lean(),
   ]);
-  return {id:String(task._id),documentNo:task.documentNo,status:task.workflowStatus,version:task.version,warehouseId:String(task.header.warehouseId),warehouseLabel:warehouse?.name||warehouse?.code||null,sourceKind:receipt.documentKind,requestId:request ? String(request._id) : null,requestStatus:request?.workflowStatus ?? receipt.workflowStatus,receiptId:String(receipt._id),receiptNo:receipt.documentNo,
+  return {id:String(task._id),documentNo:task.documentNo,status:task.workflowStatus,version:task.version,warehouseId:String(task.header.warehouseId),warehouseLabel:warehouse?.name||warehouse?.code||null,sourceKind:receipt.documentKind,requestId:request ? String(request._id) : null,requestStatus:request?.workflowStatus ?? receipt.workflowStatus,receiptId:String(receipt._id),receiptNo:receipt.documentNo,destinationReservations:reservationDto(task),
     lines:putawayRows(receipt).map(item=>{
       const linked=task.items.filter(row=>row.sources?.some(link=>String(link.documentId)===String(receipt._id)&&String(link.itemId)===String(item._id)));
       const placedRows=linked.filter(row=>posted.has(String(row._id))),planned=linked.find(row=>!posted.has(String(row._id)));
@@ -333,7 +334,7 @@ export async function getPutawayTask(user,id) {
 export async function pickAssignees(user,warehouseId){
   requirePermission(user,'stock_transfer:dispatch');
   requireWarehouseAccess(user,warehouseId);
-  const users=await User.find({isActive:true,warehouseIds:warehouseId}).select('_id fullName roleId').populate({path:'roleId',populate:{path:'permissionIds'}}).lean(false);
+  const users=await User.find({isActive:true,warehouseIds:warehouseId}).select('_id fullName roleId').populate('roleId').lean(false);
   return users.filter(row=>hasPermission(row,'stock_transfer:dispatch')&&currentRole(row)?.code==='WAREHOUSE').map(row=>({id:String(row._id),fullName:row.fullName}));
 }
 export async function transferOptions(user, warehouseId, mode='stock') {
@@ -646,11 +647,11 @@ export function createRequirement(user,id,input) {
     let assignee=actor;
     if((input.assigneeId||input.pickerName)&&!picking)throw validationError('Chỉ chọn người thực hiện cho TO lấy hàng');
     if(picking&&input.assigneeId&&!same(input.assigneeId,actor._id)){
-      assignee=await User.findById(input.assigneeId).populate({path:'roleId',populate:{path:'permissionIds'}}).session(session);
+      assignee=await User.findById(input.assigneeId).populate('roleId').session(session);
       if(!assignee||!assignee.isActive||!canAccessWarehouse(assignee,warehouseId)||!hasPermission(assignee,'stock_transfer:dispatch'))throw validationError('Người thực hiện không thuộc kho nguồn hoặc không có quyền xuất kho');
     }else if(picking&&!input.assigneeId&&currentRole(actor)?.code!=='WAREHOUSE'){
       // Created by someone who is not warehouse staff (e.g. the owner): default to the warehouse keeper when there is exactly one.
-      const staff=(await User.find({isActive:true,warehouseIds:warehouseId}).populate({path:'roleId',populate:{path:'permissionIds'}}).session(session))
+      const staff=(await User.find({isActive:true,warehouseIds:warehouseId}).populate('roleId').session(session))
         .filter(row=>currentRole(row)?.code==='WAREHOUSE'&&hasPermission(row,'stock_transfer:dispatch'));
       if(staff.length===1)assignee=staff[0];
     }
@@ -893,6 +894,8 @@ function confirmTaskCommand(user,id,input) {
       for(const item of moving){const line=String(receiptLineOfItem(item,source));moved.set(line,(moved.get(line)??exact('0')).plus(String(item.qtyBase)));}
       complete=[...remaining].every(([line,left])=>left.minus(moved.get(line)??exact('0')).lte(0));
     }
+    // 09/12/2026 (Phase 5E): what was put away consumes the TO's destination reservations; a finished TO releases the rest.
+    if(!picking)consumeDestinationReservations(task,moving.map(item=>({receiptLineId:receiptLineOfItem(item,source),locationId:item.details.toLocationId,qtyBase:item.qtyBase})),{complete});
     if(complete)requirement.workflowStatus='COMPLETED';
     await saveVersion(requirement,requirement.version,session);
     task.workflowStatus=complete?'CONFIRMED':'PARTIAL';task.stockTransactionId=posting._id;

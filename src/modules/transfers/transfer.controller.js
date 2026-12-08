@@ -4,6 +4,7 @@ import { ApiError } from '../../shared/utils/ApiError.js';
 import * as validation from './transfer.validation.js';
 import * as service from './transfer.service.js';
 import * as suggestions from './putaway-suggestions.js';
+import * as reservations from './destination-reservations.js';
 
 export const listTransfers = catchAsync(async (req, res) => {
   const parsed = validation.listQuery.safeParse(req.query);
@@ -73,6 +74,7 @@ export const reviewRequest = handle(validation.reviewBody, service.reviewRequest
 export const createDispatch = handle(validation.dispatchBody, service.createDispatch);
 export const createRequirement = handle(validation.requirementBody, service.createRequirement);
 export const confirmTask = handle(validation.taskConfirmBody, service.confirmTask);
+export const reserveDestinations = handle(validation.reserveDestinationsBody, reservations.reserveDestinations);
 export const cancelDraftDispatch = handle(validation.cancelDispatchBody, service.cancelDraftDispatch);
 export const updateDraftDispatch = handle(validation.updateDispatchBody, service.updateDraftDispatch);
 export const receiveTransfer = handle(validation.receiptBody, service.receiveTransfer);

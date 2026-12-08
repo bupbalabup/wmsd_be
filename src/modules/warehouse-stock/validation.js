@@ -5,6 +5,10 @@ const text = max => z.string().trim().min(1).max(max);
 const dimension = z.string().regex(/^\d{1,14}(\.\d{1,6})?$/).refine(v => Number(v) > 0);
 export const listQuery = z.object({ page: z.coerce.number().int().min(1).max(100000).default(1), limit: z.coerce.number().int().min(1).max(100).default(20), q: text(100).optional(), inStockOnly: z.literal('true').optional(), view: z.enum(['summary','full']).optional(), balanceId: oid.optional(), warehouseId: oid.optional(), locationId: oid.optional(), productId: oid.optional(), batchId: oid.optional(), quality: text(30).optional(), ownerType: z.enum(['STORE','CUSTOMER','SUPPLIER']).optional(), active: z.enum(['true','false']).optional(), type: z.enum(['RECEIVING','STORAGE','STAGING','QUARANTINE','CUSTODY']).optional(), operation: text(40).optional(), from: z.iso.datetime({offset:true}).optional(), to: z.iso.datetime({offset:true}).optional() }).strict().refine(q => !q.from || !q.to || new Date(q.from) <= new Date(q.to));
 const locationDimension = z.union([dimension, z.number().positive().transform(value => String(value))]);
+// 09/12/2026 (Phase 5D): maximum load in kg, positive, at most 3 decimals; null removes the limit.
+const loadKg = /^\d{1,14}(\.\d{1,3})?$/;
+const maxLoadKg = z.union([z.string(), z.number().transform(value => String(value))])
+  .refine(v => loadKg.test(v) && Number(v) > 0, 'Tải trọng tối đa phải lớn hơn 0 kg, tối đa 3 chữ số thập phân').nullable().optional();
 const layoutBinding = z.object({
   expectedUpdatedAt: z.iso.datetime({offset:true}),
   slotIds: z.array(text(80)).max(2000).refine(ids => new Set(ids).size === ids.length),
@@ -13,7 +17,7 @@ const rack = z.object({
   code: text(50).transform(value => value.toUpperCase()), level: z.number().int().positive(),
   bay: z.number().int().positive(), heightMm: z.coerce.number().int().positive(), liftMm: z.coerce.number().int().nonnegative().default(0),
 }).strict().refine(value => Number(value.heightMm) > Number(value.liftMm), 'Khoảng nâng phải nhỏ hơn chiều cao tầng');
-const location = { rack: rack.optional(), layoutBinding: layoutBinding.optional(), warehouseId: oid, code: text(50), name: text(160), areaCode: z.string().trim().max(50).optional(), locationType: z.enum(['RECEIVING','STORAGE','STAGING','QUARANTINE','CUSTODY']), usableLengthMm: locationDimension, usableWidthMm: locationDimension, description: z.string().trim().max(500).optional(), isPickable: z.boolean(), isActive: z.boolean() };
+const location = { rack: rack.optional(), layoutBinding: layoutBinding.optional(), warehouseId: oid, code: text(50), name: text(160), areaCode: z.string().trim().max(50).optional(), locationType: z.enum(['RECEIVING','STORAGE','STAGING','QUARANTINE','CUSTODY']), usableLengthMm: locationDimension, usableWidthMm: locationDimension, maxLoadKg, description: z.string().trim().max(500).optional(), isPickable: z.boolean(), isActive: z.boolean() };
 export const createBody = z.object({ ...location, idempotencyKey: text(64) }).strict().refine(v => !v.isPickable || v.locationType === 'STORAGE');
 export const rackTierBody = z.object({
   warehouseId: oid, rackCode: text(50), level: z.number().int().positive(),

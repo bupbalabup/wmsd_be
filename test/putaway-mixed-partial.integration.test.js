@@ -269,9 +269,9 @@ describe('Putaway — Mixed SKU, gợi ý vị trí, cất hàng một phần', 
       await m.WarehouseLocation.create({ warehouseId: target._id, code: 'IN', locationType: 'RECEIVING', usableLengthMm: '10000', usableWidthMm: '10000' }),
       await storage(dest, 'DA', BIN.BIG), await storage(dest, 'DB', BIN.BIG)];
     const receiver = await m.User.create({ username: `recv-${key()}`, fullName: 'Thủ kho đích', passwordHash: 'test-only-unused', roleId: fx.worker.roleId._id, warehouseIds: [target._id] })
-      .then((row) => m.User.findById(row._id).populate({ path: 'roleId', populate: { path: 'permissionIds' } }));
+      .then((row) => m.User.findById(row._id).populate('roleId'));
     await m.User.updateOne({ _id: fx.owner._id }, { $addToSet: { warehouseIds: target._id } });
-    const owner = await m.User.findById(fx.owner._id).populate({ path: 'roleId', populate: { path: 'permissionIds' } });
+    const owner = await m.User.findById(fx.owner._id).populate('roleId');
     const ok = (res, label) => { assert.ok(okStatus(res), `${label}: ${res.status} ${JSON.stringify(res.body)}`); return res.body.data; };
     const requestOf = async (id) => m.WarehouseTransferRequest.findById(id).orFail();
 

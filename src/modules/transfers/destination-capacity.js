@@ -1,7 +1,8 @@
 import { Warehouse, WarehouseLocation, StockHoldingPoint, InventoryBalance, ProductBatch, Product, WarehouseTransferRequest, TransferDispatch } from '../../models/runtime.js';
-import { allocateBins, locationVolume, productVolume } from '../../models/capacity.js';
+import { allocateBins, binRoom, locationVolume, productVolume } from '../../models/capacity.js';
 import { exact } from '../../models/model-utils.js';
 import { guardWarehouses, stocktakeLockedLocations } from '../../shared/utils/stock.js';
+import { locationLoads } from '../../shared/utils/location-space.js';
 import { validationError } from '../../shared/utils/ApiError.js';
 
 const checked=(work)=>{try{return work();}catch(error){throw validationError(error.message);}};
@@ -10,8 +11,10 @@ const checked=(work)=>{try{return work();}catch(error){throw validationError(err
  * Free volume and contents of the eligible STORAGE locations of one warehouse (active, rack set up, not
  * stocktake-locked). 09/12/2026: a location may hold several products and lots; every positive balance
  * at it uses volume. Locations whose size is unknown are reported, not given unlimited room.
+ * Phase 5D/5E (09/12/2026): room other putaway tasks reserved is not free (excludeTaskId keeps a task's own);
+ * freeLoadKg is the weight room of a location with a load limit (0 when a product weight is missing).
  */
-export async function storageBins(warehouseId, session, { strict = true } = {}) {
+export async function storageBins(warehouseId, session, { strict = true, excludeTaskId } = {}) {
   const warehouse = await Warehouse.findById(warehouseId).session(session).lean();
   const slots = await WarehouseLocation.find({ warehouseId, isActive: true, locationType: 'STORAGE',
     rackSetupPending: { $ne: true } }).session(session).lean();
@@ -22,6 +25,7 @@ export async function storageBins(warehouseId, session, { strict = true } = {}) 
     .select('holdingPointId batchId quantityBase').session(session).lean();
   const batches = await ProductBatch.find({ _id: { $in: held.map(row => row.batchId) } }).select('productId').session(session).lean();
   const products = await Product.find({ _id: { $in: batches.map(row => row.productId) } }).session(session).lean();
+  const loads = await locationLoads(open.map(slot => slot._id), session, { excludeTaskId });
   const bins = [], unknown = [];
   for (const slot of open) {
     let free;
@@ -37,9 +41,12 @@ export async function storageBins(warehouseId, session, { strict = true } = {}) 
       try { free = free.minus(productVolume(product).mul(String(balance.quantityBase))); } catch { measurable = false; }
       batchIds.add(String(balance.batchId)); if (product) productIds.add(String(product._id));
     }
-    if (!measurable) { unknown.push(slot); continue; }
+    const load = loads.get(String(slot._id));
+    if (!measurable || load?.reservedVolumeMm3 == null) { unknown.push(slot); continue; }
+    free = free.minus(load.reservedVolumeMm3);
+    const freeLoadKg = load.reason === 'LOCATION_MAX_LOAD_MISSING' ? undefined : exact(load.remainingKg ?? 0);
     bins.push({ id: String(slot._id), code: slot.code, rackCode: slot.rack?.code, level: slot.rack?.level, bay: slot.rack?.bay,
-      freeVolume: free, productIds, batchIds, location: slot });
+      freeVolume: free, freeLoadKg, load, productIds, batchIds, location: slot });
   }
   return { warehouse, bins, unknown, locked: slots.filter(slot => locked.has(String(slot._id))) };
 }
@@ -49,7 +56,7 @@ export async function checkDestinationSpace(warehouseId, lines, session) {
   await guardWarehouses([warehouseId], session);
   const { warehouse, bins } = await storageBins(warehouseId, session);
   // Same choices as before 09/12/2026: ties between bins of equal room go by location id.
-  const plain = bins.map(({ id, freeVolume }) => ({ id, freeVolume }));
+  const plain = bins.map(({ id, freeVolume, freeLoadKg }) => ({ id, freeVolume, freeLoadKg }));
 
   // Debit space once for stock en route, then for the actual good stock waiting in receiving.
   const requests = await WarehouseTransferRequest.distinct('_id', {
@@ -70,15 +77,16 @@ export async function checkDestinationSpace(warehouseId, lines, session) {
   const products=await Product.find({_id:{$in:batches.map(row=>row.productId)}}).session(session).lean();
   const demands = loads.map((line, index) => {
     const batch = batches.find(row => String(row._id) === String(line.lotId));
-    const unitVolume = checked(() => productVolume(products.find(row=>String(row._id)===String(batch?.productId))));
-    const choices = plain.filter(bin => bin.freeVolume.gt(0) && bin.freeVolume.div(unitVolume).floor().gt(0)).length;
-    return { key: index, line, choices, unitVolume, qtyBase: exact(String(line.qtyBase)) };
+    const product = products.find(row=>String(row._id)===String(batch?.productId));
+    const unitVolume = checked(() => productVolume(product)), unitWeightKg = product?.unitWeightKg == null ? undefined : String(product.unitWeightKg);
+    const choices = plain.filter(bin => binRoom(bin, unitVolume, unitWeightKg).gt(0)).length;
+    return { key: index, line, choices, unitVolume, unitWeightKg, qtyBase: exact(String(line.qtyBase)) };
   }).sort((a,b) => a.choices - b.choices || b.qtyBase.cmp(a.qtyBase));
   const plan = allocateBins(plain, demands);
   for (const result of plan) {
     if (!exact(result.unplacedQtyBase).gt(0)) continue;
     const { line } = demands.find(demand => demand.key === result.key);
     throw validationError(
-      `Kho đích ${warehouse?.code ?? ''}: chưa tìm được ô đủ dung lượng phù hợp cho ${result.unplacedQtyBase} ${line.baseUnitSnapshot ?? ''} của ${line.productNameSnapshot ?? line.lotId}. Kiểm tra kích thước sản phẩm, dung lượng vị trí hoặc giảm lượng xuất.`);
+      `Kho đích ${warehouse?.code ?? ''}: chưa tìm được ô đủ dung lượng hoặc tải trọng phù hợp cho ${result.unplacedQtyBase} ${line.baseUnitSnapshot ?? ''} của ${line.productNameSnapshot ?? line.lotId}. Kiểm tra kích thước sản phẩm, dung lượng vị trí hoặc giảm lượng xuất.`);
   }
 }

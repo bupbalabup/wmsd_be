@@ -51,6 +51,11 @@ export const taskConfirmBody=commandBody.extend({
   acceptedRackFit: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   destinations:z.array(z.object({receiptLineId:oid,locationId:oid,qtyBase:qty.optional(), measuredLoad}).strict()).min(1).max(200)
     .refine(rows=>new Set(rows.map(r=>r.receiptLineId+':'+r.locationId)).size===rows.length,{message:'Mỗi ô chỉ chọn một lần cho một dòng hàng'}).optional()});
+// 09/12/2026 (Phase 5E): replace the PUTAWAY TO's active destination reservations; an empty list only releases them.
+export const reserveDestinationsBody = z.object({ idempotencyKey: key, expectedVersion: version,
+  destinations: z.array(z.object({ receiptLineId: oid, locationId: oid, qtyBase: qty }).strict()).max(200)
+    .refine(rows => new Set(rows.map(r => r.receiptLineId + ':' + r.locationId)).size === rows.length, { message: 'Mỗi ô chỉ chọn một lần cho một dòng hàng' }),
+}).strict();
 export const receiptBody = z.object({ idempotencyKey: key, expectedVersion: version,
   lines: z.array(z.object({ dispatchLineId: oid, locationId: oid, qtyBase: qty,
     qualityCode: z.enum(['GOOD', 'DAMAGED']), damageReason: z.string().trim().min(1).max(1000).optional(),

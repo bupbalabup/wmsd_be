@@ -28,6 +28,39 @@ export function fitsDimensions(product,location,warehouse) {
   const a=[...unit].sort((x,y)=>x.cmp(y)),b=[...bin].sort((x,y)=>x.cmp(y));
   return a.every((edge,index)=>edge.lte(b[index]));
 }
+/** 09/12/2026 (Phase 5D): weight in kg of quantity base units, or null when the product has no unitWeightKg. */
+export function productWeight(product,quantity) {
+  if(product?.unitWeightKg==null) return null;
+  const unit=exact(String(product.unitWeightKg));
+  if(!unit.isFinite()||unit.lte(0)) return null;
+  return unit.mul(String(quantity));
+}
+/**
+ * 09/12/2026 (Phase 5D): load of one location, the single weight rule for reads and writes.
+ * occupied/reserved/requested: [{product, quantityBase}] (every balance, other tasks' active destination
+ * reservations, what this operation adds). Returns status OK | EXCEEDED | WEIGHT_NOT_CONFIGURED. A location
+ * without maxLoadKg has no load limit configured (reason LOCATION_MAX_LOAD_MISSING); a location with a limit
+ * and any product without unitWeightKg cannot be checked (reason PRODUCT_WEIGHT_MISSING). Neither is a pass.
+ */
+export function locationLoadCheck({maxLoadKg,occupied=[],reserved=[],requested=[]}) {
+  const missing=new Set();
+  const total=rows=>rows.reduce((sum,row)=>{
+    if(exact(String(row.quantityBase)).isZero()) return sum;
+    const kg=productWeight(row.product,row.quantityBase);
+    if(kg==null){missing.add(String(row.product?._id??''));return sum;}
+    return sum.plus(kg);
+  },exact(0));
+  const [occupiedKg,reservedKg,requestedKg]=[total(occupied),total(reserved),total(requested)];
+  const projectedKg=occupiedKg.plus(reservedKg).plus(requestedKg);
+  const known=!missing.size;
+  const kg=value=>known?value.toFixed():null;
+  const base={maxLoadKg:maxLoadKg==null?null:exact(String(maxLoadKg)).toFixed(),occupiedKg:kg(occupiedKg),reservedKg:kg(reservedKg),
+    requestedKg:kg(requestedKg),projectedKg:kg(projectedKg),missingWeightProductIds:[...missing].sort()};
+  if(maxLoadKg==null) return {...base,status:'WEIGHT_NOT_CONFIGURED',reason:'LOCATION_MAX_LOAD_MISSING',remainingKg:null};
+  if(!known) return {...base,status:'WEIGHT_NOT_CONFIGURED',reason:'PRODUCT_WEIGHT_MISSING',remainingKg:null};
+  const max=exact(String(maxLoadKg)),free=max.minus(occupiedKg).minus(reservedKg);
+  return {...base,status:projectedKg.gt(max)?'EXCEEDED':'OK',remainingKg:(free.gt(0)?free:exact(0)).toFixed()};
+}
 export function assertBatchPackaging(batch, packaging) {
   const pairs = [
     ["piecesPerCarton", "baseUnitsPerPackage"],
@@ -51,6 +84,7 @@ const formatM3=volume=>exact(volume).div(1e9).toDecimalPlaces(3).toFixed();
 
 // Validate post-operation quantities inside the stock transaction. 09/12/2026: a STORAGE location may hold
 // several products and lots; occupied volume adds every positive balance (any product, lot, quality, owner).
+// Phase 5E: data.reserved_volumes (Map location id -> Decimal mm³) adds room other putaway tasks have reserved.
 export function checkBinCapacity(data,destinations=new Set(),onCapacityWarning) {
  const used=new Map(),groups=new Map();
  const find=(name,id)=>data[name]?.find(row=>String(row._id)===String(id));
@@ -75,7 +109,8 @@ export function checkBinCapacity(data,destinations=new Set(),onCapacityWarning) 
  }
  for(const [key,group] of groups) {
   const {location,warehouse,balance,balances,products,batchIds}=group;
-  const capacityVolume=locationVolume(location,warehouse),occupied=used.get(key);
+  const reserved=data.reserved_volumes?.get(key)??exact(0);
+  const capacityVolume=locationVolume(location,warehouse),occupied=used.get(key).plus(reserved);
   if(occupied.lte(capacityVolume)) continue;
   if(!destinations.has(key)&&balances.every(row=>row.fitAcceptedFor===rackGeometry(location))) continue;
   const excess=occupied.minus(capacityVolume).toFixed();
@@ -92,6 +127,7 @@ export function checkBinCapacity(data,destinations=new Set(),onCapacityWarning) 
     message:'Ô '+location.code+': vượt dung lượng vị trí; '+products.size+' mã hàng dự kiến chiếm '+formatM3(occupied)+' m³, sức chứa '+formatM3(capacityVolume)+' m³.'};
   }
   if(batchIds.size>1) warning.batchIds=[...batchIds].sort();
+  if(reserved.gt(0)){warning.reservedVolumeMm3=reserved.toFixed();warning.message+=' Đã tính '+formatM3(reserved)+' m³ lệnh cất khác đang giữ chỗ.';}
   if(onCapacityWarning&&destinations.has(key)) onCapacityWarning(warning); else throw new Error(warning.message);
  }
  return used;
@@ -111,22 +147,38 @@ export function putawayPriority(bin,demand) {
 }
 
 /**
+ * 09/12/2026 (Phase 5D): whole base units a bin can still take, by volume and, when the bin has a load limit
+ * (freeLoadKg set), by weight. A product without unit weight gets no room in a bin with a limit.
+ */
+export function binRoom(bin,unitVolume,unitWeightKg) {
+  const free=exact(String(bin.freeVolume)),unit=exact(String(unitVolume));
+  const byVolume=free.gt(0)?free.div(unit).floor():exact(0);
+  if(bin.freeLoadKg==null) return byVolume;
+  const load=exact(String(bin.freeLoadKg));
+  if(unitWeightKg==null||!load.gt(0)) return exact(0);
+  const byLoad=load.div(String(unitWeightKg)).floor();
+  return byLoad.lt(byVolume)?byLoad:byVolume;
+}
+/**
  * Pure best-fit allocation by volume (extracted 09/12/2026 from the BF04 destination check, same choices).
- * bins:    [{id, freeVolume, code?, rackCode?, level?, bay?, productIds?:Set, batchIds?:Set}]
- * demands: [{key, productId?, batchId?, qtyBase, unitVolume, eligible?:(bin)=>boolean}] in the order to serve.
+ * bins:    [{id, freeVolume, freeLoadKg?, code?, rackCode?, level?, bay?, productIds?:Set, batchIds?:Set}]
+ * demands: [{key, productId?, batchId?, qtyBase, unitVolume, unitWeightKg?, eligible?:(bin)=>boolean}] in the order to serve.
+ * 09/12/2026 (Phase 5D): freeLoadKg (Decimal) is the hard weight room of a bin with a load limit; undefined means no
+ * limit is configured. A demand without unitWeightKg cannot use a bin that has a limit.
  * options.priority(bin, demand) -> number: lower groups are always used before higher ones.
  * Inside a group the smallest bin that takes the whole remainder wins; otherwise the largest bin is filled
  * and the rest continues. Inputs are not mutated. Nothing is persisted.
  */
 export function allocateBins(bins,demands,{priority=()=>0}={}) {
-  const state=bins.map(bin=>({...bin,freeVolume:exact(String(bin.freeVolume)),productIds:new Set(bin.productIds??[]),batchIds:new Set(bin.batchIds??[])}));
+  const state=bins.map(bin=>({...bin,freeVolume:exact(String(bin.freeVolume)),freeLoadKg:bin.freeLoadKg==null?undefined:exact(String(bin.freeLoadKg)),productIds:new Set(bin.productIds??[]),batchIds:new Set(bin.batchIds??[])}));
   return demands.map(demand=>{
-    const unit=exact(String(demand.unitVolume));
+    const unit=exact(String(demand.unitVolume)),weight=demand.unitWeightKg==null?null:exact(String(demand.unitWeightKg));
+    const room=bin=>binRoom(bin,unit,weight);
     let remaining=exact(String(demand.qtyBase));
     const parts=[];
     if(!unit.isFinite()||unit.lte(0)) return {key:demand.key,parts,unplacedQtyBase:remaining.toFixed()};
     while(remaining.gt(0)) {
-      const open=state.map(bin=>({bin,capacity:bin.freeVolume.gt(0)?bin.freeVolume.div(unit).floor():exact(0)}))
+      const open=state.map(bin=>({bin,capacity:room(bin)}))
         .filter(row=>row.capacity.gt(0)&&(!demand.eligible||demand.eligible(row.bin)));
       if(!open.length) break;
       const top=Math.min(...open.map(row=>priority(row.bin,demand)));
@@ -134,6 +186,7 @@ export function allocateBins(bins,demands,{priority=()=>0}={}) {
       const chosen=group.find(row=>row.capacity.gte(remaining))??group[group.length-1];
       const amount=remaining.lt(chosen.capacity)?remaining:chosen.capacity;
       chosen.bin.freeVolume=chosen.bin.freeVolume.minus(amount.mul(unit));
+      if(chosen.bin.freeLoadKg!==undefined) chosen.bin.freeLoadKg=chosen.bin.freeLoadKg.minus(amount.mul(weight));
       if(demand.productId!=null) chosen.bin.productIds.add(String(demand.productId));
       if(demand.batchId!=null) chosen.bin.batchIds.add(String(demand.batchId));
       parts.push({binId:chosen.bin.id,qtyBase:amount.toFixed(),priority:top});

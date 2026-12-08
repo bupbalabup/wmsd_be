@@ -1,10 +1,15 @@
 // 09/12/2026 — Unit tests (Report 5.1) for Mixed SKU capacity and putaway recommendation helpers.
 // Functions: allocateBins, putawayPriority, fitsDimensions, checkBinCapacity (src/models/capacity.js),
 // putawayParts (transfer.service.js), putawayProgress (putaway-progress.js). No database is used.
+// Phase 5D/5E (09/12/2026): productWeight, locationLoadCheck, binRoom, allocateBins with load limits (capacity.js),
+// consumeDestinationReservations (destination-reservations.js), maxLoadKg / unitWeightKg request validation.
 // Run: node --test test/putaway-capacity.test.js
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { allocateBins, checkBinCapacity, fitsDimensions, putawayPriority, rackGeometry } from '../src/models/capacity.js';
+import { allocateBins, binRoom, checkBinCapacity, fitsDimensions, locationLoadCheck, productWeight, putawayPriority, rackGeometry } from '../src/models/capacity.js';
+import { consumeDestinationReservations } from '../src/modules/transfers/destination-reservations.js';
+import { createBody as locationBody } from '../src/modules/warehouse-stock/validation.js';
+import { updateProductSchema } from '../src/modules/products/product.validation.js';
 import { putawayParts } from '../src/modules/transfers/transfer.service.js';
 import { putawayProgress } from '../src/modules/transfers/putaway-progress.js';
 import { exact } from '../src/models/model-utils.js';
@@ -167,5 +172,63 @@ describe('putawayProgress (lượng còn lại lấy từ sổ kho)', () => {
   test('theo một lần cất cụ thể (dùng cho phát lại idempotent): tách trước đó và lần này', () => {
     const [line] = putawayProgress(task, receipt, postings, 'S2');
     assert.deepEqual([line.requestedQtyBase, line.previouslyConfirmedQtyBase, line.confirmedQtyBase, line.remainingQtyBase], ['100', '30', '25', '45']);
+  });
+});
+
+describe('tải trọng ô (Phase 5D)', () => {
+  const A = { _id: 'A', unitWeightKg: '2.5' }, B = { _id: 'B', unitWeightKg: '0.125' }, N = { _id: 'N' };
+  test('productWeight: khối lượng x số lượng; thiếu khối lượng trả null', () => {
+    assert.equal(productWeight(A, '4').toFixed(), '10');
+    assert.equal(productWeight(N, '4'), null);
+  });
+  test('locationLoadCheck cộng mọi mã hàng, chỗ đã giữ và lượng thêm; vượt là EXCEEDED', () => {
+    const check = locationLoadCheck({ maxLoadKg: '20', occupied: [{ product: A, quantityBase: '4' }, { product: B, quantityBase: '8' }],
+      reserved: [{ product: A, quantityBase: '2' }], requested: [{ product: B, quantityBase: '40' }] });
+    assert.deepEqual([check.status, check.occupiedKg, check.reservedKg, check.requestedKg, check.projectedKg, check.remainingKg], ['EXCEEDED', '11', '5', '5', '21', '4']);
+    assert.equal(locationLoadCheck({ maxLoadKg: '21', occupied: [{ product: A, quantityBase: '4' }], requested: [{ product: B, quantityBase: '8' }] }).status, 'OK');
+  });
+  test('thiếu dữ liệu không bao giờ là đạt: ô không có giới hạn, hoặc mã hàng thiếu khối lượng', () => {
+    assert.deepEqual(Object.values((({ status, reason }) => ({ status, reason }))(locationLoadCheck({ occupied: [{ product: A, quantityBase: '1' }] }))),
+      ['WEIGHT_NOT_CONFIGURED', 'LOCATION_MAX_LOAD_MISSING']);
+    const missing = locationLoadCheck({ maxLoadKg: '100', occupied: [{ product: N, quantityBase: '1' }], requested: [{ product: A, quantityBase: '1' }] });
+    assert.deepEqual([missing.status, missing.reason, missing.missingWeightProductIds, missing.projectedKg], ['WEIGHT_NOT_CONFIGURED', 'PRODUCT_WEIGHT_MISSING', ['N'], null]);
+  });
+  test('binRoom và allocateBins: tải trọng là giới hạn cứng, thể tích vẫn áp dụng; mã thiếu khối lượng không vào ô có giới hạn', () => {
+    assert.equal(binRoom(bin('L', 100, { freeLoadKg: '7.5' }), '1', '2.5').toFixed(), '3');
+    assert.equal(binRoom(bin('L', 2, { freeLoadKg: '100' }), '1', '2.5').toFixed(), '2');
+    assert.equal(binRoom(bin('L', 100, { freeLoadKg: '100' }), '1', undefined).toFixed(), '0');
+    assert.equal(binRoom(bin('U', 100), '1', undefined).toFixed(), '100', 'ô không có giới hạn tải chỉ theo thể tích');
+    const [result] = allocateBins([bin('LIGHT', 100, { freeLoadKg: '10' }), bin('OPEN', 100)], [demand({ qtyBase: '10', unitWeightKg: '2' })], { priority: () => 0 });
+    assert.deepEqual(result.parts, [{ binId: 'OPEN', qtyBase: '10', priority: 0 }]);
+    const [split] = allocateBins([bin('LIGHT', 100, { freeLoadKg: '10' })], [demand({ qtyBase: '10', unitWeightKg: '2' })]);
+    assert.deepEqual([split.parts, split.unplacedQtyBase], [[{ binId: 'LIGHT', qtyBase: '5', priority: 0 }], '5']);
+  });
+  test('dữ liệu nhập: maxLoadKg dương, tối đa 3 chữ số thập phân, null để bỏ giới hạn; unitWeightKg tương tự', () => {
+    const base = { warehouseId: 'a'.repeat(24), code: 'S1', name: 'Ô 1', locationType: 'STORAGE', usableLengthMm: '600', usableWidthMm: '600', isPickable: true, isActive: true, idempotencyKey: 'k1' };
+    assert.equal(locationBody.safeParse({ ...base, maxLoadKg: '1200.125' }).data?.maxLoadKg, '1200.125');
+    assert.equal(locationBody.safeParse({ ...base, maxLoadKg: 50 }).data?.maxLoadKg, '50');
+    assert.equal(locationBody.safeParse({ ...base, maxLoadKg: null }).success, true);
+    for (const bad of ['0', '-1', '1.2345', 'abc', 0]) assert.equal(locationBody.safeParse({ ...base, maxLoadKg: bad }).success, false, String(bad));
+    // Only the unitWeightKg issues matter here; the other product fields are left out on purpose.
+    const error = (value) => updateProductSchema.shape.body.safeParse({ unitWeightKg: value }).error.issues.some((issue) => issue.path.includes('unitWeightKg'));
+    assert.equal(error('2.125'), false);
+    assert.equal(error(null), false);
+    assert.equal(error(undefined), false, 'không gửi thì giữ nguyên');
+    assert.equal(error('1.0001'), true);
+    assert.equal(error('0'), true);
+  });
+});
+
+describe('consumeDestinationReservations (Phase 5E)', () => {
+  const row = (fields) => ({ receiptLineId: 'R1', locationId: 'L1', reservedQty: '40', consumedQty: '0', status: 'ACTIVE', ...fields });
+  test('xác nhận tiêu thụ đúng dòng và ô; một phần giữ ACTIVE; đủ thì CONSUMED', () => {
+    const task = { destinationReservations: [row(), row({ locationId: 'L2', reservedQty: '10' })] };
+    consumeDestinationReservations(task, [{ receiptLineId: 'R1', locationId: 'L1', qtyBase: '25' }, { receiptLineId: 'R1', locationId: 'L2', qtyBase: '10' }], { complete: false });
+    assert.deepEqual(task.destinationReservations.map((r) => [r.status, r.consumedQty, r.closeReason]), [['ACTIVE', '25', undefined], ['CONSUMED', '10', 'CONFIRMED']]);
+  });
+  test('lệnh hoàn tất giải phóng phần còn lại; cất vào ô không giữ chỗ không đụng giữ chỗ khác', () => {
+    const task = { destinationReservations: [row(), row({ status: 'RELEASED' })] };
+    consumeDestinationReservations(task, [{ receiptLineId: 'R1', locationId: 'L9', qtyBase: '40' }], { complete: true });
+    assert.deepEqual(task.destinationReservations.map((r) => [r.status, r.consumedQty, r.closeReason ?? null]), [['RELEASED', '0', 'TASK_FINISHED'], ['RELEASED', '0', null]]);
   });
 });

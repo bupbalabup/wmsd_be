@@ -1,5 +1,5 @@
 import { TransferOrder, InternalTransferRequirement, GoodsReceipt, Product, ProductBatch } from '../../models/runtime.js';
-import { allocateBins, fitsDimensions, productVolume, putawayPriority } from '../../models/capacity.js';
+import { allocateBins, binRoom, fitsDimensions, productVolume, putawayPriority } from '../../models/capacity.js';
 import { exact } from '../../models/model-utils.js';
 import { same } from '../../shared/utils/document-command.js';
 import { requirePermission, requireWarehouseAccess } from '../../shared/utils/access.js';
@@ -15,7 +15,8 @@ const binOrder = (a, b) => String(a.rackCode ?? '').localeCompare(String(b.rackC
 /**
  * 09/12/2026: read-only putaway recommendation for an OPEN or PARTIAL BF04/purchase putaway TO.
  * Ranking: same product and lot, same product other lot, other products, empty; best fit inside each group.
- * Nothing is written or reserved: the confirmation transaction checks every destination again.
+ * Nothing is written or reserved here: the receiver reserves the chosen plan (Phase 5E) and the confirmation
+ * transaction checks every destination again. Room other tasks reserved and load limits are excluded.
  */
 export async function putawaySuggestions(user, id, { receiptLineId } = {}) {
   requirePermission(user, 'stock_transfer:read'); requirePermission(user, 'stock_transfer:receive');
@@ -32,19 +33,20 @@ export async function putawaySuggestions(user, id, { receiptLineId } = {}) {
 
   const progress = new Map(putawayProgress(task, receipt, await taskPostings(task._id)).map(row => [row.receiptLineId, row]));
   const [{ warehouse, bins, unknown, locked }, products, batches] = await Promise.all([
-    storageBins(task.header.warehouseId, null, { strict: false }),
-    Product.find({ _id: { $in: rows.map(row => row.productId) } }).select('lengthMm widthMm heightMm baseUnit').lean(),
+    storageBins(task.header.warehouseId, null, { strict: false, excludeTaskId: task._id }),
+    Product.find({ _id: { $in: rows.map(row => row.productId) } }).select('lengthMm widthMm heightMm baseUnit unitWeightKg').lean(),
     ProductBatch.find({ _id: { $in: rows.map(row => row.lotId).filter(Boolean) } }).select('manufacturerLot').lean(),
   ]);
   const productOf = row => products.find(product => same(product._id, row.productId));
   const unitOf = row => { try { return productVolume(productOf(row)); } catch { return null; } };
+  const weightOf = row => productOf(row)?.unitWeightKg == null ? undefined : String(productOf(row).unitWeightKg);
   // Only bins that can physically take one unit in some orientation are planned; volume alone never proves fit.
   const fitsUnit = (row, bin) => fitsDimensions(productOf(row), bin.location, warehouse) !== false;
 
   const open = rows.filter(row => exact(progress.get(String(row._id)).remainingQtyBase).gt(0));
   const demands = open.filter(row => unitOf(row)).map(row => ({
     key: String(row._id), productId: String(row.productId), batchId: row.lotId ? String(row.lotId) : undefined,
-    qtyBase: progress.get(String(row._id)).remainingQtyBase, unitVolume: unitOf(row), eligible: bin => fitsUnit(row, bin),
+    qtyBase: progress.get(String(row._id)).remainingQtyBase, unitVolume: unitOf(row), unitWeightKg: weightOf(row), eligible: bin => fitsUnit(row, bin),
   }));
   const plans = new Map(allocateBins(bins, demands, { priority: putawayPriority }).map(plan => [plan.key, plan]));
   const binById = new Map(bins.map(bin => [bin.id, bin]));
@@ -59,14 +61,14 @@ export async function putawaySuggestions(user, id, { receiptLineId } = {}) {
     if (!unit) return { ...base, plan: [], unplacedQtyBase: remaining.toFixed(), reason: 'PRODUCT_DIMENSIONS_MISSING', candidates: [], dimensionMismatchCount: 0 };
     const plan = plans.get(key);
     const demand = { productId: base.productId, batchId: base.lotId };
-    const scored = bins.map(bin => ({ bin, capacity: bin.freeVolume.gt(0) ? bin.freeVolume.div(unit).floor() : exact(0) })).filter(row2 => row2.capacity.gt(0));
+    const scored = bins.map(bin => ({ bin, capacity: binRoom(bin, unit, weightOf(row)) })).filter(row2 => row2.capacity.gt(0));
     const mismatched = scored.filter(({ bin }) => !fitsUnit(row, bin));
     const candidates = scored.filter(({ bin }) => fitsUnit(row, bin)).map(({ bin, capacity }) => ({ bin, capacity, priority: putawayPriority(bin, demand), whole: capacity.gte(remaining) }))
       .sort((a, b) => a.priority - b.priority || (a.whole === b.whole ? 0 : a.whole ? -1 : 1) ||
         (a.whole ? a.capacity.cmp(b.capacity) : b.capacity.cmp(a.capacity)) || binOrder(a.bin, b.bin))
       .slice(0, CANDIDATE_LIMIT)
       .map(({ bin, capacity, priority, whole }) => ({ locationId: bin.id, locationCode: bin.code, priority, priorityCode: PRIORITY_CODES[priority],
-        remainingQuantityBase: capacity.toFixed(), fitsWholeRemaining: whole }));
+        remainingQuantityBase: capacity.toFixed(), fitsWholeRemaining: whole, loadStatus: bin.load?.status ?? null }));
     return { ...base,
       plan: plan.parts.map(part => ({ locationId: part.binId, locationCode: binById.get(part.binId)?.code, qtyBase: part.qtyBase,
         priority: part.priority, priorityCode: PRIORITY_CODES[part.priority] })),
@@ -74,5 +76,6 @@ export async function putawaySuggestions(user, id, { receiptLineId } = {}) {
   });
   return { taskId: String(task._id), documentNo: task.documentNo, version: task.version, status: task.workflowStatus,
     warehouseId: String(task.header.warehouseId), generatedAt: new Date().toISOString(), advisory: true,
-    excluded: { unknownSize: unknown.length, lockedByStocktake: locked.length }, lines };
+    excluded: { unknownSize: unknown.length, lockedByStocktake: locked.length,
+      loadBlocked: bins.filter(bin => bin.freeLoadKg != null && !bin.freeLoadKg.gt(0)).length }, lines };
 }
