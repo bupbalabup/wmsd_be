@@ -1,3 +1,7 @@
+## Nhập kho theo PO
+
+Thủ kho lưu nháp từ PO đang mở rồi dùng Nhập kho để xác nhận phiếu và ghi tồn tại bãi tiếp nhận trong một giao dịch. Sau khi đảo GR, kho lập phiếu mới từ PO. Xem [quy tắc BF-01](docs/02_nghiep_vu/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md#5-phiếu-nhập-kho-theo-po-kh) và [trình tự dọn dữ liệu](docs/09_phat_trien/PURCHASE_FLOW_PERMISSIONS.md#dọn-dữ-liệu-trước-khi-chuyển-luồng-nhập).
+
 18/11/2026 — BF03 theo yêu cầu người dùng: tùy chọn chuyển thùng nguyên + viên rời, ô viên rời xuống dòng 2. Lưu từng phần SEALED/LOOSE trên hai item để xác nhận từng chuyến đúng loại; không tự mở thùng, không dùng OPEN thay hàng rời. Chỉ explicit LOOSE được tách phần có thể tích biết trước bằng giới hạn bảo thủ. Schema thêm optional details.packagingState, không collection/index/migration. [Hợp đồng](docs/08_api/location-movements/README.md#mixed-sealed-cartons-and-loose-pieces--18-november-2026).
 
 ## Receiving corrections — 20 November 2026
@@ -154,7 +158,7 @@ The user confirmed Accountant verification with uploaded evidence for historical
 
 ## Cảnh báo bổ sung hàng — 11/11/2026
 
-[Hợp đồng RR](docs/08_api/REPLENISHMENT_COVERAGE.md) quy định cảnh báo RR đang mở, PO chưa nhận đủ và tồn khả dụng. Người lập quyết định lượng, xác nhận và giải trình khi có cảnh báo. SO/WIR và kiểm kê là tham chiếu truy vết. Lý do từng dòng tùy chọn. Người duyệt độc lập xét lượng, còn PO dựa trên lượng RR đã duyệt.
+Sales lập RR thủ công theo quyền mặc định và xác nhận, giải trình khi có cảnh báo. Owner duyệt, sau đó Accountant có thể lập PO theo lượng duyệt. Tham chiếu SO, WIR và kiểm kê còn xuất hiện trên RR lịch sử. [Hợp đồng RR](docs/08_api/REPLENISHMENT_COVERAGE.md)
 
 Kho 3D chặng 1 đã có code vẽ nền/tường/cửa, dùng warehouses.layout3d và quyền kho hiện có; không áp bố trí vào tồn. Hợp đồng: [Kho 3D](docs/10_Kho3D/IMPLEMENTATION.md).
 

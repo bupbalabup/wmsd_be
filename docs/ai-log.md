@@ -35,6 +35,18 @@ Validation performed / not performed:
 
 ## Log entries
 
+### 2026-12-07 - Purchase flow rework plan and permission script
+
+- **Tool and model:** Claude Code (Claude Opus 5.5); plan cross-review by Codex CLI (GPT 6.2 Sol, xhigh) and Antigravity (Gemini 4 Neon high).
+- **Prompt summary (sanitized):** Plan the rework of RR → PO → goods receipt after the lecturer's review, check two outside reviews and a cross-review against the code, then add a script for the permissions the new flow needs in the DB.
+- **Result used:**
+  - Plan `PLAN_doi_luong_mua_nhap_hang_2026-12-07.md` (workspace root, version 12, decisions D1–D25). No feature code yet.
+  - `src/seeds/purchase-flow-permissions.js` with `npm run seed:purchase-flow-permissions [-- --dry-run]`: creates `purchase_order:direct` and grants it to OWNER and ACCOUNTANT; revokes `replenishment_request:read/create/update/evaluate` from WAREHOUSE. Only those grants on system roles change; custom roles and other permissions are kept; rerunning changes nothing.
+- **Intervention:** Edited.
+- **Human changes:** The user made every business decision (D1–D25), told the assistant to drop review findings about seed/fixture data and to script missing permissions, settled Q2 as "Thủ kho no longer sees RRs" (D25), kept the PO return-to-draft logic but named the button "Thu hồi đơn" (D4), replaced the RR un-approve button with "Sales edits an approved RR without a PO and the save resubmits it" (D3), and asked for the default unit to be defined by `Uom.isCarton` (D11). Review findings were checked against the code; some were downgraded or dropped (plan section 11).
+- **Files affected:** `src/seeds/purchase-flow-permissions.js`, `src/seeds/run.js`, `package.json`, [PURCHASE_FLOW_PERMISSIONS.md](../git_doc/docs/09_phat_trien/PURCHASE_FLOW_PERMISSIONS.md), [change_logs.md](../git_doc/change_logs.md), [rtm.md](rtm.md).
+- **Validation performed / not performed:** A throwaway script on the local MongoDB database `wmsd_purchase_perm_check_261207` (dropped afterwards): `--dry-run` writes nothing; a real run grants 2 and revokes 4, leaves WAREHOUSE with no RR permission, leaves SALES and a custom role unchanged; a second run changes nothing. `npm run docs:check` passed. Not run on the demo or remote DB (needs an explicit rollout instruction). No test file added (none requested). The data-cleanup script of plan section 1.1b is not written yet.
+
 ### 2026-12-06 - Carton unit code from the catalogue in snapshots (plan "Đơn vị tính lấy từ danh mục", part 2)
 
 - **Tool and model:** Claude Code (Claude Opus 5.5).
