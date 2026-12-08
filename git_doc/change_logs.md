@@ -1,3 +1,8 @@
+## 08/12/2026 - Cập nhật quy tắc nghiệp vụ mua nhập hàng theo plan đổi luồng
+
+- Người dùng yêu cầu đưa `PLAN_doi_luong_mua_nhap_hang_2026-12-07.md` (bản 16, D1–D27) vào [quy tắc BF-01](docs/02_nghiep_vu/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md). Bổ sung vai trò (Owner chỉ quản lý PO độc lập, Thủ kho không xem RR), BR-CM-06 xem giá theo quyền, BR-CM-09 chỉ kiểm quyền, BR-RR-04 bỏ nguồn chứng từ, BR-RR-14 lịch sử sửa sau duyệt và không có hủy duyệt, BR-RR-15 RR của người mất quyền, BR-PO-20 quyền theo dạng PO, BR-PO-21 PO độc lập, BR-KH-05/07/22/23 theo phiếu nhập kho mới, API cũ đã gỡ, script dọn dữ liệu, ma trận trạng thái (sửa RR sau duyệt, "Thu hồi đơn") và các điểm chưa chốt.
+- Chỉ sửa tài liệu. Đối chiếu bằng cách đọc code BE hiện tại; không chạy test. `npm run docs:check` chạy sau khi sửa.
+
 ## 08/12/2026 - BE PO độc lập
 
 - Theo D5, D11, D16 và D24 của `PLAN_doi_luong_mua_nhap_hang_2026-12-07.md` bản 16, Owner và Accountant có thể lưu nháp và quản lý PO độc lập. PO từ RR tiếp tục dùng quyền và hạn mức riêng. Lệnh ghi kiểm lại quyền theo loại PO khi replay. `purchase_order:update` hoặc `purchase_order:direct` mở quyền xem giá trong phạm vi đọc. Bằng chứng PO dùng quyền ghi theo loại đơn.
