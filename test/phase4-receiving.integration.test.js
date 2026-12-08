@@ -13,19 +13,6 @@ import {
 const enc = (id) => encodeURIComponent(String(id));
 const grOf = (res) => res.body?.data?.resultRefs?.find((ref) => ref.documentType === 'goods_receipts');
 
-async function roleUser(fx, { minus = [], name }) {
-  const base = await m.Role.findById(fx.worker.roleId._id ?? fx.worker.roleId).populate('permissionIds');
-  const role = await m.Role.create({
-    code: `${name}_${key().slice(-6)}`, name,
-    permissionIds: base.permissionIds.filter((p) => !minus.includes(p.code)).map((p) => p._id),
-  });
-  const created = await m.User.create({
-    username: `${name.toLowerCase()}-${key()}`, fullName: name, passwordHash: 'test-only-unused',
-    roleId: role._id, warehouseIds: [fx.warehouse._id],
-  });
-  return { role, user: await m.User.findById(created._id).populate({ path: 'roleId', populate: { path: 'permissionIds' } }) };
-}
-
 describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_API_TESTS=1 (needs local MongoDB rs0)' }, () => {
   let api;
   let stopApi;
@@ -104,16 +91,15 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
     assert.equal((await stockAt(fx.locations[0], fx.lot)).quantity, 20);
   });
 
-  test('4.C.2 replay sau khi bị rút goods_receipt_inspection:update (còn :post) → 403', async () => {
+  test('4.C.2 replay sau khi đổi từ vai trò kho sang kế toán → 403', async () => {
     const fx = await createFixture();
     const po = await createPurchaseOrder(fx);
-    const { role, user } = await roleUser(fx, { name: 'WH_REVOKE' });
+    const user = fx.worker;
     const draft = await createDraft(api, fx, po, { actor: user });
     const body = await receiveBody(draft);
     const path = `/goods-inspections/${enc(draft._id)}/receive`;
     assert.ok(okStatus(await api('POST', path, body, user)));
-    const update = await m.Permission.findOne({ code: 'goods_receipt_inspection:update' });
-    await m.Role.updateOne({ _id: role._id }, { $pull: { permissionIds: update._id } });
+    await m.User.updateOne({ _id: user._id }, { roleId: fx.accountant.roleId._id });
     const replay = await api('POST', path, body, user);
     assert.equal(replay.status, 403, JSON.stringify(replay.body));
   });
@@ -121,8 +107,8 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
   test('4.C.2 người không có goods_receipt_inspection:post → 403, không sinh GR; capability receive = false', async () => {
     const fx = await createFixture();
     const po = await createPurchaseOrder(fx);
-    const { user } = await roleUser(fx, { name: 'WH_NOPOST', minus: ['goods_receipt_inspection:post'] });
-    const draft = await createDraft(api, fx, po, { actor: user });
+    const user = fx.accountant;
+    const draft = await createDraft(api, fx, po);
     const shown = await detail(api, draft._id, user);
     assert.equal(Boolean(shown.body.data.capabilities?.receive), false);
     const res = await receive(api, draft, user);

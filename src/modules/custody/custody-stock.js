@@ -216,7 +216,7 @@ export async function transferCustodyStock(
     packagingPortionIds: taken.map((p) => p._id),
   };
   if (target) {
-    if (!same(source.holdingPointId,target.holdingPointId)) await assertEmptyRackDestination(target, session, posting, source._id);
+    if (!same(source.holdingPointId,target.holdingPointId)) await assertEmptyRackDestination(target, session, posting, source._id, { quantity: amount.toFixed() });
     const previous = exact(target.quantityBase);
     target.quantityBase = previous.plus(amount).toFixed();
     target.packagingPortions.push(...taken);

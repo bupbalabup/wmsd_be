@@ -1,11 +1,10 @@
 import mongoose from 'mongoose';
 import { requireLoopbackMongoUri } from '../src/config/local-mongo.js';
-import { Permission, PurchaseReceipt, StockTransaction, TransferOrder } from '../src/models/runtime.js';
+import { PurchaseReceipt, StockTransaction, TransferOrder } from '../src/models/runtime.js';
 import { exact } from '../src/models/model-utils.js';
 import { appendAudit, changedFields } from '../src/shared/utils/audit.js';
 
 const cancellationReason = 'Ngừng lệnh cất hàng mua, chuyển sang lệnh chuyển vị trí';
-const permissionFilter = { code: /^putaway_task:/, isActive: { $ne: false } };
 
 async function retire(apply, session = null) {
   const candidates = await TransferOrder.find({
@@ -29,8 +28,7 @@ async function retire(apply, session = null) {
       movedByLine.set(key, (movedByLine.get(key) ?? exact('0')).plus(String(move.quantityBase)));
     }
   }
-  const permissions = await Permission.distinct('code', permissionFilter).session(session);
-  const report = { applied: apply, database: mongoose.connection.name, tasks: [], permissions: permissions.sort() };
+  const report = { applied: apply, database: mongoose.connection.name, tasks: [] };
   for (const task of tasks) {
     const lines = task.items.map(item => {
       const sourceBalanceId = item.details?.sourceBalanceId ? String(item.details.sourceBalanceId) : null;
@@ -59,7 +57,6 @@ async function retire(apply, session = null) {
       session,
     });
   }
-  if (apply) await Permission.updateMany(permissionFilter, { $set: { isActive: false } }, { session });
   return report;
 }
 

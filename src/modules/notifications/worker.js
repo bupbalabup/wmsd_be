@@ -22,7 +22,7 @@ async function deliver(event) {
         ? { _id: { $in: notice.userIds } }
         : {};
     const users = User.find({ isActive: true, ...userFilter })
-      .populate({ path: 'roleId', populate: { path: 'permissionIds' } }).cursor();
+      .populate('roleId').cursor();
     for await (const user of users) {
       if ((!notice.includeActor && same(user._id, op.actorId)) || !hasPermission(user, 'notification:read') ||
           (notice.roleCode && user.roleId?.code !== notice.roleCode) ||

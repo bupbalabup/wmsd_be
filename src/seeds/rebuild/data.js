@@ -1,4 +1,3 @@
-import { PERMISSION_CATALOGUE,ROLE_PERMISSIONS } from '../data/permissions.data.js';
 import { createHash } from 'node:crypto';
 import mongoose from 'mongoose';
 import { buildHistoricalSource } from './historical-source.js';
@@ -6,7 +5,7 @@ import { transformSnapshot } from '../../migrations/rebuild/transform.js';
 import { exact } from '../../models/model-utils.js';
 import { documentCollections } from '../../models/collections.js';
 import { upgradeSupportingData } from './support-data.js';
-import { addTransferExamples, addInvoiceExample, addStorageExamples, convertPurchasePutawayExamples } from './workflow-data.js';
+import { addTransferExamples, addStorageExamples, convertPurchasePutawayExamples } from './workflow-data.js';
 import { splitCompletedSale, addOperationalExamples, addHandoverExamples } from './scenarios.js';
 import { buildTileShopScenario } from './tile-shop.js';
 import { consolidateData } from '../../models/consolidation.js';
@@ -98,8 +97,6 @@ export async function buildReviewedDemo({ consolidate = true } = {}) {
     row.createdAt ??= row.occurredAt ?? row.postedAt ?? demoDate(1);
     row.updatedAt ??= row.createdAt;
   }
-  for(const permission of PERMISSION_CATALOGUE)if(!data.permissions.some(p=>p.code===permission.code))data.permissions.push({_id:fixtureId('permission:'+permission.code),code:permission.code,name:permission.description,description:permission.description,isActive:true,createdAt:demoDate(1),updatedAt:demoDate(1)});
-  for(const role of data.roles)if(ROLE_PERMISSIONS[role.code])for(const permission of data.permissions)if(ROLE_PERMISSIONS[role.code].includes(permission.code)&&!role.permissionIds.some(id=>String(id)===String(permission._id)))role.permissionIds.push(permission._id);
   const context = dataContext(data);
   const actor = roleCode => {
     const role = data.roles.find(row => row.code === roleCode);
@@ -189,7 +186,6 @@ export async function buildReviewedDemo({ consolidate = true } = {}) {
   splitCompletedSale(data);
   addOperationalExamples(data);
   addHandoverExamples(data);
-  addInvoiceExample(context);
   addStorageExamples(dataContext(data),warehouse);
   buildTileShopScenario(data);
   const categorized=addTileCategories(data);
@@ -203,10 +199,6 @@ export async function buildReviewedDemo({ consolidate = true } = {}) {
   }));
   for(const supplier of categorized.suppliers){if(supplier.status!=='ACTIVE')supplier.status='SUSPENDED';}
   convertPurchasePutawayExamples(categorized);
-  // customer_return:approve_exception: legacy fixture code, no longer in the catalogue or checked anywhere.
-  const retiredIds = new Set(categorized.permissions.filter(p => p.code.startsWith('putaway_task:') || p.code === 'customer_return:approve_exception').map(p => String(p._id)));
-  categorized.permissions = categorized.permissions.filter(p => !retiredIds.has(String(p._id)));
-  for (const role of categorized.roles) role.permissionIds = role.permissionIds.filter(id => !retiredIds.has(String(id)));
 
   if (!consolidate) return categorized;
   const result = consolidateData(categorized);
@@ -282,9 +274,8 @@ export async function buildReviewedDemo({ consolidate = true } = {}) {
   }));
   // Recurring stocktake plans have no historical source; the collection starts empty (22 Nov 2026).
   result.stocktake_plans = [];
-  // System administration collections start empty; the API catalogue is filled by its sync action (23 Nov 2026).
+  // System administration collections start empty.
   result.app_settings = [];
-  result.api_endpoints = [];
   result.error_logs = [];
   vietnameseDemoText(result);
   return result;

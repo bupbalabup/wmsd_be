@@ -90,7 +90,7 @@ export async function command(
     try {
       return await transaction(async (session) => {
         const actor = await User.findById(user._id)
-          .populate({ path: "roleId", populate: { path: "permissionIds" } })
+          .populate('roleId')
           .session(session);
         requirePermission(actor, permission);
         return withAuditActor(actor, async () => {
@@ -168,10 +168,7 @@ export async function command(
         error.code === 11000 ||
         error.hasErrorLabel?.("UnknownTransactionCommitResult")
       ) {
-        const actor = await User.findById(user._id).populate({
-          path: "roleId",
-          populate: { path: "permissionIds" },
-        });
+        const actor = await User.findById(user._id).populate('roleId');
         requirePermission(actor, permission);
         const prior = await OperationRecord.findOne({ operationKey });
         if (prior) return replay(prior, actor);

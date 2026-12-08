@@ -21,7 +21,7 @@ export async function stocktakeOptions(user) {
         // Optional product filter of the scope (cycle count of selected tiles).
         m.Product.find({ isActive: true }).select('_id sku name').sort({ sku: 1 }).lean(),
     ]);
-    const users = await m.User.find({ isActive: true, warehouseIds: { $in: warehouses.map(w => w._id) } }).populate({ path: 'roleId', populate: { path: 'permissionIds' } });
+    const users = await m.User.find({ isActive: true, warehouseIds: { $in: warehouses.map(w => w._id) } }).populate('roleId');
     return { warehouses: warehouses.map(dto), locations: locations.map(dto), lockedLocationIds: locked.map(l => String(l.locationId)), products: products.map(p => ({ id: String(p._id), sku: p.sku, name: p.name })), stockedProductIdsByLocation: await stockedProductIdsByLocation(locations.map(l => l._id)), counters: users.filter(u => hasPermission(u, 'stocktake:update')).map(u => ({ id: String(u._id), fullName: u.fullName, warehouseIds: u.warehouseIds.map(String) })) };
 }
 // Products that already have a balance row at each location (the same rows activation would snapshot),
@@ -48,7 +48,7 @@ export function assigned(document, actor) {
 }
 export const dedupe = ids => [...new Set(ids.map(id => String(id)))];
 async function loadCounter(session, warehouseId, counterId) {
-    const counter = await m.User.findById(counterId).populate({ path: 'roleId', populate: { path: 'permissionIds' } }).session(session);
+    const counter = await m.User.findById(counterId).populate('roleId').session(session);
     if (!counter || !counter.isActive)
         throw validationError('Người đếm không tồn tại hoặc đã ngừng hoạt động');
     if (!(counter.warehouseIds || []).some(id => same(id, warehouseId)))

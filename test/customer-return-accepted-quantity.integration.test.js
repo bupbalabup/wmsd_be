@@ -25,7 +25,7 @@ test('an accepted-only return leaves the remainder open and reverses the same ar
     const users = {};
     for (const code of ['OWNER', 'WAREHOUSE', 'SALES', 'ACCOUNTANT']) {
       const role = await m.Role.findOne({ code });
-      const user = await m.User.findOne({ roleId: role._id }).populate({ path: 'roleId', populate: { path: 'permissionIds' } });
+      const user = await m.User.findOne({ roleId: role._id }).populate('roleId');
       user.warehouseIds = [warehouse._id];
       users[code] = user;
     }

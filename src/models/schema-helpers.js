@@ -21,7 +21,6 @@ export const dimension = () => integer(1, { required: false });
 export const docType = () =>
   code([
     ...Object.values(documentCollections),
-    "sales_invoices",
     "stocktake_plans",
     "external_references",
   ]);

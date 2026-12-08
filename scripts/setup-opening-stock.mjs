@@ -33,8 +33,6 @@ export async function setupOpeningStock(uri, { apply = false, allowRemote = fals
     // Opening stock is entered in parts since 27/11/2026: several POSTED documents per warehouse.
     const backfill = await cutoffBackfill(db);
     if (!apply) return { applied: false, database, permissionCodes: permissions.map(p => p.code), dropFileImportOnceIndex: Boolean(fileImportIndex), cutoffBackfillWarehouses: backfill.length, ownerOnly: true };
-    const indexes = await db.collection('permissions').indexes();
-    if (!indexes.some(index => index.unique && index.key.code === 1 && Object.keys(index.key).length === 1 && !index.sparse && !index.partialFilterExpression)) throw new Error('Existing permissions.code must have its unique index before setup.');
     if (fileImportIndex) await db.collection('opening_stocks').dropIndex(fileImportIndex.name);
     const previousIndex = openingIndexes.find(index => index.unique && index.key['header.warehouseId'] === 1 && Object.keys(index.key).length === 1 && index.name === 'header.warehouseId_1');
     if (previousIndex && (previousIndex.partialFilterExpression?.workflowStatus !== 'POSTED' || Object.keys(previousIndex.partialFilterExpression).length !== 1)) throw new Error('The previous opening-stock warehouse index has unexpected options. No data changed.');
@@ -42,13 +40,6 @@ export async function setupOpeningStock(uri, { apply = false, allowRemote = fals
     const session = await connection.startSession();
     try {
       await session.withTransaction(async () => {
-        for (const permission of permissions) {
-          const now = new Date();
-          await db.collection('permissions').updateOne({ code: permission.code }, { $setOnInsert: { code: permission.code, name: permission.code, isActive: true, createdAt: now }, $set: { description: permission.description, updatedAt: now } }, { upsert: true, session });
-          const saved = await db.collection('permissions').findOne({ code: permission.code }, { session });
-          await db.collection('roles').updateMany({ code: { $in: permission.roles } }, { $addToSet: { permissionIds: saved._id } }, { session });
-          await db.collection('roles').updateMany({ code: { $ne: 'OWNER' } }, { $pull: { permissionIds: saved._id } }, { session });
-        }
         await db.collection('warehouses').updateMany({ stockOperationVersion: { $exists: false } }, { $set: { stockOperationVersion: 0 } }, { session });
         for (const { warehouseId, openingAt } of backfill) {
           await db.collection('warehouses').updateOne({ _id: warehouseId, openingCutoffAt: { $exists: false } }, { $set: { openingCutoffAt: openingAt } }, { session });

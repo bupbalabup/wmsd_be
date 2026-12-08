@@ -78,10 +78,6 @@ export function addOperationalExamples(data) {
   plan.items[0].details.countId=recount._id;
   for(const adjustment of data.stock_adjustments) for(const item of adjustment.items) if(String(item.details.countId)===String(first._id)) item.details.countId=recount._id;
 
-  // Demonstrate a custom role using existing permissions, without another policy system.
-  const warehouseRole=data.roles.find(row=>row.code==='WAREHOUSE');
-  data.roles.push({...warehouseRole,_id:fixtureId('custom-role'),code:'WAREHOUSE_LEAD',name:'Trưởng ca kho (mẫu)',isSystemRole:false,
-    description:'Vai trò tùy chỉnh; quyền lấy từ danh mục có sẵn',version:1});
 }
 
 export function addHandoverExamples(data) {

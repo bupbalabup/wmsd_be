@@ -10,6 +10,8 @@ const fields = {
   surface: text(100).nullable().optional(), origin: text(100).nullable().optional(), description: text(2000).nullable().optional(),
   baseUnit: text(60), wholeBaseUnits: z.boolean().default(true),
   lengthMm: decimal, widthMm: decimal, heightMm: decimal, color: text(160),
+  // 09/12/2026 (Phase 5D): kg per base unit, at most 3 decimals; null clears it, absent keeps it on update.
+  unitWeightKg: decimal.nullable().optional(),
 };
 const timestamp = z.string().datetime({ offset: true });
 const conversionDate = z.union([timestamp, calendarDateString]);

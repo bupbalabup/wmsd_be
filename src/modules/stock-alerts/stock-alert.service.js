@@ -98,7 +98,7 @@ export async function listStockAlerts(user, { status } = {}) {
  */
 export async function scanLowStock(now = new Date()) {
   const rows = await evaluateThresholds();
-  const recipients = await m.User.find({ isActive: true }).populate({ path: "roleId", populate: { path: "permissionIds" } }).lean();
+  const recipients = await m.User.find({ isActive: true }).populate('roleId').lean();
   const eligible = recipients.filter((user) => hasPermission(user, "notification:read") && hasPermission(user, "inventory:read"));
   let created = 0;
   for (const row of rows) {

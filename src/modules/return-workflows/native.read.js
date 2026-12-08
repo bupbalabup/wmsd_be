@@ -5,7 +5,7 @@ import { redactPrices } from '../sales-orders/sales-read.service.js';
 import { createHash } from 'node:crypto';
 import * as s from './native.shared.js';
 import { inspectFile, evidenceStorage } from '../../shared/utils/evidence-storage.js';
-import { currentRole } from '../../shared/utils/userRole.js';
+import { currentRole, rolePermissions } from '../../shared/utils/userRole.js';
 import { stocktakeLockedLocations } from '../../shared/utils/stock.js';
 import { cartonUnitCode } from '../../shared/utils/conversions.js';
 const {m,serialize,scoped,hasPermission,requirePermission,requireWarehouseAccess,canAccessWarehouse,notFoundError,validationError,same,exact,newId,source,ref,command,saveVersion,checkVersion}=s;
@@ -208,7 +208,7 @@ export async function listExternal(user,query){
 export async function options(user,{compact=false}={}){
  if(!Object.values(s.resources).some(([,p])=>hasPermission(user,p))&&!hasPermission(user,'external_reference:create'))throw new s.ApiError(403,'Không có quyền');
  const warehouses=await m.Warehouse.find({isActive:true,...(currentRole(user)?.code!=='OWNER'&&{_id:{$in:user.warehouseIds??[]}})});
- if(compact)return {warehouses:warehouses.map(serialize),permissions:user.roleId.permissionIds.map(p=>p.code),locations:[],holdingPoints:[],balances:[],lots:[],customers:[],suppliers:[],sourceDocuments:[],sourceLines:[],holds:[]};
+ if(compact)return {warehouses:warehouses.map(serialize),permissions:rolePermissions(user),locations:[],holdingPoints:[],balances:[],lots:[],customers:[],suppliers:[],sourceDocuments:[],sourceLines:[],holds:[]};
  const locations=await m.WarehouseLocation.find({warehouseId:{$in:warehouses.map(w=>w._id)},isActive:true});const points=await m.StockHoldingPoint.find({type:'LOCATION',locationId:{$in:locations.map(l=>l._id)}});const balances=await m.InventoryBalance.find({holdingPointId:{$in:points.map(p=>p._id)},quantityBase:{$gt:0}});
  // Stocktake-locked locations (any role) stay listed with lockedByStocktake; their balances are flagged, not selectable.
  // Rows are kept because a stocktake-sourced defect must still reference the counted balance.
@@ -223,7 +223,7 @@ export async function options(user,{compact=false}={}){
  const sourceLines=sourceDocuments.flatMap(d=>d.items.map(i=>({...serialize(i),documentId:String(d._id)})));
  // Options never expose financial snapshots or internal attachment storage keys.
  const safe=value=>Array.isArray(value)?value.map(safe):value&&typeof value==='object'?Object.fromEntries(Object.entries(value).filter(([key])=>!['unitPurchasePrice','unitSellingPrice','lineAmount','orderAmount','totalAmount','salePriceSnapshot','storageKey','checksum'].includes(key)).map(([k,v])=>[k,safe(v)])):value;
- return safe({holds,warehouses:warehouses.map(serialize),locations:locations.map(l=>({...serialize(l),lockedByStocktake:frozen.has(String(l._id))})),balances:balances.map(b=>({...serialize(b),lockedByStocktake:frozenPoints.has(String(b.holdingPointId))})),holdingPoints:points.map(serialize),lots:lots.map(serialize),customers:customers.map(serialize),suppliers:suppliers.map(serialize),sourceDocuments:sourceDocuments.map(serialize),sourceLines:[...sourceLines,...historicalLines],permissions:user.roleId.permissionIds.map(p=>p.code)});
+ return safe({holds,warehouses:warehouses.map(serialize),locations:locations.map(l=>({...serialize(l),lockedByStocktake:frozen.has(String(l._id))})),balances:balances.map(b=>({...serialize(b),lockedByStocktake:frozenPoints.has(String(b.holdingPointId))})),holdingPoints:points.map(serialize),lots:lots.map(serialize),customers:customers.map(serialize),suppliers:suppliers.map(serialize),sourceDocuments:sourceDocuments.map(serialize),sourceLines:[...sourceLines,...historicalLines],permissions:rolePermissions(user)});
 }
 export async function storeFile(file){const type=await inspectFile(file);const stored=await evidenceStorage.upload(file.buffer,{public_id:`sep490/returns/${newId()}`,resource_type:type.resourceType,type:'authenticated',overwrite:false});if(stored.type!=='authenticated')throw validationError('Chưa xác nhận lưu riêng tư');return {storageKey:stored.public_id,checksum:createHash('sha256').update(file.buffer).digest('hex'),mediaType:type.mediaType,sizeBytes:file.buffer.length,originalName:file.originalname};}
 export async function attachStored(doc,stored,user,session){

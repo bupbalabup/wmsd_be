@@ -65,7 +65,7 @@ export function buildTileShopScenario(data) {
     addUser(roleUser('SALES'),`banhang0${i+2}`,name,data.warehouses.map(w=>w._id)));
   ['Nguyễn Ngọc Linh','Trần Minh Châu'].forEach((name,i)=>
     addUser(roleUser('ACCOUNTANT'),`ketoan0${i+2}`,name,data.warehouses.map(w=>w._id)));
-  data.roles.forEach(r=>{if(r.code==='WAREHOUSE')r.name='Nhân viên kho';if(r.code==='WAREHOUSE_LEAD')r.name='Trưởng ca kho';});
+  data.roles.forEach(r=>{if(r.code==='WAREHOUSE')r.name='Nhân viên kho';});
 
   rename(data.customers[0],'name','Nguyễn Văn An');data.customers[0].code='KH-0001';data.customers[0].phone='0988100001';
   const customerNames=['Trần Thị Hoa','Lê Minh Đức','Phạm Văn Bình','Vũ Thu Hằng','Đặng Quang Hải','Bùi Ngọc Mai',
@@ -174,7 +174,6 @@ export function buildTileShopScenario(data) {
     const n=(counters.get(doc.documentKind)??0)+1;counters.set(doc.documentKind,n);
     rename(doc,'documentNo',`${prefixes[doc.documentKind]??doc.documentKind}-202610-${String(n).padStart(3,'0')}`);
   }
-  data.sales_invoices.forEach((inv,i)=>{inv.invoiceNo=`HD-202610-${String(i+1).padStart(3,'0')}`;});
   const replacements=[...labels].sort((a,b)=>b[0].length-a[0].length);
   function updateText(value) {
     if(typeof value==='string'){for(const [before,after] of replacements)value=value.replaceAll(before,after);return value;}
@@ -184,10 +183,6 @@ export function buildTileShopScenario(data) {
   updateText(data);
   for(const po of data.purchase_orders) {
     const supplier=ctx.byId('suppliers',po.header.supplierId);po.header.supplierSnapshot={code:supplier.code,name:supplier.name};
-  }
-  for(const invoice of data.sales_invoices) {
-    const customer=ctx.byId('customers',invoice.customerId);invoice.customerSnapshot={name:customer.name,phone:customer.phone};
-    for(const item of invoice.items)item.saleUnit=specs.get(String(item.productId)).baseUnit;
   }
   for(const issue of data.sales_goods_issues)for(const item of issue.items) {
     if(item.salePriceSnapshot)item.salePriceSnapshot.saleUnit=specs.get(String(item.productId)).baseUnit;

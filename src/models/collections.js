@@ -18,7 +18,7 @@ export const documentCollections = Object.freeze({
 });
 
 export const collectionNames = Object.freeze({
-  users: 'users', roles: 'roles', permissions: 'permissions', warehouses: 'warehouses',
+  users: 'users', roles: 'roles', warehouses: 'warehouses',
   locations: 'warehouse_locations', products: 'products', lots: 'product_batches',
   product_warehouse_policies: 'stock_thresholds', stock_accounts: 'stock_holding_points',
   stock_balances: 'inventory_balances', posting_batches: 'stock_transactions',
@@ -41,7 +41,7 @@ export const splitSources = [
 
 export const migrationCollections = [
   ...Object.values(collectionNames), ...Object.values(documentCollections),
-  'customers', 'suppliers', 'storage_stacks', 'storage_stack_items', 'sales_invoices',
+  'customers', 'suppliers', 'storage_stacks', 'storage_stack_items',
 ];
 
 // The archived v8 fixture is projected into its historical four receipt arrays
@@ -57,7 +57,7 @@ import { removedCollections } from './consolidation.js';
 // deliberately retains its original collection/field contract.
 export const newCollections = [...new Set(migrationCollections.filter(name => !removedCollections.includes(name))), 'categories', 'uoms', 'conversions', 'stocktake_plans',
   // System administration collections (23/11/2026).
-  'app_settings', 'api_endpoints', 'error_logs'];
+  'app_settings', 'error_logs'];
 
 export const workflowModelNames = Object.freeze({
   REPLENISHMENT: 'ReplenishmentRequest', PO: 'PurchaseOrder', ARRIVAL: 'GoodsArrival',
