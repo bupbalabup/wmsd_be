@@ -363,7 +363,8 @@ export async function listPurchaseOrders(user, query) {
   requirePermission(user, "purchase_order:read");
   const filter = purchaseOrderScope(user, query.warehouseId);
   if (query.supplierId) filter["header.supplierId"] = query.supplierId;
-  if (query.status) filter.workflowStatus = query.status;
+  // "COMPLETED,CLOSED" is the list tab "Hoàn thành" (PLAN_chuan_hoa_trang_thai_2026-12-08.md S2).
+  if (query.status) filter.workflowStatus = { $in: query.status.split(",").map((s) => s.trim()).filter(Boolean) };
   if (query.search)
     filter.documentNo = new RegExp(escapeRegex(query.search), "i");
   const date = calendarDateRange(query.createdFrom, query.createdTo);
