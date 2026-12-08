@@ -114,6 +114,8 @@ Chi tiết PO nháp trả `draftEdit.lines[].baseUnitsPerUnit` (chuỗi thập p
 
 `GET /api/purchase-orders` phân trang tại MongoDB khi không lọc theo lượng còn nhận. Backend đọc các phiếu nhập `POSTED` và `DRAFT` của cả trang bằng một truy vấn để tính số lượng cho từng PO. Khi lọc `outstanding=YES` hoặc `NO`, backend đọc phiếu nhập theo nhóm PO khớp các điều kiện khác, tính lượng còn nhận rồi mới phân trang để giữ đúng tổng kết quả. `outstanding=UNKNOWN` trả trang rỗng vì lượng luôn được tính từ dữ liệu chứng từ.
 
+Từ 08/12/2026, `status` của `GET /api/purchase-orders` nhận một hoặc nhiều trạng thái cách nhau bằng dấu phẩy (tối đa 30 ký tự), ví dụ `status=COMPLETED,CLOSED`, và lọc bằng `$in`. FE dùng giá trị này cho tab "Hoàn thành": `COMPLETED` và `CLOSED` vẫn là hai trạng thái lưu riêng nhưng cùng hiện nhãn "Hoàn thành" (`PLAN_chuan_hoa_trang_thai_2026-12-08.md`, S2). Một trạng thái lọc như trước.
+
 `POST /api/purchase-orders/:id/supplier-confirmations` và `POST /api/purchase-orders/:id/amendments` đã được gỡ và trả 404. DTO PO bỏ thông tin xác nhận NCC trên đầu phiếu và dòng. Chi tiết FE hiện vẫn có cột “NCC xác nhận” với giá trị rỗng từ bộ ánh xạ phía FE.
 
 Quyết định người dùng ngày 11/11/2026 bỏ `items[].deliverySchedule` khỏi PO. Đánh giá RR hiển thị `header.expectedOn` cùng lượng PO chưa nhận và phát cảnh báo cho PO `OPEN`/`PARTIAL` cùng kho và sản phẩm còn lượng dương. Ngày dự kiến có thể sau hạn cần hoặc vắng mặt. Lệnh đổi ngày ghi AuditLog `RESCHEDULE_PO_EXPECTED_ON` với lý do, hai phiên bản và giá trị `header.expectedOn` trước/sau.
