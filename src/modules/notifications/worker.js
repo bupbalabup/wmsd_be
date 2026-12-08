@@ -25,6 +25,7 @@ async function deliver(event) {
       .populate({ path: 'roleId', populate: { path: 'permissionIds' } }).cursor();
     for await (const user of users) {
       if ((!notice.includeActor && same(user._id, op.actorId)) || !hasPermission(user, 'notification:read') ||
+          (notice.roleCode && user.roleId?.code !== notice.roleCode) ||
           (notice.permission && !hasPermission(user, notice.permission)) ||
           (warehouseId && !canAccessWarehouse(user, warehouseId))) continue;
       const item = {

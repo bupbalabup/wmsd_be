@@ -259,15 +259,19 @@ export async function listPutaways(user, { status, page, limit, q }) {
     ...warehouseScope,
   };
   if (q) {
-    const number = { $regex: escapeRegex(q), $options: 'i' };
+    const code = { $regex: escapeRegex(q), $options: 'i' };
+    const productIds = await Product.distinct('_id', { sku: code });
     const receiptIds = await GoodsReceipt.distinct('_id', {
-      ...warehouseScope, documentKind: { $in: ['PURCHASE', 'TRANSFER'] }, documentNo: number,
+      ...warehouseScope, documentKind: { $in: ['PURCHASE', 'TRANSFER'] },
+      $or: [
+        { documentNo: code },
+        { items: { $elemMatch: { productId: { $in: productIds }, 'details.qualityCode': { $ne: 'DAMAGED' } } } },
+      ],
     });
     const requirementIds = await InternalTransferRequirement.distinct('_id', {
-      ...warehouseScope, 'header.taskKind': 'PUTAWAY',
-      $or: [{ documentNo: number }, { 'header.sourceDocumentId': { $in: receiptIds } }],
+      ...warehouseScope, 'header.taskKind': 'PUTAWAY', 'header.sourceDocumentId': { $in: receiptIds },
     });
-    filter.$or = [{ documentNo: number }, { 'header.requirementId': { $in: requirementIds } }];
+    filter['header.requirementId'] = { $in: requirementIds };
   }
   const [tasks, total] = await Promise.all([
     TransferOrder.find(filter).select('documentNo workflowStatus header.requirementId header.warehouseId')

@@ -1,3 +1,43 @@
+## Xem hàng trong bin trên sơ đồ kho 3D
+
+Chọn ô để tra cứu mã sản phẩm, lô, tồn vật lý và lượng khả dụng theo quyền xem tồn kho.
+
+## Chi tiết phiếu trong báo cáo nhập xuất tồn
+
+Bấm mã sản phẩm để đối chiếu lượng nhập và xuất từng phiếu theo kho và khoảng ngày đang xem.
+
+## 08/12/2026 - Báo cáo nhập xuất tồn theo kỳ
+
+Bổ sung bộ lọc kho và kỳ tuần, tháng, năm hoặc khoảng ngày tự chọn. Tổng hợp số lượng theo từng mã sản phẩm từ tồn vật lý và sổ biến động kho.
+
+## 08/12/2026 - Gửi email đơn mua cho nhà cung cấp
+
+Bổ sung nút xem trước và gửi email thủ công trên chi tiết đơn mua, dùng mẫu tiếng Việt với lịch giao, kho nhận và giá trị theo từng dòng hàng.
+
+## 08/12/2026 - Tìm yêu cầu cất hàng
+
+Danh sách cất hàng cho phép tìm theo mã sản phẩm cần cất hoặc mã phiếu nhận trước khi phân trang.
+
+## 08/12/2026 - Trang thông báo
+
+Chuông và trang `/notifications` tải từng 6 mục bằng cursor. Người dùng bấm **Xem trước đó** để đọc tiếp.
+
+## 08/12/2026 - Khung kệ 3D mới và xoay kệ
+
+Theo yêu cầu người dùng, khung kệ 3D (rack-model.ts bayFrame) bỏ thanh giằng ở các mặt bên; mỗi mức tầng và nóc có dầm đủ bốn cạnh; mỗi tầng có sàn đáy, kể cả tầng sát nền. Thêm Xoay 90° (nút trong panel phải và phím R): xoay một phần tư vòng mọi khoang của kệ có ô đang chọn (hoặc các ô sàn đang chọn) quanh tâm nhóm, đổi rộng/dài từng ô, đẩy nhóm vào trong khu; bị chặn khi chồng lấn hoặc khu không đủ chỗ (slot-resize.ts rotateSlotGroup, Warehouse3DPage.tsx). Chỉ đổi FE và bản nháp, không đổi API.
+
+Đã kiểm tra trên DB cục bộ wmsd_demo_rackui: 3D hiển thị khung mới; xoay K04 và K06 bị chặn vì chồng lên kệ bên cạnh, bản vẽ giữ nguyên; xoay K07 thành 1 × 1,2 m, 2D và 3D cập nhật, sau đó hoàn tác, không lưu. Chưa kiểm tra trên bản 3334 dùng Atlas vì cần người dùng đăng nhập. TypeScript và ESLint các file đổi đạt. Không có test tự động liên quan, không tạo test mới.
+
+## 08/12/2026 - Thông báo yêu cầu cất hàng
+
+Nhân viên kho nhận thông báo mở trực tiếp yêu cầu cất hàng tại kho được phân công sau nhập mua hoặc nhận điều chuyển.
+
+## 08/12/2026 - Tạo kệ trong panel phải, nhập mét, zoom tới kệ mới
+
+Theo yêu cầu người dùng, khung Tạo kệ nằm trong panel phải thay cho hộp thoại. Chiều cao tầng 1 nhập bằng mét, nhận dấu chấm hoặc phẩy, tối đa 3 chữ số thập phân; màn hình gửi heightMm = mét × 1000 và giữ liftMm = 0. Tạo xong, bản vẽ 2D (PlanCanvas) và mô hình 3D (Scene) tự đưa khung nhìn tới các ô vừa thành kệ. Chỉ đổi FE (CreateRack.tsx, PlanCanvas.tsx, Scene.tsx, Warehouse3DPage.tsx, warehouse3d.css), không đổi API.
+
+Đã kiểm tra trên DB cục bộ wmsd_demo_rackui với ô chưa gắn vị trí (.local/rackui-fixture6.mjs, rackui-fixture7.mjs): ở 2D bỏ trống chiều cao báo lỗi tại trường; "1,2" tạo K06 cao 1200 mm, 2D zoom tới K06, chuyển 3D camera hướng vào K06; ở 3D "1.1" tạo K07 cao 1100 mm và camera đưa tới K07. TypeScript và ESLint các file đổi đạt. Không có test tự động liên quan, không tạo test mới.
+
 ## 08/12/2026 - Khách trả ghi lượng chấp nhận theo đợt
 
 Đề nghị trực tiếp mới chỉ ghi lượng Kho chấp nhận. Phiếu nhập nháp dùng đúng lượng đó. Phần còn lại giữ mở để nhận trong đợt sau hoặc chốt thiếu. Phiếu cũ vẫn xử lý được phần hàng đã ghi cần bàn giao. Đã bỏ nhánh bàn giao khỏi sơ đồ Customer return (To-Be). [Hợp đồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md)

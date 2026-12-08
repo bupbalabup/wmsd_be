@@ -29,6 +29,11 @@ const direct = title => async ({ doc }) => {
   return order ? [send(title, null, order.createdBy, doc.header.warehouseId)] : [];
 };
 
+const putaway = ({ doc }) => [{
+  ...send('Kho có yêu cầu cất hàng mới', 'stock_transfer:receive', null, doc.header.warehouseId, doc.documentNo),
+  roleCode: 'WAREHOUSE', includeActor: true,
+}];
+
 export const rules = {
   POST_GOODS_ISSUE: direct('Hàng đã xuất kho, chờ xác nhận khách nhận'),
   RECEIVE_UNDELIVERED_ISSUE: direct('Hàng chưa giao đã nhập lại kho'),
@@ -58,11 +63,10 @@ export const rules = {
     : [requester('Yêu cầu điều chuyển đã có quyết định', doc)],
   CONFIRM_TRANSFER_TASK: ({ original, doc }) => original.header.taskKind === 'PICK'
     ? [send('Hàng điều chuyển đã xuất, chờ kho đích nhận', 'stock_transfer:receive', null, doc.header.destinationWarehouseId)] : [],
-  RECEIVE_TRANSFER: async ({ op, doc }) => {
-    const ref = op.resultRefs.find(row => row.documentType === 'transfer_orders');
-    return ref && await m.TransferOrder.exists({ _id: ref.documentId, workflowStatus: 'OPEN' })
-      ? [{ ...send('Hàng điều chuyển đã nhận, chờ cất hàng', 'stock_transfer:receive', null, doc.header.destinationWarehouseId), includeActor: true }] : [];
-  },
+  RECEIVE_TRANSFER: putaway,
+  POST_PURCHASE_RECEIPT: putaway,
+  RECEIVE_GOODS_INSPECTION: putaway,
+  CREATE_TRANSFER_REQUIREMENT: putaway,
   REPORT_TRANSFER_DIFFERENCE: () => [send('Chênh lệch điều chuyển chờ xem xét', 'stock_transfer:approve_variance')],
   REVIEW_TRANSFER_DIFFERENCE: ({ original }) => [requester('Chênh lệch điều chuyển đã có quyết định', original)],
   CREATE_STOCKTAKE: ({ doc }) => stocktakeCounters('Phiếu kiểm kê mới được phân công', doc, slipMessage(doc, doc.header?.reason)),
@@ -121,6 +125,15 @@ export const rules = {
 };
 
 export async function resolveSource(event, op) {
+  if (rules[event.eventType] === putaway) {
+    const taskId = event.eventType === 'CREATE_TRANSFER_REQUIREMENT'
+      ? op.resultRefs?.some(row => row.documentType === 'internal_transfer_requirements') && event.sourceId
+      : op.resultRefs?.find(row => row.documentType === 'transfer_orders')?.documentId;
+    if (!taskId) return null;
+    const doc = await m.TransferOrder.findOne({ _id: taskId, 'header.taskKind': 'PUTAWAY', workflowStatus: 'OPEN' }).lean();
+    if (!doc) return null;
+    return { doc, sourceType: 'transfer_orders', sourceId: doc._id, sourceVersion: doc.version };
+  }
   const Model = Object.values(m).find(Model => Model?.collection?.name === event.sourceType);
   const original = await Model?.findById(event.sourceId).lean();
   if (!original) return null;
@@ -136,7 +149,7 @@ export async function resolveSource(event, op) {
     sourceVersion = doc?.version;
   } else if (event.eventType.endsWith('STOCKTAKE_PLAN')) {
     sourceType = 'stocktakes';
-  } else if (['transfer_orders', 'stock_discrepancies'].includes(sourceType) || event.eventType === 'RECEIVE_TRANSFER') {
+  } else if (['transfer_orders', 'stock_discrepancies'].includes(sourceType)) {
     let dispatchId = original.header.dispatchId ?? original.header.sourceRef?.documentId;
     if (sourceType === 'transfer_orders') {
       if (original.header.taskKind !== 'PICK') return null;
