@@ -17,6 +17,7 @@ import {
   WarehouseLocation,
   OperationRecord,
 } from "../../models/runtime.js";
+import { custodyResolutionQuantity } from "../custody/custody-stock.js";
 import { freeQuantity } from "../../shared/utils/stock.js";
 import {
   requirePermission,
@@ -107,7 +108,7 @@ async function custodyMetadata(document, value) {
       "items.details.originLineId": {
         $in: document.items.map((item) => item._id),
       },
-      workflowStatus: { $nin: ["CANCELLED", "REJECTED", "DRAFT"] },
+      workflowStatus: { $nin: ["CANCELLED", "REJECTED", "REFUSED", "DRAFT", "REVISION_REQUIRED"] },
     }).lean(),
     StockTransaction.find({
       operation: "STOCKTAKE_CLOSE",
@@ -196,7 +197,8 @@ async function custodyMetadata(document, value) {
             ),
         exact("0"),
       );
-      const remaining = exact(item.qtyBase).minus(committed);
+      const resolved = await custodyResolutionQuantity(document, item._id, null, { includeCurrentDecision: true });
+      const remaining = exact(item.qtyBase).minus(committed).minus(resolved);
       const free =
         document.workflowStatus === "REVERSED"
           ? exact("0")

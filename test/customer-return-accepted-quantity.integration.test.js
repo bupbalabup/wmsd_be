@@ -1,0 +1,88 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import mongoose from 'mongoose';
+import * as m from '../src/models/runtime.js';
+import * as service from '../src/modules/return-workflows/native.service.js';
+import * as reads from '../src/modules/return-workflows/native.read.js';
+import { buildReviewedDemo } from '../src/seeds/rebuild/data.js';
+
+const enabled = process.env.RUN_RETURNS_NATIVE_TESTS === '1';
+const key = () => String(new mongoose.Types.ObjectId());
+const evidence = { storageKey: 'isolated-test/return', checksum: 'a'.repeat(64), mediaType: 'image/png', sizeBytes: 100, originalName: 'return.png' };
+
+test('an accepted-only return leaves the remainder open and reverses the same arrival', { skip: !enabled }, async () => {
+  const db = `returns_test_${key()}`;
+  const hilo = process.env.RUN_HIEUDT_TESTS === '1';
+  await mongoose.connect(`mongodb://127.0.0.1:${hilo ? 27018 : 27017}/${db}?replicaSet=${hilo ? 'hieudt-test' : 'rs0'}`);
+  try {
+    const data = await buildReviewedDemo();
+    for (const [name, Model] of m.models) {
+      await Model.createCollection();
+      if (data[name]?.length) await Model.collection.insertMany(data[name]);
+      await Model.createIndexes();
+    }
+    const warehouse = await m.Warehouse.findOne({ code: 'WH01' }) ?? await m.Warehouse.findOne();
+    const users = {};
+    for (const code of ['OWNER', 'WAREHOUSE', 'SALES', 'ACCOUNTANT']) {
+      const role = await m.Role.findOne({ code });
+      const user = await m.User.findOne({ roleId: role._id }).populate({ path: 'roleId', populate: { path: 'permissionIds' } });
+      user.warehouseIds = [warehouse._id];
+      users[code] = user;
+    }
+    const receiving = await m.WarehouseLocation.create({ warehouseId: warehouse._id, code: 'CR-RECEIVING', locationType: 'RECEIVING', usableLengthMm: 5000, usableWidthMm: 5000 });
+    const purchase = await m.PurchaseReceipt.findOne();
+    const lot = await m.ProductBatch.findById(purchase.items[0].lotId);
+    const external = new m.ExternalReference({
+      sourceSystem: 'LEGACY-DELIVERY', referenceKind: 'HISTORICAL_DELIVERY', referenceNo: key(), referenceDate: new Date(),
+      correlationId: key(), customerName: 'Customer return test', warehouseId: warehouse._id, status: 'VERIFIED',
+      verifiedBy: users.ACCOUNTANT._id, verifiedAt: new Date(), items: [{ lineKey: '1', productId: lot.productId,
+        lotId: lot._id, eligibleQty: '10', enteredUnit: purchase.items[0].baseUnitSnapshot,
+        baseUnitSnapshot: purchase.items[0].baseUnitSnapshot, baseUnitsPerUnit: '1' }],
+    });
+    await reads.attachStored(external, evidence, users.ACCOUNTANT);
+    await external.save();
+
+    const result = await service.createCustomerReturn(users.SALES, { warehouseId: warehouse.id, idempotencyKey: key(),
+      lines: [{ historicalExternalLineId: external.items[0].id, qtyBase: '10', reason: 'Unused stock' }] });
+    const load = () => m.CustomerReturn.findById(result.id);
+    let doc = await load();
+    const cmd = (data) => ({ idempotencyKey: key(), expectedVersion: doc.version, note: 'Test return', ...data });
+    await service.reviewCustomerRequest(users.OWNER, doc.id, { idempotencyKey: key(), expectedVersion: doc.version, decision: 'APPROVE' });
+    doc = await load();
+    const inspection = (quantity, qualityCode = 'GOOD') => cmd({ lines: [{ returnLineId: doc.items[0].id,
+      qtyReceived: quantity, qualityCode, packagingCondition: 'LOOSE' }] });
+    await assert.rejects(service.inspectCustomerReturn(users.WAREHOUSE, doc.id, inspection('4', 'DAMAGED')), /Chỉ nhập số lượng chấp nhận/);
+    assert.equal((await load()).inspections.length, 0);
+    await service.inspectCustomerReturn(users.WAREHOUSE, doc.id, inspection('6'));
+    doc = await load();
+    assert.equal(doc.workflowStatus, 'ACCEPTED');
+    assert.equal(doc.inspections.length, 1);
+    await assert.rejects(service.receiveCustomerReturn(users.WAREHOUSE, doc.id, cmd({ recipientName: 'Customer', lines: [] }), true), /không có bước bàn giao/);
+    const post = async () => {
+      const view = await reads.detail(users.WAREHOUSE, 'customer-returns', doc.id);
+      assert.deepEqual(view.receivableLines.map(row => row.remainingQtyBase), ['6']);
+      await service.receiveCustomerReturn(users.WAREHOUSE, doc.id, cmd({ lines: view.receivableLines.map(row => ({
+        lineId: row.lineId, qtyBase: '6', locationId: receiving.id, qualityCode: 'GOOD',
+      })) }));
+      doc = await load();
+    };
+    await post();
+    assert.equal(doc.workflowStatus, 'OPEN');
+    const posted = await m.CustomerReturnReceipt.findOne({ 'header.returnId': doc._id, workflowStatus: 'POSTED' });
+    assert.equal(String(posted.items[0].qtyBase), '6');
+    await service.reverseCustomerReceipt(users.WAREHOUSE, doc.id, cmd({ documentId: posted.id }));
+    doc = await load();
+    const view = await reads.detail(users.WAREHOUSE, 'customer-returns', doc.id);
+    assert.equal(doc.inspections.length, 1);
+    assert.deepEqual(view.arrivalLineIds.map(id => String(doc.items.id(id).qtyBase)), ['4']);
+    await post();
+    await service.shortCloseCustomerReturn(users.SALES, doc.id, cmd({}));
+    doc = await load();
+    assert.equal(doc.workflowStatus, 'COMPLETED');
+    assert.deepEqual(doc.shortClosure.lines.map(line => String(line.qtyBase)), ['4']);
+    assert.deepEqual(doc.handbacks ?? [], []);
+  } finally {
+    if (mongoose.connection.name === db) await mongoose.connection.dropDatabase();
+    await mongoose.disconnect();
+  }
+});

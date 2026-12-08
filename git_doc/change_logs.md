@@ -1,3 +1,39 @@
+## 08/12/2026 - Khách trả ghi lượng chấp nhận theo đợt
+
+Đề nghị trực tiếp mới chỉ ghi lượng Kho chấp nhận. Phiếu nhập nháp dùng đúng lượng đó. Phần còn lại giữ mở để nhận trong đợt sau hoặc chốt thiếu. Phiếu cũ vẫn xử lý được phần hàng đã ghi cần bàn giao. Đã bỏ nhánh bàn giao khỏi sơ đồ Customer return (To-Be). [Hợp đồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md)
+
+Đã chạy 3 ca hồi quy trên MongoDB cô lập và kiểm tra TypeScript. Chromium xác nhận Kho nhập 6, tạo phiếu nhập nháp 6, hiển thị phần còn lại và không có nút bàn giao trên đề nghị mới.
+
+## 08/12/2026 - Bố cục đề nghị và phiếu kiểm trả NCC
+
+Màn chi tiết trả NCC theo bố cục đơn mua hàng, với thanh thao tác, thẻ thông tin và tình trạng, bảng tiến độ và chứng từ liên quan. Màn tạo, sửa và kiểm hàng dùng bảng trên máy tính và thẻ theo dòng trên điện thoại. Các trường nguồn hàng, vị trí, thỏa thuận, chất lượng và bao bì vẫn đi cùng dòng tương ứng. [Quy trình trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md)
+
+TypeScript đạt. Đã xem màn chi tiết ở 1440 px và màn tạo đề nghị, chi tiết, lập và xem phiếu kiểm ở 390 px trong Chromium. Các trang vừa chiều rộng màn hình. Chỉ kiểm tra giao diện trên dữ liệu demo có sẵn.
+
+## 08/12/2026 - Chủ cửa hàng duyệt đề nghị trả NCC
+
+Đề nghị trả NCC từ tồn cửa hàng hoặc hàng giữ hộ đều chờ chủ cửa hàng duyệt toàn bộ. Khi trả lại để sửa, hệ thống giải phóng lượng đã giữ và người lập có thể sửa, gửi lại. Đề nghị được duyệt chuyển qua xác minh thỏa thuận rồi mới vào hàng chờ kiểm. Danh sách đề nghị có bộ lọc chờ duyệt và màn chi tiết hiển thị lý do trả lại. [Hợp đồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#supplier-returns)
+
+Hai ca trả NCC và năm ca khách trả đạt trên MongoDB cô lập. Các ca trả NCC bao phủ quyền duyệt, phiên bản cũ, gửi lại sau khi giải phóng tồn, thứ tự vào hàng chờ kiểm và kiểm tra kích thước kệ khi hoàn tác xuất. Frontend qua kiểm tra TypeScript. Cơ sở dữ liệu hiện hữu cần cấp quyền `supplier_return:review` cho Owner. Phiếu đã gửi từ trước giữ nguyên trạng thái.
+
+## 08/12/2026 - Hạn mức giữ hộ và xác nhận trả nhà cung cấp
+
+Hạn mức trả hàng giữ hộ trừ lượng đang có quyết định còn hiệu lực hoặc chứng từ xử lý giữ hộ. Danh sách chọn nguồn, phiếu giữ hộ và lệnh lập đề nghị dùng cùng các khoản khấu trừ. Hộp xác nhận trả NCC liên kết đề nghị, phiếu nguồn, phiếu kiểm và phiếu xuất theo thao tác. [Hợp đồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md)
+
+Đã chạy 33 ca backend của luồng trả hàng và 2 ca hồi quy riêng cho hạn mức giữ hộ và hoàn tác xuất gặp thông số kệ cũ. Kiểm tra TypeScript và ca hộp xác nhận đóng phiếu trả NCC đạt. Bộ giao diện lưu trữ rộng hơn còn lỗi mock và kỳ vọng giao diện cũ. Luồng tập kết và nhận lại hàng NCC từ chối còn chờ chốt quy trình.
+
+## 08/12/2026 - Ngày dự kiến và xác nhận chứng từ khách trả
+
+Đề nghị khách trả lưu ngày dự kiến mang đến theo dòng. Phiếu cũ dùng ngày đã lưu cấp phiếu khi dòng chưa có ngày. Màn đề nghị dùng bố cục bảng và thẻ di động theo đơn mua. Màn kiểm giữ chất lượng và bao bì, bỏ cột suy ra quyết định. Hộp xác nhận duyệt, chốt kiểm và nhập kho hiển thị chứng từ nguồn. Hộp nhập kho còn cho xem phiếu kiểm, phiếu nhập nháp và lượng nhập theo lô. [Hợp đồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md)
+
+Đã chạy 54 ca backend, TypeScript và Chromium desktop 1440 px, mobile 390 px. Ca riêng kiểm hai ngày trên cùng đề nghị, chặn ngày quá khứ, sửa hoặc xóa ngày, gửi lại và giữ ngày khi tách một đợt hàng. Trình duyệt kiểm sửa ngày và hộp xác nhận có liên kết. Không cần chuyển đổi dữ liệu cũ.
+
+## 08/12/2026 - Owner review of customer-return requests
+
+New customer-return requests wait for the Owner to approve the whole request or return it with a reason. Pending requests hold the source return allowance. A revision releases it so the original requester can edit and resubmit. Warehouse can inspect after approval. The request page groups workflow actions and summary information like the purchase-order detail page. [Customer-return approval contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#customer-return-request-approval)
+
+Verified 54 backend regressions on isolated MongoDB and ran the Sales, Owner, and Warehouse workflow in Chromium. The browser run checked unauthorized and stale review requests, rejected a partial-approval payload, used the original request for revision and resubmission, and confirmed that reversing six of ten retains the original inspection and four unarrived pieces. TypeScript passed. After updating the old test selectors for the new action labels, all 77 request and demo screen checks passed. One purchase-receipt attachment test in the wider frontend run failed. The documentation checker still reports existing missing links. Existing databases need the new Owner permission before rollout.
+
 ## 08/12/2026 - BE PO độc lập
 
 - Theo D5, D11, D16 và D24 của `PLAN_doi_luong_mua_nhap_hang_2026-12-07.md` bản 16, Owner và Accountant có thể lưu nháp và quản lý PO độc lập. PO từ RR tiếp tục dùng quyền và hạn mức riêng. Lệnh ghi kiểm lại quyền theo loại PO khi replay. `purchase_order:update` hoặc `purchase_order:direct` mở quyền xem giá trong phạm vi đọc. Bằng chứng PO dùng quyền ghi theo loại đơn.
