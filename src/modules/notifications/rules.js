@@ -88,7 +88,11 @@ export const rules = {
     return decision?.requestedBy ? [send(decision.decision === 'APPROVE'
       ? 'Phương án kiểm kê đã duyệt, có thể thực hiện' : 'Phương án kiểm kê đã có quyết định', null, decision.requestedBy)] : [];
   },
-  CREATE_CR: () => [send('Phiếu khách trả chờ kiểm tra', 'customer_return:inspect')],
+  CREATE_CR: () => [send('Đề nghị khách trả chờ chủ cửa hàng duyệt', 'customer_return:review')],
+  SUBMIT_DRAFT_CR: () => [send('Đề nghị khách trả chờ chủ cửa hàng duyệt', 'customer_return:review')],
+  REVIEW_CR_REQUEST: ({ op, doc }) => op.resultCode === 'OPEN'
+    ? [requester('Đề nghị khách trả đã được duyệt', doc), send('Phiếu khách trả chờ kiểm tra', 'customer_return:inspect')]
+    : [requester('Đề nghị khách trả được trả lại để sửa', doc)],
   RECEIVE_CR: ({ op, doc }) => op.resultCode === 'COMPLETED' ? [requester('Đã ghi nhận hàng khách trả', doc)] : [],
   HANDBACK_CR: ({ doc }) => [requester('Đã bàn giao lại hàng cho khách', doc)],
   PROPOSE_DEFECT: () => [send('Phương án xử lý hàng lỗi chờ duyệt', 'defect:approve')],
@@ -99,9 +103,13 @@ export const rules = {
       ...(decision.decision === 'APPROVE' ? [send('Phương án hàng lỗi đã duyệt, chờ thực hiện', 'defect:execute')] : []),
     ] : [];
   },
-  CREATE_SR: () => [send('Phiếu trả nhà cung cấp chờ thỏa thuận', 'supplier_return:record_agreement')],
+  CREATE_SR: () => [send('Đề nghị trả nhà cung cấp chờ chủ cửa hàng duyệt', 'supplier_return:review')],
+  SUBMIT_DRAFT_SR: () => [send('Đề nghị trả nhà cung cấp chờ chủ cửa hàng duyệt', 'supplier_return:review')],
+  REVIEW_SR_REQUEST: ({ op, doc }) => op.resultCode === 'AGREEMENT_PENDING'
+    ? [requester('Đề nghị trả nhà cung cấp đã được duyệt', doc), send('Phiếu trả nhà cung cấp chờ thỏa thuận', 'supplier_return:record_agreement')]
+    : [requester('Đề nghị trả nhà cung cấp được trả lại để sửa', doc)],
   AGREEMENT_SR: ({ op }) => op.resultCode === 'READY'
-    ? [send('Phiếu trả nhà cung cấp chờ xuất', 'supplier_return:dispatch')] : [],
+    ? [send('Phiếu trả nhà cung cấp chờ kiểm hàng', 'supplier_return:dispatch')] : [],
   DISPATCH_SR: () => [send('Đã xuất hàng trả nhà cung cấp, chờ biên nhận', 'supplier_return:record_agreement')],
   ACK_SR: ({ doc }) => [requester('Nhà cung cấp đã phản hồi phiếu trả hàng', doc)],
   CLOSE_SR: ({ op, doc }) => op.resultCode === 'COMPLETED'

@@ -12,6 +12,7 @@ export function createCustomerReturnHeaderSchema() {
       salesOrderReference: opt(100),
       intakeMode: code(['DIRECT'], { required: false }),
       arrivalMode: code(['MULTIPLE'], { required: false }),
+      inspectionMode: code(['ACCEPTED_ONLY'], { required: false }),
       plannedDate: { type: String, match: /^\d{4}-\d{2}-\d{2}$/ },
       financialFollowupStatus: financialStatus(),
     },

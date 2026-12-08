@@ -1,3 +1,7 @@
+## 08/12/2026 - Ngày dự kiến theo dòng khách trả
+
+Dòng đề nghị khách trả có `details.plannedDate` tùy chọn. Phần tách từ một đợt kiểm giữ cùng ngày với dòng nguồn. Ngày cấp phiếu cũ vẫn đọc được. Xem [hợp đồng trả hàng](../../git_doc/docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
+
 ## 07/12/2026 — Cảnh báo thiếu khoảng nâng ở ô đích BF04
 
 Không đổi schema. `checkBinCapacity(data, destinations, onLiftWarning)` báo riêng trường hợp ô đích vừa mặt đáy nhưng thiếu khoảng nâng, thay vì chặn ngay. `verifyCapacity` dùng báo cáo này để trả `RACK_FIT_WARNING` hoặc ghi `inventory_balances.fitAcceptedFor` khi token khớp. Xem [quy tắc vận hành](../../git_doc/docs/08_api/RACK_STORAGE.md).

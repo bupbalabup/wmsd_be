@@ -147,6 +147,7 @@ export const PERMISSION_CATALOGUE = [
   { code: 'customer_return:read', description: 'Xem phiếu khách trả theo phạm vi', uc: ['UC-68', 'UC-69'], roles: BUSINESS_ROLES },
   { code: 'customer_return:create', description: 'Tạo yêu cầu khách trả hàng (CR)', uc: ['UC-70'], roles: [SALES] },
   { code: 'customer_return:accept', description: 'Chốt thiếu đề nghị khách trả hàng', uc: ['UC-71'], roles: [SALES] },
+  { code: 'customer_return:review', description: 'Duyệt hoặc trả lại đề nghị khách trả hàng', uc: ['UC-70'], roles: [OWNER] },
   { code: 'customer_return:inspect', description: 'Kiểm tra hàng khách trả', uc: ['UC-72'], roles: [WAREHOUSE] },
   { code: 'customer_return:post', description: 'Ghi nhận hàng khách trả', uc: ['UC-73'], roles: [WAREHOUSE] },
   { code: 'failed_delivery:read', description: 'Xem phiếu giao thất bại', uc: ['UC-68', 'UC-69'], roles: BUSINESS_ROLES },
@@ -159,6 +160,7 @@ export const PERMISSION_CATALOGUE = [
   { code: 'goods_receipt_other:reverse', description: 'Bỏ ghi phiếu nhập khác', uc: [], roles: [WAREHOUSE] },
 
   { code: 'supplier_return:read', description: 'Xem yêu cầu trả nhà cung cấp (SR)', uc: ['UC-79', 'UC-80'], roles: [OWNER, ACCOUNTANT, WAREHOUSE] },
+  { code: 'supplier_return:review', description: 'Duyệt hoặc trả lại đề nghị trả nhà cung cấp', uc: ['UC-81'], roles: [OWNER] },
   { code: 'supplier_return:create', description: 'Đề xuất trả NCC / cách ly', uc: ['UC-81'], roles: [WAREHOUSE] },
   { code: 'supplier_return:update', description: 'Sửa SR nháp', uc: ['UC-81'], roles: [WAREHOUSE] },
   { code: 'supplier_return:dispatch', description: 'Ghi sổ xuất trả nhà cung cấp theo thỏa thuận', uc: ['UC-82'], roles: [WAREHOUSE] },

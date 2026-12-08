@@ -27,11 +27,13 @@ for(const [resource,permission,schema,handler,file] of [
 for(const [path,permission,schema,handler] of [
  ['defects/:id/proposals','defect:create',v.proposalSchema,controller.submitDefectProposal],
  ['defects/:id/decision','defect:approve',v.decisionSchema,controller.decideDefect],['defects/:id/execute','defect:execute',v.executeSchema,controller.executeDefect],
+ ['customer-returns/:id/review','customer_return:review',v.requestReviewSchema,controller.reviewCustomerRequest],
  ['customer-returns/:id/inspect','customer_return:inspect',v.inspectionSchema,controller.inspectCustomerReturn],
  ['customer-returns/:id/reassess','customer_return:inspect',v.reassessSchema,controller.reassessCustomerReturn],
  ['customer-returns/:id/receipt','customer_return:post',v.receiptSchema,controller.receiveCustomerReturn],
  ['customer-returns/:id/handback','customer_return:post',v.dispatchSchema,controller.handBackCustomerReturn],
  ['failed-deliveries/:id/inspect','failed_delivery:inspect',v.failedInspectionSchema,controller.inspectFailedDelivery],['failed-deliveries/:id/receipt','failed_delivery:post',v.failedReceiptSchema,controller.receiveFailedDelivery],
+ ['supplier-returns/:id/review','supplier_return:review',v.requestReviewSchema,controller.reviewSupplierRequest],
  ['supplier-returns/:id/agreement','supplier_return:record_agreement',v.agreementSchema,controller.supplierAgreement],['supplier-returns/:id/dispatch','supplier_return:dispatch',v.dispatchSchema,controller.dispatchSupplierReturn],
  ['supplier-returns/:id/acknowledgement','supplier_return:record_agreement',v.ackSchema,controller.acknowledgeSupplierReturn],['supplier-returns/:id/close','supplier_return:close',v.closeSchema,controller.closeSupplierReturn],
 ])router.post(`/${path}`,authenticate,checkPermission(permission),validate(schema),handler);
