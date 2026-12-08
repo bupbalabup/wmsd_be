@@ -557,6 +557,7 @@ export async function inventory(user,query) {
     const fields={...inventoryFields};
     if(query.view==='summary')delete fields.version;
     const pipeline=[{$match:{holdingPointId:{$in:ctx.points.map(p=>p._id)},...(query.balanceId&&{_id:databaseId(query.balanceId)}),
+      ...(query.inStockOnly==='true' && {quantityBase:{$gt:0}}),
       ...(query.batchId&&{batchId:databaseId(query.batchId)}),...(query.quality&&{qualityStatus:query.quality}),...(query.ownerType&&{ownerType:query.ownerType})}},
       {$project:fields},...inventoryJoins()];
     if(query.productId)pipeline.push({$match:{'product._id':databaseId(query.productId)}});

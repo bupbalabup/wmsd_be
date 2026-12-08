@@ -15,7 +15,9 @@ Số lượng này là giới hạn lý thuyết theo thể tích, không bảo 
 
 ## Giao diện và dữ liệu
 
-Tạo kệ/Thêm tầng nhập chiều cao và số ô, không nhập khoảng nâng. Backend cho liftMm = 0. Quy cách stacking và measuredLoad cũ vẫn đọc được để tương thích dữ liệu, nhưng không tham gia tính sức chứa. Không xóa tồn hoặc sửa lô cũ.
+Tạo kệ/Thêm tầng nhập chiều cao và số ô, không nhập khoảng nâng. Backend cho liftMm = 0. Tạo kệ là khung trong panel phải của màn thiết kế, không mở hộp thoại; chiều cao tầng 1 nhập bằng mét (tối đa 3 chữ số thập phân), màn hình gửi heightMm = mét × 1000. Tạo xong, 2D và 3D tự đưa khung nhìn tới các ô vừa thành kệ. Quy cách stacking và measuredLoad cũ vẫn đọc được để tương thích dữ liệu, nhưng không tham gia tính sức chứa. Không xóa tồn hoặc sửa lô cũ.
+
+Khung kệ 3D (08/12/2026): bốn trụ góc, bốn mặt bên để trống không có thanh giằng; mỗi mức tầng và nóc có dầm đủ bốn cạnh; mỗi tầng có sàn đáy, kể cả tầng sát nền. Nút Xoay 90° (phím R) trên màn thiết kế xoay cả kệ (mọi khoang của kệ có ô đang chọn) một phần tư vòng trên mặt bằng: mỗi ô đổi rộng/dài, nhóm được đẩy lại vào trong khu; chồng lên ô khác hoặc không đủ chỗ thì không đổi. Xoay chỉ sửa bản nháp, phải Lưu bản nháp; khi lưu, kích thước sử dụng của vị trí đồng bộ theo ô như sửa kích thước thông thường.
 
 Sơ đồ kệ vẽ khối hàng theo thể tích đã dùng, không vẽ đế pallet. Hình khối chỉ minh họa mức chiếm chỗ. Khung ô hiển thị thể tích, số lượng tối đa và số lượng còn chứa được. BF03/BF04 hiển thị sức chứa khi chọn đích; BF04 chỉ mở bản đồ khi bấm Chọn vị trí bằng bản đồ 3D.
 
@@ -45,3 +47,7 @@ Không tạo file test mới. Thực thi ứng dụng thật với bản sao dat
 - Tự kiểm tra hàm — đúng bằng sức chứa, làm tròn xuống, trừ tồn sẵn có, thiếu kích thước, gộp nhiều số dư thành một cảnh báo, từ chối trộn lô.
 
 Các lần thử này không ghi database online. Không tính các bước chuẩn bị hoặc kiểm tra frontend vào số lượng unit test.
+
+## Xem tồn theo ô trong sơ đồ 3D
+
+Khi chọn một ô gắn với vị trí kho, bảng hàng trong ô tra cứu `GET /api/inventory` với `warehouseId`, `locationId`, `view=summary` và `inStockOnly=true`. Bộ lọc chỉ lấy số dư dương trước khi phân trang. Số khả dụng và quyền hiển thị tồn vật lý áp dụng cùng quy tắc với màn Tồn kho.
