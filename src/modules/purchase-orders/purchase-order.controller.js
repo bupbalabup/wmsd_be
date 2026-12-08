@@ -7,6 +7,10 @@ import {
 import * as service from "./purchase-order.service.js";
 import * as commands from "./purchase-order.commands.js";
 
+import { previewSupplierEmail, sendSupplierEmail } from './supplier-email.js';
+
+export const previewEmail = respondWithData(req => previewSupplierEmail(req.user, req.validated.params.id));
+export const sendEmail = respondWithData(req => sendSupplierEmail(req.user, req.validated.params.id, req.validated.body));
 export const list = respondWithData((req) =>
   service.listPurchaseOrders(req.user, req.validated.query),
 );

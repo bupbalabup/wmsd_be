@@ -3,7 +3,7 @@ import { canAccessWarehouse, hasPermission } from '../../shared/utils/access.js'
 import { getIssue } from '../goods-issues/goods-issue.service.js';
 import { getPurchaseOrder } from '../purchase-orders/purchase-order.service.js';
 import { readRequest } from '../replenishments/replenishment.commands.js';
-import { getTransfer } from '../transfers/transfer.service.js';
+import { getPutawayTask, getTransfer } from '../transfers/transfer.service.js';
 import { getStocktake } from '../stocktake-closure/stocktake-closure.service.js';
 import { getDocument } from '../po-receiving/purchase-read.service.js';
 
@@ -20,6 +20,7 @@ export const sources = {
   purchase_orders: ['/purchase-orders', getPurchaseOrder],
   custody_receipts: ['/custody-receipts', (user, id) => getDocument(user, id, 'CUSTODY_RECEIPT')],
   goods_receipts: ['/receipts', scoped('goods_receipt_other:read', m.GoodsReceipt)],
+  transfer_orders: ['/transfer-tasks', getPutawayTask],
   warehouse_transfer_requests: ['/transfers', getTransfer],
   stocktakes: ['/stocktakes', getStocktake],
   customer_returns: ['/returns', scoped('customer_return:read', m.CustomerReturn)],

@@ -3,7 +3,7 @@ import { z } from 'zod';
 export const oid = z.string().regex(/^[a-f\d]{24}$/i).transform(v => v.toLowerCase());
 const text = max => z.string().trim().min(1).max(max);
 const dimension = z.string().regex(/^\d{1,14}(\.\d{1,6})?$/).refine(v => Number(v) > 0);
-export const listQuery = z.object({ page: z.coerce.number().int().min(1).max(100000).default(1), limit: z.coerce.number().int().min(1).max(100).default(20), q: text(100).optional(), view: z.enum(['summary','full']).optional(), balanceId: oid.optional(), warehouseId: oid.optional(), locationId: oid.optional(), productId: oid.optional(), batchId: oid.optional(), quality: text(30).optional(), ownerType: z.enum(['STORE','CUSTOMER','SUPPLIER']).optional(), active: z.enum(['true','false']).optional(), type: z.enum(['RECEIVING','STORAGE','STAGING','QUARANTINE','CUSTODY']).optional(), operation: text(40).optional(), from: z.iso.datetime({offset:true}).optional(), to: z.iso.datetime({offset:true}).optional() }).strict().refine(q => !q.from || !q.to || new Date(q.from) <= new Date(q.to));
+export const listQuery = z.object({ page: z.coerce.number().int().min(1).max(100000).default(1), limit: z.coerce.number().int().min(1).max(100).default(20), q: text(100).optional(), inStockOnly: z.literal('true').optional(), view: z.enum(['summary','full']).optional(), balanceId: oid.optional(), warehouseId: oid.optional(), locationId: oid.optional(), productId: oid.optional(), batchId: oid.optional(), quality: text(30).optional(), ownerType: z.enum(['STORE','CUSTOMER','SUPPLIER']).optional(), active: z.enum(['true','false']).optional(), type: z.enum(['RECEIVING','STORAGE','STAGING','QUARANTINE','CUSTODY']).optional(), operation: text(40).optional(), from: z.iso.datetime({offset:true}).optional(), to: z.iso.datetime({offset:true}).optional() }).strict().refine(q => !q.from || !q.to || new Date(q.from) <= new Date(q.to));
 const locationDimension = z.union([dimension, z.number().positive().transform(value => String(value))]);
 const layoutBinding = z.object({
   expectedUpdatedAt: z.iso.datetime({offset:true}),
@@ -11,14 +11,14 @@ const layoutBinding = z.object({
 }).strict();
 const rack = z.object({
   code: text(50).transform(value => value.toUpperCase()), level: z.number().int().positive(),
-  bay: z.number().int().positive(), heightMm: z.coerce.number().int().positive(), liftMm: z.coerce.number().int().positive(),
+  bay: z.number().int().positive(), heightMm: z.coerce.number().int().positive(), liftMm: z.coerce.number().int().nonnegative().default(0),
 }).strict().refine(value => Number(value.heightMm) > Number(value.liftMm), 'Khoảng nâng phải nhỏ hơn chiều cao tầng');
 const location = { rack: rack.optional(), layoutBinding: layoutBinding.optional(), warehouseId: oid, code: text(50), name: text(160), areaCode: z.string().trim().max(50).optional(), locationType: z.enum(['RECEIVING','STORAGE','STAGING','QUARANTINE','CUSTODY']), usableLengthMm: locationDimension, usableWidthMm: locationDimension, description: z.string().trim().max(500).optional(), isPickable: z.boolean(), isActive: z.boolean() };
 export const createBody = z.object({ ...location, idempotencyKey: text(64) }).strict().refine(v => !v.isPickable || v.locationType === 'STORAGE');
 export const rackTierBody = z.object({
   warehouseId: oid, rackCode: text(50), level: z.number().int().positive(),
   bayCount: z.number().int().positive(), heightMm: z.number().int().positive(),
-  liftMm: z.number().int().positive(), idempotencyKey: text(64),
+  liftMm: z.number().int().nonnegative().default(0), idempotencyKey: text(64),
 }).strict().refine(v => v.liftMm < v.heightMm, 'Khoảng nâng phải nhỏ hơn chiều cao tầng');
 const fullEditBody = z.object({ ...location, adoptLoad: z.object({ measuredLoad }).strict().optional(), expectedVersion: z.number().int().min(1), idempotencyKey: text(64) }).strict().refine(v => !v.isPickable || v.locationType === 'STORAGE');
 const statusEditBody = z.object({ isActive: z.boolean(), expectedVersion: z.number().int().min(1), idempotencyKey: text(64) }).strict();
@@ -34,5 +34,5 @@ export const rackCellsDeleteBody = z.object({
 export const rackCreateBody = z.object({
   warehouseId: oid, rackCode: z.string().trim().min(1).max(40).regex(/^[A-Za-z0-9_.]+$/, 'Mã kệ chỉ gồm chữ, số, dấu chấm hoặc gạch dưới'),
   locationIds: z.array(oid).min(1).max(100).refine(ids => new Set(ids).size === ids.length, 'Ô chọn bị trùng'),
-  heightMm: z.number().int().positive(), liftMm: z.number().int().positive(), idempotencyKey: text(64),
+  heightMm: z.number().int().positive(), liftMm: z.number().int().nonnegative().default(0), idempotencyKey: text(64),
 }).strict().refine(v => v.liftMm < v.heightMm, 'Khoảng nâng phải nhỏ hơn chiều cao tầng');

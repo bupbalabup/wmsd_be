@@ -10,9 +10,9 @@ Máy chủ quyết định theo `role.code` của tài khoản (`OWNER`, `ACCOUN
 
 | Vai trò | Nhóm được chạy |
 |---|---|
-| `OWNER` | cả 11 nhóm: `inventory`, `purchases`, `receipts`, `issues`, `sales`, `transfers`, `defects`, `returns`, `supplierReturns`, `stocktakes`, `adjustments` |
+| `OWNER` | cả 12 nhóm: `stockBalance`, `inventory`, `purchases`, `receipts`, `issues`, `sales`, `transfers`, `defects`, `returns`, `supplierReturns`, `stocktakes`, `adjustments` |
 | `ACCOUNTANT` | `purchases`, `receipts` |
-| `WAREHOUSE` | `inventory`, `transfers`, `stocktakes`, `adjustments` |
+| `WAREHOUSE` | `stockBalance`, `inventory`, `transfers`, `stocktakes`, `adjustments` |
 | vai trò khác có `report:read` | không nhóm nào |
 | không có `report:read` | không dùng được `/reports` (403) |
 
@@ -77,3 +77,9 @@ The frontend uses the shared page/card theme. Changing filters shows only data c
 ## Kiểm chứng và giới hạn
 
 Test dùng model giả lập và hàm thuần: ánh xạ ba vai trò và vai trò tùy chỉnh, từ chối nhóm, thiếu `report:read`, kho ngoài phạm vi, phạm vi kho mặc định, khoảng ngày đảo ngược/sai định dạng, không có trường tài chính, không gọi hàm ghi của model. Chưa chạy chống MongoDB thật; route `/reports` chưa được gọi qua HTTP có xác thực trong test (schema query được test trực tiếp).
+
+## Nhập xuất tồn theo kỳ
+
+GET /api/reports với group=stockBalance cần from và to (bao gồm hai mốc), có thể chọn warehouseId. Theo giờ Việt Nam, tuần từ thứ Hai đến Chủ nhật. Mỗi SKU có số dư hoặc phát sinh là một dòng theo đơn vị gốc. Tính tồn vật lý tại các vị trí kho, lùi từ số dư hiện tại theo thời điểm nghiệp vụ. Di chuyển nội kho cùng sản phẩm không làm tăng nhập và xuất; hàng đang vận chuyển nằm ngoài tồn vật lý. Bút toán OPENING đúng đầu kỳ thuộc tồn đầu kỳ. Các cột là openingQtyBase, incomingQtyBase, outgoingQtyBase và closingQtyBase.
+
+Thêm `productId` vào truy vấn `group=stockBalance` để xem các phiếu phát sinh trong cùng phạm vi kho và kỳ. Mỗi dòng gộp các biến động cùng bút toán và kho, trả mã phiếu, thời điểm nghiệp vụ, kho, lượng nhập, lượng xuất và đơn vị gốc. Kỳ chỉ có số dư không có dòng phiếu.

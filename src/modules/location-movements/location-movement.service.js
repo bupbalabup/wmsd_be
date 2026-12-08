@@ -339,7 +339,7 @@ export async function locationMovementOptions(user, warehouseId) {
     isActive: true,
     ...(isOwner(user) ? {} : { _id: { $in: user.warehouseIds || [] } }),
   })
-    .select("_id code name isActive")
+    .select("_id code name isActive clearHeightMm")
     .lean();
   if (!warehouseId)
     return { warehouses: warehouses.map(dto), locations: [], balances: [] };
@@ -403,6 +403,8 @@ export async function locationMovementOptions(user, warehouseId) {
     locations: locations.map((row) => ({
       ...dto(row),
       rackOccupied: occupiedRacks.has(String(row._id)),
+      occupiedBatchId:occupiedRacks.get(String(row._id))?.batchId,occupiedVolumeMm3:occupiedRacks.get(String(row._id))?.occupiedVolumeMm3,
+      clearHeightMm:String(warehouses.find(w=>String(w._id)===String(row.warehouseId))?.clearHeightMm??0),
       lockedByStocktake: frozen.has(String(row._id)),
     })),
     holdingPoints: points.map(dto),
@@ -572,7 +574,7 @@ export function confirmLocationMovement(user, id, input) {
           },
         );
       }
-      await verifyCapacity(locations, session, selected.map(({item}) => item.details.toLocationId));
+      await verifyCapacity(locations, session, selected.map(({item}) => item.details.toLocationId), {accepted: input.acceptedRackFit});
       await posting.save({ session });
       const after = await InventoryBalance.find({
         _id: { $in: before.map((b) => b._id) },

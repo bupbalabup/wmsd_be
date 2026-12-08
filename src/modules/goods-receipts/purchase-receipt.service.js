@@ -125,7 +125,7 @@ export async function postReceiptInSession(actor, receipt, po, input, session) {
   receipt.postedAt = new Date();
   receipt.header.receivedAt = new Date();
   const saved = await saveVersion(receipt, input.expectedVersion, session);
-  await automaticPutaway(saved, actor, session);
+  const putaway = await automaticPutaway(saved, actor, session);
   const remaining = await purchaseOrderQuantities(po, session);
   if (remaining.every((row) => exact(row.outstandingQtyBase).isZero())) {
     // Fully settled with a short-closed line: CLOSED, not COMPLETED (user decision 23/11/2026).
@@ -142,5 +142,6 @@ export async function postReceiptInSession(actor, receipt, po, input, session) {
     document: saved,
     versionBefore: input.expectedVersion,
     stockTransactionId: posting._id,
+    resultRefs: putaway?.task ? [{ documentType: 'transfer_orders', documentId: putaway.task._id, revision: putaway.task.version }] : [],
   };
 }

@@ -23,28 +23,15 @@ import {
 import { findPurchase, newDocument, evidenceFor, replayPurchase, activePo } from '../../shared/utils/purchase-core.js';
 import { intakePortions, checkPackagingLines } from '../../shared/utils/intake-packaging.js';
 import { purchaseOrderQuantities } from '../purchase-orders/purchase-order.service.js';
-import { custody, origin, allocations, transferCustodyStock } from './custody-stock.js';
+import { custody, origin, allocations, transferCustodyStock, custodyResolutionQuantity } from './custody-stock.js';
 import { lockSource } from '../return-workflows/native.shared.js';
 
 async function consumed(d, item, session) {
-  let total = exact('0');
-  for (const Model of [PurchaseReceipt, CustodyRelease]) {
-    const docs = await Model.find({
-      workflowStatus: { $nin: ['CANCELLED', 'REVERSED'] },
-      'items.sources.documentId': d._id,
-    }).session(session);
-    for (const doc of docs) {
-      for (const row of doc.items) {
-        if (row.sources.some(s => same(s.documentId, d._id) && same(s.itemId, item._id))) {
-          total = total.plus(String(row.qtyBase));
-        }
-      }
-    }
-  }
+  let total = await custodyResolutionQuantity(d, item._id, session);
   // Supplier returns commit the same held goods; their releases source the return, not this receipt, so nothing counts twice.
   const returns = await SupplierReturn.find({
     'items.details.originLineId': item._id,
-    workflowStatus: { $nin: ['CANCELLED', 'REJECTED', 'DRAFT'] },
+    workflowStatus: { $nin: ['CANCELLED', 'REJECTED', 'REFUSED', 'DRAFT', 'REVISION_REQUIRED'] },
   }).session(session);
   for (const doc of returns) {
     for (const row of doc.items) {

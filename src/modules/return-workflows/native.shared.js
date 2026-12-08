@@ -1,3 +1,4 @@
+import { custodyResolutionQuantity } from '../custody/custody-stock.js';
 import { newBusinessDocument } from '../../shared/utils/document-number.js';
 import * as m from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
@@ -7,7 +8,7 @@ import { command, newId, same, saveVersion, checkVersion, hash } from '../../sha
 import { cartonUnitCode, findUom } from '../../shared/utils/conversions.js';
 import { transaction, serialize } from '../../shared/utils/persistence.js';
 import { balanceAt, sourceContext, guardLocations, locationAt, beginStock, splitPortions, retainPortions, remainingReservation, pendingTaskQuantity, heldQuantity, verifyCapacity, receiveStock } from '../../shared/utils/stock.js';
-export { m, exact, ApiError, validationError, notFoundError, versionConflict, requirePermission, requireWarehouseAccess, canAccessWarehouse, hasPermission, command, newId, same, saveVersion, checkVersion, hash, transaction, serialize, balanceAt, sourceContext, guardLocations, locationAt, beginStock, splitPortions, remainingReservation, pendingTaskQuantity, heldQuantity, verifyCapacity, receiveStock };
+export { m, exact, ApiError, validationError, notFoundError, versionConflict, requirePermission, requireWarehouseAccess, canAccessWarehouse, hasPermission, isOwner, command, newId, same, saveVersion, checkVersion, hash, transaction, serialize, balanceAt, sourceContext, guardLocations, locationAt, beginStock, splitPortions, remainingReservation, pendingTaskQuantity, heldQuantity, verifyCapacity, receiveStock };
 export const resources = {
  'defects': [m.DefectReport,'defect:read'], 'customer-returns': [m.CustomerReturn,'customer_return:read'],
  'failed-deliveries': [m.FailedDelivery,'failed_delivery:read'], 'supplier-returns': [m.SupplierReturn,'supplier_return:read'],
@@ -100,8 +101,8 @@ export function canWithdrawReturn(doc, user) {
   return same(doc.createdBy, user._id) &&
     hasPermission(user, supplier ? 'supplier_return:create' : 'customer_return:create') &&
     (supplier
-      ? doc.workflowStatus === 'AGREEMENT_PENDING' && !doc.agreements?.length && !doc.preDispatchInspections?.length
-      : doc.documentKind === 'CUSTOMER_RETURN' && doc.workflowStatus === 'OPEN' && !doc.inspections?.length && !doc.pendingInspection);
+      ? ['PENDING_APPROVAL','AGREEMENT_PENDING'].includes(doc.workflowStatus) && !doc.agreements?.length && !doc.preDispatchInspections?.length
+      : doc.documentKind === 'CUSTOMER_RETURN' && ['OPEN','PENDING_APPROVAL'].includes(doc.workflowStatus) && !doc.inspections?.length && !doc.pendingInspection);
 }
 export async function claimTotal(sourceId,kind,session) {
  const claims=await m.ReturnQuantityClaim.find({sourceLineId:sourceId,claimKind:kind}).session(session);
@@ -136,6 +137,12 @@ async function activeSourceTransactions(doc,session) {
  for(const root of roots){let isActive=true,current=root,seen=new Set();while(current){if(seen.has(String(current._id)))throw validationError('Lịch sử đảo có vòng lặp');seen.add(String(current._id));const next=await m.StockTransaction.findOne({reversedTransactionId:current._id}).session(session);if(!next)break;isActive=!isActive;current=next;}if(isActive)active.push(root);}
  return active;
 }
+export async function supplierSourceAvailable(doc, itemId, session) {
+ const posted = await effectivePosted(doc, itemId, session);
+ if (doc.documentKind !== 'CUSTODY_RECEIPT') return posted;
+ return posted.minus(await custodyResolutionQuantity(doc, itemId, session, { includeCurrentDecision: true }));
+}
+
 export async function effectivePosted(doc,itemId,session) {
  if(doc.workflowStatus!=='POSTED')return exact('0');
  const roots=await activeSourceTransactions(doc,session);

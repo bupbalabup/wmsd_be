@@ -359,7 +359,7 @@ export function receiveInspection(user, id, input) {
       const confirmed = await confirmInSession(
         actor, inspection, arrival, po, receiving._id, input.expectedVersion, session,
       );
-      const { document: posted, stockTransactionId } = await postReceiptInSession(actor, confirmed.receipt, po, {
+      const { document: posted, stockTransactionId, resultRefs } = await postReceiptInSession(actor, confirmed.receipt, po, {
         expectedVersion: confirmed.receipt.version,
         operationKey: input.operationKey,
         packaging: [],
@@ -367,7 +367,7 @@ export function receiveInspection(user, id, input) {
       return {
         document: confirmed.inspection,
         versionBefore: input.expectedVersion,
-        resultRefs: [{ documentType: "goods_receipts", documentId: posted._id, revision: posted.version }],
+        resultRefs: [{ documentType: "goods_receipts", documentId: posted._id, revision: posted.version }, ...resultRefs],
         stockTransactionId,
       };
     },

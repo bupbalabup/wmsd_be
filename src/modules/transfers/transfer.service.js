@@ -259,15 +259,19 @@ export async function listPutaways(user, { status, page, limit, q }) {
     ...warehouseScope,
   };
   if (q) {
-    const number = { $regex: escapeRegex(q), $options: 'i' };
+    const code = { $regex: escapeRegex(q), $options: 'i' };
+    const productIds = await Product.distinct('_id', { sku: code });
     const receiptIds = await GoodsReceipt.distinct('_id', {
-      ...warehouseScope, documentKind: { $in: ['PURCHASE', 'TRANSFER'] }, documentNo: number,
+      ...warehouseScope, documentKind: { $in: ['PURCHASE', 'TRANSFER'] },
+      $or: [
+        { documentNo: code },
+        { items: { $elemMatch: { productId: { $in: productIds }, 'details.qualityCode': { $ne: 'DAMAGED' } } } },
+      ],
     });
     const requirementIds = await InternalTransferRequirement.distinct('_id', {
-      ...warehouseScope, 'header.taskKind': 'PUTAWAY',
-      $or: [{ documentNo: number }, { 'header.sourceDocumentId': { $in: receiptIds } }],
+      ...warehouseScope, 'header.taskKind': 'PUTAWAY', 'header.sourceDocumentId': { $in: receiptIds },
     });
-    filter.$or = [{ documentNo: number }, { 'header.requirementId': { $in: requirementIds } }];
+    filter['header.requirementId'] = { $in: requirementIds };
   }
   const [tasks, total] = await Promise.all([
     TransferOrder.find(filter).select('documentNo workflowStatus header.requirementId header.warehouseId')
@@ -303,10 +307,11 @@ export async function getPutawayTask(user,id) {
   const locationIds=[...task.items.map(item=>item.details?.toLocationId),...receipt.items.map(receivingBin)].filter(Boolean);
   // 30/11/2026: every lot is loaded so the putaway dialog can show cartons (piecesPerCarton).
   const missingLots=receipt.items.filter(item=>item.lotId).map(item=>item.lotId);
-  const [locations,warehouse,batches]=await Promise.all([
+  const [locations,warehouse,batches,products]=await Promise.all([
     locationIds.length?WarehouseLocation.find({_id:{$in:locationIds},warehouseId:task.header.warehouseId}).select('_id code name').lean():[],
     Warehouse.findById(task.header.warehouseId).select('code name').lean(),
-    missingLots.length?ProductBatch.find({_id:{$in:missingLots}}).select('_id manufacturerLot stacking piecesPerCarton').lean():[],
+    missingLots.length?ProductBatch.find({_id:{$in:missingLots}}).select('_id manufacturerLot piecesPerCarton').lean():[],
+    Product.find({_id:{$in:receipt.items.map(row=>row.productId)}}).select('lengthMm widthMm heightMm baseUnit').lean(),
   ]);
   return {id:String(task._id),documentNo:task.documentNo,status:task.workflowStatus,version:task.version,warehouseId:String(task.header.warehouseId),warehouseLabel:warehouse?.name||warehouse?.code||null,sourceKind:receipt.documentKind,requestId:request ? String(request._id) : null,requestStatus:request?.workflowStatus ?? receipt.workflowStatus,receiptId:String(receipt._id),receiptNo:receipt.documentNo,
     lines:putawayRows(receipt).map(item=>{
@@ -314,7 +319,7 @@ export async function getPutawayTask(user,id) {
       const target=locations.find(row=>String(row._id)===String(planned?.details.toLocationId));
       const source=locations.find(row=>String(row._id)===String(receivingBin(item)));
       const batch=batches.find(row=>String(row._id)===String(item.lotId));
-      return {receiptLineId:String(item._id),productId:String(item.productId),lotId:item.lotId?String(item.lotId):null,receivingLocationId:receivingBin(item)?String(receivingBin(item)):null,productName:item.productNameSnapshot,lotLabel:item.lotLabelSnapshot||batch?.manufacturerLot||null,fromLocationLabel:source?.name||source?.code||null,qtyBase:String(item.qtyBase),baseUnit:item.baseUnitSnapshot,stacking:batch?.stacking ? dto(batch).stacking : undefined,piecesPerCarton:batch?.piecesPerCarton!=null?String(batch.piecesPerCarton):null,toLocationId:planned?.details.toLocationId?String(planned.details.toLocationId):null,toLocationLabel:target?.name||target?.code||null,
+      return {receiptLineId:String(item._id),productId:String(item.productId),lotId:item.lotId?String(item.lotId):null,receivingLocationId:receivingBin(item)?String(receivingBin(item)):null,productName:item.productNameSnapshot,lotLabel:item.lotLabelSnapshot||batch?.manufacturerLot||null,fromLocationLabel:source?.name||source?.code||null,qtyBase:String(item.qtyBase),baseUnit:item.baseUnitSnapshot,productDimensions:dto(products.find(row=>String(row._id)===String(item.productId)) ?? {}),piecesPerCarton:batch?.piecesPerCarton!=null?String(batch.piecesPerCarton):null,toLocationId:planned?.details.toLocationId?String(planned.details.toLocationId):null,toLocationLabel:target?.name||target?.code||null,
         // 30/11/2026: every bin of a split putaway with its quantity.
         placements:plannedRows.map(row=>{const bin=locations.find(loc=>String(loc._id)===String(row.details.toLocationId));return {locationId:String(row.details.toLocationId),locationLabel:bin?.name||bin?.code||null,qtyBase:String(row.qtyBase)};})};
     })};
@@ -331,7 +336,7 @@ export async function pickAssignees(user,warehouseId){
 }
 export async function transferOptions(user, warehouseId, mode='stock') {
   requirePermission(user,'stock_transfer:read');
-  const warehouses=await Warehouse.find({isActive:true}).select('_id code name isActive').lean();
+  const warehouses=await Warehouse.find({isActive:true}).select('_id code name isActive clearHeightMm').lean();
   // Destination catalogue is store-wide; operational data stays warehouse-scoped.
   if(currentRole(user)?.code==='SALES')return {warehouses:warehouses.map(dto),sourceWarehouseIds:[],locations:[],holdingPoints:[],balances:[],batches:[],products:[]};
   const sourceWarehouseIds=warehouses.filter(row=>isOwner(user)||(user.warehouseIds||[]).some(id=>String(id)===String(row._id))).map(row=>String(row._id));
@@ -340,7 +345,7 @@ export async function transferOptions(user, warehouseId, mode='stock') {
   if(!hasPermission(user,'stock_transfer:create'))requireWarehouseAccess(user,warehouseId);
   const locations=await WarehouseLocation.find({warehouseId,isActive:true}).select(optionFields.location).lean();
   const occupiedRacks = await rackContents(locations);
-  if(mode==='locations'){const frozen=await stocktakeLockedLocations(locations.map(row=>row._id));return {warehouses:warehouses.map(dto),sourceWarehouseIds,locations:locations.map(row=>({...dto(row),rackOccupied:occupiedRacks.has(String(row._id)),lockedByStocktake:frozen.has(String(row._id))})),holdingPoints:[],balances:[],batches:[],products:[],units:[],conversions:[]};}
+  if(mode==='locations'){const frozen=await stocktakeLockedLocations(locations.map(row=>row._id));return {warehouses:warehouses.map(dto),sourceWarehouseIds,locations:locations.map(row=>({...dto(row),clearHeightMm:String(warehouses.find(w=>String(w._id)===String(row.warehouseId))?.clearHeightMm ?? 0),rackOccupied:occupiedRacks.has(String(row._id)),occupiedBatchId:occupiedRacks.get(String(row._id))?.batchId,occupiedVolumeMm3:occupiedRacks.get(String(row._id))?.occupiedVolumeMm3,lockedByStocktake:frozen.has(String(row._id))})),holdingPoints:[],balances:[],batches:[],products:[],units:[],conversions:[]};}
   const holdingPoints=await StockHoldingPoint.find({locationId:{$in:locations.map(row=>row._id)}}).select(optionFields.point).lean();
   const balances=(await InventoryBalance.find({holdingPointId:{$in:holdingPoints.map(row=>row._id)},quantityBase:{$gt:0}}).select(optionFields.balance).lean());
   const [batches,products,units,available]=await Promise.all([
@@ -353,7 +358,7 @@ export async function transferOptions(user, warehouseId, mode='stock') {
   const unitById=new Map(units.map(unit=>[String(unit._id),dto(unit)]));
   // Stocktake-locked locations (any role) stay listed but flagged, with nothing selectable.
   const frozen=await stocktakeLockedLocations(locations.map(row=>row._id)),frozenPoints=new Set(holdingPoints.filter(row=>frozen.has(String(row.locationId))).map(row=>String(row._id)));
-  return {warehouses:warehouses.map(dto),sourceWarehouseIds,locations:locations.map(row=>({...dto(row),rackOccupied:occupiedRacks.has(String(row._id)),lockedByStocktake:frozen.has(String(row._id))})),holdingPoints:holdingPoints.map(dto),balances:balances.map(b=>{const lockedByStocktake=frozenPoints.has(String(b.holdingPointId));return {...dto(b),lockedByStocktake,availableQtyBase:lockedByStocktake?'0':available.get(String(b._id)).toFixed()};}),batches:batches.map(dto),products:products.map(dto),units:units.map(dto),conversions:currentConversions.map(row=>({...dto(row),basePerUnit:exact(row.basePerUnit).toFixed(),uom:unitById.get(String(row.uomId))||null}))};
+  return {warehouses:warehouses.map(dto),sourceWarehouseIds,locations:locations.map(row=>({...dto(row),clearHeightMm:String(warehouses.find(w=>String(w._id)===String(row.warehouseId))?.clearHeightMm ?? 0),rackOccupied:occupiedRacks.has(String(row._id)),occupiedBatchId:occupiedRacks.get(String(row._id))?.batchId,occupiedVolumeMm3:occupiedRacks.get(String(row._id))?.occupiedVolumeMm3,lockedByStocktake:frozen.has(String(row._id))})),holdingPoints:holdingPoints.map(dto),balances:balances.map(b=>{const lockedByStocktake=frozenPoints.has(String(b.holdingPointId));return {...dto(b),lockedByStocktake,availableQtyBase:lockedByStocktake?'0':available.get(String(b._id)).toFixed()};}),batches:batches.map(dto),products:products.map(dto),units:units.map(dto),conversions:currentConversions.map(row=>({...dto(row),basePerUnit:exact(row.basePerUnit).toFixed(),uom:unitById.get(String(row.uomId))||null}))};
 }
 
 // A request may be raised by staff of either warehouse: the source (push) or the destination (asking for goods).

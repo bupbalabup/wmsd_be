@@ -166,6 +166,7 @@ async function capacityErrors(warehouse, rows, batchesById, session) {
   const balances = await m.InventoryBalance.find({ holdingPointId: { $in: points.map(p => p._id) } }).session(session ?? null).lean();
   const missing = balances.map(b => String(b.batchId)).filter(id => !batchesById.has(id));
   for (const batch of missing.length ? await m.ProductBatch.find({ _id: { $in: missing } }).session(session ?? null).lean() : []) batchesById.set(String(batch._id), batch);
+  const products=await m.Product.find({_id:{$in:[...batchesById.values()].map(row=>row.productId)}}).session(session??null).lean();
   const errors = new Map();
   for (const locationId of locationIds) {
     const point = points.find(p => same(p.locationId, locationId)) ?? { _id: locationId, type: 'LOCATION', locationId };
@@ -173,11 +174,9 @@ async function capacityErrors(warehouse, rows, batchesById, session) {
       .map(item => ({ holdingPointId: point._id, batchId: item.lotId, measuredLoad:item.measuredLoad, quantityBase: item.qtyBase, packagingPortions: [portionFor(item)] }));
     try {
       if (locations.find(row => same(row._id, locationId))?.locationType === 'STORAGE') {
-        if (balances.some(row => same(row.holdingPointId, point._id) && exact(row.quantityBase).gt(0)))
-          throw new Error('Ô đã chứa một pallet, hãy chọn ô trống');
         if (new Set(added.map(row => String(row.batchId))).size > 1) throw new Error('Ô chỉ chứa một lô');
       }
-      checkBinCapacity({ warehouses: [warehouse], warehouse_locations: locations, product_batches: [...batchesById.values()],
+      checkBinCapacity({ products, warehouses: [warehouse], warehouse_locations: locations, product_batches: [...batchesById.values()],
         stock_holding_points: [point], inventory_balances: [...balances.filter(b => same(b.holdingPointId, point._id)), ...added] }, new Set([String(locationId)]));
     } catch (error) {
       errors.set(locationId, CAPACITY_MESSAGES[error.message] ?? error.message);

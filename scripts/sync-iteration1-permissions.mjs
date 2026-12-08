@@ -5,7 +5,7 @@ import { PERMISSION_CATALOGUE, ROLE_PERMISSIONS } from '../src/seeds/data/permis
 
 const migrationCodes = [
   'uom:read', 'uom:create', 'uom:update', 'uom:activate',
-  'purchase_custody:decide', 'purchase_custody:execute', 'stock_reversal:approve',
+  'purchase_custody:decide', 'purchase_custody:execute', 'stock_reversal:approve', 'customer_return:review', 'supplier_return:review',
 ];
 const catalogue = new Map(PERMISSION_CATALOGUE.map(permission => [permission.code, permission]));
 

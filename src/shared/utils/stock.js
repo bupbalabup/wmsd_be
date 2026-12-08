@@ -597,9 +597,9 @@ export async function assertEmptyRackDestination(balance, session, posting, sour
   const occupied = await InventoryBalance.exists({
     holdingPointId: point._id,
     quantityBase: { $gt: 0 },
-    ...(restorePartialDispatch && { _id: { $ne: balance._id } }),
+    batchId: { $ne: balance.batchId },
   }).session(session);
-  if (occupied) throw validationError("Ô đã chứa một pallet, hãy chọn ô trống");
+  if (occupied) throw validationError("Ô đã chứa lô khác, hãy chọn ô khác");
 }
 
 export async function moveStock(
@@ -689,6 +689,7 @@ export async function moveStock(
     taken = split.taken;
   // Retain existing subdocuments rather than recasting their immutable creation
   // timestamps when an earlier portion is removed from the array.
+  destination.fitAcceptedFor = null; // Any addition needs a fresh capacity decision.
   if (to.isZero()) destination.measuredLoad = measuredLoad ?? (from.eq(amount) ? source.measuredLoad : null);
   retainPortions(source, kept);
   destination.packagingPortions.push(...taken);
@@ -749,12 +750,7 @@ export async function moveStock(
   });
   return destination;
 }
-/**
- * Checks bin capacity inside the stock transaction. With `liftWarning` (BF04 putaway, 07/12/2026) a destination
- * pallet that only lacks forklift lift clearance is not rejected outright: the attempt fails with RACK_FIT_WARNING
- * and a token for the exact conditions. Sending that token back accepts exactly those conditions; any change
- * (slot height/lift/size, lot, quantity or load height) yields a different token and needs a new check.
- */
+// Capacity overrides acknowledge the exact post-operation quantity and dimensions, inside the transaction.
 export async function verifyCapacity(locationIds, session, destinations = [], liftWarning) {
   const points = await StockHoldingPoint.find({
     type: "LOCATION",
@@ -780,33 +776,15 @@ export async function verifyCapacity(locationIds, session, destinations = [], li
   })
     .session(session)
     .lean();
-  const warnings = [];
-  try {
-    checkBinCapacity({
-      stock_holding_points: points,
-      inventory_balances: balances,
-      warehouse_locations: locations,
-      warehouses,
-      product_batches: batches,
-    }, new Set(destinations.map(String)), liftWarning && (warning => warnings.push(warning)));
-  } catch (error) {
-    throw validationError(error.message);
-  }
-  if (!warnings.length) return;
-  const rows = warnings.map(({ location, balance, load, availableMm, deficitMm }) => ({
-    locationId: String(location._id), locationCode: location.code, batchId: String(balance.batchId),
-    quantityBase: String(balance.quantityBase), geometry: rackGeometry(location), loadHeightMm: String(load.heightMm),
-    rackHeightMm: String(location.rack.heightMm), liftMm: String(location.rack.liftMm), availableMm, deficitMm,
-  })).sort((a, b) => a.locationId.localeCompare(b.locationId));
-  const token = hash(rows.map(row => [row.locationId, row.batchId, row.quantityBase, row.geometry, row.loadHeightMm].join('|')));
-  if (liftWarning.accepted !== token) {
-    throw new ApiError(400, rows.map(row => `Ô ${row.locationCode} thiếu ${row.deficitMm} mm khoảng nâng.`).join(' '), {
-      code: 'RACK_FIT_WARNING',
-      details: { token, changed: Boolean(liftWarning.accepted), warnings: rows.map(({ geometry, batchId, quantityBase, ...row }) => row) },
-    });
-  }
-  for (const { balance, location } of warnings)
-    await InventoryBalance.updateOne({ _id: balance._id }, { $set: { fitAcceptedFor: rackGeometry(location) } }, { session });
+  const products = await Product.find({_id:{$in:batches.map(row=>row.productId)}}).session(session).lean();
+  const warnings=[];
+  try { checkBinCapacity({stock_holding_points:points,inventory_balances:balances,warehouse_locations:locations,warehouses,product_batches:batches,products},new Set(destinations.map(String)),liftWarning&&(warning=>warnings.push(warning))); }
+  catch(error){throw validationError(error.message);}
+  if(!warnings.length)return;
+  const rows=warnings.map(({location,balance,balances,...row})=>({...row,locationId:String(location._id),locationCode:location.code,batchId:String(balance.batchId),geometry:rackGeometry(location)})).sort((a,b)=>a.locationId.localeCompare(b.locationId));
+  const token=hash(rows);
+  if(liftWarning.accepted!==token)throw new ApiError(400,rows.map(row=>row.message).join(' '),{code:'RACK_FIT_WARNING',details:{token,changed:Boolean(liftWarning.accepted),warnings:rows}});
+  for(const {balances:affected,location} of warnings)await InventoryBalance.updateMany({_id:{$in:affected.map(row=>row._id)}},{$set:{fitAcceptedFor:rackGeometry(location)}},{session});
 }
 
 const missingVolumeDimensions =
@@ -849,9 +827,9 @@ export async function receiveStock(
   { allowInactiveProduct = false, restorePartialDispatch = false } = {},
 ) {
   await assertEmptyRackDestination(balance, session, posting, undefined, { restorePartialDispatch });
+  balance.fitAcceptedFor = null;
   if (restorePartialDispatch || exact(balance.quantityBase).isZero()) {
-    // A restored pallet needs a fresh fit check for its resulting load.
-    balance.fitAcceptedFor = null;
+    // Preserve legacy measurements without using them for capacity.
     balance.measuredLoad = restorePartialDispatch ? null : item.measuredLoad ?? null;
   }
   const batch = await ProductBatch.findById(balance.batchId).session(session);

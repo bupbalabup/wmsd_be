@@ -1,3 +1,4 @@
+import { periodStockBalance } from './period-stock-balance.js';
 import * as m from '../../models/runtime.js';
 import { exact, ExactDecimal } from '../../models/model-utils.js';
 import { requirePermission, requireWarehouseAccess, isOwner } from '../../shared/utils/access.js';
@@ -8,8 +9,8 @@ import { validationError, forbiddenError } from '../../shared/utils/ApiError.js'
 import { currentRole } from '../../shared/utils/userRole.js';
 import { effectiveQuantities } from '../sales-orders/sales-read.service.js';
 // Owner-confirmed mapping (15 Nov 2026); any other role holding report:read gets no group.
-const ALL_GROUPS = ['inventory', 'purchases', 'receipts', 'issues', 'sales', 'transfers', 'defects', 'returns', 'supplierReturns', 'stocktakes', 'adjustments'];
-const ROLE_GROUPS = { OWNER: ALL_GROUPS, ACCOUNTANT: ['purchases', 'receipts'], WAREHOUSE: ['inventory', 'transfers', 'stocktakes', 'adjustments'] };
+const ALL_GROUPS = ['inventory', 'stockBalance', 'purchases', 'receipts', 'issues', 'sales', 'transfers', 'defects', 'returns', 'supplierReturns', 'stocktakes', 'adjustments'];
+const ROLE_GROUPS = { OWNER: ALL_GROUPS, ACCOUNTANT: ['purchases', 'receipts'], WAREHOUSE: ['inventory', 'stockBalance', 'transfers', 'stocktakes', 'adjustments'] };
 export const reportGroups = user => ALL_GROUPS.filter(g => (ROLE_GROUPS[currentRole(user)?.code] || []).includes(g));
 const add = (map, key, qty) => map.set(key, (map.get(key) || exact('0')).plus(String(qty)));
 export async function reportOptions(user) { requirePermission(user, 'report:read'); return { groups: reportGroups(user), warehouses: (await m.Warehouse.find(isOwner(user) ? {} : { _id: { $in: user.warehouseIds || [] } }).select('_id code name').lean()).map(dto) }; }
@@ -22,6 +23,7 @@ export async function operationalReport(user, query) {
     return transaction(async (session) => {
         const warehouses = await m.Warehouse.find(query.warehouseId ? { _id: query.warehouseId } : isOwner(user) ? {} : { _id: { $in: user.warehouseIds || [] } }).session(session).lean();
         const ids = warehouses.map(w => w._id);
+        if (query.group === 'stockBalance') return periodStockBalance(warehouses, query, session);
         const dateFilter = { ...(query.from && { $gte: new Date(query.from) }), ...(query.to && { $lte: new Date(query.to) }) };
         const scope = { 'header.warehouseId': { $in: ids }, ...((query.from || query.to) && { createdAt: dateFilter }) };
         if (query.group === 'inventory') {

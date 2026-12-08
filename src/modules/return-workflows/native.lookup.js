@@ -102,7 +102,9 @@ async function sourceLookup(user, query) {
       available = eligible.minus(claimed);
     } else {
       const Source = models.get(row.documentKind) || Model, doc = await Source.findById(row.documentId);
-      available = await s.effectivePosted(doc, row._id);
+      available = purpose === 'supplier-returns'
+        ? await s.supplierSourceAvailable(doc, row._id)
+        : await s.effectivePosted(doc, row._id);
       const standaloneSale = purpose === 'customer-returns' && row.documentKind === 'GI_SALE' && doc.header.issueKind === 'SALE' && doc.header.referenceNo && !doc.header.salesOrderId && !doc.header.fulfillmentMode;
       if (standaloneSale) {
         const eligible = s.standaloneSaleReturnAllowance(available, await s.undeliveredReturnedQuantity(row._id), await s.claimTotal(row._id, 'FD'));
@@ -122,7 +124,7 @@ async function sourceLookup(user, query) {
           available = available.minus(delivered).minus(await s.claimTotal(row._id, 'FD'));
         }
       } else if (purpose === 'supplier-returns') {
-        const returns = await m.SupplierReturn.find({ 'items.details.originLineId': row._id, workflowStatus: { $nin: ['CANCELLED', 'REJECTED', 'REFUSED', 'DRAFT'] } });
+        const returns = await m.SupplierReturn.find({ 'items.details.originLineId': row._id, workflowStatus: { $nin: ['CANCELLED', 'REJECTED', 'REFUSED', 'DRAFT', 'REVISION_REQUIRED'] } });
         available = available.minus(s.sum(returns.flatMap(d => d.items.filter(i => same(i.details.originLineId, row._id)).map(i => ({ qtyBase: d.workflowStatus === 'COMPLETED' ? exact(i.details.agreedQty || '0').minus(String(i.details.shortClosedQty ?? '0')).toFixed() : i.qtyBase })))));
       }
     }

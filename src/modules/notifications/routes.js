@@ -18,13 +18,25 @@ const query = z.object({
   page: z.coerce.number().int().min(1).max(100000).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(15),
   unread: z.enum(['true', 'false']).default('false'),
+  after: z.union([z.literal('start'), z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z~[a-f\d]{24}$/i)
+    .refine(value => Number.isFinite(Date.parse(value.split('~')[0])))]).optional(),
 });
 
-async function* visible(user, unread) {
-  const cursor = Notification.find({ ...own(user), ...(unread && { readAt: null }) })
+async function* visible(user, unread, after) {
+  const filter = { ...own(user), ...(unread && { readAt: null }) };
+  if (after && after !== 'start') {
+    const [timestamp, id] = after.split('~');
+    const occurredAt = new Date(timestamp);
+    filter.$or = [{ occurredAt: { $lt: occurredAt } }, { occurredAt, _id: { $lt: id } }];
+  }
+  const cursor = Notification.find(filter)
     .sort({ occurredAt: -1, _id: -1 }).lean().cursor();
-  for await (const item of cursor) {
-    if (await canReadSource(user, item)) yield item;
+  try {
+    for await (const item of cursor) {
+      if (await canReadSource(user, item)) yield item;
+    }
+  } finally {
+    await cursor.close();
   }
 }
 
@@ -32,21 +44,28 @@ router.use(authenticate);
 router.get('/', checkPermission('notification:read'), catchAsync(async (req, res) => {
   const parsed = query.safeParse(req.query);
   if (!parsed.success) throw validationError('Bộ lọc thông báo không hợp lệ');
-  const { page, limit, unread } = parsed.data;
+  const { page, limit, unread, after } = parsed.data;
   const items = [];
   let total = 0;
-  for await (const item of visible(req.user, unread === 'true')) {
-    if (total++ < (page - 1) * limit || items.length === limit) continue;
+  for await (const item of visible(req.user, unread === 'true', after)) {
+    if (after && items.length === limit) {
+      const last = items[items.length - 1];
+      return send(res, { items, nextCursor: last.occurredAt.toISOString() + '~' + last.id });
+    }
+    if (!after && (total++ < (page - 1) * limit || items.length === limit)) continue;
     items.push({ id: item._id, title: item.title, message: item.message,
       occurredAt: item.occurredAt, readAt: item.readAt ?? null,
       href: sources[item.sourceType][0] + '/' + encodeURIComponent(String(item.sourceId)) });
   }
-  return send(res, { items, page, limit, total });
+  return send(res, after ? { items, nextCursor: null } : { items, page, limit, total });
 }));
 
 router.get('/unread-count', checkPermission('notification:read'), catchAsync(async (req, res) => {
   let count = 0;
-  for await (const item of visible(req.user, true)) count++;
+  for await (const item of visible(req.user, true)) {
+    count++;
+    if (req.query.cap === '100' && count === 100) break;
+  }
   return send(res, { count });
 }));
 

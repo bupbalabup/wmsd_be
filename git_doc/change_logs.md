@@ -3,6 +3,82 @@
 - Người dùng yêu cầu đưa `PLAN_doi_luong_mua_nhap_hang_2026-12-07.md` (bản 16, D1–D27) vào [quy tắc BF-01](docs/02_nghiep_vu/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md). Bổ sung vai trò (Owner chỉ quản lý PO độc lập, Thủ kho không xem RR), BR-CM-06 xem giá theo quyền, BR-CM-09 chỉ kiểm quyền, BR-RR-04 bỏ nguồn chứng từ, BR-RR-14 lịch sử sửa sau duyệt và không có hủy duyệt, BR-RR-15 RR của người mất quyền, BR-PO-20 quyền theo dạng PO, BR-PO-21 PO độc lập, BR-KH-05/07/22/23 theo phiếu nhập kho mới, API cũ đã gỡ, script dọn dữ liệu, ma trận trạng thái (sửa RR sau duyệt, "Thu hồi đơn") và các điểm chưa chốt.
 - Chỉ sửa tài liệu. Đối chiếu bằng cách đọc code BE hiện tại; không chạy test. `npm run docs:check` chạy sau khi sửa.
 
+## Xem hàng trong bin trên sơ đồ kho 3D
+
+Chọn ô để tra cứu mã sản phẩm, lô, tồn vật lý và lượng khả dụng theo quyền xem tồn kho.
+
+## Chi tiết phiếu trong báo cáo nhập xuất tồn
+
+Bấm mã sản phẩm để đối chiếu lượng nhập và xuất từng phiếu theo kho và khoảng ngày đang xem.
+
+## 08/12/2026 - Báo cáo nhập xuất tồn theo kỳ
+
+Bổ sung bộ lọc kho và kỳ tuần, tháng, năm hoặc khoảng ngày tự chọn. Tổng hợp số lượng theo từng mã sản phẩm từ tồn vật lý và sổ biến động kho.
+
+## 08/12/2026 - Gửi email đơn mua cho nhà cung cấp
+
+Bổ sung nút xem trước và gửi email thủ công trên chi tiết đơn mua, dùng mẫu tiếng Việt với lịch giao, kho nhận và giá trị theo từng dòng hàng.
+
+## 08/12/2026 - Tìm yêu cầu cất hàng
+
+Danh sách cất hàng cho phép tìm theo mã sản phẩm cần cất hoặc mã phiếu nhận trước khi phân trang.
+
+## 08/12/2026 - Trang thông báo
+
+Chuông và trang `/notifications` tải từng 6 mục bằng cursor. Người dùng bấm **Xem trước đó** để đọc tiếp.
+
+## 08/12/2026 - Khung kệ 3D mới và xoay kệ
+
+Theo yêu cầu người dùng, khung kệ 3D (rack-model.ts bayFrame) bỏ thanh giằng ở các mặt bên; mỗi mức tầng và nóc có dầm đủ bốn cạnh; mỗi tầng có sàn đáy, kể cả tầng sát nền. Thêm Xoay 90° (nút trong panel phải và phím R): xoay một phần tư vòng mọi khoang của kệ có ô đang chọn (hoặc các ô sàn đang chọn) quanh tâm nhóm, đổi rộng/dài từng ô, đẩy nhóm vào trong khu; bị chặn khi chồng lấn hoặc khu không đủ chỗ (slot-resize.ts rotateSlotGroup, Warehouse3DPage.tsx). Chỉ đổi FE và bản nháp, không đổi API.
+
+Đã kiểm tra trên DB cục bộ wmsd_demo_rackui: 3D hiển thị khung mới; xoay K04 và K06 bị chặn vì chồng lên kệ bên cạnh, bản vẽ giữ nguyên; xoay K07 thành 1 × 1,2 m, 2D và 3D cập nhật, sau đó hoàn tác, không lưu. Chưa kiểm tra trên bản 3334 dùng Atlas vì cần người dùng đăng nhập. TypeScript và ESLint các file đổi đạt. Không có test tự động liên quan, không tạo test mới.
+
+## 08/12/2026 - Thông báo yêu cầu cất hàng
+
+Nhân viên kho nhận thông báo mở trực tiếp yêu cầu cất hàng tại kho được phân công sau nhập mua hoặc nhận điều chuyển.
+
+## 08/12/2026 - Tạo kệ trong panel phải, nhập mét, zoom tới kệ mới
+
+Theo yêu cầu người dùng, khung Tạo kệ nằm trong panel phải thay cho hộp thoại. Chiều cao tầng 1 nhập bằng mét, nhận dấu chấm hoặc phẩy, tối đa 3 chữ số thập phân; màn hình gửi heightMm = mét × 1000 và giữ liftMm = 0. Tạo xong, bản vẽ 2D (PlanCanvas) và mô hình 3D (Scene) tự đưa khung nhìn tới các ô vừa thành kệ. Chỉ đổi FE (CreateRack.tsx, PlanCanvas.tsx, Scene.tsx, Warehouse3DPage.tsx, warehouse3d.css), không đổi API.
+
+Đã kiểm tra trên DB cục bộ wmsd_demo_rackui với ô chưa gắn vị trí (.local/rackui-fixture6.mjs, rackui-fixture7.mjs): ở 2D bỏ trống chiều cao báo lỗi tại trường; "1,2" tạo K06 cao 1200 mm, 2D zoom tới K06, chuyển 3D camera hướng vào K06; ở 3D "1.1" tạo K07 cao 1100 mm và camera đưa tới K07. TypeScript và ESLint các file đổi đạt. Không có test tự động liên quan, không tạo test mới.
+
+## 08/12/2026 - Khách trả ghi lượng chấp nhận theo đợt
+
+Đề nghị trực tiếp mới chỉ ghi lượng Kho chấp nhận. Phiếu nhập nháp dùng đúng lượng đó. Phần còn lại giữ mở để nhận trong đợt sau hoặc chốt thiếu. Phiếu cũ vẫn xử lý được phần hàng đã ghi cần bàn giao. Đã bỏ nhánh bàn giao khỏi sơ đồ Customer return (To-Be). [Hợp đồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md)
+
+Đã chạy 3 ca hồi quy trên MongoDB cô lập và kiểm tra TypeScript. Chromium xác nhận Kho nhập 6, tạo phiếu nhập nháp 6, hiển thị phần còn lại và không có nút bàn giao trên đề nghị mới.
+
+## 08/12/2026 - Bố cục đề nghị và phiếu kiểm trả NCC
+
+Màn chi tiết trả NCC theo bố cục đơn mua hàng, với thanh thao tác, thẻ thông tin và tình trạng, bảng tiến độ và chứng từ liên quan. Màn tạo, sửa và kiểm hàng dùng bảng trên máy tính và thẻ theo dòng trên điện thoại. Các trường nguồn hàng, vị trí, thỏa thuận, chất lượng và bao bì vẫn đi cùng dòng tương ứng. [Quy trình trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md)
+
+TypeScript đạt. Đã xem màn chi tiết ở 1440 px và màn tạo đề nghị, chi tiết, lập và xem phiếu kiểm ở 390 px trong Chromium. Các trang vừa chiều rộng màn hình. Chỉ kiểm tra giao diện trên dữ liệu demo có sẵn.
+
+## 08/12/2026 - Chủ cửa hàng duyệt đề nghị trả NCC
+
+Đề nghị trả NCC từ tồn cửa hàng hoặc hàng giữ hộ đều chờ chủ cửa hàng duyệt toàn bộ. Khi trả lại để sửa, hệ thống giải phóng lượng đã giữ và người lập có thể sửa, gửi lại. Đề nghị được duyệt chuyển qua xác minh thỏa thuận rồi mới vào hàng chờ kiểm. Danh sách đề nghị có bộ lọc chờ duyệt và màn chi tiết hiển thị lý do trả lại. [Hợp đồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#supplier-returns)
+
+Hai ca trả NCC và năm ca khách trả đạt trên MongoDB cô lập. Các ca trả NCC bao phủ quyền duyệt, phiên bản cũ, gửi lại sau khi giải phóng tồn, thứ tự vào hàng chờ kiểm và kiểm tra kích thước kệ khi hoàn tác xuất. Frontend qua kiểm tra TypeScript. Cơ sở dữ liệu hiện hữu cần cấp quyền `supplier_return:review` cho Owner. Phiếu đã gửi từ trước giữ nguyên trạng thái.
+
+## 08/12/2026 - Hạn mức giữ hộ và xác nhận trả nhà cung cấp
+
+Hạn mức trả hàng giữ hộ trừ lượng đang có quyết định còn hiệu lực hoặc chứng từ xử lý giữ hộ. Danh sách chọn nguồn, phiếu giữ hộ và lệnh lập đề nghị dùng cùng các khoản khấu trừ. Hộp xác nhận trả NCC liên kết đề nghị, phiếu nguồn, phiếu kiểm và phiếu xuất theo thao tác. [Hợp đồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md)
+
+Đã chạy 33 ca backend của luồng trả hàng và 2 ca hồi quy riêng cho hạn mức giữ hộ và hoàn tác xuất gặp thông số kệ cũ. Kiểm tra TypeScript và ca hộp xác nhận đóng phiếu trả NCC đạt. Bộ giao diện lưu trữ rộng hơn còn lỗi mock và kỳ vọng giao diện cũ. Luồng tập kết và nhận lại hàng NCC từ chối còn chờ chốt quy trình.
+
+## 08/12/2026 - Ngày dự kiến và xác nhận chứng từ khách trả
+
+Đề nghị khách trả lưu ngày dự kiến mang đến theo dòng. Phiếu cũ dùng ngày đã lưu cấp phiếu khi dòng chưa có ngày. Màn đề nghị dùng bố cục bảng và thẻ di động theo đơn mua. Màn kiểm giữ chất lượng và bao bì, bỏ cột suy ra quyết định. Hộp xác nhận duyệt, chốt kiểm và nhập kho hiển thị chứng từ nguồn. Hộp nhập kho còn cho xem phiếu kiểm, phiếu nhập nháp và lượng nhập theo lô. [Hợp đồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md)
+
+Đã chạy 54 ca backend, TypeScript và Chromium desktop 1440 px, mobile 390 px. Ca riêng kiểm hai ngày trên cùng đề nghị, chặn ngày quá khứ, sửa hoặc xóa ngày, gửi lại và giữ ngày khi tách một đợt hàng. Trình duyệt kiểm sửa ngày và hộp xác nhận có liên kết. Không cần chuyển đổi dữ liệu cũ.
+
+## 08/12/2026 - Owner review of customer-return requests
+
+New customer-return requests wait for the Owner to approve the whole request or return it with a reason. Pending requests hold the source return allowance. A revision releases it so the original requester can edit and resubmit. Warehouse can inspect after approval. The request page groups workflow actions and summary information like the purchase-order detail page. [Customer-return approval contract](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#customer-return-request-approval)
+
+Verified 54 backend regressions on isolated MongoDB and ran the Sales, Owner, and Warehouse workflow in Chromium. The browser run checked unauthorized and stale review requests, rejected a partial-approval payload, used the original request for revision and resubmission, and confirmed that reversing six of ten retains the original inspection and four unarrived pieces. TypeScript passed. After updating the old test selectors for the new action labels, all 77 request and demo screen checks passed. One purchase-receipt attachment test in the wider frontend run failed. The documentation checker still reports existing missing links. Existing databases need the new Owner permission before rollout.
+
 ## 08/12/2026 - BE PO độc lập
 
 - Theo D5, D11, D16 và D24 của `PLAN_doi_luong_mua_nhap_hang_2026-12-07.md` bản 16, Owner và Accountant có thể lưu nháp và quản lý PO độc lập. PO từ RR tiếp tục dùng quyền và hạn mức riêng. Lệnh ghi kiểm lại quyền theo loại PO khi replay. `purchase_order:update` hoặc `purchase_order:direct` mở quyền xem giá trong phạm vi đọc. Bằng chứng PO dùng quyền ghi theo loại đơn.
