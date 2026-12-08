@@ -7,7 +7,7 @@ import { currentRole } from '../../shared/utils/userRole.js';
 import { dto, serialize, page, transaction } from '../../shared/utils/persistence.js';
 import { command, checkVersion, same, saveVersion } from '../../shared/utils/document-command.js';
 import { rackContents } from '../../shared/utils/rack-contents.js';
-import { availableHeight, rackLoadSize } from '../../models/capacity.js';
+import { locationVolume, productVolume } from '../../models/capacity.js';
 import { remainingReservation, verifyCapacity, guardWarehouses } from '../../shared/utils/stock.js';
 import { stockQuantities } from '../../shared/utils/stock-availability-read.js';
 import { ApiError, ERROR_CODES, notFoundError, validationError } from '../../shared/utils/ApiError.js';
@@ -111,27 +111,17 @@ export async function locationDetail(user,id) {
     const tasks = await m.TransferOrder.countDocuments({workflowStatus:{$in:['OPEN','PARTIAL','DRAFT']},$or:[{'items.details.fromLocationId':id},{'items.details.toLocationId':id}]}).session(session);
     const batches = await m.ProductBatch.find({_id:{$in:balances.map(b=>b.batchId)}}).session(session).lean();
     const products = await m.Product.find({_id:{$in:batches.map(b=>b.productId)}}).session(session).lean();
-    const volume = verifyLocationVolume(row,warehouse,balances,batches);
+    const volume = verifyLocationVolume(row,warehouse,balances,batches,products);
     return {...dto(row),warehouse:warehouse?dto(warehouse):null,locked:locks.length>0,openTaskCount:tasks,capacity:volume,
       stock:balances.filter(b=>exact(b.quantityBase).gt(0)).map(b=>{const batch=batches.find(l=>same(l._id,b.batchId)),product=products.find(p=>same(p._id,batch?.productId));return {id:String(b._id),cartons:(b.packagingPortions??[]).reduce((sum,part)=>sum+(part.sealedPackCount??0),0),batch:batch?.manufacturerLot??null,product:product?.name??null,sku:product?.sku??null,unit:product?.baseUnit??null,quality:b.qualityStatus,ownerType:b.ownerType,quantityBase:String(b.quantityBase)};})};
   });
 }
-function verifyLocationVolume(location,warehouse,balances,batches) {
-  if(!location.usableLengthMm||!location.usableWidthMm||!warehouse?.clearHeightMm)return null;
-  const capacity=exact(location.usableLengthMm).mul(String(location.usableWidthMm)).mul(availableHeight(location,warehouse));
-  let used=exact('0');
-  if (location.rack) {
-    const positive=balances.filter(row=>exact(row.quantityBase).gt(0));
-    if (positive.length) {
-      const batch=batches.find(row=>same(row._id,positive[0].batchId));
-      const quantity=positive.reduce((sum,row)=>sum.plus(String(row.quantityBase)),exact(0));
-      const size=rackLoadSize(batch,quantity,positive.find(row=>row.measuredLoad)?.measuredLoad);
-      used=exact(size.lengthMm).mul(String(size.widthMm)).mul(String(size.heightMm));
-    }
-    return {capacityMm3:capacity.toFixed(),occupiedMm3:used.toFixed()};
-  }
-  for(const b of balances)for(const p of b.packagingPortions??[]){const volume=p.measuredVolumeMm3??p.volumeUpperBoundMm3;if(volume!=null)used=used.plus(String(volume));else if(p.packagingState==='SEALED'&&p.packagingSnapshot?.outerLengthMm)used=used.plus(exact(p.packagingSnapshot.outerLengthMm).mul(String(p.packagingSnapshot.outerWidthMm)).mul(String(p.packagingSnapshot.outerHeightMm)).mul(p.sealedPackCount));else if(exact(p.quantityBase).gt(0))return {capacityMm3:capacity.toFixed(),occupiedMm3:null};used=used.plus(String(p.extraOccupiedVolumeMm3??'0'));}
-  return {capacityMm3:capacity.toFixed(),occupiedMm3:used.toFixed()};
+function verifyLocationVolume(location,warehouse,balances,batches,products) {
+ let capacity;try {capacity=locationVolume(location,warehouse);}catch{return null;}
+ let used=exact(0);
+ try {for(const balance of balances){if(!exact(balance.quantityBase).gt(0))continue;const batch=batches.find(row=>same(row._id,balance.batchId));const product=products.find(row=>same(row._id,batch?.productId));used=used.plus(productVolume(product).mul(String(balance.quantityBase)));}}
+ catch{return {capacityMm3:capacity.toFixed(),occupiedMm3:null};}
+ return {capacityMm3:capacity.toFixed(),occupiedMm3:used.toFixed()};
 }
 async function bindLocationSlots(actor, location, binding, session) {
   requirePermission(actor, 'warehouse_location:update');
@@ -338,7 +328,7 @@ export function createRack(user, input) {
     for (const row of ordered) {
       const points = await m.StockHoldingPoint.find({ locationId: row._id }).select('_id').session(session).lean();
       if (await m.InventoryBalance.exists({ holdingPointId: { $in: points.map(p => p._id) }, quantityBase: { $gt: 0 } }).session(session))
-        throw refuse(row.code, 'đang có hàng; hãy cấu hình kệ cho ô này ở trang sửa vị trí để nhập kích thước pallet');
+        throw refuse(row.code, 'đang có hàng; hãy cấu hình kệ cho ô này ở trang sửa vị trí để xác định kích thước ô');
       if (await m.TransferOrder.exists({ workflowStatus: { $in: ['OPEN', 'PARTIAL', 'DRAFT'] }, $or: [{ 'items.details.fromLocationId': row._id }, { 'items.details.toLocationId': row._id }] }).session(session))
         throw refuse(row.code, 'còn nhiệm vụ mở');
       if (await m.StocktakeLocationLock.exists({ locationId: row._id, status: 'LOCKED' }).session(session)) throw refuse(row.code, 'đang khóa kiểm kê');
@@ -403,7 +393,7 @@ export function saveLocation(user,id,input) {
       const positive = balances.filter(balance=>exact(balance.quantityBase).gt(0));
       const canAdopt = !row.rack && fields.rack && adoptLoad && positive.length===1 && !openTask &&
         !reservations.some(r=>remainingReservation(r).gt(0));
-      if (adoptLoad && !canAdopt) throw validationError('Chỉ ánh xạ một pallet đã kiểm đếm, một số dư, không có nhiệm vụ hoặc giữ hàng');
+      if (adoptLoad && !canAdopt) throw validationError('Chỉ ánh xạ một lô đã kiểm đếm, một số dư, không có nhiệm vụ hoặc giữ hàng');
       if (canAdopt && adoptLoad.measuredLoad) {
         const balance = positive[0];
         balance.measuredLoad = adoptLoad.measuredLoad;

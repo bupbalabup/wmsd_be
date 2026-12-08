@@ -4,7 +4,7 @@ export const optionFields = {
   point: '_id locationId type',
   balance: '_id version holdingPointId batchId quantityBase qualityStatus ownerType packagingPortions.packagingState',
   batch: '_id productId manufacturerLot manufacturedOn stacking piecesPerCarton identificationStatus',
-  product: '_id name sku baseUnit isActive',
+  product: '_id name sku baseUnit isActive lengthMm widthMm heightMm',
   conversion: '_id productId productBatchId uomId basePerUnit',
 };
 const itemFields = [
