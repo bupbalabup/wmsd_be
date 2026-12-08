@@ -50,7 +50,8 @@ export const PERMISSION_CATALOGUE = [
 
   { code: 'purchase_order:read', description: 'Xem PO (Warehouse chỉ trong phạm vi nhận hàng)', uc: ['UC-07', 'UC-08'], roles: [OWNER, ACCOUNTANT, WAREHOUSE] },
   { code: 'purchase_order:create', description: 'Lập PO từ RR đã duyệt', uc: ['UC-07'], roles: [ACCOUNTANT] },
-  { code: 'purchase_order:update', description: 'Cập nhật PO và xác nhận của nhà cung cấp', uc: ['UC-07'], roles: [ACCOUNTANT] },
+  { code: 'purchase_order:update', description: 'Quản lý đơn mua từ RR', uc: ['UC-07'], roles: [ACCOUNTANT] },
+  { code: 'purchase_order:direct', description: 'Lập và quản lý đơn mua không tham chiếu RR', uc: ['UC-07'], roles: [OWNER, ACCOUNTANT] },
 
   { code: 'goods_receipt_inspection:read', description: 'Xem phiếu nhập/kiểm nhận', uc: ['UC-14', 'UC-15'], roles: [OWNER, ACCOUNTANT, WAREHOUSE] },
   { code: 'goods_receipt_inspection:create', description: 'Tạo phiếu nhập từ PO tại kho được giao', uc: ['UC-16'], roles: [WAREHOUSE] },

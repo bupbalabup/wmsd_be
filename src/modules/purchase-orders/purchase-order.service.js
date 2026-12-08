@@ -11,6 +11,9 @@ import {
 } from "../../models/runtime.js";
 import { exact } from "../../models/model-utils.js";
 import {
+  canAccessWarehouse,
+  hasPermission,
+  isOwner,
   requirePermission,
   requireWarehouseAccess,
 } from "../../shared/utils/access.js";
@@ -21,7 +24,32 @@ import { same } from "../../shared/utils/document-command.js";
 import { addFallbackPiecesPerCarton, enrichLineItems } from "../../shared/utils/document-items.js";
 import { isCartonLine, loadCartonCodes } from "../../shared/utils/conversions.js";
 import { findPurchase } from "../../shared/utils/purchase-core.js";
+import { canSeePrices, PO_DIRECT_PERMISSION } from "../../shared/utils/purchase-permissions.js";
+import { getProductOptionsByIds } from "../replenishments/replenishment.commands.js";
 import { redactPrices } from "../sales-orders/sales-read.service.js";
+
+const linksToRr = (link) => link.subjectCollection === "replenishment_requests";
+
+export function rrItemIdOf(item) {
+  const source = item.sources?.find((link) => linksToRr(link) && link.itemId);
+  return item.requestItemId ?? source?.itemId;
+}
+
+export function isRrPo(po) {
+  return Boolean(
+    po.replenishmentRequestId ||
+    po.sources?.some(linksToRr) ||
+    po.items?.some((item) => item.requestItemId || item.sources?.some(linksToRr)),
+  );
+}
+
+export const poPermission = (po) =>
+  isRrPo(po) ? "purchase_order:update" : PO_DIRECT_PERMISSION;
+
+const sourceModeOf = (po) => isRrPo(po) ? "RR" : "DIRECT";
+const canManagePo = (user, po) =>
+  hasPermission(user, poPermission(po)) && canAccessWarehouse(user, po.header?.warehouseId);
+
 function findQuantityReceipts(purchaseOrderId, session) {
   return PurchaseReceipt.find({
     "header.purchaseOrderId": purchaseOrderId,
@@ -120,13 +148,14 @@ export async function returnToDraftBlocker(po, session) {
   )
     return "PO còn chứng từ nhận hàng chưa hủy";
   // A draft PO of a closed request could be neither edited nor issued again.
-  if (
-    !(await ReplenishmentRequest.exists({
+  if (isRrPo(po)) {
+    const activeRequest = po.replenishmentRequestId && await ReplenishmentRequest.exists({
       _id: po.replenishmentRequestId,
       workflowStatus: "APPROVED",
-    }).session(session))
-  )
-    return "Đề nghị nhập hàng nguồn không còn ở trạng thái Đã duyệt";
+    }).session(session);
+    if (!activeRequest)
+      return "Đề nghị nhập hàng nguồn không còn ở trạng thái Đã duyệt";
+  }
   return null;
 }
 // PO status follows posted stock only; this flags drafts still being received.
@@ -177,8 +206,6 @@ export async function hasDraftInspection(po, session) {
     }).session(session))
   );
 }
-const financial = (user) =>
-  ["OWNER", "ACCOUNTANT"].includes(currentRole(user)?.code);
 export async function getPurchaseOrder(user, id) {
   requirePermission(user, "purchase_order:read");
   const po = await findPurchase(id, user, null, { kind: "PO", readOnly: true });
@@ -189,16 +216,12 @@ export async function getPurchaseOrder(user, id) {
   const receipts = await PurchaseReceipt.find({
     "header.purchaseOrderId": po._id,
   }).lean();
-  const history = await AuditLog.find({
-    subjectType: "purchase_orders",
-    subjectId: po._id,
-  })
-    .sort({ occurredAt: -1 })
-    .lean();
-  const approvals = await ApprovalHistory.find({
-    subjectType: "purchase_orders",
-    subjectId: po._id,
-  }).lean();
+  const showPrices = canSeePrices(user);
+  const [history, approvals] = showPrices ? await Promise.all([
+    AuditLog.find({ subjectType: "purchase_orders", subjectId: po._id })
+      .sort({ occurredAt: -1 }).lean(),
+    ApprovalHistory.find({ subjectType: "purchase_orders", subjectId: po._id }).lean(),
+  ]) : [];
 
   const warehouse = po.header?.warehouseId
     ? await Warehouse.findById(po.header.warehouseId).lean()
@@ -207,6 +230,7 @@ export async function getPurchaseOrder(user, id) {
     ? { id: String(warehouse._id), code: warehouse.code, name: warehouse.name }
     : null;
 
+  const sourceMode = sourceModeOf(po);
   let draftEdit = null;
   if (po.workflowStatus === "DRAFT") {
     let approvalId = null;
@@ -225,21 +249,26 @@ export async function getPurchaseOrder(user, id) {
         if (appr) approvalId = String(appr._id);
       }
     }
-    const [cartonCodes, areaUoms] = await Promise.all([
+    const [cartonCodes, areaUoms, products] = await Promise.all([
       loadCartonCodes(),
       Uom.find({ code: { $in: po.items.map((item) => item.enteredUnit).filter(Boolean) }, areaMm2: { $ne: null } })
         .select("code areaMm2").lean(),
+      sourceMode === "DIRECT"
+        ? getProductOptionsByIds(po.items.map((item) => item.productId), {
+            includePriceUnits: true,
+            includeInactiveProducts: true,
+          })
+        : null,
     ]);
     const areaByCode = new Map(areaUoms.map((unit) => [unit.code, String(unit.areaMm2)]));
     draftEdit = {
+      sourceMode,
+      ...(products && { products }),
       lines: (po.items || []).map((item) => ({
         id: String(item._id),
-        rrLineId: item.requestItemId
-          ? String(item.requestItemId)
-          : item.sources?.[0]?.itemId
-            ? String(item.sources[0].itemId)
-            : String(item._id),
-        approvalId,
+        ...(sourceMode === "RR"
+          ? { rrLineId: String(rrItemIdOf(item) ?? item._id), approvalId }
+          : { productId: String(item.productId) }),
         enteredQty: String(item.enteredQty ?? item.qtyBase ?? "0"),
         enteredUomCode: item.enteredUnit || item.baseUnitSnapshot || null,
         baseUnitsPerUnit: item.baseUnitsPerUnit?.toString(),
@@ -262,6 +291,8 @@ export async function getPurchaseOrder(user, id) {
   const returnableToDraft = !(await returnToDraftBlocker(po));
   const result = {
     ...dto(po),
+    sourceMode,
+    canManage: canManagePo(user, po),
     warehouse: mappedWarehouse,
     draftEdit,
     cancellable,
@@ -274,23 +305,32 @@ export async function getPurchaseOrder(user, id) {
     quantities,
     arrivals: arrivals.map(dto),
     receipts: receipts.map(dto),
-    ...(financial(user) && {
+    ...(showPrices && {
       history: history.map(dto),
       approvals: approvals.map(dto),
     }),
   };
   await enrichLineItems(result.items);
   await addFallbackPiecesPerCarton(result.items, po.header?.warehouseId);
-  return financial(user) ? result : redactPrices(result);
+  return showPrices ? result : redactPrices(result);
 }
 function purchaseOrderScope(user, warehouseId) {
+  const allWarehouses = isOwner(user) || currentRole(user)?.code === "ACCOUNTANT";
   if (warehouseId) {
-    if (!financial(user)) requireWarehouseAccess(user, warehouseId);
+    if (!allWarehouses) requireWarehouseAccess(user, warehouseId);
     return { "header.warehouseId": warehouseId };
   }
-  return financial(user)
+  return allWarehouses
     ? {}
     : { "header.warehouseId": { $in: user.warehouseIds || [] } };
+}
+
+export async function listDirectPurchaseOrderWarehouses(user) {
+  requirePermission(user, PO_DIRECT_PERMISSION);
+  const scope = isOwner(user) ? {} : { _id: { $in: user.warehouseIds || [] } };
+  const warehouses = await Warehouse.find({ ...scope, isActive: true })
+    .select("_id code name").sort({ code: 1 }).lean();
+  return { warehouses: warehouses.map(dto) };
 }
 
 export async function listPurchaseOrderSupplierOptions(user, { warehouseId }) {
@@ -389,13 +429,16 @@ export async function listPurchaseOrders(user, query) {
       { id: String(w._id), code: w.code, name: w.name },
     ]),
   );
+  const showPrices = canSeePrices(user);
   const pageItems = pageRows.map(({ order, quantities }) => {
     const value = {
       ...dto(order),
+      sourceMode: sourceModeOf(order),
+      canManage: canManagePo(user, order),
       warehouse: warehouseMap.get(String(order.header?.warehouseId)) || null,
       quantities,
     };
-    return financial(user) ? value : redactPrices(value);
+    return showPrices ? value : redactPrices(value);
   });
   await enrichLineItems(pageItems.flatMap((row) => row.items || []));
   for (const warehouseId of warehouseIds) {

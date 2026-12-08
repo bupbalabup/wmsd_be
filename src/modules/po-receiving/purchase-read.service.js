@@ -23,7 +23,7 @@ import {
   hasPermission,
   canAccessWarehouse,
 } from "../../shared/utils/access.js";
-import { currentRole } from "../../shared/utils/userRole.js";
+import { canSeePrices } from "../../shared/utils/purchase-permissions.js";
 import { dto, serialize } from "../../shared/utils/persistence.js";
 import { escapeRegex } from "../../shared/utils/domain.js";
 import { exact } from "../../models/model-utils.js";
@@ -42,7 +42,6 @@ import {
 } from "../../shared/utils/purchase-core.js";
 import { getPurchaseOrder } from "../purchase-orders/purchase-order.service.js";
 import { redactPrices } from "../sales-orders/sales-read.service.js";
-const financial = (u) => ["OWNER", "ACCOUNTANT"].includes(currentRole(u)?.code);
 const fromInspections = (ids) => ({
   sources: {
     $elemMatch: {
@@ -387,7 +386,7 @@ async function enriched(user, document) {
     }
   }
   if (kind === "CUSTODY_RECEIPT") await custodyMetadata(document, value);
-  return financial(user) ? value : redactPrices(value);
+  return canSeePrices(user) ? value : redactPrices(value);
 }
 export async function getDocument(user, id, kind) {
   requirePermission(user, "goods_receipt_inspection:read");
@@ -435,7 +434,7 @@ export async function getDocument(user, id, kind) {
       : null;
     if (!poItem) continue;
     item.poLineNote = poItem.note ?? null;
-    if (financial(user) && poItem.unitPurchasePrice != null) {
+    if (canSeePrices(user) && poItem.unitPurchasePrice != null) {
       item.unitPurchasePrice = exact(poItem.unitPurchasePrice).toFixed();
       item.poEnteredUnit = poItem.priceUnit ?? poItem.enteredUnit;
       item.receivedLineAmount = purchaseReceiptAmount(poItem, item.qtyBase).toFixed();
@@ -691,7 +690,7 @@ export async function receivingSummary(user, id) {
         .length,
     },
   };
-  return financial(user) ? summary : redactPrices(summary);
+  return canSeePrices(user) ? summary : redactPrices(summary);
 }
 export async function receivingTrips(user, id, query) {
   const po = await findPurchase(id, user, null, { kind: "PO", readOnly: true });
@@ -730,7 +729,7 @@ export async function receivingHistory(user, id, query) {
     actorName: actors.find((u) => same(u._id, e.actorId))?.fullName ?? null,
   }));
   return {
-    items: financial(user) ? items : redactPrices(items),
+    items: canSeePrices(user) ? items : redactPrices(items),
     total,
     page: query.page,
     limit: query.limit,

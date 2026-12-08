@@ -40,9 +40,10 @@ export async function makeItem(
     enteredUom: resolvedUom,
     allowInactiveProduct = false,
     purchasing = false,
+    product: resolvedProduct,
   } = {},
 ) {
-  const product = await Product.findOne({
+  const product = resolvedProduct ?? await Product.findOne({
     _id: input.productId,
     ...(!allowInactiveProduct && { isActive: true }),
   }).session(session);

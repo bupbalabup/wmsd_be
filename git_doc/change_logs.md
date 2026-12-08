@@ -1,3 +1,9 @@
+## 08/12/2026 - BE PO độc lập
+
+- Theo D5, D11, D16 và D24 của `PLAN_doi_luong_mua_nhap_hang_2026-12-07.md` bản 16, Owner và Accountant có thể lưu nháp và quản lý PO độc lập. PO từ RR tiếp tục dùng quyền và hạn mức riêng. Lệnh ghi kiểm lại quyền theo loại PO khi replay. `purchase_order:update` hoặc `purchase_order:direct` mở quyền xem giá trong phạm vi đọc. Bằng chứng PO dùng quyền ghi theo loại đơn.
+- Module PO thêm API tìm/chọn sản phẩm, đơn vị giá và kho cho form độc lập. Danh sách và chi tiết trả `sourceMode` và `canManage`. Nháp độc lập trả sản phẩm và lựa chọn đơn vị, khóa kho đã cấp mã, giữ ID dòng và snapshot quy đổi khi giữ đơn vị. Phiếu nhập cập nhật PO độc lập theo tiến độ nhận, đối soát bỏ kiểm hạn mức RR trên PO độc lập. [Hợp đồng API](docs/08_api/NATIVE_MODEL_RUNTIME.md#mua-và-nhập) · [Quy tắc mua và nhập](docs/02_nghiep_vu/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md#4-đơn-mua-hàng-po)
+- Kiểm chứng trên MongoDB replica set cục bộ với database thử riêng. Bộ `phase5-direct-po.integration.test.js` đạt 42/42. Nhóm `P05-*`, `P03-05` và `P04-10` của bộ nghiệm thu API đạt 38/38, gồm replay sau khi thu hồi quyền, PO độc lập nhận đủ và hồi quy hạn mức RR. Bộ `phase4-receiving.integration.test.js` đạt 21/21, ba ca script quyền và dọn dữ liệu cũng đạt. Kiểm tra bổ sung dùng lưu trữ cục bộ xác minh gắn lại và tải bằng chứng cùng quyền xem giá phiếu nhập trên vai trò tùy biến. Giao diện và cập nhật quyền trên database đích chờ đợt triển khai. [Trình tự cấp quyền và kiểm PO cũ](docs/09_phat_trien/PURCHASE_FLOW_PERMISSIONS.md#trình-tự-trước-triển-khai-po-độc-lập)
+
 ## 08/12/2026 - BE nhập kho theo PO
 
 - Theo Phase 4 của `PLAN_doi_luong_mua_nhap_hang_2026-12-07.md` bản 15, `POST /goods-inspections/:id/receive` xác nhận phiếu, ghi GR và tồn, cập nhật PO và tạo nhiệm vụ cất hàng trong cùng transaction. BE chọn ô nhận theo mã, kiểm trùng số giao, kiểm lại quyền khi replay và trả mã GR cùng trạng thái hiển thị. Sau đảo, kho lập phiếu mới từ PO.

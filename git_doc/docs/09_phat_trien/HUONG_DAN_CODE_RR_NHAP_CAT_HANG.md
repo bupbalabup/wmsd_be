@@ -2202,7 +2202,7 @@ Cùng hàm với 2.4 ([replenishment.commands.js:558](../../../src/modules/reple
 
 ## 2B.3. Luồng phụ của PO
 
-Mọi lệnh ở mục này dùng quyền `purchase_order:update` trong `command()` và `replayPurchase`. Theo seed, chỉ Kế toán có quyền này.
+Các lệnh quản lý dùng `purchase_order:update` cho PO từ RR và `purchase_order:direct` cho PO độc lập. Cùng một phép kiểm quyền và kho áp dụng lần đầu lẫn khi gửi lại khóa lệnh. [Hợp đồng quyền và DTO](../08_api/NATIVE_MODEL_RUNTIME.md#mua-và-nhập)
 
 ### 2B.3.1. Sửa PO nháp: `updatePurchaseOrder(user, id, input)`
 
@@ -2600,7 +2600,7 @@ Tại phiên bản cũ, `goods-inspection.correction.js` chứa `correctionBlock
 
 - **Vai trò nghiệp vụ:** lưu ảnh/PDF làm căn cứ (biên bản giao nhận, ảnh hàng vỡ, xác nhận NCC) gắn vào đúng chứng từ.
 - **Route:** `purchaseDocumentRouter` trong [po-receiving.routes.js](../../../src/modules/po-receiving/po-receiving.routes.js) gắn `checkPermission('goods_receipt_inspection:read')` cho `GET /:id/history`, nhưng bốn route bằng chứng **không** có `checkPermission`: quyền chỉ biết sau khi đọc chứng từ cha.
-- **Quyền — `parent(user, id, write, session)`** ([dòng 10](../../../src/modules/po-receiving/purchase-evidence.service.js#L10)): PO ⇒ `purchase_order:read/update` (ghi không có `:update` thì cần `purchase_order:approve_exception`); lệnh chuyển ⇒ `stock_relocation:read/confirm`; nhập khác ⇒ `goods_receipt_other:read/create` (phiếu `POSTED` cần `:reverse`); giữ hộ: người có `purchase_custody:decide` được ghi; còn lại ⇒ `goods_receipt_inspection:read/update`.
+- **Quyền — `parent(user, id, write, session)`** ([dòng 10](../../../src/modules/po-receiving/purchase-evidence.service.js#L10)): PO dùng `purchase_order:read` để đọc và quyền ghi theo loại trong `poPermission(document)`; lệnh chuyển ⇒ `stock_relocation:read/confirm`; nhập khác ⇒ `goods_receipt_other:read/create` (phiếu `POSTED` cần `:reverse`); giữ hộ: người có `purchase_custody:decide` được ghi; còn lại ⇒ `goods_receipt_inspection:read/update`.
 - **Từ điển biến:**
 
 | Tên biến | Kiểu | Vai trò |

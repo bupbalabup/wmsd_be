@@ -344,8 +344,12 @@ const activeOptionUnits = () => Uom.find({ isActive: true })
   .select("_id code name isCarton areaMm2")
   .lean();
 
-export async function searchReplenishmentProducts(user, query) {
-  requirePermission(user, "replenishment_request:create");
+export async function searchReplenishmentProducts(
+  user,
+  query,
+  { permission = "replenishment_request:create" } = {},
+) {
+  requirePermission(user, permission);
   const pattern = escapeRegex(query);
   const textMatch = { $regex: pattern, $options: "i" };
   const products = await Product.find({
@@ -368,14 +372,26 @@ export async function searchReplenishmentProducts(user, query) {
   return { items: products.map(dto) };
 }
 
-export async function getReplenishmentProductOptions(user, productId) {
-  requirePermission(user, "replenishment_request:create");
-  const product = await Product.findOne({ _id: productId, isActive: true })
-    .select(productOptionFields)
-    .lean();
-  if (!product) throw notFoundError("Không tìm thấy sản phẩm đang hoạt động");
-  const [option] = await buildProductOptions([product], await activeOptionUnits());
+export async function getReplenishmentProductOptions(
+  user,
+  productId,
+  { permission = "replenishment_request:create", includePriceUnits = false } = {},
+) {
+  requirePermission(user, permission);
+  const [option] = await getProductOptionsByIds([productId], { includePriceUnits });
+  if (!option) throw notFoundError("Không tìm thấy sản phẩm đang hoạt động");
   return option;
+}
+
+export async function getProductOptionsByIds(
+  productIds,
+  { includePriceUnits = false, includeInactiveProducts = false } = {},
+) {
+  const products = await Product.find({
+    _id: { $in: productIds },
+    ...(!includeInactiveProducts && { isActive: true }),
+  }).select(productOptionFields).lean();
+  return buildProductOptions(products, await activeOptionUnits(), includePriceUnits);
 }
 
 export async function getReplenishmentOptions(

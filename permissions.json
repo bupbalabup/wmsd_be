@@ -79,11 +79,22 @@
   },
   {
     "code": "purchase_order:update",
-    "description": "Cập nhật PO và xác nhận của nhà cung cấp",
+    "description": "Quản lý đơn mua từ RR",
     "uc": [
       "UC-07"
     ],
     "roles": [
+      "ACCOUNTANT"
+    ]
+  },
+  {
+    "code": "purchase_order:direct",
+    "description": "Lập và quản lý đơn mua không tham chiếu RR",
+    "uc": [
+      "UC-07"
+    ],
+    "roles": [
+      "OWNER",
       "ACCOUNTANT"
     ]
   },

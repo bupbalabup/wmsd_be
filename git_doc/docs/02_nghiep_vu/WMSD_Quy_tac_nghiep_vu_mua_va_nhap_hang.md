@@ -66,9 +66,9 @@ Trạng thái: `DRAFT` → `OPEN` → `PARTIAL` → `COMPLETED` hoặc `CLOSED`.
 
 **Bối cảnh nghiệp vụ (quyết định của người dùng ngày 02/12/2026):** PO trong hệ thống là **bản ghi nội bộ của thỏa thuận đã chốt** với nhà cung cấp, không phải chứng từ gửi cho nhà cung cấp. Trình tự thực tế:
 
-1. RR được duyệt cho biết cần mua mặt hàng nào, bao nhiêu.
-2. Kế toán làm việc với nhà cung cấp **ngoài hệ thống** (điện thoại, Zalo, báo giá giấy) để chốt số lượng, đơn giá và ngày giao.
-3. Sau khi hai bên đã chốt, Kế toán mới lập PO trong hệ thống và nhập đúng số lượng, giá đã thỏa thuận.
+1. Với PO từ RR, RR được duyệt xác định mặt hàng và hạn mức được đặt. Với PO độc lập, Owner hoặc Kế toán chọn mặt hàng cần mua trực tiếp.
+2. Người lập làm việc với nhà cung cấp ngoài hệ thống để chốt số lượng, đơn giá và ngày giao.
+3. Người lập ghi thỏa thuận vào PO nháp. Người có quyền quản lý mở đơn để kho nhận hàng.
 
 Hệ thống không gửi PO, không in PO cho nhà cung cấp và không có bước nhà cung cấp xác nhận. "Phát hành" (`DRAFT → OPEN`) nghĩa là chốt PO nội bộ để kho bắt đầu nhận hàng theo PO đó.
 
@@ -76,15 +76,15 @@ Hệ thống không gửi PO, không in PO cho nhà cung cấp và không có b�
 
 | Mã | Quy tắc |
 | --- | --- |
-| BR-PO-01 | Kế toán lập PO từ RR `APPROVED`. Một PO thuộc đúng một RR và đúng một kho. Nhà cung cấp phải `ACTIVE`, kho phải hoạt động |
-| BR-PO-02 | Mỗi dòng PO trỏ một dòng RR (`rrLineId`) kèm `approvalId` là quyết định duyệt **mới nhất** của đúng bản duyệt (`approvedRevision`). Một PO chỉ có một dòng cho mỗi dòng RR. Một RR có thể sinh nhiều PO, kể cả khác nhà cung cấp |
+| BR-PO-01 | Mỗi PO có một kho hoạt động và một NCC `ACTIVE`. Kế toán lập PO từ RR `APPROVED`. Owner và Kế toán lập PO độc lập |
+| BR-PO-02 | Dòng PO từ RR trỏ một dòng RR (`rrLineId`) và quyết định duyệt mới nhất (`approvalId`) của đúng bản duyệt (`approvedRevision`). Một PO dùng một RR và mỗi dòng RR xuất hiện tối đa một lần. Một RR có thể sinh nhiều PO, kể cả khác NCC. PO độc lập chọn theo `productId`, mỗi sản phẩm xuất hiện tối đa một lần |
 | BR-PO-03 | Hạn mức mỗi dòng RR: tổng `qtyBase` trên mọi PO chưa hủy (kể cả nháp) không vượt lượng duyệt, trừ ngoại lệ làm tròn theo thùng: phần vượt phải nhỏ hơn hệ số thùng của ít nhất một dòng đặt nguyên thùng. Dòng RR đã được lập đủ thì không thêm dòng PO mới. Dòng thêm hoặc tăng lượng dùng hệ số thùng của chính nó, không mượn thùng của PO khác. Công thức chi tiết: [mục 3.1 tài liệu quy đổi](../../../../docs/rr-po-nhap-hang/quy-tac-nghiep-vu-va-quy-doi.md#31-hạn-mức-đặt-theo-từng-dòng-rr) |
 | BR-PO-04 | Lượng đặt phải lớn hơn 0 sau quy đổi, tối đa 6 chữ số thập phân. Thùng và sản phẩm đếm nguyên phải là số nguyên. Sản phẩm phải còn hoạt động |
 | BR-PO-05 | Mỗi dòng có đơn vị tính giá (`priceUnit`), hệ số (`priceUnitsPerBase`) và `lineAmount = round6(đơn giá × qtyBase × hệ số)`. Tổng PO là tổng các `lineAmount`. Tiền tệ chỉ nhận `VND` |
 | BR-PO-06 | Ngày dự kiến giao không được trước hôm nay, trừ khi giữ nguyên ngày đã lưu |
-| BR-PO-07 | Chỉ sửa trực tiếp PO `DRAFT`. Không đổi RR nguồn của PO, không đổi nguồn của dòng đã lưu. Dòng sửa mà bỏ trống đơn vị thì giữ đơn vị cũ |
-| BR-PO-08 | Phát hành (`DRAFT → OPEN`) kiểm lại toàn bộ: PO có dòng, RR vẫn `APPROVED` đúng `approvedRevision`, quyết định duyệt còn hiệu lực, hạn mức từng dòng, mỗi dòng có đơn vị và hệ số tính giá dương, sản phẩm, nhà cung cấp và kho còn hoạt động. Ghi `issuedAt` |
-| BR-PO-09 | Tạo, sửa, phát hành, hủy PO và sửa, đóng, hủy RR đều ghi lên RR trong giao dịch. Nếu tạo PO đồng thời với sửa RR, giao dịch gặp xung đột thử lại và kiểm trạng thái RR hoặc PO liên kết vừa được lưu |
+| BR-PO-07 | Chỉ sửa nội dung PO `DRAFT`. Giữ kho đã cấp mã, dạng PO, RR nguồn nếu có và sản phẩm hoặc dòng RR của mỗi ID dòng đã lưu. Dòng `DIRECT` luôn gửi đơn vị đặt. Dòng `RR` bỏ đơn vị khi sửa sẽ dùng đơn vị đã lưu |
+| BR-PO-08 | Mở đơn (`DRAFT → OPEN`) kiểm PO có dòng, giá và hệ số hợp lệ, số đơn vị đóng gói nguyên, sản phẩm, NCC và kho còn hoạt động. PO từ RR kiểm thêm bản duyệt đang hiệu lực và hạn mức. PO độc lập kiểm mỗi sản phẩm xuất hiện một lần. Lệnh ghi `issuedAt` |
+| BR-PO-09 | Các lệnh tạo, sửa, mở, thu hồi và hủy PO từ RR ghi lên RR trong giao dịch. Nếu tạo PO đồng thời với sửa RR, giao dịch gặp xung đột thử lại và kiểm trạng thái RR hoặc PO liên kết vừa được lưu |
 | BR-PO-18 | PO chỉ lập **sau khi** đã chốt với nhà cung cấp ngoài hệ thống. Số lượng, đơn vị, đơn giá và ngày dự kiến giao trên PO là số đã thỏa thuận, không phải số đề xuất để thương lượng. PO không được gửi cho nhà cung cấp qua hệ thống (quyết định 02/12/2026) |
 
 **Payload lập và sửa PO.** Bỏ `lotId` khỏi từng phần tử `lines[]` khi gọi `POST /api/purchase-orders` hoặc `PUT /api/purchase-orders/:id`. API trả HTTP `400` nếu nhận trường này. Chọn lô trên dòng RR là tùy chọn. Lô này chỉ dùng trong RR. Dòng PO lưu quy cách thùng qua `packagingSnapshot` khi có dữ liệu quy đổi. [QĐ-03](WMSD_Quyet_dinh_mua_nhap_hang_2026-12-02.md#qđ-03-lô-chọn-ở-rr-là-tùy-chọn-và-chỉ-nằm-trên-rr) · [Schema tạo và sửa PO](../../../src/modules/purchase-orders/purchase-order.validation.js)
@@ -112,11 +112,11 @@ Theo từng dòng PO, bằng đơn vị gốc:
 | Mã | Quy tắc |
 | --- | --- |
 | BR-PO-13 | **Hoãn ngày giao**: PO `OPEN` hoặc `PARTIAL`, ngày mới không trước hôm nay, bắt buộc có lý do, ghi vào nhật ký kiểm toán (giá trị trước và sau) |
-| BR-PO-14 | **Chốt thiếu**: PO `OPEN` hoặc `PARTIAL`, không còn phiếu kiểm nháp nào của PO, lượng chốt mỗi dòng không vượt `còn phải nhận − đã cam kết`, đúng tính nguyên của đơn vị gốc, không trùng dòng. Do Kế toán làm một bước, không cần Owner duyệt, bằng chứng tùy chọn (quyết định 16/11/2026). Có lý do. Cộng dồn vào `cancelledRemainderQtyBase`. Khi mọi dòng hết lượng phải nhận thì PO `CLOSED` |
+| BR-PO-14 | **Chốt thiếu** áp dụng cho PO `OPEN` hoặc `PARTIAL` đã hết phiếu nhập nháp. Lượng chốt mỗi dòng tối đa bằng `còn phải nhận − đã cam kết`, đúng tính nguyên của đơn vị gốc, mỗi dòng xuất hiện một lần. Người có quyền quản lý chốt trong một bước, có lý do và có thể gắn bằng chứng. Cộng dồn vào `cancelledRemainderQtyBase`. Khi mọi dòng hết lượng phải nhận, PO chuyển `CLOSED` |
 | BR-PO-15 | Chốt thiếu không hoàn tác bằng thao tác riêng. Phần chốt thiếu vẫn tính vào hạn mức RR (lượng đặt ban đầu được giữ) |
 | BR-PO-16 | **Mở lại**: chỉ PO `CLOSED` còn lượng phải nhận dương, thường sau khi đảo GR (quyết định 23/11/2026). Chỉ phần lượng bị đảo nhận lại được, phần đã chốt thiếu vẫn đóng. Trạng thái về `OPEN` hoặc `PARTIAL` theo BR-PO-10 |
 | BR-PO-17 | **Hủy**: chỉ PO `DRAFT` hoặc `OPEN`, chưa chốt thiếu dòng nào, chưa có hàng đến hay GR liên kết (kể cả nháp). Cần lý do. PO hủy gỡ liên kết `replenishmentRequestId` để giải phóng hạn mức RR, lịch sử vẫn nằm trong `sources[]` |
-| BR-PO-19 | **Đưa PO về nháp** (quyết định 02/12/2026): PO `OPEN` được đưa về `DRAFT` khi mọi hàng đến và phiếu nhập liên kết đều đã `CANCELLED`, chưa chốt thiếu, và RR nguồn vẫn `APPROVED` (RR đã đóng thì PO nháp không sửa hay phát hành lại được). Bắt buộc có lý do, ghi nhật ký, xóa `issuedAt`, giữ mã PO. Sau đó sửa và phát hành lại theo BR-PO-07, BR-PO-08. PO đã nhận một phần thì không sửa: giao thiếu dùng chốt thiếu (BR-PO-14), mua thêm lập PO mới, giá không đổi sau khi đã nhập kho |
+| BR-PO-19 | **Thu hồi đơn** đưa PO `OPEN` về `DRAFT` khi chưa chốt thiếu và mọi chứng từ nhận hàng đã hủy. PO từ RR còn cần RR nguồn `APPROVED`. Lệnh yêu cầu lý do, ghi nhật ký, xóa `issuedAt` và giữ mã PO. Sau khi sửa, mở lại theo BR-PO-08. Với PO đã nhận một phần, giao thiếu dùng chốt thiếu, mua thêm lập PO mới |
 
 ## 5. Phiếu nhập kho theo PO (KH)
 
@@ -218,7 +218,7 @@ Hàng không `GOOD` (hoặc dòng chọn `CUSTODY`) không thuộc sở hữu c�
 
 | Mục | Hiện trạng trong code | Ghi chú |
 | --- | --- | --- |
-| Quyền chốt thiếu PO | Catalogue có `purchase_order:approve_exception` (Owner, mô tả "Duyệt chốt thiếu PO đúng phiên bản") nhưng lệnh chốt thiếu chỉ kiểm `purchase_order:update` của Kế toán | Đúng theo quyết định 16/11/2026 (một bước, không Owner duyệt). Nên dọn mã quyền hoặc ghi rõ là dự phòng |
+| Quyền chốt thiếu PO | Chốt thiếu và gắn bằng chứng dùng `purchase_order:update` trên PO từ RR hoặc `purchase_order:direct` trên PO độc lập | `purchase_order:approve_exception` còn trong catalogue. [Cấu hình quyền](../09_phat_trien/PURCHASE_FLOW_PERMISSIONS.md#quyền-po-độc-lập) |
 | Quyền đảo phiếu | Catalogue có `stock_reversal:approve` (Owner, "duyệt độc lập") nhưng lệnh đảo kiểm `reverse` và `post`, cả hai gán cho nhân viên kho. Không có bước Owner duyệt | Người ghi và người đảo có thể là cùng một người. Cần xác nhận với người dùng đây có phải chủ ý |
 | Nháp và hạn mức PO | Hai nháp có thể cùng ghi một lượng PO còn lại | Lệnh Nhập kho kiểm lại hạn mức với dữ liệu hiện tại |
 | Chốt thiếu và PO có phiếu nhập nháp | Chốt thiếu bị chặn khi PO còn phiếu nhập kho nháp | Cần Nhập kho hoặc hủy phiếu trước |

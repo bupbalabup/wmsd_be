@@ -33,10 +33,32 @@ Script dùng `MONGODB_URI` trong `.env`. Chạy `--dry-run` trước. Ghi vào D
 
 Chưa chạy trên DB demo hoặc DB remote.
 
-## Còn mở
+## Quyền PO độc lập
 
-- `permissions.data.js` và `permissions.json` dùng quyền mặc định RR mới. Catalogue và API của `purchase_order:direct` thuộc đợt PO độc lập. Hai bản sao quyền mặc định trong FE cần cập nhật khi bàn giao giao diện.
-- Admin rà các vai trò tùy biến đã được cấp quyền RR. Script quyền chỉ xử lý các vai trò hệ thống.
+Catalogue mặc định cấp `purchase_order:direct` cho Owner và Accountant. Khi cấu hình vai trò tùy biến lập PO độc lập, cấp thêm `purchase_order:read` để mở danh sách và chi tiết, `supplier:read` để chọn NCC, và gán kho người dùng được phép thao tác. Admin rà riêng các quyền RR đã cấp cho vai trò tùy biến.
+
+`purchase_order:approve_exception` còn trong danh mục phân quyền. API chốt thiếu và API ghi bằng chứng áp dụng quyền quản lý theo loại PO. [Ma trận quyền theo loại PO](../08_api/NATIVE_MODEL_RUNTIME.md#mua-và-nhập)
+
+### Trình tự trước triển khai PO độc lập
+
+1. Xem trước trên đúng database đích bằng `npm run seed:purchase-flow-permissions -- --dry-run`. Chạy `npm run seed:purchase-flow-permissions` để cập nhật, rồi chạy lại lệnh xem trước. Ba mảng `created`, `granted` và `revoked` phải rỗng. Cấp quyền trước khi đưa BE mới vào sử dụng để Owner có quyền lập PO độc lập và tiếp tục xem giá, lịch sử.
+2. Trong `mongosh` của mỗi database đích, kiểm số PO hiện có thiếu mọi liên kết RR.
+
+   ```javascript
+   const purchaseOrdersWithoutRr = {
+     replenishmentRequestId: { $exists: false },
+     "sources.subjectCollection": { $ne: "replenishment_requests" },
+     "items.requestItemId": { $exists: false },
+     "items.sources.subjectCollection": { $ne: "replenishment_requests" }
+   };
+   db.purchase_orders.countDocuments(purchaseOrdersWithoutRr);
+   ```
+
+   Nếu kết quả lớn hơn 0, liệt kê `documentNo` và `workflowStatus` theo bộ lọc rồi xác nhận với người phụ trách nghiệp vụ PO nào được xem là độc lập và PO nào cần hủy. BE phân loại PO thiếu mọi liên kết RR là `DIRECT`.
+
+3. Sau khi đưa BE vào sử dụng, kiểm tra Owner thấy giá trên PO và có thể lập PO độc lập. Danh sách và chi tiết PO tiếp tục yêu cầu quyền đọc riêng. [Hợp đồng API PO](../08_api/NATIVE_MODEL_RUNTIME.md#mua-và-nhập)
+
+Script và truy vấn phân loại đã được kiểm trên MongoDB cục bộ với dữ liệu thử. Các bước trên áp dụng cho từng database đích khi triển khai.
 
 ## Dọn dữ liệu trước khi chuyển luồng nhập
 

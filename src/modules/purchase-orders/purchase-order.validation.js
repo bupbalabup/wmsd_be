@@ -86,30 +86,44 @@ const evaluations = z
   .max(100)
   .optional();
 
+const lineFields = {
+  id: objectIdString.optional(),
+  enteredQty: qty,
+  priceUnit: z.string().trim().min(1).max(60),
+  unitPurchasePrice: decimalStringSchema(),
+  note: z.string().trim().min(1).max(2000).optional(),
+};
+const uomCode = z.string().trim().min(1).max(60);
+const rrLine = z.object({
+  ...lineFields,
+  rrLineId: objectIdString,
+  approvalId: objectIdString,
+  uomCode: uomCode.optional(),
+}).strict();
+const directLine = z.object({
+  ...lineFields,
+  productId: objectIdString,
+  uomCode,
+}).strict();
+
 const form = {
   evaluations,
   warehouseId: objectIdString,
   supplierId: objectIdString,
   currency: z.literal("VND"),
   expectedOn: z.string().datetime({ offset: true }).optional(),
-  lines: z
-    .array(
-      z
-        .object({
-          id: objectIdString.optional(),
-          rrLineId: objectIdString,
-          approvalId: objectIdString,
-          enteredQty: qty,
-          uomCode: z.string().trim().min(1).max(60).optional(),
-          priceUnit: z.string().trim().min(1).max(60),
-          unitPurchasePrice: decimalStringSchema(),
-          note: z.string().trim().min(1).max(2000).optional(),
-        })
-        .strict(),
-    )
-    .min(1)
-    .max(100),
+  lines: z.array(z.union([rrLine, directLine])).min(1).max(100),
 };
+
+function validateSourceMode(body, ctx) {
+  const firstTypeIsRr = Boolean(body.lines[0]?.rrLineId);
+  if (body.lines.some((line) => Boolean(line.rrLineId) !== firstTypeIsRr))
+    ctx.addIssue({
+      code: "custom",
+      path: ["lines"],
+      message: "Không trộn dòng từ RR với dòng mua không tham chiếu",
+    });
+}
 
 const action = (fields) =>
   z.object({ ...commandBody, evaluations, ...fields }).strict();
@@ -119,10 +133,10 @@ const closeLines = z
   .max(100);
 
 export const createPurchaseOrderSchema = schema(
-  z.object({ ...form, creationKey: key }).strict(),
+  z.object({ ...form, creationKey: key }).strict().superRefine(validateSourceMode),
   empty,
 );
-export const updatePurchaseOrderSchema = schema(action(form));
+export const updatePurchaseOrderSchema = schema(action(form).superRefine(validateSourceMode));
 export const confirmPurchaseOrderSchema = schema(action({}));
 export const rescheduleExpectedOnSchema = schema(
   action({ expectedOn: z.string().datetime({ offset: true }), reason }),
