@@ -6,6 +6,19 @@
 
 Mỗi mục có một sơ đồ Mermaid ngay dưới tiêu đề. Mở bản xem trước Markdown hỗ trợ Mermaid để đọc sơ đồ trong tài liệu.
 
+## Luồng nhập kho hiện hành
+
+```mermaid
+flowchart LR
+    PO["PO đang mở"] --> D["INS và ARR nháp"]
+    D -->|Nhập kho| G["INS đã chốt, ARR đã ghi, GR đã nhập và tồn đã tăng"]
+    D -->|Hủy| C["INS và ARR đã hủy"]
+    G -->|Đảo GR| R["GR đã đảo"]
+    R -->|Lập phiếu mới| PO
+```
+
+Lệnh Nhập kho ghi tất cả thay đổi trong một transaction. [API và trạng thái hiển thị hiện hành](../08_api/GOODS_RECEIPTS.md#phiếu-nhập-kho-theo-po). Các sơ đồ đối chiếu bên dưới ghi nhận code trước khi gộp chốt kiểm và ghi tồn.
+
 ## Mục lục
 
 | Trang | Nhóm |
@@ -2564,9 +2577,9 @@ sequenceDiagram
 [inspection-create]: ../../../src/modules/goods-inspections/goods-inspection.service.js#L132
 [inspection-update]: ../../../src/modules/goods-inspections/goods-inspection.service.js#L176
 [inspection-confirm]: ../../../src/modules/goods-inspections/goods-inspection.service.js#L204
-[inspection-blockers]: ../../../src/modules/goods-inspections/goods-inspection.correction.js#L26
-[inspection-preflight]: ../../../src/modules/goods-inspections/goods-inspection.correction.js#L67
-[inspection-replace]: ../../../src/modules/goods-inspections/goods-inspection.correction.js#L81
+[inspection-blockers]: ../08_api/GOODS_RECEIPTS.md#phiếu-nhập-kho-theo-po
+[inspection-preflight]: ../08_api/GOODS_RECEIPTS.md#phiếu-nhập-kho-theo-po
+[inspection-replace]: ../08_api/GOODS_RECEIPTS.md#phiếu-nhập-kho-theo-po
 [inspection-fe]: ../../../../fe/src/features/inspections/detail/InspectionFormPage.tsx#L146
 [inspection-api]: ../../../../fe/src/features/inspections/api/inspectionsApi.ts
 [correction-fe]: ../../../../fe/src/features/inspections/components/InspectionCorrectionModals.tsx#L224

@@ -13,12 +13,6 @@ receiptRouter.post(
   validate(validation.cancelPurchaseReceiptSchema),
   controller.cancelPurchaseReceipt,
 );
-receiptRouter.patch(
-  "/:id/destinations",
-  checkPermission("goods_receipt_inspection:update"),
-  validate(validation.changeReceiptDestinationsSchema),
-  controller.changeReceiptDestinations,
-);
 receiptRouter.get(
   "/:id/reversal-preflight",
   checkPermission("goods_receipt_inspection:reverse"),

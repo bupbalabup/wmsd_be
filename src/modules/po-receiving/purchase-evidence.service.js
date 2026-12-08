@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { Attachment } from '../../models/runtime.js';
 import { requirePermission, hasPermission } from '../../shared/utils/access.js';
-import { currentRole } from '../../shared/utils/userRole.js';
+import { canSeePrices } from '../../shared/utils/purchase-permissions.js';
+import { poPermission } from '../purchase-orders/purchase-order.service.js';
 import { ApiError, notFoundError, validationError } from '../../shared/utils/ApiError.js';
 import { newId, command, checkVersion, saveVersion } from '../../shared/utils/document-command.js';
 import { dto } from '../../shared/utils/persistence.js';
@@ -9,14 +10,19 @@ import { findPurchase, replayPurchase } from '../../shared/utils/purchase-core.j
 import { evidenceStorage, inspectFile } from '../../shared/utils/evidence-storage.js';
 async function parent(user,id,write=false,session){
   const document=await findPurchase(id,user,session,{readOnly:!write});
-  const permission=document.documentKind==='PO'?'purchase_order:'+ (write?'update':'read'):document.documentKind==='TO'?'stock_relocation:'+(write?'confirm':'read'):document.documentKind==='OTHER'?(write?'goods_receipt_other:create':'goods_receipt_other:read'):'goods_receipt_inspection:'+(write?'update':'read');
+  if (document.documentKind === 'PO') {
+    const permission = write ? poPermission(document) : 'purchase_order:read';
+    requirePermission(user, permission);
+    return { document, permission };
+  }
+  const permission=document.documentKind==='TO'?'stock_relocation:'+(write?'confirm':'read'):document.documentKind==='OTHER'?(write?'goods_receipt_other:create':'goods_receipt_other:read'):'goods_receipt_inspection:'+(write?'update':'read');
   if(write&&document.documentKind==='OTHER'&&document.workflowStatus==='POSTED'){
     requirePermission(user,'goods_receipt_other:reverse');
     return {document,permission:'goods_receipt_other:reverse'};
   }
   if(write&&document.documentKind==='CUSTODY_RECEIPT'&&hasPermission(user,'purchase_custody:decide')) return {document,permission:'purchase_custody:decide'};
-  if(write&&document.documentKind==='PO'&&!hasPermission(user,permission))requirePermission(user,'purchase_order:approve_exception');else requirePermission(user,permission);
-  return {document,permission:write&&document.documentKind==='PO'&&!hasPermission(user,permission)?'purchase_order:approve_exception':permission};
+  requirePermission(user,permission);
+  return {document,permission};
 }
 const resourceType=attachment=>attachment.mediaType==='application/pdf'?'raw':'image';
 const format=attachment=>attachment.mediaType==='application/pdf'?'pdf':attachment.mediaType==='image/png'?'png':'jpg';
@@ -36,7 +42,10 @@ export async function attachEvidence(user,id,input){
   const upload=await Attachment.findOne({_id:input.attachmentId,ownerDocumentId:parentDoc._id,uploadedBy:user._id});
   if(!upload)throw notFoundError();
   if(upload.status==='TEMPORARY'){try{await evidenceStorage.exists(upload.storageKey,resourceType(upload));}catch{throw new ApiError(502,'Không xác minh được tệp trên storage');}}
-  return command(user,'ATTACH_PURCHASE_EVIDENCE',permission,id,input,replayPurchase,async(session,actor)=>{
+  const authorizeReplay=parentDoc.documentKind==='PO'
+    ? (subjectId,actor,session)=>parent(actor,subjectId,true,session)
+    : replayPurchase;
+  return command(user,'ATTACH_PURCHASE_EVIDENCE',permission,id,input,authorizeReplay,async(session,actor)=>{
     const {document}=await parent(actor,id,true,session);checkVersion(document,input.expectedVersion);if(document.documentKind==='OTHER'&&!['DRAFT','POSTED'].includes(document.workflowStatus))throw validationError('Phiếu nhập khác không nhận chứng cứ ở trạng thái này');
     const attachment=await Attachment.findOne({_id:input.attachmentId,ownerDocumentId:document._id,uploadedBy:actor._id,status:'TEMPORARY',expiresAt:{$gt:new Date()}}).session(session);
     if(!attachment)throw validationError('Tệp đã gắn, hết hạn hoặc đang dọn');
@@ -47,12 +56,11 @@ export async function attachEvidence(user,id,input){
     return {document:await saveVersion(document,input.expectedVersion,session),versionBefore:input.expectedVersion};
   });
 }
-const priceAccess=user=>['OWNER','ACCOUNTANT'].includes(currentRole(user)?.code);
 export async function listEvidence(user,id){
-  const {document}=await parent(user,id);return {items:(await Attachment.find({ownerDocumentId:document._id,status:'ATTACHED',...(!priceAccess(user)&&{accessCategory:{$ne:'PURCHASE_PRICE'}})}).select('-storageKey -checksum -uploadSessionId').lean()).map(dto)};
+  const {document}=await parent(user,id);return {items:(await Attachment.find({ownerDocumentId:document._id,status:'ATTACHED',...(!canSeePrices(user)&&{accessCategory:{$ne:'PURCHASE_PRICE'}})}).select('-storageKey -checksum -uploadSessionId').lean()).map(dto)};
 }
 export async function downloadEvidence(user,id,evidenceId){
-  const {document}=await parent(user,id);const attachment=await Attachment.findOne({_id:evidenceId,ownerDocumentId:document._id,status:'ATTACHED',...(!priceAccess(user)&&{accessCategory:{$ne:'PURCHASE_PRICE'}})});
+  const {document}=await parent(user,id);const attachment=await Attachment.findOne({_id:evidenceId,ownerDocumentId:document._id,status:'ATTACHED',...(!canSeePrices(user)&&{accessCategory:{$ne:'PURCHASE_PRICE'}})});
   if(!attachment)throw notFoundError();const expiresAt=Math.floor(Date.now()/1000)+60;
   return {url:await evidenceStorage.download(attachment.storageKey,format(attachment),resourceType(attachment),expiresAt),expiresAt:new Date(expiresAt*1000).toISOString()};
 }

@@ -1205,6 +1205,7 @@ Model: [operation-record.model.js](../../../../src/models/operation-record.model
 | `resultRefs[].revision` | Number | false |  |
 | `resultRefs[].documentId` | DocumentIdentity | true |  |
 | `resultCode` | String | true |  |
+| `statusBefore` | String, tối đa 60 ký tự | false | Trạng thái trước lệnh. Lệnh hủy RR lưu `DRAFT`, `SUBMITTED` hoặc `APPROVED` để kiểm lại quyền khi gửi lại. |
 | `completedAt` | Date | true |  |
 | `stockTransactionId` | ObjectId | false | StockTransaction |
 | `decisionId` | ObjectId | false | ApprovalHistory |

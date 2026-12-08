@@ -1,7 +1,7 @@
 import { InventoryBalance, StockTransaction, PurchaseOrder, ReplenishmentRequest, PurchaseReceipt } from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
 import { groupWithinApproved, isCartonLine, loadCartonCodes } from '../../shared/utils/conversions.js';
-import { purchaseOrderQuantities } from '../purchase-orders/purchase-order.service.js';
+import { isRrPo, purchaseOrderQuantities, rrItemIdOf } from '../purchase-orders/purchase-order.service.js';
 // Read-only diagnostics use the same native records as the application.
 export async function reconcilePurchasing(session=null){
   const issues=[],balances=await InventoryBalance.find().session(session),transactions=await StockTransaction.find().session(session);
@@ -14,21 +14,22 @@ export async function reconcilePurchasing(session=null){
   const lineGroups = new Map();
   for(const po of orders){
     if(po.workflowStatus==='CANCELLED')continue;
-    const rrKey = String(po.replenishmentRequestId ?? '');
-    let request = rrCache.get(rrKey);
-    if(request===undefined){request=po.replenishmentRequestId?await ReplenishmentRequest.findById(po.replenishmentRequestId).session(session):null;rrCache.set(rrKey,request);}
-    for (const item of po.items) {
-      const rrLineId = item.requestItemId ?? item.sources?.find(link => link.subjectCollection === 'replenishment_requests')?.itemId;
-      const id = String(rrLineId ?? '');
-      const source = request?.items.id(id);
-      if (!source) {
-        issues.push({ code: 'RR_ALLOWANCE', poId: String(po._id), lineId: id });
-        continue;
+    if (isRrPo(po)) {
+      const rrKey = String(po.replenishmentRequestId ?? '');
+      let request = rrCache.get(rrKey);
+      if(request===undefined){request=po.replenishmentRequestId?await ReplenishmentRequest.findById(po.replenishmentRequestId).session(session):null;rrCache.set(rrKey,request);}
+      for (const item of po.items) {
+        const id = String(rrItemIdOf(item) ?? '');
+        const source = request?.items.id(id);
+        if (!source) {
+          issues.push({ code: 'RR_ALLOWANCE', poId: String(po._id), lineId: id });
+          continue;
+        }
+        const groupKey = `${rrKey}:${id}`;
+        const entries = lineGroups.get(groupKey) ?? { source, entries: [] };
+        entries.entries.push({ po, item });
+        lineGroups.set(groupKey, entries);
       }
-      const groupKey = `${rrKey}:${id}`;
-      const entries = lineGroups.get(groupKey) ?? { source, entries: [] };
-      entries.entries.push({ po, item });
-      lineGroups.set(groupKey, entries);
     }
     for(const q of await purchaseOrderQuantities(po,session))if(exact(q.outstandingQtyBase).lt(0)||exact(q.acceptanceHeadroomQtyBase).lt(0))issues.push({code:'PO_ALLOWANCE',poId:String(po._id),lineId:q.lineId});
   }
@@ -37,7 +38,7 @@ export async function reconcilePurchasing(session=null){
     const lines = entries.map(({ item }) => ({ qtyBase: item.qtyBase, enteredQty: item.enteredQty, baseUnitsPerUnit: item.baseUnitsPerUnit, isCarton: isCartonLine(item, cartonCodes) }));
     if (!groupWithinApproved(lines, approved)) {
       for (const { po, item } of entries) {
-        const rrLineId = item.requestItemId ?? item.sources?.find(link => link.subjectCollection === 'replenishment_requests')?.itemId;
+        const rrLineId = rrItemIdOf(item);
         issues.push({ code: 'RR_ALLOWANCE', poId: String(po._id), lineId: String(rrLineId ?? '') });
       }
     }

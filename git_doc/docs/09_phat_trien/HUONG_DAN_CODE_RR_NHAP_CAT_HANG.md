@@ -6,6 +6,12 @@
 >
 > Danh mục liên quan gồm [sản phẩm và lô](#2b12-sản-phẩm-và-lô), [nhà cung cấp](#2b13-nhà-cung-cấp), [đơn vị tính](#2b14-đơn-vị-tính) và [quy đổi, làm tròn số lượng](#2b15-quy-đổi-và-làm-tròn-số-lượng).
 
+## Nhập kho theo PO
+
+BE xử lý luồng hiện hành trong `receiveInspection` của [goods-inspection.service.js](../../../src/modules/goods-inspections/goods-inspection.service.js). Lệnh kiểm cả hai phiên bản, khóa PO rồi kiểm số giao. Sau khi chọn bãi tiếp nhận, `confirmInSession` ghi ARR/INS và tạo GR. `postReceiptInSession` trong [purchase-receipt.service.js](../../../src/modules/goods-receipts/purchase-receipt.service.js) ghi GR và tồn bằng cùng session và đối tượng PO. BE trả mã GR từ biên nhận và dùng chung trạng thái hiển thị trên danh sách, chi tiết và lịch sử PO.
+
+[Hợp đồng API](../08_api/GOODS_RECEIPTS.md#phiếu-nhập-kho-theo-po) và [trình tự dọn dữ liệu](PURCHASE_FLOW_PERMISSIONS.md#dọn-dữ-liệu-trước-khi-chuyển-luồng-nhập) áp dụng cho triển khai hiện hành. Các đoạn mô tả chốt kiểm, đổi bãi trên GR, mở lại và sửa kết quả kiểm trong phần tham chiếu chi tiết ghi nhận code tại các commit cũ nêu trên.
+
 ## Migration đơn vị giá PO
 
 **Bước triển khai bắt buộc:** database có PO lập trước ngày tách đơn vị giá phải chạy `migrate-po-price-unit.mjs` trước khi mở luồng. PO thiếu `priceUnit`/`priceUnitsPerBase` bị chặn phát hành.
@@ -23,8 +29,8 @@ Apply đã commit trên Atlas test `wmsd_database` ngày 30/11/2026 theo yêu c�
 
 ## 1. Thông tin quy trình nghiệp vụ
 
-- **Tên quy trình:** Bổ sung hàng qua mua hàng — RR → PO → Hàng đến & Kiểm nhận → Phiếu nhập mua (ghi tồn). Kho mở yêu cầu cất hàng để đưa hàng lên kệ.
-- **Bối cảnh:** Kho (hoặc Sales) thấy thiếu hàng, lập **Yêu cầu bổ sung** (RR, mã `YCBS-...`). Owner duyệt số lượng. Kế toán lập **Đơn mua hàng** (PO, `ĐMH-...`) gửi nhà cung cấp. Khi xe hàng đến, thủ kho ghi **Hàng đến kho** (`HĐK-...`) và **Phiếu kiểm nhận** (`PKN-...`), đếm theo lô, chấm chất lượng. Hàng đạt được lập **Phiếu nhập mua** (`PNM-...`), ghi tồn vào **bãi tiếp nhận** (vị trí `RECEIVING`). Thủ kho mở yêu cầu cất hàng và xác nhận vị trí lưu trữ.
+- **Tên quy trình:** Bổ sung hàng qua mua hàng. RR → PO → Phiếu nhập kho → Nhập kho. Kho mở yêu cầu cất hàng để đưa hàng lên kệ.
+- **Bối cảnh:** Sales lập RR, Owner duyệt, Kế toán mở PO. Khi hàng đến, Thủ kho lập phiếu theo lô và Nhập kho. Hệ thống tự chọn bãi tiếp nhận và tạo yêu cầu cất hàng.
 - **Lệnh thay đổi chứng từ:** các lệnh RR, PO, kiểm nhận, nhập mua và BF03 dùng `command()` để chạy trong MongoDB transaction, xử lý gửi lại, kiểm `version` khi sửa chứng từ và ghi `audit_logs`. Bút toán thay đổi tồn nằm trong `stock_transactions.movements`.
 
 ### Mã chứng từ
@@ -57,8 +63,8 @@ Tất cả có tiền tố `/api` ([app.js](../../../src/app.js), [routes.js](..
 | 5 | `POST /purchase-orders/:id/confirm` | `confirmPurchaseOrder` | [purchase-order.commands.js:335](../../../src/modules/purchase-orders/purchase-order.commands.js#L335) |
 | 6 | `POST /purchase-orders/:id/inspections` | `createInspection` | [goods-inspection.service.js:194](../../../src/modules/goods-inspections/goods-inspection.service.js#L194) |
 | 6b | `PUT /goods-inspections/:id` | `updateInspection` | [goods-inspection.service.js:237](../../../src/modules/goods-inspections/goods-inspection.service.js#L237) |
-| 7 | `POST /goods-inspections/:id/confirm` | `confirmInspection` | [goods-inspection.service.js:277](../../../src/modules/goods-inspections/goods-inspection.service.js#L277) |
-| 8 | `POST /goods-receipts/purchase/:id/post` | `postReceipt` | [purchase-receipt.service.js:30](../../../src/modules/goods-receipts/purchase-receipt.service.js#L30) |
+| 7 | `POST /goods-inspections/:id/receive` | `receiveInspection` | [goods-inspection.service.js](../../../src/modules/goods-inspections/goods-inspection.service.js) |
+| 8 (mua hàng giữ hộ) | `POST /goods-receipts/purchase/:id/post` | `postReceipt` | [purchase-receipt.service.js:30](../../../src/modules/goods-receipts/purchase-receipt.service.js#L30) |
 | 9a | `GET /goods-receipts/purchase/:id` | `getDocument` → `enriched` | [purchase-read.service.js:375](../../../src/modules/po-receiving/purchase-read.service.js#L375), [enriched:212](../../../src/modules/po-receiving/purchase-read.service.js#L212) |
 | 9b | `GET /location-movements/options?warehouseId=…` | `locationMovementOptions` | [location-movement.service.js:332](../../../src/modules/location-movements/location-movement.service.js#L332) |
 | 9 | `POST /location-movements` | `createLocationMovement` | [location-movement.service.js:234](../../../src/modules/location-movements/location-movement.service.js#L234) |
@@ -67,7 +73,7 @@ Tất cả có tiền tố `/api` ([app.js](../../../src/app.js), [routes.js](..
 
 **Cách tổ chức router sau đợt tách module ngày 25/11/2026:**
 - **Bước 4–5 (PO):** [purchase-order.routes.js](../../../src/modules/purchase-orders/purchase-order.routes.js) gom cả route đọc và lệnh (đã xóa `purchase-order.commands.routes.js`), qua [purchase-order.validation.js](../../../src/modules/purchase-orders/purchase-order.validation.js) → [purchase-order.controller.js](../../../src/modules/purchase-orders/purchase-order.controller.js) → `purchase-order.service.js` (đọc) hoặc `purchase-order.commands.js` (lệnh).
-- **Bước 6, 6b, 7 (Kiểm nhận):** tách hẳn sang module [goods-inspections/](../../../src/modules/goods-inspections/). File [goods-inspection.routes.js](../../../src/modules/goods-inspections/goods-inspection.routes.js) xuất hai router: `purchaseOrderInspectionRouter` (gắn vào `/purchase-orders` cho bước 6 và `GET /:id/inspection-context`) và `inspectionRouter` (gắn vào `/goods-inspections` cho bước 6b–7, hủy nháp, sửa kết quả kiểm), đi qua `goods-inspection.validation.js` → `goods-inspection.controller.js` → `goods-inspection.service.js` / `goods-inspection.correction.js`.
+- **Bước 6, 6b, 7 (Phiếu nhập kho):** [goods-inspection.routes.js](../../../src/modules/goods-inspections/goods-inspection.routes.js) cung cấp route lấy context và lập nháp theo PO, cùng các route đọc, sửa, hủy và Nhập kho theo INS.
 - **Bước 8 (Phiếu nhập mua):** `receiptRouter` nằm trong [purchase-receipt.routes.js](../../../src/modules/goods-receipts/purchase-receipt.routes.js), được [goods-receipt.routes.js](../../../src/modules/goods-receipts/goods-receipt.routes.js) gắn vào `/goods-receipts/purchase`, đi qua `purchase-receipt.validation.js` → `purchase-receipt.controller.js` → `purchase-receipt.service.js` (riêng preflight/đảo gọi sang `stock-reversal.service.js`).
 - **Tầng đọc, hàng đợi & bằng chứng chung:** [po-receiving/](../../../src/modules/po-receiving/) chỉ còn giữ `purchaseReceivingRouter` (3 route đọc của PO: `receiving-summary`, `receiving-trips`, `receiving-operations/:key`), `queueRouter` (`/purchase-receiving/queue`) và `purchaseDocumentRouter` (`/purchase-documents/:id/history` và 4 route bằng chứng), cùng `purchase-read.service.js`, `purchase-evidence.service.js`, `purchase-reconciliation.js`.
 - **Giữ hộ NCC & Đảo phiếu:** tách sang [custody/](../../../src/modules/custody/) (`custodyRouter` ở `/custody-receipts`, `custodyReleaseRouter` ở `/custody-releases`) và [stock-reversals/](../../../src/modules/stock-reversals/) (`reversalRouter` ở `/stock-reversals`).
@@ -75,7 +81,7 @@ Tất cả có tiền tố `/api` ([app.js](../../../src/app.js), [routes.js](..
 
 Các route có quyền cố định thường đi qua `authenticate → checkPermission → validate → controller → service`. Service chọn quyền theo từng trường hợp cho route RR có quyền động, route bằng chứng và route đọc phiếu nhập gộp. Ba router gắn dưới `/purchase-orders` dùng cùng cờ `AUTHENTICATED` để tránh nạp lại `User` trong tầng route. Xem 2.0 và 2B.7.
 
-Vai trò thực hiện theo seed quyền ([permissions.data.js](../../../src/seeds/data/permissions.data.js)): Sales và Thủ kho lập/sửa/gửi RR; Owner duyệt RR; Kế toán lập, phát hành, đổi ngày, chốt thiếu, mở lại, hủy PO và quyết định xử lý hàng giữ hộ (`purchase_custody:decide`); Thủ kho kiểm nhận, ghi nhập, đảo phiếu, thực hiện xử lý giữ hộ (`purchase_custody:execute`) và chuyển vị trí.
+Vai trò thực hiện theo seed quyền ([permissions.data.js](../../../src/seeds/data/permissions.data.js)): Sales lập, sửa và gửi RR; Owner duyệt RR; Kế toán lập, phát hành, đổi ngày, chốt thiếu, mở lại, hủy PO và quyết định xử lý hàng giữ hộ (`purchase_custody:decide`); Thủ kho kiểm nhận, ghi nhập, đảo phiếu, thực hiện xử lý giữ hộ (`purchase_custody:execute`) và chuyển vị trí.
 
 > **Đã gỡ (17/11/2026):** `GET /goods-receipts/purchase/:id/putaway-context`, `POST /goods-receipts/purchase/:id/putaway-tasks`, toàn bộ `/api/putaway-tasks` và hàng đợi `stage=AWAITING_PUTAWAY` của `/purchase-receiving/queue`. File `purchase-putaway.service.js` (gồm `createPutaway`, `confirmPutaway`, `placementQuantities`, `linePortionIds`) không còn. Quyết định ghi tại [change_logs.md](../../change_logs.md) mục "17/11/2026 - Chuyển hàng nhập mua bằng BF03".
 
@@ -85,7 +91,7 @@ Vai trò thực hiện theo seed quyền ([permissions.data.js](../../../src/see
 
 ## 1.1. Luồng đi từ đầu đến cuối (End-to-End Flow)
 
-1. **Lập RR (nháp hoặc gửi luôn).** Nhân viên kho/Sales chọn kho, ngày cần hàng, lý do và từng dòng sản phẩm + đơn vị + số lượng. Server quy đổi số lượng sang **đơn vị gốc** (`qtyBase`), tự đánh giá tồn khả dụng, RR đang mở, PO đang về và tồn ở kho khác. Nếu có cảnh báo, người lập phải xác nhận "vẫn cần" kèm giải trình. RR được lưu `DRAFT` (hoặc `SUBMITTED` nếu `action = 'SUBMIT'`), `version = 1`.
+1. **Lập RR (nháp hoặc gửi luôn).** Sales chọn kho, ngày cần hàng, lý do và từng dòng sản phẩm, đơn vị, số lượng. Server lưu nguồn `MANUAL_OTHER`, quy đổi lượng sang đơn vị gốc (`qtyBase`) và đánh giá tồn khả dụng, RR đang mở, PO đang về và tồn ở kho khác. Nếu có cảnh báo, người lập phải xác nhận nhu cầu kèm giải trình. RR được lưu `DRAFT` (hoặc `SUBMITTED` nếu `action = 'SUBMIT'`), `version = 1`.
 2. **Sửa RR** (chỉ người lập, chỉ khi `DRAFT`, chưa có PO). Mỗi lần sửa tăng `version`.
 3. **Gửi duyệt RR.** Server đánh giá lại từng dòng theo dữ liệu mới nhất, rồi chụp **ảnh bất biến** (`submissions[]`) gồm kho, sản phẩm, đơn vị, hệ số quy đổi, số lượng. Trạng thái → `SUBMITTED`.
 4. **Owner duyệt RR.** Người duyệt phải khác người lập. Với `APPROVE`, xét mọi dòng và gửi lượng gốc `approvedQtyBase` cho từng dòng. Giảm lượng cần lý do riêng trên dòng. Dòng thùng chỉ duyệt lượng tương ứng số thùng nguyên. Quyết định được ghi vào `approval_history`. Owner chỉ chọn duyệt (`APPROVE`) hoặc từ chối có lý do (`REJECT`); RR chuyển sang `APPROVED` hoặc `REJECTED`. Từ 22/11/2026 không còn quyết định `REVISE` / trạng thái `REVISION_REQUIRED`.
@@ -460,9 +466,9 @@ Mục tiếp theo giải thích vì sao một số route RR có `checkPermission
 
 Đối chiếu code ngày 25/11/2026 (nhánh `minhtd`, commit `5e7456e`).
 
-**Câu hỏi thường gặp:** trong [replenishment.routes.js](../../../src/modules/replenishments/replenishment.routes.js), route `POST /`, `PUT /:id`, `POST /:id/submit`, `POST /:id/review` có `checkPermission(...)`. Bảy route `POST /evaluate`, `POST /suggestions`, `POST /:id/cancel`, `POST /:id/close`, `GET /options`, `GET /options/lots`, `GET /options/sources` (dòng 12–31) thì không có. Trong `replenishment.commands.js` lại có `requirePermission(...)`. Vậy có phải mỗi chỗ tự viết một hàm kiểm quyền riêng không?
+Route RR dùng `checkPermission` khi có thể kiểm quyền từ người gọi trước khi đọc chứng từ. Lệnh hủy đi qua route nếu người dùng có `update` hoặc `approve`. Service kiểm quyền cụ thể theo trạng thái RR. [Route RR](../../../src/modules/replenishments/replenishment.routes.js)
 
-**Trả lời ngắn:** không. `checkPermission` và `requirePermission` cùng gọi một hàm lõi là `hasPermission`, nên luật quyền chỉ có một. Hai hàm chỉ khác **chỗ đặt** và **cách báo lỗi**. Route không gắn `checkPermission` vì quyền cần kiểm phụ thuộc dữ liệu của request, mà middleware chỉ nhận một chuỗi quyền cố định lúc khai báo route. Các route có `checkPermission` vẫn bị kiểm lại trong `command()` khi lệnh chạy trong transaction.
+`checkPermission` và `requirePermission` cùng gọi `hasPermission`. Các lệnh ghi nạp lại quyền của người gọi trong transaction qua `command()`.
 
 #### a. Các lớp kiểm tra một request RR đi qua
 
@@ -516,15 +522,12 @@ Vì cả hai dạng cùng gọi `hasPermission`, đổi luật quyền (vd thêm
 |---|---|---|---|
 | `GET /options` | `getReplenishmentOptions` ([:344](../../../src/modules/replenishments/replenishment.commands.js#L345)) | `requestId` và `mode` | Có `requestId` (form sửa) ⇒ `:update`. `mode=CREATE` (form lập) ⇒ `:create`. `mode=FILTER` (bộ lọc danh sách, hoặc kèm `includePriceUnits=true` cho form PO) ⇒ `:read`. Owner không có `:create` nhưng vẫn mở được bộ lọc. |
 | `GET /options/lots` | `getReplenishmentLotOptions` ([:431](../../../src/modules/replenishments/replenishment.commands.js#L439)) | `requestId` | Có ⇒ `:update`, không có ⇒ `:create`. |
-| `GET /options/sources` | `getReplenishmentSourceOptions` ([replenishment.sources.js:121](../../../src/modules/replenishments/replenishment.sources.js#L121)) | `requestId` **và** `type` | Hai lần `requirePermission`: một quyền RR (`:update`/`:create`) và một quyền của module nguồn (`stocktake:read` khi `type=stocktakes`, còn lại `sales_order:read`). |
 | `POST /evaluate` | `evaluateReplenishment` ([:254](../../../src/modules/replenishments/replenishment.commands.js#L255)) | `input.requestId` | Có ⇒ `:read` (xem lại RR đã lưu), không có ⇒ `:create`. |
 | `POST /suggestions` | `suggestReplenishment` ([:270](../../../src/modules/replenishments/replenishment.commands.js#L271)) | `input.requestId` | Có ⇒ `:read` (gợi ý khi mở/sửa RR đã lưu), không có ⇒ `:create` (form lập mới). |
-| `POST /:id/cancel` | `cancelReplenishment` ([:659](../../../src/modules/replenishments/replenishment.commands.js#L667)) | vai trò người gọi | Owner ⇒ `:approve` (hủy RR đã duyệt). Người khác ⇒ `:update` (người lập rút RR chưa duyệt). |
+| `POST /:id/cancel` | `cancelReplenishment` | Trạng thái RR | `APPROVED` cần `:approve`. `DRAFT` hoặc `SUBMITTED` cần `:update` và người gọi phải là người lập. |
 | `POST /:id/close` | `closeReplenishment` ([replenishment.commands.js](../../../src/modules/replenishments/replenishment.commands.js)) | quyền người gọi | Có `replenishment_request:approve` ⇒ dùng quyền đó. Không có ⇒ `purchase_order:create` và kiểm thêm `replenishment_request:read` trong `work`. Không kiểm mã vai trò. |
 
 Muốn đưa các trường hợp này lên route thì phải viết thêm một middleware nhận callback đọc `req.query`/`req.body`, tức là chuyển cùng logic sang chỗ khác mà không bớt được dòng nào, và tách logic quyền khỏi hàm dùng nó.
-
-*Tại sao nguồn cần quyền của module khác:* quyền `replenishment_request:create` cho phép lập RR, không cho phép xem đơn bán hay đợt kiểm kê. Nếu không có lần `requirePermission` thứ hai, người có quyền RR đọc được danh sách đơn bán qua đường `/options/sources` dù vai trò của họ không có `sales_order:read`.
 
 **Lý do 2 — `command()` kiểm lại quyền ngay lúc ghi.** `authenticate` nạp user ở đầu request. `command()` nạp lại user **bên trong transaction**, rồi mới kiểm quyền và chạy `work`:
 
@@ -566,10 +569,9 @@ Ký hiệu: **R** = `checkPermission` ở route, **S** = `requirePermission` tro
 |---|---|---|---|---|
 | `getReplenishmentOptions` | — | S: `:update` / `:create` / `:read` | Có `requestId` ⇒ `requireEditableRequest`. Danh sách kho lọc theo `isOwner` hoặc `user.warehouseIds`. | Một endpoint dùng cho form lập, form sửa và bộ lọc danh sách. |
 | `getReplenishmentLotOptions` | — | S: `:update` / `:create` | `requireWarehouseAccess(warehouseId)`, `requireEditableRequest`, kho và sản phẩm còn hoạt động. | Lô chỉ cho người đang soạn RR, trong kho được gán. |
-| `getReplenishmentSourceOptions` | — | S: quyền RR + `stocktake:read` hoặc `sales_order:read` | `requireEditableRequest`; Sales chỉ thấy đơn bán mình lập; kiểm kê lọc theo kho được gán. | Xem chứng từ nguồn là quyền của module khác. |
 | `evaluateReplenishment` | — | S: `:read` / `:create`; `evaluateLines` kiểm lại cùng quyền | `readRequest` khi có `requestId`. `evaluateLines` gọi `requireWarehouseAccess(input.warehouseId)` và yêu cầu RR đang sửa thuộc kho được gán và do người gọi lập (Owner/Kế toán được qua), sai thì 400 "Phiếu đang sửa không thuộc phạm vi". | Xem trước không ghi DB nên không đi qua `command()`; kiểm trong service là lớp duy nhất. |
-| `suggestReplenishment` ([:270](../../../src/modules/replenishments/replenishment.commands.js#L271)) | — | S: `:read` / `:create`; `suggestLines` kiểm lại cùng quyền | `readRequest` khi có `requestId`. `suggestLines` kiểm `requireWarehouseAccess`, kho hoạt động, phạm vi phiếu đang sửa và `canReadRelated` cho từng nguồn `SALES_SHORTAGE` (thiếu quyền trả `status: 'SOURCE_UNAVAILABLE'` cho dòng đó). | Quét gợi ý số lượng chỉ đọc (không ghi DB); dùng chung endpoint cho form tạo và form sửa. |
-| `cancelReplenishment` | — | C: Owner `:approve`, người khác `:update` | Chưa có PO. `APPROVED` ⇒ chỉ Owner. `DRAFT`/`SUBMITTED` ⇒ chỉ người lập. Bắt buộc lý do. | Hai vai trò khác quyền dùng cùng một endpoint. |
+| `suggestReplenishment` | — | S: `:read` / `:create` | Kho hoạt động và trong phạm vi. Có `requestId` thì kiểm quyền đọc RR. Payload nhận nguồn `MANUAL_OTHER` hoặc bỏ `source`. | Gợi ý dựa trên định mức và tồn khả dụng của kho. |
+| `cancelReplenishment` | `:update` hoặc `:approve` | C: kiểm lại một trong hai quyền rồi kiểm đúng quyền theo trạng thái | Chưa có PO. `APPROVED` cần `:approve`. `DRAFT` hoặc `SUBMITTED` cần người lập có `:update`. Bắt buộc lý do. | Khi gửi lại lệnh, kiểm quyền theo `statusBefore` đã lưu. |
 | `closeReplenishment` ([:701](../../../src/modules/replenishments/replenishment.commands.js#L709)) | — | C: `replenishment_request:approve`, hoặc `purchase_order:create` (+ S trong `work`: `replenishment_request:read`) | RR `APPROVED`; không còn PO `DRAFT`; bắt buộc lý do. | Hai vai trò khác quyền dùng cùng endpoint đóng RR một chiều sang `CLOSED`. |
 | `listReplenishments` ([service:145](../../../src/modules/replenishments/replenishment.service.js#L145)) | `:read` | S: `:read` | `replenishmentScope`: Owner mọi kho; vai trò khác kho được gán; Sales/Thủ kho chỉ RR mình lập. | Route chặn sớm; service tự bảo vệ khi bị gọi trực tiếp. |
 | `getReplenishment` ([service:258](../../../src/modules/replenishments/replenishment.service.js#L258)) | `:read` | S: `:read` | `readRequest`. | Route chặn sớm; service tự bảo vệ khi bị gọi trực tiếp. |
@@ -581,13 +583,12 @@ Ký hiệu: **R** = `checkPermission` ở route, **S** = `requirePermission` tro
 
 #### e. Ví dụ: Sales bị gỡ quyền `replenishment_request:create`
 
-Lấy từ test `RR lot options use RR permission and enforce creator and warehouse scope` ([backend-permissions.integration.test.js:240](../../../test/backend-permissions.integration.test.js)). Sales vẫn còn `:update` và có một RR nháp do mình lập.
+Lấy từ test `RR lot options use RR permission and enforce creator and warehouse scope` ([backend-permissions.integration.test.js:240](https://github.com/minhoa2005/building-material-management/blob/f406cfc338ae99fe5a6821f3d7ed52c78e5ef4a1/test/backend-permissions.integration.test.js#L240)). Sales vẫn còn `:update` và có một RR nháp do mình lập.
 
 | Request | Kết quả | Lý do |
 |---|---|---|
 | `GET /options?mode=CREATE` | 403 | Không có `requestId` ⇒ cần `:create`. |
-| `GET /options/sources?type=saleorders` | 403 | Như trên. |
-| `GET /options/sources?type=saleorders&requestId=<RR của mình>` | 200 | Có `requestId` ⇒ cần `:update` (còn) + `sales_order:read` (còn). |
+| `GET /options/sources?type=saleorders` | 404 | Route chọn chứng từ nguồn đã được gỡ. |
 | `GET /options?mode=CREATE&requestId=<RR của mình>` | 200 | Cần `:update`. |
 | Sales khác gọi `GET /options?mode=CREATE&requestId=<RR đó>` | 404 | `requireEditableRequest` → `readRequest`: Sales không thấy RR người khác lập. |
 | `GET /options/lots?...&requestId=<RR của mình>` | 200 | Cần `:update`. |
@@ -709,14 +710,11 @@ Chưa kiểm: không thấy test HTTP gọi `POST /evaluate` hoặc `POST /:id/c
 
 - **Logic:**
 
-  1. Dòng có `id` phải thuộc phiếu và không trùng; dòng có nguồn chứng từ (SO/kiểm kê) không được đổi nguồn:
+  1. Dòng có `id` phải thuộc phiếu và xuất hiện một lần. Khi lưu, nguồn dòng là `MANUAL_OTHER` và `sources: []`.
 
   ```js
   if (lineId && (!old || seen.has(lineId)))
     throw validationError("Dòng hàng không thuộc yêu cầu hoặc bị trùng");
-  ...
-  if (oldSource?.documentId && ( ... ))
-    throw validationError("Không đổi nguồn của dòng đã lưu; xóa dòng và chọn nguồn hợp lệ");
   ```
 
   2. Đơn vị thùng (`Uom.isCarton`) phải nhập số nguyên, nếu không lỗi "Số thùng phải là số nguyên". Sau đó quy đổi dòng bằng `makeItem(line, index + 1, session, { previous: old, lineKind: "REPLENISHMENT" })`. Lý do dòng: bỏ trống ⇒ giữ lý do cũ; `null` ⇒ xóa.
@@ -732,7 +730,7 @@ Chưa kiểm: không thấy test HTTP gọi `POST /evaluate` hoặc `POST /:id/c
   checkWarnings(input.lines, evaluated);
   ```
 
-  4. Dòng có nguồn chứng từ được ghi thêm `sources[]` với `relationCode` `REPLENISHES_DEMAND` (thiếu hàng bán) hoặc `STOCKTAKE_REPLENISHMENT`; `details` lấy từ `evaluatedDetails()`.
+  4. Dòng lưu `sources: []` và nhận `details` từ `evaluatedDetails()`.
 
 ### Hàm: `makeItem(input, lineNo, session, options)`
 
@@ -1088,7 +1086,7 @@ export function groupWithinApproved(lines, approvedBase) {
 
 **Quy tắc BR-08 theo nhóm.** [`groupWithinApproved`](../../../src/shared/utils/conversions.js#L202) cộng lượng gốc của các dòng PO chưa hủy trên cùng dòng RR. Nếu tổng vượt lượng duyệt, tổng riêng các dòng không phải thùng phải thấp hơn lượng duyệt. Phần vượt phải nhỏ hơn lượng gốc của một thùng thuộc dòng đặt nguyên thùng trong nhóm. `draftItems`, `confirmPurchaseOrder` và `reconcilePurchasing` dùng chung phép kiểm nhóm.
 
-*Ví dụ RR duyệt 10 viên, mỗi thùng 4 viên.* Lập PO 5 viên rồi PO 2 thùng được phép vì sau khi bớt một thùng, tổng còn 9 viên. Nếu lập PO 2 thùng trước, PO 5 viên bị chặn ở bước lưu nháp vì chỉ còn hạn mức 2 viên cho dòng mới không phải thùng. Ví dụ khác cỡ thùng: duyệt 100 viên, đã có PO 1 thùng 60 viên thì PO sau dùng thùng 10 viên được đặt tối đa 4 thùng. Khi cả hai PO đã có nháp hợp lệ, Kế toán có thể phát hành theo bất kỳ thứ tự nào. [Điều kiện lưu nháp](../../../src/modules/purchase-orders/purchase-order.commands.js#L194-L217), [test hai thứ tự phát hành](../../../test/native-api.integration.test.js#L1983-L2000)
+*Ví dụ RR duyệt 10 viên, mỗi thùng 4 viên.* Lập PO 5 viên rồi PO 2 thùng được phép vì sau khi bớt một thùng, tổng còn 9 viên. Nếu lập PO 2 thùng trước, PO 5 viên bị chặn ở bước lưu nháp vì chỉ còn hạn mức 2 viên cho dòng mới không phải thùng. Ví dụ khác cỡ thùng: duyệt 100 viên, đã có PO 1 thùng 60 viên thì PO sau dùng thùng 10 viên được đặt tối đa 4 thùng. Khi cả hai PO đã có nháp hợp lệ, Kế toán có thể phát hành theo bất kỳ thứ tự nào. [Điều kiện lưu nháp](../../../src/modules/purchase-orders/purchase-order.commands.js#L194-L217), [test hai thứ tự phát hành](https://github.com/minhoa2005/building-material-management/blob/f406cfc338ae99fe5a6821f3d7ed52c78e5ef4a1/test/native-api.integration.test.js#L2265-L2291)
 
 - **`purchasePriceFactorFor` & `resolvePurchasePriceFactor`:**
   - Chỉ chấp nhận UOM đang hoạt động là **đơn vị gốc** (`priceUnitsPerBase = 1`) hoặc **đơn vị diện tích không phải thùng** của sản phẩm có chiều dài, rộng dương.
@@ -1943,7 +1941,6 @@ Cột "Mục" trỏ tới phần giải thích. Quyền ghi "trong `command()`" 
 |---|---|---|---|
 | `GET /options?mode=CREATE\|FILTER&requestId?&includePriceUnits=true?` | `getReplenishmentOptions` | `replenishment_request:create` / `:read` / `:update` (khi có `requestId`) | 2B.2.1 |
 | `GET /options/lots` | `getReplenishmentLotOptions` | `:create` hoặc `:update` | 2B.2.1 |
-| `GET /options/sources?type=` | `getReplenishmentSourceOptions` | `:create`/`:update` + `sales_order:read` hoặc `stocktake:read` | 2B.2.2 |
 | `POST /evaluate` | `evaluateReplenishment` | `:create` hoặc `:read` | 2B.2.3 |
 | `POST /suggestions` | `suggestReplenishment` | `:create` hoặc `:read` | 2B.2.3b |
 | `GET /` | `listReplenishments` | `replenishment_request:read` | 2B.2.4 |
@@ -2095,17 +2092,9 @@ Dòng "theo loại chứng từ" là route **không** có `checkPermission`; quy
 
   *Tại sao:* form chỉ gợi ý; lệnh ghi (`makeItem`, `resolveConversion`, `resolvePurchaseConversion`) vẫn tự tính lại hệ số theo đúng thứ tự ưu tiên trên. Chọn lô trên form RR là tùy chọn kể cả với đơn vị thùng (quyết định 29/11/2026); nếu đã chọn lô thì ưu tiên hệ số của lô, thiếu mới rơi về cấp sản phẩm và vẫn kiểm khớp `piecesPerCarton`.
 
-### 2B.2.2. Chứng từ nguồn: `getReplenishmentSourceOptions(user, query)`
+### 2B.2.2. Nguồn RR lịch sử
 
-[replenishment.sources.js:121](../../../src/modules/replenishments/replenishment.sources.js#L121). Chỉ đọc.
-
-- **Vai trò nghiệp vụ:** cho người lập chọn chứng từ làm căn cứ cho dòng RR có nguồn `SALES_SHORTAGE` hoặc `STOCKTAKE_LOW_STOCK`.
-- **Từ điển biến:** `query.type` (`stocktakes` hoặc mặc định đơn bán), `query.warehouseId`, phân trang. Kết quả mỗi dòng mang `version` của chứng từ.
-- **Logic:**
-  1. `type=stocktakes` (`stocktakeOptions`, [dòng 62](../../../src/modules/replenishments/replenishment.sources.js#L62)): đợt kiểm kê `COMPLETED/CLOSED` trong kho được vào; danh sách sản phẩm lấy từ dòng kiểm kê và `StocktakeSnapshot` (`snapshotProductsLookup`). Cần `stocktake:read`.
-  2. Loại khác (`salesOrderOptions`, [dòng 12](../../../src/modules/replenishments/replenishment.sources.js#L12)): đơn bán chưa `CANCELLED/REJECTED/COMPLETED`; Sales chỉ thấy đơn mình lập. Cần `sales_order:read`.
-
-  *Tại sao mang `version`:* client gửi lại `source.version`. Khi gửi duyệt (`strictSourceVersion`), `resolveSource` so version này với chứng từ hiện tại, nên người lập không gửi duyệt dựa trên một đơn bán hay đợt kiểm kê đã đổi.
+Tạo hoặc sửa RR lưu nguồn `MANUAL_OTHER`. Route `GET /api/replenishments/options/sources` trả HTTP 404. API đánh giá và gửi duyệt vẫn xử lý nguồn hợp lệ của nháp cũ theo [hợp đồng RR](../08_api/REPLENISHMENT_COVERAGE.md).
 
 ### 2B.2.3. Xem trước đánh giá: `evaluateReplenishment(user, input)`
 
@@ -2128,12 +2117,7 @@ Dòng "theo loại chứng từ" là route **không** có `checkPermission`; quy
 
 [replenishment.commands.js:271](../../../src/modules/replenishments/replenishment.commands.js#L271), [replenishment.evaluation.js:604](../../../src/modules/replenishments/replenishment.evaluation.js#L604). Route `POST /api/replenishments/suggestions` (`validate(suggestReplenishmentSchema)`). Chỉ đọc trong `transaction()`, không ghi DB và không dùng `command()`. Thêm ngày 29/11/2026 ([REPLENISHMENT_COVERAGE](../08_api/REPLENISHMENT_COVERAGE.md#gợi-ý-số-lượng-lazy-29112026)).
 
-- **Vai trò nghiệp vụ:** tính sẵn số lượng đề xuất theo đơn vị gốc ngay khi người dùng thêm dòng, đổi nguồn chứng từ hoặc đổi kho trên form RR — tách khỏi `POST /evaluate` để không làm đổi hợp đồng cảnh báo lúc bấm lưu/gửi.
-- **Quyền và đầu vào:** có `requestId` ⇒ `replenishment_request:read` (kèm `readRequest` và kiểm phạm vi phiếu đang sửa); không có ⇒ `replenishment_request:create`. Kiểm `requireWarehouseAccess` và kho `isActive`. Body chỉ cần `{ warehouseId, requestId?, lines: [{ productId, source? }] }` (1–100 dòng).
-- **Logic hai nhánh và 4 trạng thái dòng (`status`):**
-  1. Sản phẩm không tồn tại hoặc ngừng hoạt động ⇒ `status: 'PRODUCT_INACTIVE'`, `suggestedQtyBase: null` (không làm lỗi các dòng khác).
-  2. `source.triggerType === 'SALES_SHORTAGE'` (`basis: 'SALES_SHORTAGE'`): lần từ `SalesOrder` hoặc `WarehouseIssueRequest` về dòng đơn bán, kiểm `canReadRelated`, trạng thái khác `CANCELLED`/`REJECTED`/`COMPLETED` và khớp sản phẩm; nếu không đạt ⇒ `status: 'SOURCE_UNAVAILABLE'`. Nếu đạt ⇒ gọi `lineProgress(so, null, session)` (cache theo `so._id` trong cùng request) và trả `suggestedQtyBase = progressRow.shortageQtyBase`, `availableQtyBase = progressRow.availableQtyBase`, `status: 'OK'`.
-  3. Các trường hợp còn lại (`MANUAL_OTHER`, `STOCK_THRESHOLD`, `STOCKTAKE_LOW_STOCK`, hoặc bỏ `source` — `basis: 'MIN_STOCK'`): gom truy vấn tồn bằng một lượt `availableStocks(minStockPairs, session)` tại `warehouseId`. Nếu sản phẩm chưa có định mức `minimumQty > 0` tại kho ⇒ `status: 'NO_THRESHOLD'`, `suggestedQtyBase: null`. Nếu có ⇒ `suggestedQtyBase = max(0, minimumQty − availableQty)`, `status: 'OK'`.
+Endpoint tính số lượng đề xuất theo đơn vị gốc từ định mức và tồn khả dụng của kho. `suggestReplenishmentSchema` chỉ nhận `MANUAL_OTHER` khi có `source`. Xem quyền, đầu vào, công thức và các trạng thái dòng trong [hợp đồng gợi ý](../08_api/REPLENISHMENT_COVERAGE.md#gợi-ý-số-lượng-lazy-29112026).
 
 ### 2B.2.4. Danh sách, chi tiết và ảnh gửi duyệt
 
@@ -2160,36 +2144,7 @@ Dòng "theo loại chứng từ" là route **không** có `checkPermission`; quy
 
 ### 2B.2.5. Rút / hủy RR: `cancelReplenishment(user, id, input)`
 
-[replenishment.commands.js:667](../../../src/modules/replenishments/replenishment.commands.js#L667). Route `POST /api/replenishments/:id/cancel`, `validate(cancelReplenishmentSchema)`, quyền chọn **trước** khi vào `command()`: Owner dùng `replenishment_request:approve`, người khác dùng `replenishment_request:update`.
-
-- **Vai trò nghiệp vụ:** người lập rút RR chưa duyệt; Owner hủy RR đã duyệt nhưng chưa thành PO.
-- **Từ điển biến:**
-
-| Tên biến | Kiểu | Vai trò & dữ liệu |
-|---|---|---|
-| `input.expectedVersion` | int | Khóa lạc quan. |
-| `input.operationKey` | string | Khóa chống gửi trùng. |
-| `input.reason` | string | Lý do, bắt buộc (Zod `reasonNote` + kiểm `trim` trong service). |
-| `permission` | string | `:approve` nếu người gọi là Owner, ngược lại `:update`. |
-| `document` | `ReplenishmentRequest` | RR đọc qua `readRequest` (Sales/Warehouse không thấy RR người khác ⇒ 404). |
-| Trả về | `{ document, versionBefore, reason }` | RR ở `CANCELLED`. |
-
-- **Tương tác DB:** `ReplenishmentRequest.findById`, `PurchaseOrder.exists({ replenishmentRequestId })`, `saveVersion(RR)`.
-- **Logic:**
-
-  ```js
-  if (await PurchaseOrder.exists({ replenishmentRequestId: id }).session(session))
-    throw validationError("Yêu cầu đã có PO; xử lý theo luồng PO");
-  if (document.workflowStatus === "APPROVED") {
-    if (!isOwner(actor)) throw forbiddenError("Owner xử lý phần đã duyệt");
-  } else if (!["DRAFT", "SUBMITTED"].includes(document.workflowStatus) || !same(document.createdBy, actor._id))
-    throw forbiddenError("Chỉ người lập được rút yêu cầu chưa duyệt");
-  if (!input.reason?.trim()) throw validationError("Cần lý do rút/hủy yêu cầu");
-  document.workflowStatus = "CANCELLED";
-  document.cancelReason = input.reason; document.cancelledBy = actor._id; document.cancelledAt = new Date();
-  ```
-
-  *Tại sao:* RR đã có PO thì hàng có thể đang về; hủy phải đi từ PO (hủy PO ở 2B.3.5 sẽ gỡ liên kết, sau đó mới hủy RR được). Lệnh lập PO "chạm" `updatedAt` của RR (2.5), lệnh hủy PO cũng vậy, nên hủy RR song song với lập/hủy PO không cùng commit được. RR `REJECTED` hoặc `CANCELLED` không hủy lại được.
+`cancelReplenishment` áp dụng cùng điều kiện quyền theo trạng thái cho lệnh mới và lệnh gửi lại. Lệnh ghi `CANCELLED`, lý do, người hủy và thời điểm hủy. Lệnh lập hoặc hủy PO cập nhật `updatedAt` của RR để cạnh tranh với lệnh hủy RR trong transaction. Xem [hợp đồng RR](../08_api/REPLENISHMENT_COVERAGE.md#lưu-gửi-duyệt-và-đặt-mua) và [mã lệnh](../../../src/modules/replenishments/replenishment.commands.js).
 
 ### 2B.2.6. Nhánh từ chối RR: `reviewReplenishment` với `decision: 'REJECT'`
 
@@ -2247,7 +2202,7 @@ Cùng hàm với 2.4 ([replenishment.commands.js:558](../../../src/modules/reple
 
 ## 2B.3. Luồng phụ của PO
 
-Mọi lệnh ở mục này dùng quyền `purchase_order:update` trong `command()` và `replayPurchase`. Theo seed, chỉ Kế toán có quyền này.
+Các lệnh quản lý dùng `purchase_order:update` cho PO từ RR và `purchase_order:direct` cho PO độc lập. Cùng một phép kiểm quyền và kho áp dụng lần đầu lẫn khi gửi lại khóa lệnh. [Hợp đồng quyền và DTO](../08_api/NATIVE_MODEL_RUNTIME.md#mua-và-nhập)
 
 ### 2B.3.1. Sửa PO nháp: `updatePurchaseOrder(user, id, input)`
 
@@ -2511,7 +2466,7 @@ Mọi lệnh ở mục này dùng quyền `purchase_order:update` trong `command
 
 ## 2B.5. Sửa kết quả kiểm nhận đã xác nhận: `replaceInspection`
 
-[goods-inspection.correction.js](../../../src/modules/goods-inspections/goods-inspection.correction.js): `correctionBlockers` ([dòng 26](../../../src/modules/goods-inspections/goods-inspection.correction.js#L26)), `correctionPreflight` ([dòng 67](../../../src/modules/goods-inspections/goods-inspection.correction.js#L67)), `replaceInspection` ([dòng 81](../../../src/modules/goods-inspections/goods-inspection.correction.js#L81)). Route `GET /api/goods-inspections/:id/correction-preflight` và `POST /api/goods-inspections/:id/corrections` (mã lệnh `REPLACE_GOODS_INSPECTION`, quyền `goods_receipt_inspection:update`).
+Tại phiên bản cũ, `goods-inspection.correction.js` chứa `correctionBlockers`, `correctionPreflight` và `replaceInspection`. Route `GET /api/goods-inspections/:id/correction-preflight` và `POST /api/goods-inspections/:id/corrections` (mã lệnh `REPLACE_GOODS_INSPECTION`, quyền `goods_receipt_inspection:update`).
 
 - **Vai trò nghiệp vụ:** phiếu kiểm đã xác nhận bị sai (đếm nhầm, sai lô, sai chất lượng). Không sửa phiếu cũ mà lập một cặp hàng đến + phiếu kiểm **thay thế** ở `DRAFT`, sau khi đã gỡ hết chứng từ sinh ra từ phiếu cũ.
 - **Từ điển biến:**
@@ -2645,7 +2600,7 @@ Mọi lệnh ở mục này dùng quyền `purchase_order:update` trong `command
 
 - **Vai trò nghiệp vụ:** lưu ảnh/PDF làm căn cứ (biên bản giao nhận, ảnh hàng vỡ, xác nhận NCC) gắn vào đúng chứng từ.
 - **Route:** `purchaseDocumentRouter` trong [po-receiving.routes.js](../../../src/modules/po-receiving/po-receiving.routes.js) gắn `checkPermission('goods_receipt_inspection:read')` cho `GET /:id/history`, nhưng bốn route bằng chứng **không** có `checkPermission`: quyền chỉ biết sau khi đọc chứng từ cha.
-- **Quyền — `parent(user, id, write, session)`** ([dòng 10](../../../src/modules/po-receiving/purchase-evidence.service.js#L10)): PO ⇒ `purchase_order:read/update` (ghi không có `:update` thì cần `purchase_order:approve_exception`); lệnh chuyển ⇒ `stock_relocation:read/confirm`; nhập khác ⇒ `goods_receipt_other:read/create` (phiếu `POSTED` cần `:reverse`); giữ hộ: người có `purchase_custody:decide` được ghi; còn lại ⇒ `goods_receipt_inspection:read/update`.
+- **Quyền — `parent(user, id, write, session)`** ([dòng 10](../../../src/modules/po-receiving/purchase-evidence.service.js#L10)): PO dùng `purchase_order:read` để đọc và quyền ghi theo loại trong `poPermission(document)`; lệnh chuyển ⇒ `stock_relocation:read/confirm`; nhập khác ⇒ `goods_receipt_other:read/create` (phiếu `POSTED` cần `:reverse`); giữ hộ: người có `purchase_custody:decide` được ghi; còn lại ⇒ `goods_receipt_inspection:read/update`.
 - **Từ điển biến:**
 
 | Tên biến | Kiểu | Vai trò |
@@ -2896,7 +2851,7 @@ PNGH DRAFT ─post (2B.8.1)─► PNGH POSTED ─┬─ tái kiểm (2B.8.2, tù
 
 ## 2B.11. Luồng thượng nguồn và hạ nguồn
 
-**Đầu vào của RR** (`source.triggerType`):
+**Nguồn mà API đánh giá RR hỗ trợ (`source.triggerType`).** Lệnh tạo và sửa chỉ nhận `MANUAL_OTHER` khi có `source`.
 
 | Nguồn | Từ đâu | Kiểm ở `resolveSource` |
 |---|---|---|
@@ -2905,9 +2860,9 @@ PNGH DRAFT ─post (2B.8.1)─► PNGH POSTED ─┬─ tái kiểm (2B.8.2, tù
 | `SALES_SHORTAGE` | Yêu cầu mua hàng của khách (`SalesOrder`, collection `sales_orders`) hoặc yêu cầu xuất kho (`warehouse_issue_requests`) | Kiểm quyền đọc, trạng thái và sản phẩm. Nguồn yêu cầu xuất phải lần được về dòng `SalesOrder`. Khi gửi duyệt, đối chiếu phiên bản nguồn. |
 | `STOCKTAKE_LOW_STOCK` | Đợt kiểm kê `COMPLETED/CLOSED` cùng kho | Có `header.completedAt` và sản phẩm thuộc dòng kiểm kê hoặc snapshot kiểm kê. |
 
-**Thiếu hàng theo yêu cầu của khách.** Khi lập yêu cầu hoặc sửa lịch giao, backend có thể giữ phần tồn khả dụng và ghi chú phần thiếu. `notifySalesShortage` tạo thông báo trong ứng dụng cho Owner và Kế toán đang hoạt động. Màn chi tiết tính tiến độ theo dòng từ lượng xuất đã ghi, lượng giao thất bại đã nhập lại, lượng đã hủy, lượng giữ còn lại và tồn khả dụng theo lô. Nhân viên vẫn lập RR bằng `createReplenishment`. Dòng RR lưu tham chiếu nguồn trong `details.source` và `sources[]` với `REPLENISHES_DEMAND`. Khi PO về, phiếu nhập cộng vào tồn chung ở bãi tiếp nhận. Lệnh nhập và BF03 không tạo phiếu giữ mới cho yêu cầu khách gắn nguồn. [Tạo yêu cầu](../../../src/modules/sales-orders/sales-create.service.js), [sửa lịch giao](../../../src/modules/sales-orders/sales-schedule.service.js), [tiến độ và thông báo](../../../src/modules/sales-orders/sales-progress.service.js).
+**Thiếu hàng theo yêu cầu của khách.** Khi lập yêu cầu hoặc sửa lịch giao, backend có thể giữ phần tồn khả dụng và ghi chú phần thiếu. `notifySalesShortage` tạo thông báo cho Owner và Kế toán đang hoạt động. Sales lập RR thủ công khi cần mua thêm. Các dòng RR lịch sử còn tham chiếu theo `details.source` và `sources[]` với `REPLENISHES_DEMAND`. Khi PO về, phiếu nhập cộng vào tồn chung ở bãi tiếp nhận. [Tạo yêu cầu](../../../src/modules/sales-orders/sales-create.service.js) · [Sửa lịch giao](../../../src/modules/sales-orders/sales-schedule.service.js) · [Tiến độ và thông báo](../../../src/modules/sales-orders/sales-progress.service.js)
 
-**Cảnh báo tồn thấp.** `evaluateThresholds` lấy định mức riêng từ `product.stockThresholds`. Khi mức tối thiểu mặc định lớn hơn 0, hàm bổ sung các cặp sản phẩm và kho đã có bản ghi số dư của cửa hàng tại một vị trí trong kho và chưa có định mức riêng. `availableStocks` tính tồn cho cả danh sách và trả Map theo `productId:warehouseId`. `freeQuantities` gom truy vấn phiếu giữ, lệnh chuyển, bút toán thực chuyển và báo cáo lỗi để khấu trừ tồn. Kết quả dùng cho dashboard Owner và danh sách cảnh báo. `BELOW` khi tồn khả dụng dưới `minimumQty`, với `shortageQty = targetQty − availableQty`. `NEAR` hiển thị ngưỡng gần chạm theo cấu hình. Job quét chỉ gửi thông báo cho `BELOW`. `GET /api/stock-alerts` cần `inventory:read`. `POST /api/stock-alerts/scan` cần `product:update`. Người dùng lập RR với nguồn `STOCK_THRESHOLD` khi cần mua thêm. [Cảnh báo](../../../src/modules/stock-alerts/stock-alert.service.js), [truy vấn tồn](../../../src/modules/replenishments/replenishment.evaluation.js#L321), [route](../../../src/modules/dashboard/dashboard.routes.js), [cấu hình](../../../src/modules/settings/system-settings.service.js).
+**Cảnh báo tồn thấp.** `evaluateThresholds` lấy định mức riêng từ `product.stockThresholds`. `BELOW` khi tồn khả dụng dưới `minimumQty`, với `shortageQty = targetQty − availableQty`. `NEAR` hiển thị ngưỡng gần chạm theo cấu hình. Job quét gửi thông báo cho `BELOW`. `GET /api/stock-alerts` cần `inventory:read`. `POST /api/stock-alerts/scan` cần `product:update`. Sales lập RR thủ công khi cần mua thêm. [Cảnh báo](../../../src/modules/stock-alerts/stock-alert.service.js) · [Truy vấn tồn](../../../src/modules/replenishments/replenishment.evaluation.js#L321) · [Route](../../../src/modules/dashboard/dashboard.routes.js) · [Cấu hình](../../../src/modules/settings/system-settings.service.js)
 
 **Danh mục và tồn đầu.** `POST /api/products/import/preview` và `POST /api/products/import` dùng chung cơ chế đối chiếu sản phẩm theo hãng, SKU và màu. Lượt lưu tạo sản phẩm, lô và hệ số quy đổi mới trong cùng transaction. Kiểm nhận dùng lô `VERIFIED` theo sản phẩm và lưu quy cách thực tế của lô trên dòng. Tồn đầu tham chiếu danh mục có sẵn; từ 29/11/2026, khi xem trước hoặc lập phiếu tồn đầu theo đơn vị thùng, nếu quy đổi thùng cấp sản phẩm khác `piecesPerCarton` của lô thì `opening-stock/service.js` giữ nguyên lỗi 400 *"Quy đổi thùng cấp sản phẩm (x) khác quy cách lô L (y)"* thay vì ghi đè bằng *"Thiếu quy đổi..."*. Khi ghi phiếu tồn đầu, service cộng hàng `GOOD/STORE` vào ô `STORAGE` hợp lệ của kho đã chọn, ghi bút toán `OPENING` tại mốc chốt của kho và kiểm sức chứa. Một kho có thể có nhiều phiếu trước khi chốt. Các dòng cùng lô và ô được cộng tồn khi ghi từng phiếu. Phiếu tồn đầu dùng chung số dư và sổ cái với nhập mua, nên hàng trong ô đủ điều kiện góp vào tồn khả dụng của RR tại 2.1. [Import danh mục](../../../src/modules/products/product-import.service.js), [ghi tồn đầu](../../../src/modules/opening-stock/service.js), [hợp đồng import và tồn đầu](../08_api/EXCEL_AND_OPENING_STOCK.md#catalogue-import-and-partial-opening-stock-27112026).
 
@@ -3014,7 +2969,7 @@ Phần thập phân trong JSON dùng dấu chấm. `makeItem` yêu cầu lượn
 | **RR duyệt** | Owner gửi `approvedQtyBase`. Lượng duyệt tối đa bằng lượng đề nghị. Với dòng thùng, lượng duyệt phải chia hết cho hệ số trên RR. Với dòng diện tích thuộc quy tắc nguyên viên, backend kiểm lượng duyệt có thể biểu diễn bằng lượng diện tích 6 chữ số và quy đổi lại chính xác. |
 | **PO lập hoặc sửa nháp** | Sửa nháp giữ đơn vị của dòng thì giữ hệ số đã lưu trên PO. Còn lại: Dùng snapshot của RR nếu chọn cùng UOM với RR. Nếu chọn UOM khác RR, bỏ lô và gọi `resolvePurchaseConversion(product, null, uomCode, session)` — đơn vị thùng ưu tiên quy đổi cấp lô mới nhất rồi cấp sản phẩm và lưu quy cách; đơn vị khác ưu tiên cấp sản phẩm. Khi sửa bỏ `uomCode`, giữ UOM đã lưu trên PO rồi vẫn chọn hệ số theo hai quy tắc vừa nêu. `draftItems` kiểm phần còn lại theo lượng gốc (dòng thùng làm tròn bằng thùng của chính nó) và dùng `groupWithinApproved` cho cả nhóm PO chưa hủy của dòng RR. Xem mục 2.5. Từ 30/11/2026, PO tách riêng `priceUnit` (đơn vị gốc hoặc đơn vị diện tích không phải thùng) và lưu `priceUnitsPerBase` qua `resolvePurchasePriceFactor`; PO lưu lượng diện tích đã chuẩn hóa và tính `lineAmount = roundHalfUp(unitPurchasePrice × qtyBase × priceUnitsPerBase, 6)`. |
 | **PO phát hành** | Kiểm lại lượng trên snapshot của PO với quyết định duyệt RR. |
-| **Kiểm nhận** | Chọn lô thật. Kho đếm theo thùng hoặc theo đơn vị gốc. Với **Hàng lẻ** (`LOOSE`), bắt buộc nhập theo đơn vị gốc (cấm chọn thùng `isCarton`, kiểm ở cả `prepare` và `confirmInspection` qua `assertLooseBaseUnits`). Đơn vị m² trên PO vẫn có thể dùng để đặt hàng. Kiểm nhận dùng hệ số theo lô (thiếu thì rơi về cấp sản phẩm nếu trùng `piecesPerCarton`) và có thể đọc UOM đã ngừng khi lập dòng thực nhận. Với `SEALED`, lượng gốc phải là bội số của `piecesPerCarton`. [Quy tắc trên form Kiểm hàng](../08_api/GOODS_RECEIPTS.md#lựa-chọn-trên-form-kiểm-hàng). |
+| **Kiểm nhận** | Chọn lô thật. Kho đếm theo hộp nguyên hoặc theo đơn vị gốc. `LOOSE` phải nhập theo đơn vị gốc dùng để đếm hàng rời. Với `SEALED`, lượng gốc phải là bội số của quy cách hộp. Sửa cùng sản phẩm, lô và mã giữ quy đổi của dòng kiểm. Với lựa chọn mới, mã đã tắt chỉ được dùng khi chính dòng PO đang mở nhận dùng mã đó, mã là đơn vị gốc hoặc hộp và còn quy đổi hiệu lực cho lô thực nhận. [Quy tắc trên form Kiểm hàng](../08_api/GOODS_RECEIPTS.md#lựa-chọn-trên-form-kiểm-hàng). |
 | **Ghi phiếu nhập và BF03** | Phiếu nhập lấy lượng gốc từ kết quả kiểm. BF03 đọc lượng và kiện ở số dư đã ghi, xác nhận lượng thực chuyển bằng số nguyên theo đơn vị gốc. Phần chuyển theo thùng nguyên tuân theo số viên/thùng của kiện. |
 | **Tồn đầu** | Chọn đơn vị gốc hoặc thùng. Lượng nhập dạng thùng lẻ có thể tách thành thùng nguyên và phần rời theo đơn vị gốc khi lượng gốc hợp lệ. Nếu quy đổi thùng cấp sản phẩm khác `piecesPerCarton` của lô, service giữ nguyên lỗi 400 lệch quy cách. Xem hợp đồng tồn đầu ở 2B.11. |
 
@@ -3152,7 +3107,7 @@ Ghi nhận từ [change_logs.md](../../change_logs.md) mục 29/11/2026 (chạy 
 - **BE `test/jest/Replenishment/replenishment.jest.js`** (`RUN_NATIVE_API_TESTS=1`): **35/35 đạt** (`UTC-RR-035` kiểm quy đổi hai chiều, tie-break `_id: -1` khi trùng `validFrom` giữa `getReplenishmentOptions` và `resolveConversion`, sửa nháp RR bỏ `lotId` tính lại theo hệ số dự phòng và xóa `packagingSnapshot`, tạo PO đổi `PIECE → BOX` dùng hệ số dự phòng cấp lô).
 - **BE `test/opening-stock.test.js`** (`RUN_OPENING_TESTS=1`): **2/2 đạt** (xác nhận `preview` giữ nguyên thông báo lỗi `khác quy cách lô`).
 - **BE `test/native-api.integration.test.js`** (`RUN_NATIVE_API_TESTS=1`): **38/38 đạt**.
-- **Giới hạn:** chưa chạy full suite BE/FE và chưa kiểm tra trực tiếp trên trình duyệt; mục `POST /api/replenishments/suggestions` (commit `fd10577`) có ca tích hợp tại [replenishment-evaluation.integration.test.js](../../../test/replenishment-evaluation.integration.test.js).
+- **Giới hạn:** chưa chạy full suite BE/FE và chưa kiểm tra trực tiếp trên trình duyệt; mục `POST /api/replenishments/suggestions` (commit `fd10577`) có ca tích hợp tại [replenishment-evaluation.integration.test.js](https://github.com/minhoa2005/building-material-management/blob/f406cfc338ae99fe5a6821f3d7ed52c78e5ef4a1/test/replenishment-evaluation.integration.test.js).
 
 ### Kiểm chứng quy đổi thùng RR/PO ưu tiên lô ngày 30/11/2026
 
@@ -3239,7 +3194,7 @@ Cùng máy và MongoDB `rs0` cổng 27017, chỉ các test chạm phần code đ
 $env:RUN_NATIVE_API_TESTS='1'; $env:RUN_GOODS_RECEIPT_TESTS='1'; node --test --test-concurrency=1 test/refactor-regression.integration.test.js test/goods-receipt.integration.test.js test/backend-permissions.integration.test.js test/purchase-evidence.test.js test/public-routing.test.js test/receiving-custody-policy.test.js
 ```
 
-Kết quả: 19 test, **19 đạt**, 0 lỗi. [refactor-regression.integration.test.js](../../../test/refactor-regression.integration.test.js) gọi HTTP bằng `documentNo` của một PO có `_id` ObjectId: chi tiết PO, `receiving-summary`, `receiving-trips`, `receiving-operations/:key`, ba danh sách lọc `purchaseOrderId` (kiểm nhận, phiếu nhập mua, hàng đợi), danh sách gộp `GET /goods-receipts`, liệt kê, tải và gắn bằng chứng, `POST /purchase-orders` trả 200 và replay. Phần không cần DB kiểm `authenticate` chỉ nạp người dùng một lần và 403 đến trước 400 trên các route có `checkPermission`.
+Kết quả: 19 test, **19 đạt**, 0 lỗi. [refactor-regression.integration.test.js](https://github.com/minhoa2005/building-material-management/blob/f406cfc338ae99fe5a6821f3d7ed52c78e5ef4a1/test/refactor-regression.integration.test.js) gọi HTTP bằng `documentNo` của một PO có `_id` ObjectId: chi tiết PO, `receiving-summary`, `receiving-trips`, `receiving-operations/:key`, ba danh sách lọc `purchaseOrderId` (kiểm nhận, phiếu nhập mua, hàng đợi), danh sách gộp `GET /goods-receipts`, liệt kê, tải và gắn bằng chứng, `POST /purchase-orders` trả 200 và replay. Phần không cần DB kiểm `authenticate` chỉ nạp người dùng một lần và 403 đến trước 400 trên các route có `checkPermission`.
 
 Lượt này không chạy lại `native-api.integration.test.js` và các test RR/BF03 của lượt 24/11/2026 vì code RR và BF03 không đổi; kết quả do người thực hiện đợt tách ghi ở [change_logs.md](../../change_logs.md) mục 25/11/2026.
 
@@ -3280,5 +3235,5 @@ Ghi nhận từ [change_logs.md](../../change_logs.md) (mục "25/11/2026 — T�
 | Chuyển vị trí (lên kệ) | [src/modules/location-movements/](../../../src/modules/location-movements/) · [API BF03](../08_api/location-movements/README.md) |
 | Cảnh báo tồn thấp (dùng `availableStock`) | [src/modules/stock-alerts/stock-alert.service.js](../../../src/modules/stock-alerts/stock-alert.service.js) |
 | Quy tắc thông báo | [src/modules/notifications/rules.js](../../../src/modules/notifications/rules.js) |
-| Test của luồng | [test/native-api.integration.test.js](../../../test/native-api.integration.test.js), [test/replenishment-evaluation.integration.test.js](../../../test/replenishment-evaluation.integration.test.js), [test/location-movement-partial.integration.test.js](../../../test/location-movement-partial.integration.test.js), [test/refactor-regression.integration.test.js](../../../test/refactor-regression.integration.test.js) |
+| Mã nguồn của luồng | [Luồng mua và nhận](../../../src/modules/po-receiving/purchase-read.service.js), [Đánh giá nhu cầu bổ sung](../../../src/modules/replenishments/replenishment.evaluation.js), [Chuyển vị trí](../../../src/modules/location-movements/location-movement.service.js), [Đọc đơn mua](../../../src/modules/purchase-orders/purchase-order.service.js) |
 | Model | [src/models/](../../../src/models/) |

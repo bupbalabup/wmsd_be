@@ -2,7 +2,6 @@ import { respondWithData } from "../../shared/utils/catchAsync.js";
 import { cancelDraft } from "../../shared/utils/purchase-core.js";
 import * as reads from "../po-receiving/purchase-read.service.js";
 import * as service from "./goods-inspection.service.js";
-import * as correction from "./goods-inspection.correction.js";
 
 export const listInspections = respondWithData((req) =>
   reads.listDocuments(req.user, "INSPECTION", req.validated.query, {
@@ -26,8 +25,8 @@ export const updateInspection = respondWithData((req) =>
     req.validated.body,
   ),
 );
-export const confirmInspection = respondWithData((req) =>
-  service.confirmInspection(
+export const receiveInspection = respondWithData((req) =>
+  service.receiveInspection(
     req.user,
     req.validated.params.id,
     req.validated.body,
@@ -38,23 +37,6 @@ export const cancelInspection = respondWithData((req) =>
     req.user,
     req.validated.params.id,
     "INSPECTION",
-    req.validated.body,
-  ),
-);
-export const getCorrectionPreflight = respondWithData((req) =>
-  correction.correctionPreflight(req.user, req.validated.params.id),
-);
-export const replaceInspection = respondWithData((req) =>
-  correction.replaceInspection(
-    req.user,
-    req.validated.params.id,
-    req.validated.body,
-  ),
-);
-export const reopenInspection = respondWithData((req) =>
-  correction.reopenInspection(
-    req.user,
-    req.validated.params.id,
     req.validated.body,
   ),
 );

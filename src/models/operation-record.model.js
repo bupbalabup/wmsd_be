@@ -25,6 +25,7 @@ export function createOperationRecordSchema() {
       ...subject(),
       versionBefore: integer(0),
       versionAfter: integer(1),
+      statusBefore: optional(60),
       resultRefs: [createSourceReferenceSchema()],
       resultCode: text(60),
       completedAt: date(),

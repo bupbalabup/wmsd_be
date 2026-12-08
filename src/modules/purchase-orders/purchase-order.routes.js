@@ -2,6 +2,16 @@ import { Router } from "express";
 import { authenticate } from "../../middlewares/auth.js";
 import checkPermission from "../../middlewares/permission.js";
 import { validate } from "../../middlewares/validate.js";
+import { empty, schema } from "../../shared/utils/command-validation.js";
+import {
+  PO_CREATE_PERMISSIONS,
+  PO_DIRECT_PERMISSION,
+  PO_MANAGE_PERMISSIONS,
+} from "../../shared/utils/purchase-permissions.js";
+import {
+  replenishmentProductOptionsSchema,
+  replenishmentProductSearchSchema,
+} from "../replenishments/replenishment.validation.js";
 import * as controller from "./purchase-order.controller.js";
 import * as validation from "./purchase-order.validation.js";
 
@@ -21,6 +31,24 @@ router.get(
   controller.supplierOptions,
 );
 router.get(
+  "/product-options",
+  checkPermission(PO_DIRECT_PERMISSION),
+  validate(replenishmentProductSearchSchema),
+  controller.searchProducts,
+);
+router.get(
+  "/product-options/:productId",
+  checkPermission(PO_DIRECT_PERMISSION),
+  validate(replenishmentProductOptionsSchema),
+  controller.productOptions,
+);
+router.get(
+  "/warehouse-options",
+  checkPermission(PO_DIRECT_PERMISSION),
+  validate(schema(empty, empty)),
+  controller.warehouseOptions,
+);
+router.get(
   "/:id",
   checkPermission("purchase_order:read"),
   validate(validation.getPurchaseOrderSchema),
@@ -28,49 +56,49 @@ router.get(
 );
 router.post(
   "/",
-  checkPermission("purchase_order:create"),
+  checkPermission(PO_CREATE_PERMISSIONS),
   validate(validation.createPurchaseOrderSchema),
   controller.create,
 );
 router.put(
   "/:id",
-  checkPermission("purchase_order:update"),
+  checkPermission(PO_MANAGE_PERMISSIONS),
   validate(validation.updatePurchaseOrderSchema),
   controller.update,
 );
 router.post(
   "/:id/confirm",
-  checkPermission("purchase_order:update"),
+  checkPermission(PO_MANAGE_PERMISSIONS),
   validate(validation.confirmPurchaseOrderSchema),
   controller.confirm,
 );
 router.post(
   "/:id/expected-on",
-  checkPermission("purchase_order:update"),
+  checkPermission(PO_MANAGE_PERMISSIONS),
   validate(validation.rescheduleExpectedOnSchema),
   controller.rescheduleExpectedOn,
 );
 router.post(
   "/:id/close-remainder",
-  checkPermission("purchase_order:update"),
+  checkPermission(PO_MANAGE_PERMISSIONS),
   validate(validation.closeRemainderSchema),
   controller.closeRemainder,
 );
 router.post(
   "/:id/reopen",
-  checkPermission("purchase_order:update"),
+  checkPermission(PO_MANAGE_PERMISSIONS),
   validate(validation.reopenPurchaseOrderSchema),
   controller.reopen,
 );
 router.post(
   "/:id/return-to-draft",
-  checkPermission("purchase_order:update"),
+  checkPermission(PO_MANAGE_PERMISSIONS),
   validate(validation.cancelPurchaseOrderSchema),
   controller.returnToDraft,
 );
 router.post(
   "/:id/cancel",
-  checkPermission("purchase_order:update"),
+  checkPermission(PO_MANAGE_PERMISSIONS),
   validate(validation.cancelPurchaseOrderSchema),
   controller.cancel,
 );

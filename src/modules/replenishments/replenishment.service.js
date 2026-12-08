@@ -3,6 +3,7 @@ import {
   PurchaseOrder,
   PurchaseReceipt,
   ApprovalHistory,
+  AuditLog,
   Warehouse,
   User,
   Product,
@@ -270,12 +271,22 @@ export async function listReplenishments(user, query) {
 export async function getReplenishment(user, id) {
   requirePermission(user, "replenishment_request:read");
   const document = await readRequest(id, user);
-  const approvals = await ApprovalHistory.find({
-    subjectType: "replenishment_requests",
-    subjectId: id,
-  })
-    .sort({ recordedAt: -1 })
-    .lean();
+  const [approvals, approvalEditLogs] = await Promise.all([
+    ApprovalHistory.find({
+      subjectType: "replenishment_requests",
+      subjectId: document._id,
+    })
+      .sort({ recordedAt: -1 })
+      .lean(),
+    AuditLog.find({
+      subjectId: document._id,
+      action: "UPDATE_REPLENISHMENT",
+      changes: { $elemMatch: { field: "workflowStatus", before: "APPROVED" } },
+    })
+      .select("occurredAt actorId actorSnapshot.username versionBefore versionAfter")
+      .sort({ occurredAt: -1 })
+      .lean(),
+  ]);
   // Cancelled POs no longer hold replenishmentRequestId; keep them visible as history.
   const purchaseOrders = await PurchaseOrder.find({
     $or: [
@@ -284,7 +295,7 @@ export async function getReplenishment(user, id) {
     ],
   })
     .select(
-      "_id documentNo workflowStatus items._id items.requestItemId items.sources items.qtyBase items.enteredQty items.enteredUnit items.baseUnitsPerUnit items.packagingSnapshot",
+      "_id documentNo workflowStatus items._id items.requestItemId items.sources items.qtyBase items.enteredQty items.enteredUnit items.baseUnitSnapshot items.baseUnitsPerUnit items.packagingSnapshot",
     )
     .lean();
 
@@ -379,6 +390,7 @@ export async function getReplenishment(user, id) {
     document.closedBy,
     ...approvals.map((a) => a.requestedBy),
     ...approvals.map((a) => a.decidedBy),
+    ...approvalEditLogs.map((log) => log.actorId),
   ].filter(Boolean);
   const [users, products, salesOrders, stocktakes, lots] = await Promise.all([
     User.find({ _id: { $in: userIds } })
@@ -453,10 +465,7 @@ export async function getReplenishment(user, id) {
   });
 
   const baseDoc = dto(document);
-  const [areaUoms, cartonCodeSet] = await Promise.all([
-    Uom.find({ areaMm2: { $ne: null } }).select("code areaMm2").lean(),
-    loadCartonCodes(),
-  ]);
+  const areaUoms = await Uom.find({ areaMm2: { $ne: null } }).select("code areaMm2").lean();
   const areaByCode = new Map(
     areaUoms.map((u) => [u.code, String(u.areaMm2)]),
   );
@@ -490,7 +499,7 @@ export async function getReplenishment(user, id) {
         productWholeBaseUnits: prod?.wholeBaseUnits,
         lot: lotById.get(String(item.lotId)),
         enteredUomAreaMm2: areaByCode.get(item.enteredUnit) ?? null,
-        enteredUomIsCarton: isCartonLine(item, cartonCodeSet),
+        enteredUomIsCarton: isCartonLine(item, cartonCodes),
         details,
       };
     });
@@ -527,6 +536,19 @@ export async function getReplenishment(user, id) {
       },
     }),
     approvals: mappedApprovals,
+    approvalEdits: approvalEditLogs.map((log) => ({
+      id: String(log._id),
+      editedAt: log.occurredAt,
+      editedBy: {
+        id: log.actorId ? String(log.actorId) : null,
+        fullName:
+          userMap.get(String(log.actorId))?.fullName ||
+          log.actorSnapshot?.username ||
+          "Chưa rõ",
+      },
+      versionBefore: log.versionBefore,
+      versionAfter: log.versionAfter,
+    })),
     purchaseOrders: purchaseOrderSummaries,
     purchaseLineLinks,
   };
