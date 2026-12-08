@@ -4,6 +4,7 @@ import { ApiError } from "../../shared/utils/ApiError.js";
 import { currentRole, rolePermissions } from "../../shared/utils/userRole.js";
 
 export const READ_PERMISSION = "replenishment_request:read";
+export const CANCEL_PERMISSIONS = ["replenishment_request:update", "replenishment_request:approve"];
 export const idString = (value) => {
   if (value == null) return null;
   const text = String(value._id ?? value);

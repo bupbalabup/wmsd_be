@@ -12,7 +12,11 @@ last_updated: 2026-11-29
 
 # Cảnh báo yêu cầu bổ sung hàng
 
-Theo quyết định người dùng ngày 11/11/2026, người lập quyết định lượng đề nghị và giải trình khi có cảnh báo. Quy tắc giống nhau cho mọi loại nguồn. Người duyệt độc lập quyết định lượng được chấp thuận trong giới hạn lượng đề nghị. SO, WIR và kiểm kê được lưu để truy vết.
+RR mới dùng nguồn thủ công. Người lập quyết định lượng đề nghị và giải trình khi có cảnh báo. Người duyệt độc lập duyệt theo lượng đã gửi. Phiếu lịch sử vẫn giữ nguồn để truy vết cho đến khi người lập lưu lại nội dung đang được phép sửa.
+
+## Quyền mặc định
+
+Sales có quyền tạo, sửa và gửi RR của mình tại kho được giao. Owner có quyền duyệt. Owner, Accountant và Sales có quyền đọc theo phạm vi hiện hành. Warehouse Staff theo dõi hàng sắp về qua PO. Backend kiểm quyền được cấp và phạm vi chứng từ, bao gồm các vai trò tùy biến. Xem [đồng bộ quyền và xử lý RR cũ](../09_phat_trien/PURCHASE_FLOW_PERMISSIONS.md).
 
 ## Tùy chọn nhập phiếu
 
@@ -36,27 +40,16 @@ Cả ba request yêu cầu `replenishment_request:create`. Form gọi tìm kiế
 
 ### Danh sách chứng từ nguồn
 
-`GET /api/replenishments/options/sources?type=stocktakes` lấy phiên kiểm kê. Dùng `type=saleorders` để lấy đơn bán. Tham số `type` là bắt buộc. `page` mặc định 1, `limit` mặc định 20 và tối đa 100. `productId` lọc chứng từ và dòng trả về theo sản phẩm. `warehouseId` chỉ áp dụng cho kiểm kê và phải thuộc phạm vi người dùng. Kết quả được lọc trước khi phân trang, sắp theo `createdAt` rồi `_id` giảm dần.
-
-- Khi tạo, API yêu cầu `replenishment_request:create`. Khi có `requestId`, API yêu cầu `replenishment_request:update` và kiểm điều kiện sửa giống tùy chọn lô. Cả hai trường hợp cần quyền đọc loại nguồn tương ứng.
-- Đơn bán yêu cầu `sales_order:read`. Owner và Accountant xem theo phạm vi rộng, các vai trò khác chỉ thấy đơn do mình lập. API loại đơn `CANCELLED`, `REJECTED` và `COMPLETED`.
-- Kiểm kê yêu cầu `stocktake:read`. API chỉ lấy phiên `COMPLETED` hoặc `CLOSED` có mốc `completedAt` trong phạm vi kho. Mỗi sản phẩm xuất hiện một lần trong mỗi phiên, kể cả khi có mặt ở cả dòng kiểm kê và snapshot theo lô.
-
-Response trả `data: { items, total, page, limit }`. Mỗi chứng từ có `id`, `documentNo`, `documentType`, `version` và `items`. Đơn bán trả `documentType: "sales_orders"` với dòng `{ id, productId, label }`. Kiểm kê trả `documentType: "stocktakes"`, thêm `warehouseId` và có dòng `{ productId, label }`. Tìm kiếm hợp lệ không có kết quả trả HTTP 200 với `items: []`. Chứng từ được kiểm tra lại khi đánh giá và lưu RR.
+`GET /api/replenishments/options/sources` đã gỡ và trả HTTP 404. Client tạo hoặc sửa RR có thể bỏ `lines[].source` hoặc gửi `{ "triggerType": "MANUAL_OTHER" }`. Chi tiết RR và lịch sử gửi duyệt vẫn trả nguồn đã lưu nếu có.
 
 ## Gợi ý số lượng lazy (29/11/2026)
 
-`POST /api/replenishments/suggestions` chỉ đọc (không ghi DB, không đổi schema `replenishment-details.schema.js`), phục vụ quét lazy trên màn hình tạo/sửa RR khi thêm dòng, chọn/đổi chứng từ nguồn, đổi kho nhận (trên RR mới) hoặc mở RR nháp đã có dòng. Endpoint này tách riêng khỏi `POST /api/replenishments/evaluate` để giữ nguyên hợp đồng cảnh báo lúc bấm Lưu nháp / Lưu / Gửi duyệt.
+`POST /api/replenishments/suggestions` tính lượng gợi ý khi thêm dòng, đổi kho nhận trên RR mới hoặc mở nháp đã có dòng. Client gọi `POST /api/replenishments/evaluate` để xem cảnh báo trước khi lưu hoặc gửi duyệt.
 
 - **Quyền và phạm vi**: tạo mới cần `replenishment_request:create`; sửa phiếu (`requestId`) cần `replenishment_request:read` và kiểm quyền truy cập phiếu giống `POST /evaluate`. Kho nhận phải đang hoạt động và thuộc phạm vi `requireWarehouseAccess(user, warehouseId)`.
-- **Đầu vào**: `{ warehouseId, requestId?, lines: [{ productId, source? }] }` (từ 1 đến 100 dòng; không cần `neededOn`, `enteredQty`, `enteredUnit`, `lotId`, `reasonNote`).
-- **Đầu ra `data`** (mảng đúng thứ tự `lines[]`): mỗi phần tử gồm `lineNo`, `productId`, `basis` (`"SALES_SHORTAGE" | "MIN_STOCK"`), `suggestedQtyBase` (chuỗi thập phân dương, `"0"` hoặc `null`), `availableQtyBase` (`string | null`), `minimumQtyBase` (`string | null`) và `status` (`"OK" | "NO_THRESHOLD" | "SOURCE_UNAVAILABLE" | "PRODUCT_INACTIVE"`).
-- **Quy tắc tính (theo đơn vị gốc, bỏ qua `DeliverySchedule`)**:
-  - `SALES_SHORTAGE` (SO hoặc WIR trỏ về SO): gọi `lineProgress(so, null)` (mặc định trừ tồn khả dụng trên tất cả kho đang hoạt động cho đúng lô SO) và lấy `shortageQtyBase` của dòng SO khớp `salesOrderItemId`. Nếu nguồn hết hiệu lực (`CANCELLED`/`REJECTED`/`COMPLETED`), ngoài quyền đọc `canReadRelated`, hoặc không khớp sản phẩm thì trả `suggestedQtyBase: null`, `status: "SOURCE_UNAVAILABLE"` cho riêng dòng đó.
-  - Các trường hợp còn lại (`MANUAL_OTHER`, `STOCK_THRESHOLD`, `STOCKTAKE_LOW_STOCK`, hoặc bỏ qua `source`): tính `max(0, minimumQty - availableQty)` tại `warehouseId` đang chọn bằng `availableStocks` (tồn khả dụng GOOD/STORE tại STORAGE mở khóa kiểm kê, đã trừ giữ hàng/công việc chuyển vị trí/hàng giữ do lỗi). Chưa cấu hình `minimumQty` dương tại kho nhận trả `suggestedQtyBase: null`, `status: "NO_THRESHOLD"`.
-  - Sản phẩm ngừng hoạt động hoặc không tồn tại trả `suggestedQtyBase: null`, `status: "PRODUCT_INACTIVE"` cho riêng dòng đó, không làm hỏng các dòng hợp lệ khác.
-- **Tối ưu truy vấn**: đọc `Product` 1 lần theo danh sách `productId` duy nhất, gọi `availableStocks` 1 lần cho toàn bộ nhóm `MIN_STOCK`, và cache `lineProgress(so, null)` theo từng `so._id` trong cùng request.
-- **Hành vi FE**: gom thay đổi `(warehouseId, productId, sourceKey)` với debounce ~200 ms, gắn kết quả theo khóa dòng ổn định + chữ ký dòng + số thứ tự request để tránh lệch dòng khi xóa hoặc phản hồi về muộn; không gọi lại khi sửa số lượng/đơn vị/lô/ghi chú hoặc bấm **Áp dụng** (điền `suggestedQtyBase` và chuyển về `product.baseUnit`); khóa chọn kho khi sửa RR nháp (`isInitialData === true`).
+- Body gồm `{ warehouseId, requestId?, lines: [{ productId, source? }] }`. `lines` có từ 1 đến 100 dòng. Nếu có `source`, `triggerType` phải là `MANUAL_OTHER`.
+- `data` trả theo thứ tự dòng, gồm `lineNo`, `productId`, `basis: "MIN_STOCK"`, `suggestedQtyBase`, `availableQtyBase`, `minimumQtyBase` và `status` (`OK`, `NO_THRESHOLD` hoặc `PRODUCT_INACTIVE`). Các lượng là chuỗi thập phân theo đơn vị gốc hoặc `null`.
+- Lượng gợi ý là `max(0, minimumQty - availableQty)` tại kho đã chọn. Kho chưa có ngưỡng dương trả `NO_THRESHOLD`. Sản phẩm ngừng hoạt động hoặc thiếu trả `PRODUCT_INACTIVE`. Hai trạng thái này có `suggestedQtyBase: null`.
 
 ## Đánh giá cảnh báo
 
@@ -64,7 +57,9 @@ Response trả `data: { items, total, page, limit }`. Mỗi chứng từ có `id
 
 Mỗi dòng có `productId` và có thể có `id`, `source`, `lotId`, `enteredUnit`, `enteredQty` và `reasonNote`. `enteredUnit` mặc định là đơn vị gốc khi preview chỉ gửi lượng. Nếu gửi lượng và đơn vị, server quy đổi sang đơn vị gốc theo quy đổi hiệu lực hoặc snapshot tương ứng của dòng đã lưu. Lô đã chọn giới hạn tồn khả dụng hiển thị trong kho nhận và các kho khác.
 
-- `MANUAL_OTHER` là nguồn mặc định. `STOCK_THRESHOLD` lưu loại lý do theo ngưỡng sản phẩm/kho.
+`POST /evaluate` nhận các loại nguồn lịch sử sau để client có thể đánh giá lại RR cũ.
+
+- `MANUAL_OTHER` là nguồn mặc định. `STOCK_THRESHOLD` là loại lý do theo ngưỡng sản phẩm/kho.
 - `SALES_SHORTAGE` gửi `documentType` là `sales_orders` hoặc `warehouse_issue_requests`, cùng `documentId`, `itemId` và `version`. Server kiểm quyền đọc, dòng nguồn hợp lệ và sản phẩm khớp. WIR giữ tham chiếu WIR và thêm liên kết SO gốc. Khi gửi lại, dùng các trường đầu vào của source, bỏ ba trường SO do server bổ sung.
 - `STOCKTAKE_LOW_STOCK` gửi `documentType: "stocktakes"`, `documentId` và `version`. Server kiểm quyền đọc, sản phẩm, kho nhận và kiểm kê đã chốt có thời điểm hoàn tất.
 
@@ -90,20 +85,30 @@ Các lượng trong response là chuỗi thập phân theo đơn vị gốc. Hà
 
 ### Lưu, gửi duyệt và đặt mua
 
-`POST /api/replenishments` (`SAVE_DRAFT` hoặc `SUBMIT`) và `PUT /api/replenishments/:id` tính lại cảnh báo ở server. Dòng có cảnh báo cần `independentNeedConfirmed: true` và `independentNeedReason` khác rỗng. Người lập nhập lượng dương hợp lệ theo đơn vị và quy cách. `reasonNote` tùy chọn, tối đa 2.000 ký tự sau khi trim. Sửa cùng ID dòng và bỏ `reasonNote` sẽ giữ lý do đã lưu; gửi `reasonNote: null` để xóa (FE gửi khi người dùng xóa trống, 16/11/2026). `neededOn` không được trước hôm nay theo giờ Việt Nam, trừ khi giữ nguyên ngày đã lưu. Không đổi `warehouseId` của RR đã lưu vì mã RR chứa mã kho. Gửi duyệt từ chối `evaluations[].lineId` trùng hoặc không thuộc RR. Khi gửi duyệt (`POST` với `action: SUBMIT` hoặc `POST /:id/submit`), `source.version` phải trùng phiên bản hiện tại của SO/WIR/kiểm kê; nếu nguồn đã đổi, API trả 409 `ERR-RR-409-004` kèm `invalidLines` và RR giữ trạng thái nháp. Lưu nháp vẫn gắn phiên bản mới nhất, nên người lập mở yêu cầu, xem lại và lưu lại rồi mới gửi duyệt (quyết định 3.b ngày 16/11/2026). Đánh giá luôn quy đổi lượng (kể cả khi sản phẩm có ngưỡng tồn) nên lô/đơn vị sai hoặc lượng lẻ của sản phẩm đếm nguyên báo lỗi ngay. Khi duyệt `APPROVE`, dòng có `approvedQtyBase` nhỏ hơn lượng đề nghị phải có `lines[].reason` riêng (H01); lý do chung không thay thế. `triggerReason` ở cấp phiếu là bắt buộc. Dòng đã lưu có chứng từ nguồn (SO/WIR hoặc kiểm kê) không đổi được chứng từ, dòng hoặc bỏ nguồn; muốn thay thì xóa dòng và thêm dòng mới. Dòng lập tay hoặc theo ngưỡng tồn được gắn thêm chứng từ nguồn khi sửa.
+`POST /api/replenishments` (`SAVE_DRAFT` hoặc `SUBMIT`) và `PUT /api/replenishments/:id` tính lại cảnh báo. Dòng có cảnh báo cần `independentNeedConfirmed: true` và `independentNeedReason` khác rỗng. Người lập nhập lượng dương hợp lệ theo đơn vị và quy cách. `triggerReason` ở cấp phiếu là bắt buộc. `reasonNote` tùy chọn, tối đa 2.000 ký tự sau khi trim. Sửa cùng ID dòng và bỏ `reasonNote` sẽ giữ lý do đã lưu. Gửi `reasonNote: null` để xóa. `neededOn` phải từ hôm nay theo giờ Việt Nam hoặc giữ ngày đã lưu. Mã RR chứa mã kho nên `warehouseId` của phiếu đã lưu được cố định.
+
+Tạo hoặc sửa RR trả HTTP 400 nếu gửi nguồn ngoài `MANUAL_OTHER`. Khi người lập lưu lại RR cũ, dòng cập nhật dùng `MANUAL_OTHER`, giữ ID nếu gửi ID dòng và lưu `sources: []`. Bản chụp gửi duyệt trước đó giữ nguồn lịch sử.
 
 `POST /api/replenishments/:id/submit` đánh giá lại. Có thể gửi `evaluations: [{ lineId, independentNeedConfirmed, independentNeedReason }]` để bổ sung xác nhận cho từng dòng. Trường bỏ qua lấy giá trị đã lưu. Snapshot gửi duyệt giữ nguồn, lượng khả dụng, lượng RR mở, lượng PO còn phải nhận, ngưỡng, mục tiêu và giải trình tại lúc gửi.
 
-FE dùng nguồn đã chọn theo ID dòng khi đánh giá và lưu, kể cả sau khi xác nhận cảnh báo. Nếu nguồn đổi phiên bản, `invalidLines[].reason` là `SOURCE_VERSION_CHANGED`. Mở **Xem lại bản nháp** từ lỗi trên chi tiết, kiểm tra gợi ý theo nguồn hiện tại rồi lưu bản nháp trước khi gửi lại. Nếu lần gửi mất phản hồi, **Thử lại gửi duyệt** vẫn xuất hiện trên màn hình đang mở sau khi làm mới dữ liệu và dùng lại khóa cùng payload lần đầu.
+Gửi thẳng một nháp lịch sử đã lưu dùng nguồn cũ để đánh giá. Nếu phiên bản nguồn khác phiên bản đã lưu, API trả HTTP 409 `ERR-RR-409-004` với `invalidLines[].reason: "SOURCE_VERSION_CHANGED"`. Người lập có thể mở nháp, lưu lại dưới dạng nhu cầu thủ công rồi gửi duyệt.
 
 Thiếu xác nhận khi có cảnh báo trả HTTP 409 `ERR-RR-409-004` kèm `details.requiresReview`, `latestEvaluations` và `invalidLines`. Giao dịch lưu toàn bộ hoặc rollback. Thử lại khi chưa rõ kết quả cần cùng key và payload. Sửa payload sau khi đã xác định kết quả dùng key mới.
 
 `POST /api/replenishments/:id/review` duyệt theo bản đã gửi. Người duyệt có thể gọi `POST /evaluate` để xem cảnh báo hiện tại. Khi duyệt cần người quyết định khác người lập, xét mọi dòng, đúng đơn vị gốc và lượng duyệt bằng đúng lượng đề nghị (03/12/2026; muốn đổi lượng thì yêu cầu sửa). PO tạo, sửa nháp và phát hành dựa trên RR `APPROVED`, bản và quyết định duyệt còn hiệu lực, sản phẩm/NCC hoạt động và lượng PO trong trần từng dòng.
 
-`POST /api/replenishments/:id/cancel` dùng `expectedVersion`, `operationKey` và `reason`. Người lập rút nháp hoặc phiếu chờ duyệt còn đủ điều kiện. Owner xử lý phần đã duyệt chưa có PO. RR đã liên kết PO đi theo quy trình xử lý PO. `GET /api/replenishments` và `GET /api/replenishments/:id` (25/11/2026) trả thêm `cancelledByUser: { id, fullName }` khi có `cancelledBy` bên cạnh `cancelReason`, `cancelledBy` và `cancelledAt`; chi tiết trả `approvals[].lines[].reason` cho lý do duyệt từng dòng.
+`POST /api/replenishments/:id/cancel` dùng `expectedVersion`, `operationKey` và `reason`. RR `DRAFT` hoặc `SUBMITTED` cần quyền `replenishment_request:update` và người gọi phải là người lập. RR `APPROVED` cần quyền `replenishment_request:approve`. RR có PO liên kết đi theo quy trình xử lý PO. Lệnh lưu trạng thái trước khi hủy trong `operation_records.statusBefore` để kiểm lại đúng quyền khi gửi lại cùng mã thao tác. API danh sách và chi tiết trả `cancelReason`, `cancelledBy`, `cancelledAt` và `cancelledByUser: { id, fullName }` khi tìm được người hủy.
+
+#### Sửa đề nghị đã duyệt (08/12/2026)
+
+Theo quyết định D3 của kế hoạch đổi luồng mua và nhập hàng, `PUT /api/replenishments/:id` cho người lập có quyền `replenishment_request:update` và quyền vào kho sửa RR `DRAFT`, `SUBMITTED` hoặc `APPROVED` khi chưa có PO còn hiệu lực. PO nháp cũng chặn sửa, trả HTTP 400 `Đã có đơn mua <mã PO>`. Sau khi hủy PO liên kết cuối cùng, RR đủ điều kiện sửa lại. Tra sản phẩm và lô theo `requestId` dùng cùng điều kiện, chỉ đọc dữ liệu.
+
+Lưu RR `APPROVED` đánh giá lại nhu cầu, tăng phiên bản và tạo bản chụp gửi duyệt mới ở trạng thái `SUBMITTED`. Cùng giao dịch đó, BE xóa `header.approvedRevision`, `header.latestDecisionId` và `items[].approvedQtyBase`. Các quyết định đã có vẫn nằm trong `approvals`. Lưu và duyệt dùng `expectedVersion`, nên bản cũ trả HTTP 409. Gửi lại cùng `operationKey` và payload trả biên nhận cũ sau khi kiểm lại quyền, kho và người lập.
+
+`GET /api/replenishments/:id` trả `approvalEdits` mới nhất trước. Mỗi mục có `{ id, editedAt, editedBy: { id, fullName }, versionBefore, versionAfter }`. BE lấy tên từ tài khoản, rồi từ tên đăng nhập lúc ghi nhật ký, cuối cùng dùng “Chưa rõ”. Mảng rỗng khi chưa có lần sửa sau duyệt được ghi nhật ký. Dùng `header.latestDecisionId` để xác định quyết định hiện hành và dùng `approvals` để hiển thị các quyết định trước đó.
 
 ### Tương thích
 
 Các input `evaluationKey` và `quantityAdjustmentReason` của RR, `evaluations` của lệnh review RR và các lệnh PO vẫn nhận theo schema cũ và bị bỏ qua. `POST /evaluate` trả hợp đồng cảnh báo mới. FE hiện vẫn đọc các trường lượng thiếu, token và lượng đề xuất theo hợp đồng trước. Màn hình cần cập nhật để hiển thị đúng từng loại cảnh báo và bỏ giới hạn lượng đề nghị phía FE.
 
-Các snapshot coverage đời cũ có thể còn trên dữ liệu đã lưu. Runtime đã gỡ guard RR theo kho/sản phẩm. Transaction, version và replay của chứng từ vẫn được kiểm, cùng unique index một PO mỗi RR. Khi tạo PO, transaction cập nhật `updatedAt` của RR nguồn để cạnh tranh với lệnh hủy RR cùng lúc. Đợt 1 đã loại collection khóa và bộ đếm planning cũ của SO. Xem [hướng dẫn migration](../09_phat_trien/DB_PHASE_ONE.md). Xem [từ điển dữ liệu](../03_thiet_ke/DB_Current_2026-11-09_57/WMSD_Data_Dictionary.md) và [nhật ký kiểm chứng](../../change_logs.md).
+Các snapshot coverage đời cũ có thể còn trên dữ liệu đã lưu. Khi tạo PO, transaction cập nhật `updatedAt` của RR nguồn. Nếu lệnh tạo PO chạy cùng lúc với lệnh sửa RR, cả hai cùng ghi một RR và MongoDB thử lại giao dịch gặp xung đột. Lệnh thử lại kiểm tra PO liên kết hoặc trạng thái RR mới nhất. Xem [hướng dẫn migration lịch sử](../09_phat_trien/DB_PHASE_ONE.md) và [nhật ký kiểm chứng](../../change_logs.md).

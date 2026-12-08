@@ -67,6 +67,16 @@ router.get("/packaging-unit", catchAsync(async (_req, res) => {
   formatApiResponse(res, {data: units.length === 1 ? units[0] : null});
 }));
 router.get(
+  "/lookup",
+  catchAsync(async (_req, res) => {
+    const items = await Uom.find({})
+      .select("code name isCarton isActive -_id")
+      .sort({ code: 1 })
+      .lean();
+    formatApiResponse(res, { data: { items } });
+  }),
+);
+router.get(
   "/:id",
   validate(schema(empty)),
   handle("read", async (u, v) => {

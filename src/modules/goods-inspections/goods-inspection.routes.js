@@ -20,24 +20,6 @@ inspectionRouter.post(
   controller.cancelInspection,
 );
 inspectionRouter.get(
-  "/:id/correction-preflight",
-  checkPermission("goods_receipt_inspection:update"),
-  validate(validation.correctionPreflightSchema),
-  controller.getCorrectionPreflight,
-);
-inspectionRouter.post(
-  "/:id/corrections",
-  checkPermission("goods_receipt_inspection:update"),
-  validate(validation.replaceInspectionSchema),
-  controller.replaceInspection,
-);
-inspectionRouter.post(
-  "/:id/reopen",
-  checkPermission("goods_receipt_inspection:update"),
-  validate(validation.reopenInspectionSchema),
-  controller.reopenInspection,
-);
-inspectionRouter.get(
   "/",
   checkPermission("goods_receipt_inspection:read"),
   validate(validation.listInspectionsSchema),
@@ -56,10 +38,10 @@ inspectionRouter.put(
   controller.updateInspection,
 );
 inspectionRouter.post(
-  "/:id/confirm",
-  checkPermission("goods_receipt_inspection:update"),
-  validate(validation.confirmInspectionSchema),
-  controller.confirmInspection,
+  "/:id/receive",
+  checkPermission("goods_receipt_inspection:post"),
+  validate(validation.receiveInspectionSchema),
+  controller.receiveInspection,
 );
 
 export const purchaseOrderInspectionRouter = Router();

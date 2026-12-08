@@ -24,25 +24,25 @@ import {
   hasPermission,
   canAccessWarehouse,
 } from "../../shared/utils/access.js";
-import { currentRole } from "../../shared/utils/userRole.js";
+import { canSeePrices } from "../../shared/utils/purchase-permissions.js";
 import { dto, serialize } from "../../shared/utils/persistence.js";
 import { escapeRegex } from "../../shared/utils/domain.js";
 import { exact } from "../../models/model-utils.js";
 import { purchaseReceiptAmount } from "../../shared/utils/purchase-pricing.js";
 import { same } from "../../shared/utils/document-command.js";
-import { enrichLineItems } from "../../shared/utils/document-items.js";
 import {
-  canCorrect,
-  canReopen,
+  addFallbackPiecesPerCarton,
+  enrichLineItems,
+} from "../../shared/utils/document-items.js";
+import {
+  allReceiptsReversed,
   findPurchase,
-  inspectionReceipts,
   purchaseModels,
   purchaseOrderRef,
   purchaseWarehouseFilter as warehouseFilter,
 } from "../../shared/utils/purchase-core.js";
 import { getPurchaseOrder } from "../purchase-orders/purchase-order.service.js";
 import { redactPrices } from "../sales-orders/sales-read.service.js";
-const financial = (u) => ["OWNER", "ACCOUNTANT"].includes(currentRole(u)?.code);
 const fromInspections = (ids) => ({
   sources: {
     $elemMatch: {
@@ -216,6 +216,15 @@ async function custodyMetadata(document, value) {
     )?.code;
   }
 }
+function receiptDisplayStatus(inspection, receipts) {
+  const { workflowStatus } = inspection;
+  if (workflowStatus !== "CONFIRMED") return workflowStatus;
+  if (receipts.some((receipt) => receipt.workflowStatus === "POSTED")) return "RECEIVED";
+  if (allReceiptsReversed(receipts)) return "REVERSED";
+  console.warn("Confirmed purchase intake has no posted or fully reversed receipt", inspection.documentNo);
+  return "CONFIRMED";
+}
+
 async function enriched(user, document) {
   const value = dto(document),
     kind = document.documentKind;
@@ -257,15 +266,16 @@ async function enriched(user, document) {
       }
     }
     warehouseId = warehouseId ?? value.arrival?.header?.warehouseId;
-    // A reopened inspection keeps its cancelled drafts; list live documents first so links open those.
-    const liveFirst = (a, b) =>
-      (a.workflowStatus === "CANCELLED") - (b.workflowStatus === "CANCELLED");
     value.receipts = (
       await PurchaseReceipt.find({ "items.inspectionId": document._id })
+        .sort({ createdAt: -1, _id: -1 })
     )
-      .sort(liveFirst)
       .map(dto)
       .filter(Boolean);
+    value.displayStatus = receiptDisplayStatus(document, value.receipts);
+    const primaryReceipt = value.receipts.find((receipt) => receipt.workflowStatus === "POSTED") ?? value.receipts[0];
+    value.receiptCode = primaryReceipt?.documentNo ?? null;
+    value.receiptId = primaryReceipt?._id ?? null;
     value.custodyReceipts = (
       await CustodyReceipt.find({
         sources: {
@@ -276,23 +286,11 @@ async function enriched(user, document) {
         },
       })
     )
-      .sort(liveFirst)
+      .sort((a, b) => (a.workflowStatus === "CANCELLED") - (b.workflowStatus === "CANCELLED"))
       .map(dto)
       .filter(Boolean);
-    const replacement = await GoodsInspection.findOne({
-      "header.previousInspectionId": document._id,
-      workflowStatus: { $ne: "CANCELLED" },
-    })
-      .select("_id documentNo workflowStatus")
-      .lean();
-    value.replacedBy = replacement
-      ? {
-          _id: String(replacement._id),
-          documentNo: replacement.documentNo,
-          workflowStatus: replacement.workflowStatus,
-        }
-      : null;
   }
+  await addFallbackPiecesPerCarton(value.items, warehouseId);
   const writeWarehouse = canAccessWarehouse(user, warehouseId);
   const draft = document.workflowStatus === "DRAFT";
   const posted = document.workflowStatus === "POSTED";
@@ -302,12 +300,6 @@ async function enriched(user, document) {
     writeWarehouse && hasPermission(user, "goods_receipt_inspection:post");
   const supplierCustody =
     kind === "CUSTODY_RECEIPT" && document.header?.ownerType === "SUPPLIER";
-  const amendable =
-    kind === "INSPECTION" &&
-    document.workflowStatus === "CONFIRMED" &&
-    !value.replacedBy &&
-    canUpdate;
-  const linked = amendable ? await inspectionReceipts(document._id) : null;
   if (kind === "PURCHASE") {
     value.header.postedAt = value.postedAt;
     value.reversed =
@@ -354,17 +346,7 @@ async function enriched(user, document) {
       hasPermission(user, "supplier_return:create"),
     writeWarehouse,
     edit: draft && canUpdate,
-    confirm: kind === "INSPECTION" && draft && canUpdate,
-    correct: amendable && canCorrect(linked),
-    reopen:
-      amendable &&
-      canReopen(linked) &&
-      Boolean(
-        await PurchaseOrder.exists({
-          _id: value.header.purchaseOrderId,
-          workflowStatus: { $in: ["OPEN", "PARTIAL"] },
-        }),
-      ),
+    receive: kind === "INSPECTION" && draft && canUpdate && canPost,
     post:
       draft &&
       canPost &&
@@ -406,7 +388,7 @@ async function enriched(user, document) {
     }
   }
   if (kind === "CUSTODY_RECEIPT") await custodyMetadata(document, value);
-  return financial(user) ? value : redactPrices(value);
+  return canSeePrices(user) ? value : redactPrices(value);
 }
 export async function getDocument(user, id, kind) {
   requirePermission(user, "goods_receipt_inspection:read");
@@ -454,7 +436,7 @@ export async function getDocument(user, id, kind) {
       : null;
     if (!poItem) continue;
     item.poLineNote = poItem.note ?? null;
-    if (financial(user) && poItem.unitPurchasePrice != null) {
+    if (canSeePrices(user) && poItem.unitPurchasePrice != null) {
       item.unitPurchasePrice = exact(poItem.unitPurchasePrice).toFixed();
       item.poEnteredUnit = poItem.priceUnit ?? poItem.enteredUnit;
       item.receivedLineAmount = purchaseReceiptAmount(poItem, item.qtyBase).toFixed();
@@ -480,6 +462,10 @@ export async function getDocument(user, id, kind) {
 }
 async function searchInspections(filter, { q, page, limit }) {
   const pattern = escapeRegex(q);
+  const receiptInspectionIds = await PurchaseReceipt.distinct("items.inspectionId", {
+    ...("header.warehouseId" in filter && { "header.warehouseId": filter["header.warehouseId"] }),
+    documentNo: { $regex: pattern, $options: "i" },
+  });
   // Keep the current warehouse/PO filters and cast ObjectIds as a normal find would.
   const scopedFilter = GoodsInspection.find(filter).cast();
   const [result] = await GoodsInspection.aggregate([
@@ -519,9 +505,12 @@ async function searchInspections(filter, { q, page, limit }) {
         } },
       } }] },
     } },
-    { $match: { $or: ["documentNo", "searchReference", "searchDeliverer"].map((field) => ({
-      [field]: { $regex: pattern, $options: "i" },
-    })) } },
+    { $match: { $or: [
+      ...["documentNo", "searchReference", "searchDeliverer"].map((field) => ({
+        [field]: { $regex: pattern, $options: "i" },
+      })),
+      { _id: { $in: receiptInspectionIds } },
+    ] } },
     { $project: { _id: 1, createdAt: 1 } },
     { $facet: {
       page: [{ $sort: { createdAt: -1, _id: -1 } }, { $skip: (page - 1) * limit }, { $limit: limit }],
@@ -703,7 +692,7 @@ export async function receivingSummary(user, id) {
         .length,
     },
   };
-  return financial(user) ? summary : redactPrices(summary);
+  return canSeePrices(user) ? summary : redactPrices(summary);
 }
 export async function receivingTrips(user, id, query) {
   const po = await findPurchase(id, user, null, { kind: "PO", readOnly: true });
@@ -714,24 +703,8 @@ export async function receivingTrips(user, id, query) {
 }
 export async function receivingQueue(user, query) {
   const kind = query.stage === "AWAITING_POST" ? "GR_PURCHASE" : "INSPECTION";
-  if (query.stage !== "CORRECTION") {
-    return {
-      ...(await listDocuments(user, kind, { ...query, status: "DRAFT" })),
-      stage: query.stage,
-    };
-  }
-  const all = await listDocuments(user, kind, {
-    ...query,
-    status: "DRAFT",
-    page: 1,
-    limit: Number.MAX_SAFE_INTEGER,
-  });
-  const rows = all.items.filter((d) => d.header.previousInspectionId);
   return {
-    items: rows.slice((query.page - 1) * query.limit, query.page * query.limit),
-    total: rows.length,
-    page: query.page,
-    limit: query.limit,
+    ...(await listDocuments(user, kind, { ...query, status: "DRAFT" })),
     stage: query.stage,
   };
 }
@@ -758,7 +731,7 @@ export async function receivingHistory(user, id, query) {
     actorName: actors.find((u) => same(u._id, e.actorId))?.fullName ?? null,
   }));
   return {
-    items: financial(user) ? items : redactPrices(items),
+    items: canSeePrices(user) ? items : redactPrices(items),
     total,
     page: query.page,
     limit: query.limit,

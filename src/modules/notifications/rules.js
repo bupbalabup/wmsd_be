@@ -34,6 +34,10 @@ export const rules = {
   RECEIVE_UNDELIVERED_ISSUE: direct('Hàng chưa giao đã nhập lại kho'),
   CREATE_REPLENISHMENT: submitted,
   SUBMIT_REPLENISHMENT: submitted,
+  UPDATE_REPLENISHMENT: ({ op, doc }) => op.statusBefore === 'APPROVED' ? [
+    send('Đề nghị đã duyệt được sửa, chờ duyệt lại', 'replenishment_request:approve', null, doc.header?.warehouseId, doc.documentNo),
+    send('Đề nghị đã sửa sau duyệt, tạm chưa lập đơn được', 'purchase_order:create', null, doc.header?.warehouseId, doc.documentNo),
+  ] : [],
   REVIEW_REPLENISHMENT: ({ op, doc }) => [
     requester('Yêu cầu bổ sung hàng đã có quyết định', doc),
     ...(op.resultCode === 'APPROVED' ? [send('Có thể lập đơn mua hàng', 'purchase_order:create')] : []),

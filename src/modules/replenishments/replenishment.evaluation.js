@@ -649,6 +649,7 @@ export async function suggestLines(user, input, session, options = {}) {
     products.map((product) => [idString(product._id), product]),
   );
 
+  // shortcut: the public suggestion API accepts manual lines only. Keep the sales-source path until legacy sources are retired.
   const minStockPairs = [];
   const minStockSeen = new Set();
   for (const line of input.lines) {

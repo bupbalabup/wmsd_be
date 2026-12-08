@@ -111,29 +111,10 @@ export function markCancelled(document, actor, reason) {
   document.cancelReason = reason;
 }
 
-// Receipts created from an inspection, including goods receipts later bought from its custody stock.
-export async function inspectionReceipts(inspectionId, session) {
-  const custody = await CustodyReceipt.find({ 'items.sources.documentId': inspectionId })
-    .sort('documentNo').session(session);
-  const linked = { subjectCollection: 'custody_receipts', documentId: { $in: custody.map(row => row._id) } };
-  const purchase = await PurchaseReceipt.find({
-    $or: [
-      { 'items.inspectionId': inspectionId },
-      { sources: { $elemMatch: linked } },
-      { 'items.sources': { $elemMatch: linked } },
-    ],
-  }).sort('documentNo').session(session);
-  return { purchase, custody };
+export function allReceiptsReversed(receipts) {
+  const nonCancelled = receipts.filter((receipt) => receipt.workflowStatus !== 'CANCELLED');
+  return nonCancelled.length > 0 && nonCancelled.every((receipt) => receipt.workflowStatus === 'REVERSED');
 }
-
-// BR-KH-17 / BR-KH-21: reopen while nothing reached stock; correct only after stock was posted and reversed.
-export const canReopen = ({ purchase, custody }) =>
-  [...purchase, ...custody].every(row => ['DRAFT', 'CANCELLED'].includes(row.workflowStatus));
-export const canCorrect = ({ purchase, custody }) => {
-  const all = [...purchase, ...custody];
-  return all.every(row => ['CANCELLED', 'REVERSED'].includes(row.workflowStatus)) &&
-    all.some(row => row.workflowStatus === 'REVERSED');
-};
 
 export function cancelDraft(user, id, kind, input) {
   return command(

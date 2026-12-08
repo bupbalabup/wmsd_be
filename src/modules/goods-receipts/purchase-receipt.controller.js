@@ -21,13 +21,6 @@ export const cancelPurchaseReceipt = respondWithData((req) =>
     req.validated.body,
   ),
 );
-export const changeReceiptDestinations = respondWithData((req) =>
-  service.changeDestinations(
-    req.user,
-    req.validated.params.id,
-    req.validated.body,
-  ),
-);
 export const getPurchaseReversalPreflight = respondWithData((req) =>
   reversal.reversalPreflight(req.user, req.validated.params.id),
 );
