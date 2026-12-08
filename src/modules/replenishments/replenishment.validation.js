@@ -33,7 +33,7 @@ const optionalNote = z
   .nullable()
   .optional()
   .transform((value) => (value == null || value === "" ? null : value));
-const lineQty = decimalStringSchema({
+export const lineQty = decimalStringSchema({
   scale: 6,
   precision: 20,
   positive: true,
@@ -45,7 +45,7 @@ const approvedQty = decimalStringSchema({
   label: "Lượng duyệt",
 });
 
-const calendarDate = z
+export const calendarDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Ngày phải có dạng YYYY-MM-DD")
   .refine((value) => {

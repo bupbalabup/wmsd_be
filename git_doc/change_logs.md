@@ -1,3 +1,18 @@
+## 09/12/2026 - Khả dụng và giữ hàng cho đơn bán
+
+- Phase 2 của `PLAN_ban_hang_2026-12-08.md` (bản 11) bổ sung API khả dụng, xác nhận, đưa về nháp, hủy và chi tiết cho đơn `SIMPLE`. Xác nhận dùng `qtyBase` đã lưu, giữ đủ theo FIFO trên kệ của các kho hoạt động hoặc rollback cả đơn. Khi đưa về nháp hoặc hủy đơn đã xác nhận, hệ thống nhả cả các phần giữ đã chuyển kệ. [Hợp đồng đơn bán](docs/08_api/sales-orders/README.md)
+- Biên nhận xác nhận trả tham chiếu `stock_reservations` trong `OperationRecord.resultRefs`. Không cần migrate dữ liệu hoặc đổi index. Giao hàng cho đơn `SIMPLE`, chặn đường thực hiện cũ và giao diện mới nằm ở phase sau. [Bản đồ model](MODEL_MAP.md)
+- Kiểm chứng trên MongoDB replica set cục bộ. Bộ đơn bán bao phủ T1-01 đến T1-14 và toàn bộ ca tự động T2, gồm nhả giữ sau chuyển kệ, cạnh tranh xác nhận và chặn kích hoạt kiểm kê. Ba bộ kiểm thử đơn bán, nhập kho Phase 4 và PO độc lập Phase 5 đạt 90/90.
+- Đo HTTP trên bản sao tạm của dữ liệu demo local gồm 547 vị trí, 664 balance và 503 giao dịch kho. Qua 5 lượt với 20 dòng, API khả dụng mất 52–71 ms và xác nhận mất 95–139 ms. Bản sao đo được xóa sau khi chạy. Dữ liệu demo gốc được dùng để đọc.
+
+## 09/12/2026 - API tạo và sửa đơn bán nháp
+
+- Thực hiện Phase 1 của `PLAN_ban_hang_2026-12-08.md` (bản 11). API tạo đơn `DRAFT` với `header.flow = SIMPLE`. Người tạo sửa theo phiên bản và giữ ID dòng cùng hệ số quy đổi khi giữ sản phẩm và đơn vị. API dùng biên nhận chống ghi lặp, hỗ trợ gợi ý sản phẩm và tìm đơn theo khách hoặc nhiều trạng thái. [Hợp đồng đơn bán](docs/08_api/sales-orders/README.md)
+- Bổ sung các trường tùy chọn trên `SalesOrder` và cập nhật bản đồ model, Data Dictionary cùng quan hệ người xác nhận. Giữ dữ liệu lịch sử và lịch giao đã lưu. Lưu nháp không tạo lịch giao hoặc giữ hàng. [Bản đồ model](MODEL_MAP.md)
+- Bỏ quyền đọc đơn bán của WAREHOUSE trong catalogue BE, lệnh đồng bộ và quyền dự phòng FE. Đã kiểm xem trước, thu hồi và chạy lại trên DB tạm cục bộ. [Hướng dẫn đồng bộ](docs/09_phat_trien/PURCHASE_FLOW_PERMISSIONS.md)
+- Kiểm thử cục bộ: 14/14 ca T1, 63/63 ca hồi quy PO và phiếu nhập, 22/22 ca FE về quyền và đơn vị RR. Kiểm thêm cập nhật đơn có lịch giao, gửi lại cùng thao tác qua PUT và POST, hai lệnh tạo đồng thời dùng cùng key và hai lệnh sửa tranh cùng phiên bản.
+- Màn tạo đơn hiện hành vẫn gửi hợp đồng cũ. Phần xác nhận, giữ hàng, DTO chi tiết riêng và chặn các đường xuất cũ đối với đơn `SIMPLE` thuộc các phase tiếp theo.
+
 ## 08/12/2026 - Chuẩn hóa tên trạng thái đơn mua và phiếu nhập kho
 
 - Người dùng yêu cầu theo góp ý (đối chiếu luồng nhận hàng một bước của Odoo 19). Plan: `PLAN_chuan_hoa_trang_thai_2026-12-08.md`.

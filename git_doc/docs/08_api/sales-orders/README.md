@@ -1,6 +1,6 @@
-# Sales native — creation, reads and execution
+# Sales orders
 
-> Cập nhật 10/11/2026 cho runtime native. [Hợp đồng ba iteration HieuDT](../HIEUDT_ITERATIONS_NATIVE.md) mô tả sửa/hủy phần dư, WIR/OD, picking, quyền, kiểm kê và báo cáo. Các test pack trước chuyển DB chỉ là lịch sử.
+The [HieuDT contract](../HIEUDT_ITERATIONS_NATIVE.md) covers orders using legacy execution, including remainder edits, WIR/OD, picking and permissions.
 
 Customer returns can include several goods issues from one purchase request and warehouse. See the [return source contract](../RETURN_WORKFLOWS_NATIVE.md#purchase-request-and-goods-issue-links).
 
@@ -9,42 +9,80 @@ Implemented routes (authenticated):
 | UC | Method / path | Permission |
 | --- | --- | --- |
 | UC-47 | POST /api/sales-orders | sales_order:create |
+| UC-47 | GET /api/sales-orders/options/products?q=… | sales_order:create |
+| UC-47 | GET /api/sales-orders/options/products/:productId | sales_order:create |
+| UC-47 | POST /api/sales-orders/availability | sales_order:create |
 | UC-47 evidence | POST /api/sales-orders/source-evidence | sales_order:create |
+| UC-45 | GET /api/sales-orders | sales_order:read |
 | UC-46 | GET /api/sales-orders/:id | sales_order:read |
 | UC-46 evidence | GET /api/sales-orders/:id/evidence/:evidenceId | sales_order:read, source scope |
+| UC-48 | PUT /api/sales-orders/:id or POST /api/sales-orders/:id/update | sales_order:update |
+| | POST /api/sales-orders/:id/confirm | sales_order:update |
+| | POST /api/sales-orders/:id/reopen | sales_order:update |
+| | POST /api/sales-orders/:id/cancel | sales_order:cancel |
 | UC-49 | GET /api/outbound-deliveries | outbound_delivery:read |
 | UC-50 | GET /api/outbound-deliveries/:id | outbound_delivery:read |
 
-UC-47 follows the confirmed single-form source-entry decision. Sales uploads an
-image using POST /api/sales-orders/source-evidence (multipart `file`, max 5 MB).
-Cloudinary stores authenticated evidence and returns an actor-bound signed
-`receipt` valid for 24 hours. No public URL is returned. Unused uploads after
-abandoned forms currently require manual cleanup.
+## Draft orders
 
-POST /api/sales-orders accepts `idempotencyKey`, `customerId`, ISO `neededOn`,
-`deliveryAddress`, `evidenceReceipt`, `source`, `lines`.
-Source contains `sourceSystem` (MISA/PAPER), `referenceNo`, optional ISO
-`referenceDate` and real `sourceVersion`. Each line contains `sourceLineKey`,
-`productId`, optional `lotId`, `enteredUnit`, decimal-string `unitSellingPrice`
-and positive decimal-string `quantity`. `currencyCode` is required on the body.
-Conversion uses the current product/batch resolver from [CONVERSIONS](../CONVERSIONS.md), with factor 1 for the base unit;
-no conversionId, tone or calibre is accepted. Source recording does not fabricate Accountant
-verification. Source/SO/lines/evidence/audit/operation/outbox commit atomically.
-Duplicate sources return 409; identical actor/key/payload retries return the
-existing SO. No stock or reservation changes occur. The native command receipt returns id,
-version, workflowStatus, operationId, resultRefs and replayed; it does not return
-a fabricated shortage evaluation result. The opt-in Cloudinary smoke test verifies private
-upload, signed download, denied unsigned access and cleanup of its synthetic image.
+`POST /api/sales-orders` creates a `DRAFT` with `header.flow = SIMPLE`. The order and its internal `PAPER` reference with empty `items` commit together. Saving a draft creates no delivery schedule, stock reservation or stock movement.
 
-Update/cancel, WIR/OD creation and picking have native command routes in the linked HieuDT contract. They are never performed by GET. [Goods Issue UC-69–72](../GOODS_ISSUES.md) adds GI list/detail, standalone draft create/edit/cancel and actual handover posting. POD and payment remain separate milestones.
+| Body field | Type and constraints | Required |
+| --- | --- | --- |
+| `idempotencyKey` | String, 1–70 characters | Yes |
+| `customerName` | String, 1–160 characters | Yes |
+| `customerPhone` | String, up to 30 characters | No |
+| `deliveryAddress` | String, up to 500 characters | No |
+| `neededOn` | Calendar date string in `YYYY-MM-DD`, stored at midnight in Vietnam | Yes |
+| `note` | String, up to 2000 characters | No |
+| `lines` | Array of 1–100 lines, one per product | Yes |
+| `lines[].productId` | ObjectId string for an active product | Yes |
+| `lines[].enteredUnit` | UOM code, 1–60 characters | Yes |
+| `lines[].enteredQty` | Positive decimal string, up to six decimal places | Yes |
+| `expectedVersion` | Positive integer | Update only |
+| `lines[].id` | ObjectId string for an existing line on this order | Optional on update |
+
+Use the same body for either update URL. The creator can replace the header and lines while the order is in `DRAFT`. Omitting an optional text field clears it on update. A line with an existing `id` retains that ID. A line without an ID is added, and omitted lines are removed. An unchanged delivery date can be in the past. A new or changed date must be today or later in Vietnam.
+
+The draft uses the same [unit conversion rules as purchasing](../CONVERSIONS.md). Carton quantities must be integers. Keeping the product and UOM retains the stored factor when the quantity changes. Changing the UOM resolves the current factor. The payload rejects extra fields, including lot, price and schedule data. The model stores `0` in required financial fields and `VND` as the currency placeholder.
+
+Writes return `{ id, version, workflowStatus, operationId, resultRefs, replayed }`. Creation returns 201. Update and identical retries return 200. Send the same key and body to recover a receipt after a timeout. Reusing a key with a different body or editing a stale version returns 409. An order outside the editor's scope returns 404. Validation and invalid draft states return 400. Request shape errors include `fieldErrors` with paths such as `body.lines.0.enteredQty`.
+
+Product search takes a trimmed `q` of 1–200 characters and returns up to 20 active products by SKU, name or dimensions. The detail route returns the selected product's available UOM options, including `basePerUnit` and `isCarton`, or 404 if the product is unavailable. Both routes use the same data as the [replenishment form](../REPLENISHMENT_COVERAGE.md) and work without a warehouse assignment.
+
+The existing order creation forms submit the scheduled-order payload. The draft endpoint requires the body documented above.
+
+## Availability and reservations
+
+`POST /api/sales-orders/availability` accepts `{ lines }` with 1–100 rows using the draft line fields `productId`, `enteredUnit` and `enteredQty`. It uses the same conversion as draft creation. Repeated products are grouped by summing their base quantities. The first row for that product supplies the unit for displaying its combined shortage.
+
+Each row in `data` has `productId` and the decimal strings `orderedBase`, `availableBase`, `shortageBase` and `shortageInEnteredUnit`. The last value rounds up to whole cartons for a carton UOM and is rounded to at most six decimal places for other UOMs. Use `shortageBase` as the source quantity when opening the purchase request form.
+
+Availability includes active, pickable `STORAGE` locations of all active warehouses, including for a Sales user without warehouse assignments. Only positive free `GOOD` store-owned stock of verified lots and active products qualifies. Existing reservations, unreserved pending transfers, defect holds and locked stocktake locations reduce sellable stock. Goods in `RECEIVING` become available for sale when put away in an eligible location. `/inventory` also reports zero availability for a locked stocktake position. Compare its totals with this route over qualifying `STORAGE` stock.
+
+| Command | Allowed state | New state | Effect |
+| --- | --- | --- | --- |
+| `confirm` | `DRAFT` | `CONFIRMED` | Uses saved `qtyBase`. Reserves every line in one transaction and sets `confirmedAt` and `confirmedBy`. |
+| `reopen` | `CONFIRMED` | `DRAFT` | Releases all remaining reservations, including fragments relocated to other storage locations, and clears confirmation metadata. |
+| `cancel` | `DRAFT`, `CONFIRMED` | `CANCELLED` | Releases reservations if confirmed. Records `cancelledAt`, `cancelledBy` and `cancelReason`. |
+
+All three commands use a positive integer `expectedVersion` and a string `idempotencyKey` of 1–70 characters. Cancellation also requires a nonblank `reason` of at most 2000 characters. The caller needs the route permission and must be the order's creator. Missing permission returns 403, missing or out-of-scope orders return 404, and an invalid state returns 400. A stale version or changed payload against the same key returns 409. A retry of a committed command with the same key and body returns its original receipt after a permission and scope check.
+
+Confirmation allocates across eligible balances by the earliest external receipt of the lot, then the earliest entry into the balance, warehouse ID and balance ID. Lots without an external entry follow dated receipts, ordered by lot creation date. Confirm returns `resultRefs` of type `stock_reservations` with each reservation ID. A stock shortage returns 409 `ERR-SO-409-001` with `details.lines` in the availability response shape. A failed confirmation leaves the order in `DRAFT` and commits no holds or operation receipt.
+
+An active sales reservation blocks activation of a stocktake that covers its balance. The order's creator can release the stock by reopening or cancelling the order. Sales holds have no automatic expiration.
+
+## Scheduled orders and source evidence
+
+Both update URLs continue to accept the [scheduled order contract](../SALES_DELIVERY_SCHEDULE.md) for pre-existing orders without `header.flow`. The historical source-evidence route still accepts a multipart `file` up to 5 MB and issues an actor-bound signed receipt valid for 24 hours. The draft create schema has no evidence receipt field.
+
+The HieuDT contract covers legacy cancellation, WIR/OD creation and picking. [Goods Issue UC-69–72](../GOODS_ISSUES.md) covers GI list/detail, standalone draft create/edit/cancel and handover posting.
 
 ## Scope and input
 
-OWNER and ACCOUNTANT can reconcile business documents. SALES sees SOs created
-by that user and ODs linked through those SOs' WIRs. The current schema has no
-assigned-sales field; assignment access is not inferred. WAREHOUSE sees ODs in
-assigned warehouses and SO lines related to its WIR/OD execution only. ADMIN
-has no business access. Inaccessible and missing details both return 404.
+OWNER and ACCOUNTANT can read all orders. SALES can read its own orders. A custom role with `sales_order:read` can read its own `SIMPLE` orders with all lines and legacy orders within its existing execution scope. The default WAREHOUSE role has no `sales_order:read` grant. Warehouse delivery scope still comes from its assigned warehouses. Inaccessible and missing order details both return 404.
+
+The SO list accepts `status` as one uppercase code or up to ten comma-separated codes. It searches the order number, customer name and customer phone with a literal case-insensitive `q`, within the reader's scope. List rows include `header.neededOn` and, for drafts in the new flow, `header.flow`.
 
 The OD list accepts optional literal case-insensitive document-number search `q`, `warehouseId`, `salesOrderId`, `issueRequestId`,
 uppercase `status`, ISO date-time `from`/`to` (inclusive creation-time range),
@@ -58,13 +96,15 @@ Standard `{success,message,data}` envelope. List data contains
 Document metadata contains `id`, `documentNo`, `documentKind`, `workflowStatus`,
 `version`, `createdAt`. The runtime field is `workflowStatus` (not `status`). Stored workflow status is not recalculated by GET.
 
-SO detail contains source reference metadata, line conversion snapshots,
+`SIMPLE` detail includes the order header and line conversion snapshots, with `confirmedAt` and `confirmedBy` after confirmation and cancellation metadata after cancellation. Each item includes `holds`, an array of `{ warehouseCode, locationCode, lotCode, qtyBase }` for its remaining reservations. The quantity is a decimal string, and a missing warehouse, location or lot reference yields a null code. A line without remaining holds has an empty array. This detail excludes pricing fields and skips legacy delivery and progress projections.
+
+Legacy SO detail contains source reference metadata, line conversion snapshots,
 WIR/OD history, cancellations, failed-delivery reopenings and payment
 confirmation metadata. Warehouse responses omit external-source and evidence
 metadata. Evidence entries never expose storage keys, hashes or download URLs.
 Internal notes and financial amounts are not projected.
 
-From 26/11/2026 SO detail also returns:
+Legacy SO detail also returns the following fields:
 
 - `references`: goods issues, delivery orders and warehouse issue requests that reference the request and are not cancelled or rejected, each `{type,label,id,documentNo,workflowStatus,path}`.
 - `canEdit`: true when the request is `OPEN`, has a delivery schedule, has no `references` and the viewer created it.
@@ -88,4 +128,4 @@ are not repaired or silently overwritten by read APIs.
 
 ## Tests
 
-Current native verification is `test/SalesExecution.integration.test.js`, including service transactions and authenticated HTTP. Run using the [isolated local test guide](../../09_phat_trien/HIEUDT_LOCAL_TESTS.md). `sales-validation.test.js` covers strict input parsing. The old `sales-iteration1.integration.test.js`, `sales-create.integration.test.js` and FE-06 test pack predate the native migration and are not current runtime proof. Live Cloudinary smoke verification remains opt-in via `LIVE_SALES_EVIDENCE_TEST=true`; it was not run in this task.
+`test/sales-order-simple.integration.test.js` covers draft and reservation commands, including concurrent confirmation and the purchase receipt to putaway path. Set `RUN_NATIVE_API_TESTS=1` and run `node --test test/sales-order-simple.integration.test.js` against the local MongoDB replica set. See the [isolated local test guide](../../09_phat_trien/HIEUDT_LOCAL_TESTS.md).

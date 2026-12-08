@@ -1,9 +1,9 @@
 import { Permission, Role } from '../models/runtime.js';
 import { transaction } from '../shared/utils/persistence.js';
 
-// Purchase flow rework 07/12/2026 (D2, D16, D25): only Sales raises RRs, Warehouse Staff no longer sees them;
-// Owner and Accountant manage standalone POs.
-// Touches only these grants on system roles; every other system or custom permission is kept.
+// Purchase flow (07/12/2026): Sales raises RRs; Owner and Accountant manage standalone POs.
+// Sales flow (08/12/2026, S13): Warehouse Staff loses the default sales order read grant.
+// Applies only the listed changes to system roles.
 export const PURCHASE_FLOW_GRANTS = [
   ['purchase_order:direct', 'Lập và quản lý đơn mua không tham chiếu RR', ['OWNER', 'ACCOUNTANT']],
 ];
@@ -12,6 +12,7 @@ export const PURCHASE_FLOW_REVOKES = [
   ['replenishment_request:create', ['WAREHOUSE']],
   ['replenishment_request:update', ['WAREHOUSE']],
   ['replenishment_request:evaluate', ['WAREHOUSE']],
+  ['sales_order:read', ['WAREHOUSE']],
 ];
 
 export function syncPurchaseFlowPermissions({ dryRun = false } = {}) {

@@ -160,9 +160,9 @@ dispatch/receive. Giữ ID và createdAt của packagingPortions còn lại khi 
 
 Chuyển ô dùng TransferOrder RELOCATE, một lần xác nhận toàn lệnh bởi người lập. Chuyển liên kho đi TR → duyệt → Dispatch → PICK và bàn giao → transit → Receipt bởi người khác → PUTAWAY → đóng. PICK bắt buộc recipientName, biển số nếu có. Hàng không đạt chuyển vào QUARANTINE. Mỗi bước giữ hạn mức và kiểm quyền/kho/version.
 
-API sales-orders dùng SalesOrder, ExternalReference và Attachment mới, redaction giá theo quyền. D07/D08 chưa có quyết định xác minh nguồn ngoài; không tự suy ra người xác minh được duyệt. Các màn hình prototype ngoài router API đang triển khai không chứng minh đã có đầy đủ nghiệp vụ phía server.
+API đơn bán tạo nháp với `header.flow = SIMPLE`. Xác nhận tạo `StockReservation` gắn với từng dòng của đơn và trả mã các bản ghi giữ trong biên nhận. Đưa về nháp hoặc hủy đơn đã xác nhận nhả lượng giữ còn lại. Role tùy chỉnh có `sales_order:read` đọc được đơn `SIMPLE` do mình lập, kể cả khi chưa được gán kho. Đơn theo luồng cũ vẫn áp dụng phạm vi chứng từ thực hiện tại kho được gán. Vai trò WAREHOUSE mặc định không có quyền đọc đơn bán. Xem [hợp đồng đơn bán](sales-orders/README.md).
 
-Role tùy chỉnh có `sales_order:read` chỉ xem SO có yêu cầu xuất tại kho được giao và chỉ nhận các dòng liên quan. `outbound_delivery:read` cho xem lệnh giao khi cả lệnh và yêu cầu xuất nguồn nằm trong kho được giao. Danh sách rỗng khi role chưa có kho. DTO giới hạn ẩn giá, tham chiếu nội bộ và thông tin bằng chứng. API tải ảnh nguồn SO trả 404 cho role tùy chỉnh. Giới hạn của các role mặc định giữ theo phạm vi nghiệp vụ đã duyệt.
+`outbound_delivery:read` cho role tùy chỉnh xem lệnh giao khi cả lệnh và yêu cầu xuất nguồn nằm trong kho được giao. DTO giới hạn ẩn giá, tham chiếu nội bộ và thông tin bằng chứng. API tải ảnh nguồn SO trả 404 cho role tùy chỉnh.
 
 ## Bằng chứng và việc đang làm
 

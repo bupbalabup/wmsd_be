@@ -3,7 +3,7 @@
  *
  *   npm run seed                     # chỉ insert khi toàn bộ DB trống
  *   npm run seed -- --sync-permissions   # DB có dữ liệu: chỉ cập nhật quyền role đã có
- *   npm run seed:purchase-flow-permissions [-- --dry-run]   # quyền đổi luồng mua hàng 07/12/2026
+ *   npm run seed:purchase-flow-permissions [-- --dry-run]   # quyền đổi luồng mua và bán hàng
  */
 import 'dotenv/config';
 import mongoose from 'mongoose';

@@ -1200,7 +1200,7 @@ Model: [operation-record.model.js](../../../../src/models/operation-record.model
 | `versionBefore` | Number | true |  |
 | `versionAfter` | Number | true |  |
 | `resultRefs` | Array | false |  |
-| `resultRefs[].documentType` | String | true |  |
+| `resultRefs[].documentType` | String | true | `stock_reservations` được chấp nhận cho biên nhận xác nhận đơn bán `SIMPLE`. |
 | `resultRefs[].itemId` | ObjectId | false |  |
 | `resultRefs[].revision` | Number | false |  |
 | `resultRefs[].documentId` | DocumentIdentity | true |  |
@@ -2883,6 +2883,8 @@ Indexes:
 
 Model: [sales-order.model.js](../../../../src/models/sales-order.model.js).
 
+Đơn `SIMPLE` lưu ngày giao ở đầu ngày Việt Nam, giữ nguyên mã dòng khi sửa và không lưu lô trên dòng. Tham chiếu `PAPER` do BE tạo với danh sách dòng nguồn rỗng. Các trường giá bắt buộc lưu giá trị giữ chỗ `0` và `VND`. Các trường mới đều tùy chọn và không yêu cầu cập nhật chứng từ đã lưu. [Hợp đồng đơn bán](../../08_api/sales-orders/README.md)
+
 | Trường | Kiểu | Bắt buộc | Liên kết |
 |---|---|---|---|
 | `documentNo` | String | true |  |
@@ -2905,6 +2907,7 @@ Model: [sales-order.model.js](../../../../src/models/sales-order.model.js).
 | `sources[].documentId` | DocumentIdentity | true |  |
 | `header` | Embedded | true |  |
 | `header.externalReferenceId` | ObjectId | true | ExternalReference |
+| `header.flow` | String | false | Enum `SIMPLE`. Bỏ trống với đơn theo luồng cũ. |
 | `header.customerId` | ObjectId | false | Customer |
 | `header.customerName` | String | false |  |
 | `header.customerPhone` | String | false |  |
@@ -2914,6 +2917,8 @@ Model: [sales-order.model.js](../../../../src/models/sales-order.model.js).
 | `header.recipientPhone` | String | false |  |
 | `updatedBy` | ObjectId | false | User |
 | `evidenceIds` | Array | false |  |
+| `confirmedAt` | Date | false | Để trống khi lưu nháp. |
+| `confirmedBy` | ObjectId | false | User, để trống khi lưu nháp. |
 | `cancelledBy` | ObjectId | false | User |
 | `cancelledAt` | Date | false |  |
 | `cancelReason` | String | false |  |

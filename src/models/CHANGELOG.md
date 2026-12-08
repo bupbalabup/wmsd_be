@@ -1,3 +1,11 @@
+## 09/12/2026 - Biên nhận xác nhận đơn bán
+
+`operation_records.resultRefs[].documentType` chấp nhận `stock_reservations`. Lệnh xác nhận đơn bán `SIMPLE` dùng các tham chiếu này để trả ID của bản ghi giữ hàng. Không cần backfill hoặc đổi index. [Hợp đồng đơn bán](../../git_doc/docs/08_api/sales-orders/README.md)
+
+## 09/12/2026 - Đơn bán nháp
+
+`SalesOrder.header.flow` là enum tùy chọn `SIMPLE`. `confirmedAt` (Date) và `confirmedBy` (User) ở gốc, để trống khi lưu nháp. Các trường mới tương thích với bản ghi cũ và không cần backfill. [Hợp đồng đơn bán](../../git_doc/docs/08_api/sales-orders/README.md)
+
 ## 08/12/2026 - Ngày dự kiến theo dòng khách trả
 
 Dòng đề nghị khách trả có `details.plannedDate` tùy chọn. Phần tách từ một đợt kiểm giữ cùng ngày với dòng nguồn. Ngày cấp phiếu cũ vẫn đọc được. Xem [hợp đồng trả hàng](../../git_doc/docs/08_api/RETURN_WORKFLOWS_NATIVE.md).

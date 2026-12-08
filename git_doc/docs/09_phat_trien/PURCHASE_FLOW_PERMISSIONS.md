@@ -1,6 +1,7 @@
-# Script quyền cho đổi luồng mua hàng (07/12/2026)
+# Đồng bộ quyền mua và bán hàng
 
 - Nguồn quyết định: người dùng chốt ngày 07/12/2026 trong `PLAN_doi_luong_mua_nhap_hang_2026-12-07.md` (thư mục gốc workspace): D2 chỉ Sales lập RR, D25 Thủ kho không còn xem RR, D16 Owner và Kế toán quản lý PO không tham chiếu RR.
+- Quyền đơn bán áp dụng quyết định S13 trong `PLAN_ban_hang_2026-12-08.md` (bản 11).
 - Mã: `src/seeds/purchase-flow-permissions.js`, chạy qua `src/seeds/run.js --purchase-flow-only`.
 
 ## Script làm gì
@@ -11,6 +12,7 @@ Runtime đọc quyền từ `roles.permissionIds` trong DB, nên sửa `src/seed
 |---|---|---|
 | Tạo nếu chưa có, rồi cấp | `purchase_order:direct` | OWNER, ACCOUNTANT |
 | Thu hồi | `replenishment_request:read`, `replenishment_request:create`, `replenishment_request:update`, `replenishment_request:evaluate` | WAREHOUSE |
+| Thu hồi | `sales_order:read` | WAREHOUSE |
 
 Script chạy trong một transaction và chạy lại được nhiều lần: lần sau không đổi gì. Kết quả in ra gồm `created`, `granted`, `revoked`.
 
@@ -22,6 +24,8 @@ npm run seed:purchase-flow-permissions                 # ghi
 ```
 
 Script dùng `MONGODB_URI` trong `.env`. Chạy `--dry-run` trước. Ghi vào DB remote cần chỉ thị triển khai rõ ràng của người dùng.
+
+Khi triển khai đơn bán, kiểm `revoked` có `WAREHOUSE -= sales_order:read` nếu role kho trên database đích còn quyền này. Sau khi đồng bộ, chạy lại lệnh xem trước và kiểm ba mảng đều rỗng. Kiểm với tài khoản kho rằng API danh sách đơn bán trả 403. Việc cấp lại quyền trong màn phân quyền thay đổi quyền thực tế của vai trò kho.
 
 ## Kiểm tra đã chạy
 
@@ -37,6 +41,8 @@ Script dùng `MONGODB_URI` trong `.env`. Chạy `--dry-run` trước. Ghi vào D
 - Chạy thật: đúng các thay đổi trên. Chạy lại `--dry-run`: `created`, `granted`, `revoked` đều rỗng.
 
 Chưa chạy trên DB remote.
+
+Ngày 09/12/2026, kiểm phần thu hồi quyền đơn bán trên DB tạm cục bộ `wmsd_api_test_phase4_<id>` trong replica set `rs0`. Xem trước liệt kê quyền cần thu hồi và giữ nguyên dữ liệu. Chạy thật thu hồi đúng quyền của WAREHOUSE. Owner, Accountant, Sales và role tùy chỉnh vẫn có quyền đọc. Chạy lại ở chế độ xem trước trả ba mảng rỗng và API chi tiết trả 403 với tài khoản kho. DB thử đã được xóa.
 
 ## Quyền PO độc lập
 

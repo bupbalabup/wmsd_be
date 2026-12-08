@@ -323,19 +323,29 @@ export function confirmPicking(user, id, input) {
 }
 export async function listSalesOrders(user, query) {
     requirePermission(user, 'sales_order:read');
-    const named = ['OWNER', 'ACCOUNTANT', 'SALES', 'ADMIN'].includes(currentRole(user)?.code);
-    let filter = currentRole(user)?.code === 'SALES' ? { createdBy: user._id } : {};
+    const role = currentRole(user)?.code;
+    const named = ['OWNER', 'ACCOUNTANT', 'SALES', 'ADMIN'].includes(role);
+    const filter = role === 'SALES' ? { createdBy: user._id } : {};
+    const and = [];
     if (!named) {
         const ids = await m.WarehouseIssueRequest.find({ 'header.requestedWarehouseId': { $in: user.warehouseIds || [] } }).distinct('header.salesOrderId');
         const directIds = await m.SalesGoodsIssue.find({ 'header.salesOrderId': { $exists: true }, 'header.warehouseId': { $in: user.warehouseIds || [] } }).distinct('header.salesOrderId');
         const scheduled = await m.DeliverySchedule.find({ 'deliveries.warehouseId': { $in: user.warehouseIds || [] } }).distinct('salesOrderId');
-        filter._id = { $in: [...ids, ...directIds, ...scheduled] };
+        and.push({ $or: [
+            { _id: { $in: [...ids, ...directIds, ...scheduled] }, 'header.flow': { $ne: 'SIMPLE' } },
+            { createdBy: user._id, 'header.flow': 'SIMPLE' },
+        ] });
     }
-    if (query.q)
-        filter.documentNo = new RegExp(escapeRegex(query.q), 'i');
+    if (query.q) {
+        const pattern = new RegExp(escapeRegex(query.q), 'i');
+        and.push({ $or: [
+            { documentNo: pattern }, { 'header.customerName': pattern }, { 'header.customerPhone': pattern },
+        ] });
+    }
+    if (and.length) filter.$and = and;
     if (query.status)
-        filter.workflowStatus = query.status;
-    const result = await page(m.SalesOrder, filter, query, 'documentNo documentKind workflowStatus version createdAt header.customerName header.customerPhone header.neededOn');
+        filter.workflowStatus = { $in: query.status.split(',') };
+    const result = await page(m.SalesOrder, filter, query, 'documentNo documentKind workflowStatus version createdAt header.customerName header.customerPhone header.neededOn header.flow');
     const orderIds = result.items.map(row => row._id);
     if (orderIds.length) {
         const schedules = await m.DeliverySchedule.find({ salesOrderId: { $in: orderIds } }).select('salesOrderId deliveries.status deliveries.plannedOn deliveries.warehouseId').lean();
