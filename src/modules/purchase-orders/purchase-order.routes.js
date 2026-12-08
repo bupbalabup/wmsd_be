@@ -60,6 +60,10 @@ router.post(
   validate(validation.createPurchaseOrderSchema),
   controller.create,
 );
+router.get('/:id/supplier-email', checkPermission(PO_MANAGE_PERMISSIONS),
+  validate(validation.getPurchaseOrderSchema), controller.previewEmail);
+router.post('/:id/supplier-email', checkPermission(PO_MANAGE_PERMISSIONS),
+  validate(validation.sendSupplierEmailSchema), controller.sendEmail);
 router.put(
   "/:id",
   checkPermission(PO_MANAGE_PERMISSIONS),

@@ -147,3 +147,5 @@ export const closeRemainderSchema = schema(
 );
 export const reopenPurchaseOrderSchema = schema(action({ reason }));
 export const cancelPurchaseOrderSchema = schema(action({ reason }));
+
+export const sendSupplierEmailSchema = schema(z.object({ operationKey: key, fingerprint: z.string().regex(/^[a-f0-9]{64}$/) }).strict());
