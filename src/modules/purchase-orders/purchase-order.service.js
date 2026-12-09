@@ -25,7 +25,7 @@ import { addFallbackPiecesPerCarton, enrichLineItems } from "../../shared/utils/
 import { isCartonLine, loadCartonCodes } from "../../shared/utils/conversions.js";
 import { findPurchase } from "../../shared/utils/purchase-core.js";
 import { canSeePrices, PO_DIRECT_PERMISSION } from "../../shared/utils/purchase-permissions.js";
-import { getProductOptionsByIds } from "../replenishments/replenishment.commands.js";
+import { getProductOptionsByIds } from "../../shared/utils/product-options.js";
 import { redactPrices } from "../sales-orders/sales-read.service.js";
 
 const linksToRr = (link) => link.subjectCollection === "replenishment_requests";

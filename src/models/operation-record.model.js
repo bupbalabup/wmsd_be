@@ -14,6 +14,8 @@ import { createSourceReferenceSchema } from "./source-reference.schema.js";
 
 // Collection: operation_records
 export function createOperationRecordSchema() {
+  const resultRef = createSourceReferenceSchema();
+  resultRef.path("documentType").enum("stock_reservations");
   const operations = new Schema(
     {
       actorType: code(["USER", "SYSTEM"]),
@@ -26,7 +28,7 @@ export function createOperationRecordSchema() {
       versionBefore: integer(0),
       versionAfter: integer(1),
       statusBefore: optional(60),
-      resultRefs: [createSourceReferenceSchema()],
+      resultRefs: [resultRef],
       resultCode: text(60),
       completedAt: date(),
       stockTransactionId: ref("StockTransaction", false),

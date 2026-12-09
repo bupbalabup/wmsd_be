@@ -8,10 +8,7 @@ import {
   PO_DIRECT_PERMISSION,
   PO_MANAGE_PERMISSIONS,
 } from "../../shared/utils/purchase-permissions.js";
-import {
-  replenishmentProductOptionsSchema,
-  replenishmentProductSearchSchema,
-} from "../replenishments/replenishment.validation.js";
+import { productOptionParamsSchema, productSearchSchema } from "../../shared/utils/product-options.validation.js";
 import * as controller from "./purchase-order.controller.js";
 import * as validation from "./purchase-order.validation.js";
 
@@ -33,13 +30,13 @@ router.get(
 router.get(
   "/product-options",
   checkPermission(PO_DIRECT_PERMISSION),
-  validate(replenishmentProductSearchSchema),
+  validate(productSearchSchema),
   controller.searchProducts,
 );
 router.get(
   "/product-options/:productId",
   checkPermission(PO_DIRECT_PERMISSION),
-  validate(replenishmentProductOptionsSchema),
+  validate(productOptionParamsSchema),
   controller.productOptions,
 );
 router.get(

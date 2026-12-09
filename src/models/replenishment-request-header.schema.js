@@ -6,13 +6,14 @@ import {
   date,
   rules,
 } from "./model-utils.js";
-import { revision, warehouse } from "./schema-helpers.js";
+import { documentId, revision, warehouse } from "./schema-helpers.js";
 
 // Embedded schema; no standalone collection.
 export function createReplenishmentRequestHeaderSchema() {
   const schema = new Schema(
     {
       ...warehouse(),
+      salesOrderId: { ...documentId(false), ref: "SalesOrder", immutable: true },
       neededOn: date(),
       triggerReason: text(200),
       creationKey: text(160),

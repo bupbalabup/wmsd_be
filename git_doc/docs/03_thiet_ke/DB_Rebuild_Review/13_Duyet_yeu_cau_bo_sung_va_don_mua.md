@@ -19,6 +19,8 @@ Người duyệt độc lập quyết định lượng được chấp thuận. 
 
 ## H01 · replenishment_requests · Yêu cầu bổ sung
 
+Quyết định S23 ngày 09/12/2026 bổ sung `header.salesOrderId` tùy chọn, bất biến, cho RR tạo từ SO `SIMPLE`. Một SO có tối đa một RR `DRAFT`, `SUBMITTED`, `APPROVED` hoặc `CLOSED`, và có thể có nhiều RR đã hủy hoặc bị từ chối trong lịch sử. RR được duyệt có thể lập nhiều PO theo hạn mức từng dòng theo quy tắc hiện hành từ 29/11/2026. Các quan hệ v0.1 bên dưới ghi lại quyết định tại thời điểm duyệt phiếu. [Hợp đồng hiện hành](../../08_api/REPLENISHMENT_COVERAGE.md#yêu-cầu-mua-hàng-từ-đơn-bán-simple)
+
 ### Giải thích dễ hiểu theo phản hồi người dùng
 
 H01 là hồ sơ ghi **kho cần bổ sung hàng gì, bao nhiêu, khi nào và đã được phép mua bao nhiêu**. Sau khi kiểm tra tồn và các nguồn sắp về, nhân viên lập RR cho phần còn thiếu. Chủ cửa hàng xem xét trước khi kế toán dùng kết quả để đặt PO.

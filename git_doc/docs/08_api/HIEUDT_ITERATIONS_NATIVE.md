@@ -58,6 +58,8 @@ Quyền FE lấy từ permission thực của session; BE tải lại quyền hi
 
 ## Bán và soạn hàng
 
+Các lệnh sửa hoặc hủy phần còn lại và lập yêu cầu xuất bên dưới áp dụng cho đơn bán luồng cũ. Đơn `SIMPLE` dùng [hợp đồng đơn bán](sales-orders/README.md#legacy-execution-and-source-evidence).
+
 `GET /sales-orders/options` trả units/conversions hiện hành cùng customers, products, batches, warehouses, locations, holdingPoints, balances và availableQtyBase theo quyền/phạm vi. Tồn chỉ được chọn khi đủ điều kiện; server kiểm lại trong transaction.
 
 | Lệnh | Quyền thao tác | Nội dung ngoài key/version |

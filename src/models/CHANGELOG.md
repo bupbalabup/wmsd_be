@@ -20,6 +20,18 @@ Chỉ thêm trường, không đổi trường cũ, không migration, không xó
 
 Không đổi schema, index hay collection; không migration. `checkBinCapacity` bỏ lỗi "Ô chỉ chứa một lô", cộng thể tích mọi số dư của ô và báo cảnh báo theo m³ khi ô có nhiều mã hàng (`productCount`, các trường số lượng một mã để null; có nhiều lô thì kèm `batchIds`). Thêm hàm thuần `fitsDimensions`, `putawayPriority`, `allocateBins` trong `capacity.js`. `transfer_orders.workflowStatus = 'PARTIAL'` nay dùng cho cả TO PUTAWAY. Tải trọng (unitWeightKg/maxLoadKg) hoãn. [Quy tắc](../../git_doc/docs/08_api/RACK_STORAGE.md)
 
+## 09/12/2026 - Liên kết yêu cầu mua hàng với đơn bán SIMPLE
+
+`ReplenishmentRequest.header.salesOrderId` thêm `DocumentIdentity` tùy chọn, bất biến, tham chiếu `SalesOrder`. Index `rr_current_sales_order_unique` chỉ giữ duy nhất trong `DRAFT`, `SUBMITTED`, `APPROVED`, `CLOSED` và chỉ nhận ref BSON string/ObjectId. RR thủ công, RR lịch sử và dữ liệu đang có không cần backfill. [Cài index](../../git_doc/docs/09_phat_trien/DB_PHASE_ONE.md#index-rr-từ-đơn-bán--09122026)
+
+## 09/12/2026 - Biên nhận xác nhận đơn bán
+
+`operation_records.resultRefs[].documentType` chấp nhận `stock_reservations`. Lệnh xác nhận đơn bán `SIMPLE` dùng các tham chiếu này để trả ID của bản ghi giữ hàng. Không cần backfill hoặc đổi index. [Hợp đồng đơn bán](../../git_doc/docs/08_api/sales-orders/README.md)
+
+## 09/12/2026 - Đơn bán nháp
+
+`SalesOrder.header.flow` là enum tùy chọn `SIMPLE`. `confirmedAt` (Date) và `confirmedBy` (User) ở gốc, để trống khi lưu nháp. Các trường mới tương thích với bản ghi cũ và không cần backfill. [Hợp đồng đơn bán](../../git_doc/docs/08_api/sales-orders/README.md)
+
 ## 08/12/2026 - Ngày dự kiến theo dòng khách trả
 
 Dòng đề nghị khách trả có `details.plannedDate` tùy chọn. Phần tách từ một đợt kiểm giữ cùng ngày với dòng nguồn. Ngày cấp phiếu cũ vẫn đọc được. Xem [hợp đồng trả hàng](../../git_doc/docs/08_api/RETURN_WORKFLOWS_NATIVE.md).

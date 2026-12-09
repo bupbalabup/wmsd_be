@@ -1,15 +1,19 @@
 import { SalesOrder, WarehouseIssueRequest, DeliveryOrder, SalesGoodsIssue, FailedDeliveryReceipt,
-  StockReservation, StockTransaction, DeliverySchedule, Warehouse, WarehouseLocation, TransferOrder, Attachment, ExternalReference } from '../../models/runtime.js';
+  StockReservation, StockTransaction, DeliverySchedule, Warehouse, WarehouseLocation, TransferOrder, Attachment, ExternalReference,
+  InventoryBalance, StockHoldingPoint, Product, ProductBatch, ReplenishmentRequest } from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
+import { currentSalesReplenishmentFilter } from '../../models/replenishment-request.model.js';
 import { requirePermission, requireWarehouseAccess } from '../../shared/utils/access.js';
 import { currentRole } from '../../shared/utils/userRole.js';
 import { notFoundError, validationError } from '../../shared/utils/ApiError.js';
 import { dto, transaction, page } from '../../shared/utils/persistence.js';
 import { same } from '../../shared/utils/document-command.js';
 import { escapeRegex } from '../../shared/utils/domain.js';
+import { remainingReservation } from '../../shared/utils/stock.js';
 import { cloudinary } from '../../config/cloudinary.js';
 import { syncAllocationChain } from './reservation-tree.js';
 import { lineProgress, orderReferences } from './sales-progress.service.js';
+import { canReadReplenishment } from '../replenishments/replenishment.access.js';
 
 export function redactPrices(value) {
   if(Array.isArray(value))return value.map(redactPrices);
@@ -20,6 +24,10 @@ export function redactPrices(value) {
 const hasNamedSalesScope = user => ['OWNER', 'ACCOUNTANT', 'SALES', 'ADMIN'].includes(currentRole(user)?.code);
 const hasCustomSalesScope = user => !hasNamedSalesScope(user) && currentRole(user)?.code !== 'WAREHOUSE';
 const assignedRequests = user => ({ 'header.requestedWarehouseId': { $in: user.warehouseIds || [] } });
+
+export function inSimpleSalesOrderScope(user, order) {
+  return same(order.createdBy, user._id) || (hasNamedSalesScope(user) && currentRole(user)?.code !== 'SALES');
+}
 
 function hideInternalReferences(value) {
   if (Array.isArray(value)) return value.map(hideInternalReferences);
@@ -37,7 +45,12 @@ function scopedSalesDto(user, result) {
 
 export async function orderSource(user,id,session,{ replay = false } = {}) {
   const order=await SalesOrder.findById(id).session(session);
-  if(!order||(currentRole(user)?.code==='SALES'&&!same(order.createdBy,user._id)))throw notFoundError();
+  if (!order) throw notFoundError();
+  if (order.header.flow === 'SIMPLE') {
+    if (!inSimpleSalesOrderScope(user, order)) throw notFoundError();
+    return order;
+  }
+  if (currentRole(user)?.code === 'SALES' && !same(order.createdBy, user._id)) throw notFoundError();
   // A custom-role creator can recover their own command receipt before a WIR exists.
   if (replay && hasCustomSalesScope(user)) {
     if (!same(order.createdBy, user._id)) throw notFoundError();
@@ -111,10 +124,65 @@ export async function listOutboundDeliveries(user,query){
   if(query.from||query.to)filter.createdAt={...(query.from&&{$gte:new Date(query.from)}),...(query.to&&{$lte:new Date(query.to)})};
   return scopedSalesDto(user, await page(DeliveryOrder,filter,query));
 }
+async function simpleSalesDetail(user, order, session) {
+  const { currencyCode: _currency, ...result } = redactPrices(dto(order));
+  const holds = new Map(result.items.map(item => [item._id, []]));
+  const reservations = await StockReservation.find({
+    'demandRef.documentType': 'sales_orders', 'demandRef.documentId': order._id,
+  }).session(session).lean();
+  // Relocations copy demandRef, so every live fragment appears once in this query.
+  const active = reservations.flatMap(row => {
+    const qty = remainingReservation(row);
+    return qty.gt(0) && holds.has(String(row.demandRef.itemId)) ? [{ row, qty }] : [];
+  });
+  if (active.length) {
+    const lookup = async (Model, ids, fields) => {
+      const rows = await Model.find({ _id: { $in: ids } }).select(fields).session(session).lean();
+      return new Map(rows.map(row => [String(row._id), row]));
+    };
+    const balances = await lookup(InventoryBalance, active.map(({ row }) => row.balanceId), 'holdingPointId batchId');
+    const points = await lookup(StockHoldingPoint, [...balances.values()].map(row => row.holdingPointId), 'locationId');
+    const locations = await lookup(WarehouseLocation, [...points.values()].flatMap(row => row.locationId ?? []), 'code warehouseId');
+    const warehouses = await lookup(Warehouse, [...locations.values()].map(row => row.warehouseId), 'code');
+    const batches = await lookup(ProductBatch, [...balances.values()].map(row => row.batchId), 'manufacturerLot');
+    for (const { row, qty } of active) {
+      const balance = balances.get(String(row.balanceId));
+      const point = points.get(String(balance?.holdingPointId));
+      const location = locations.get(String(point?.locationId));
+      holds.get(String(row.demandRef.itemId)).push({
+        warehouseCode: warehouses.get(String(location?.warehouseId))?.code ?? null,
+        locationCode: location?.code ?? null,
+        lotCode: batches.get(String(balance?.batchId))?.manufacturerLot ?? null,
+        qtyBase: qty.toFixed(),
+      });
+    }
+  }
+  const products = await Product.find({ _id: { $in: result.items.map(item => item.productId) } })
+    .select('sku').session(session).lean();
+  const productSkus = new Map(products.map(product => [String(product._id), product.sku]));
+  result.items = result.items.map(item => ({
+    ...item,
+    productSkuSnapshot: productSkus.get(item.productId),
+    holds: holds.get(item._id),
+  }));
+  const replenishment = await ReplenishmentRequest.findOne(currentSalesReplenishmentFilter(order._id))
+    .select('documentNo workflowStatus header.warehouseId createdBy').session(session).lean();
+  result.hasReplenishment = Boolean(replenishment);
+  if (replenishment && canReadReplenishment(user, replenishment)) {
+    result.replenishment = {
+      id: String(replenishment._id),
+      documentNo: replenishment.documentNo,
+      workflowStatus: replenishment.workflowStatus,
+    };
+  }
+  return hasCustomSalesScope(user) ? hideInternalReferences(result) : result;
+}
+
 export async function getSalesOrder(user,id){
   requirePermission(user,'sales_order:read');
   return transaction(async session=>{
     const order=await orderSource(user,id,session);
+    if (order.header.flow === 'SIMPLE') return simpleSalesDetail(user, order, session);
     const scoped = !hasNamedSalesScope(user);
     const requests=await WarehouseIssueRequest.find({'header.salesOrderId':id,...(scoped && assignedRequests(user))}).session(session).lean();
     const deliveries=await DeliveryOrder.find({'header.issueRequestId':{$in:requests.map(row=>row._id)},...(scoped&&{'header.warehouseId':{$in:user.warehouseIds||[]}})}).session(session).lean();
