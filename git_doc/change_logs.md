@@ -87,6 +87,12 @@ Thêm [PUTAWAY_CAPACITY_GAP_ANALYSIS.md](docs/08_api/PUTAWAY_CAPACITY_GAP_ANALYS
 - Người dùng yêu cầu đưa `PLAN_doi_luong_mua_nhap_hang_2026-12-07.md` (bản 16, D1–D27) vào [quy tắc BF-01](docs/02_nghiep_vu/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md). Bổ sung vai trò (Owner chỉ quản lý PO độc lập, Thủ kho không xem RR), BR-CM-06 xem giá theo quyền, BR-CM-09 chỉ kiểm quyền, BR-RR-04 bỏ nguồn chứng từ, BR-RR-14 lịch sử sửa sau duyệt và không có hủy duyệt, BR-RR-15 RR của người mất quyền, BR-PO-20 quyền theo dạng PO, BR-PO-21 PO độc lập, BR-KH-05/07/22/23 theo phiếu nhập kho mới, API cũ đã gỡ, script dọn dữ liệu, ma trận trạng thái (sửa RR sau duyệt, "Thu hồi đơn") và các điểm chưa chốt.
 - Chỉ sửa tài liệu. Đối chiếu bằng cách đọc code BE hiện tại; không chạy test. `npm run docs:check` chạy sau khi sửa.
 
+## 08/12/2026 - Điều hướng thông báo và danh sách trả hàng
+
+Thông báo duyệt mở đề nghị. Thông báo cần kiểm hoặc ghi nhập mở phiếu kiểm hay phiếu nhập nháp tương ứng. Chuông và trang thông báo đếm cùng tập thông báo hiển thị và giữ các trang đã tải khi đánh dấu đã đọc. Danh sách đề nghị và phiếu kiểm giữ bộ lọc và trang khi quay lại. [Thông báo](docs/08_api/NOTIFICATIONS.md#return-workflow-notifications) · [Danh sách trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+Kiểm tra TypeScript, 60 ca frontend và ca tích hợp MongoDB nhận 6 trên 10, ghi nhập 6, chốt thiếu 4, mở đúng chứng từ từ thông báo và thu hồi quyền kho. Ca hồi quy sức chứa kệ khi đảo phiếu xuất NCC vẫn lỗi ở cùng điều kiện trên bản gốc.
+
 ## Xem hàng trong bin trên sơ đồ kho 3D
 
 Chọn ô để tra cứu mã sản phẩm, lô, tồn vật lý và lượng khả dụng theo quyền xem tồn kho.

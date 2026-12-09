@@ -6,7 +6,7 @@ import checkPermission from '../../middlewares/permission.js';
 import { catchAsync } from '../../shared/utils/catchAsync.js';
 import { formatApiResponse } from '../../shared/utils/ApiResponse.js';
 import { notFoundError, validationError } from '../../shared/utils/ApiError.js';
-import { canReadSource, sources } from './sources.js';
+import { canReadSource, isOperationalNotification, notificationHref } from './sources.js';
 
 const router = Router();
 const own = user => ({ recipientId: user._id, archivedAt: null });
@@ -18,11 +18,12 @@ const query = z.object({
   page: z.coerce.number().int().min(1).max(100000).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(15),
   unread: z.enum(['true', 'false']).default('false'),
+  view: z.enum(['operational', 'operational-with-transfers']).optional(),
   after: z.union([z.literal('start'), z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z~[a-f\d]{24}$/i)
     .refine(value => Number.isFinite(Date.parse(value.split('~')[0])))]).optional(),
 });
 
-async function* visible(user, unread, after) {
+async function* visible(user, unread, after, view) {
   const filter = { ...own(user), ...(unread && { readAt: null }) };
   if (after && after !== 'start') {
     const [timestamp, id] = after.split('~');
@@ -33,7 +34,7 @@ async function* visible(user, unread, after) {
     .sort({ occurredAt: -1, _id: -1 }).lean().cursor();
   try {
     for await (const item of cursor) {
-      if (await canReadSource(user, item)) yield item;
+      if ((!view || isOperationalNotification(item, view === 'operational-with-transfers')) && await canReadSource(user, item)) yield item;
     }
   } finally {
     await cursor.close();
@@ -44,10 +45,10 @@ router.use(authenticate);
 router.get('/', checkPermission('notification:read'), catchAsync(async (req, res) => {
   const parsed = query.safeParse(req.query);
   if (!parsed.success) throw validationError('Bộ lọc thông báo không hợp lệ');
-  const { page, limit, unread, after } = parsed.data;
+  const { page, limit, unread, after, view } = parsed.data;
   const items = [];
   let total = 0;
-  for await (const item of visible(req.user, unread === 'true', after)) {
+  for await (const item of visible(req.user, unread === 'true', after, view)) {
     if (after && items.length === limit) {
       const last = items[items.length - 1];
       return send(res, { items, nextCursor: last.occurredAt.toISOString() + '~' + last.id });
@@ -55,14 +56,14 @@ router.get('/', checkPermission('notification:read'), catchAsync(async (req, res
     if (!after && (total++ < (page - 1) * limit || items.length === limit)) continue;
     items.push({ id: item._id, title: item.title, message: item.message,
       occurredAt: item.occurredAt, readAt: item.readAt ?? null,
-      href: sources[item.sourceType][0] + '/' + encodeURIComponent(String(item.sourceId)) });
+      href: notificationHref(item) });
   }
   return send(res, after ? { items, nextCursor: null } : { items, page, limit, total });
 }));
 
 router.get('/unread-count', checkPermission('notification:read'), catchAsync(async (req, res) => {
   let count = 0;
-  for await (const item of visible(req.user, true)) {
+  for await (const item of visible(req.user, true, undefined, req.query.view)) {
     count++;
     if (req.query.cap === '100' && count === 100) break;
   }
@@ -71,7 +72,7 @@ router.get('/unread-count', checkPermission('notification:read'), catchAsync(asy
 
 router.post('/read-all', checkPermission('notification:read'), checkPermission('notification:mark_read'), catchAsync(async (req, res) => {
   const ids = [];
-  for await (const item of visible(req.user, true)) ids.push(item._id);
+  for await (const item of visible(req.user, true, undefined, req.query.view)) ids.push(item._id);
   if (!ids.length) return send(res, { markedCount: 0 });
   const result = await Notification.updateMany(
     { ...own(req.user), readAt: null, _id: { $in: ids } },
