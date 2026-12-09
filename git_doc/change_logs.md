@@ -1,3 +1,9 @@
+## 10/12/2026 - Bỏ chữ FIFO trong thông báo và tài liệu đơn bán
+
+Theo yêu cầu người dùng, bỏ chữ `FIFO` khỏi thông báo lỗi chọn nguồn trong `src/modules/sales-orders/sales-execution.service.js` (`chọn nguồn FIFO` đổi thành `chọn nguồn nhận trước`) và trong [tài liệu API đơn bán](docs/08_api/sales-orders/README.md#warehouse-issue-orders-and-short-closure). Trên FE cũng cập nhật chú thích ở hộp thoại lập lệnh xuất kho (`src/features/sales-execution/components/SalesOrderCreateIssueDialog.tsx`) thành `(hoặc ghép nhiều lô)`. Các tên hàm nội bộ, trường API (`fifoExceptionReason`, `fifoPriority`) và chú thích mã nguồn cũ được giữ nguyên để không đổi hợp đồng.
+
+Kiểm tra: `node --check src/modules/sales-orders/sales-execution.service.js` và `npm run docs:check` tại BE; `pnpm typecheck`, `eslint` trên file sửa và 28 ca trong `test/features/sales-execution/SalesOrderPages.test.tsx` tại FE đạt. Các test tích hợp BE liên quan `sales-execution.service.js` và kiểm tra trực quan trình duyệt chưa chạy.
+
 ## 10/12/2026 - Phân công Kho gạch cho tài khoản Sales mẫu
 
 Cập nhật riêng `sales@ceratile.vn` trong `wmsd_database` qua dịch vụ quản lý tài khoản theo yêu cầu người dùng. Đọc lại phân công xác nhận tài khoản chỉ còn `KHO-ANH-01` (Kho gạch). Kiểm tra qua dịch vụ tính tồn của đơn bán xác nhận kho xuất hợp lệ và trả số lượng có thể lấy. [Thiết lập tài khoản Sales](docs/09_phat_trien/SIMPLIFIED_SALES_SETUP.md#simple-order-warehouse-assignment)
