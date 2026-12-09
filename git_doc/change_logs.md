@@ -8,19 +8,35 @@ Nguồn: yêu cầu người dùng ngày 10/12/2026. Chỉ đổi giao diện FE
 - Cất hàng theo hộp (yêu cầu người dùng "tôi chỉ làm theo hộp", "1 cột đơn vị tính, 1 cột số lượng", "bỏ nút gợi ý vị trí"): bảng cất hàng đổi tên cột thành Sản phẩm, Số lượng; thêm cột "Đơn vị tính" (mặc định Hộp, đổi được sang đơn vị gốc) và cột "SL cất" nhập theo đơn vị đó (`rowUnit`, `rowQtyText`, `withQtyText`, `withUnit`); chỗ trống của ô hiện bằng hộp nguyên (`wholeCartonUnits`, `wholeCartonsText`). Bỏ nút "Gợi ý vị trí" và hàm `suggestedAllocations` (cùng 2 case test của nó) vì gợi ý đã nằm trong nhóm "Gợi ý" của dropdown. Không đổi API.
 - Kiểm tra: FE tsc, eslint, vitest 99/99 (bỏ 2 case của `suggestedAllocations` đã xoá, thêm 3 case đơn vị tính vào `putawayAllocation.test.ts`); trình duyệt trên DB local `wmsd_api_test_phase5_ui2` bằng Nhân viên kho (6 Hộp đổi sang Viên thành 60, 55 Viên đổi sang Hộp thành 5, số hộp lẻ báo đỏ; bảng không cuộn ngang ở 1440px; cất hàng chia 2 ô, cảnh báo vượt lượng và vượt tải; tìm theo mã sản phẩm điền vị trí nguồn; tab lịch sử sản phẩm). Chưa kiểm vai trò không có quyền xem biến động tồn trên trình duyệt.
 
-## 09/12/2026 - Kho mới KHO-ANH-01 dựng từ ảnh khảo sát (dữ liệu, ghi vào DB gốc)
+## 09/12/2026 - Kho mới KHO-ANH-01 dựng từ ảnh khảo sát (ghi vào DB gốc), nhập tải trọng cho nhiều ô
 
-Nguồn: yêu cầu người dùng ngày 09/12/2026, gồm 3 ảnh kho gạch (nhà mái hiên và nhà kho chính) và lệnh "xây dựng lại kho 3d … vào database trong env đang sử dụng (DB gốc)". Người dùng chọn: tạo kho mới, toàn bộ khu cất là kệ, tải trọng ô kệ 500 kg. Sau đó người dùng sửa: mỗi dãy chỉ một hàng kệ để xe nâng vào lấy được, không đặt hai hàng áp lưng sát tường. Không đổi mã nguồn, model hay API.
+Nguồn: yêu cầu của người dùng ngày 09/12/2026, kèm 3 ảnh kho gạch (nhà mái hiên và nhà kho chính) và lệnh dựng kho 3D "vào database trong env đang sử dụng (DB gốc)", sau đó "dựng lại trên wmsd_database, không tạo cluster mới". Người dùng đã chọn:
+- tạo kho mới, toàn bộ khu cất là kệ, tải trọng ô kệ 500 kg;
+- mỗi dãy chỉ một hàng kệ để xe nâng vào lấy hàng được, không đặt hai hàng áp lưng sát tường;
+- gộp khu nhận hàng và khu tập kết thành một "Khu tập kết" gồm một ô (loại STAGING);
+- khoang kệ 1,2 × 1,2 m, 3 tầng;
+- nhập tải trọng cho từng ô hoặc nhiều ô đã chọn.
 
-- Dữ liệu: tạo kho `KHO-ANH-01` "Kho gạch dựng từ ảnh khảo sát", kích thước 30 × 28 m, cao 5 m. Kích thước ước lượng từ ảnh vì chưa có số đo thật.
-- Bố cục 3D đã áp dụng:
-  - Khu nhận hàng (1 ô, 7 × 6 m) và Khu tập kết xuất (2 ô 4 × 6 m) đặt ở mặt trước.
-  - 6 dãy kệ một hàng: dãy A sát tường trái mái hiên, dãy B bên phải mái hiên, cách nhau lối đi 7,4 m; dãy C, D, E, F ngang nhà kho chính, trước mỗi dãy có lối xe nâng 3,7–4,5 m.
-  - 21 kệ K01–K21, mỗi khoang 1,2 × 1,0 m, 3 tầng × 1,2 m. Tổng 288 ô kệ, tải trọng tối đa mỗi ô 500 kg.
-  - Kho để chế độ theo dõi tải trọng (MONITOR). Khu nhận và khu tập kết không đặt giới hạn tải.
-- Cách ghi: script cục bộ `.local/build-kho-anh.mjs` (không commit) gọi các service có sẵn `saveWarehouse`, `saveLayout`, `createRack`, `createRackTier`, `saveLocation` và `deleteRackCells`. Mỗi bước đi qua validation, transaction, audit và idempotency, tài khoản thực hiện là Chủ cửa hàng. Bản đầu (29 kệ, có hàng áp lưng) đã bị xóa bằng `deleteRackCells` trước khi dựng lại; kho chưa có hàng.
-- Kiểm tra: chạy trước trên DB local `wmsd_demo_rackui` và xem màn thiết kế 3D, sau đó mới chạy trên DB gốc `wmsd_database`. Đọc lại DB gốc: 21 kệ, 291 vị trí, mọi ô bản vẽ đã gắn vị trí, bản áp dụng trùng bản nháp.
-- Hạn chế: kích thước, vị trí cửa và chiều cao kệ là ước lượng, cần đo thực tế rồi chỉnh trên màn thiết kế. Kho mới chưa được gán cho nhân viên kho nào, hiện chỉ Chủ cửa hàng thấy.
+Chưa commit.
+
+- **Dữ liệu (DB gốc `wmsd_database` trên cluster đang dùng):**
+  - Kho `KHO-ANH-01` "Kho gạch dựng từ ảnh khảo sát", 30 × 28 m, cao 5 m. Kích thước ước lượng từ ảnh vì chưa có số đo thật.
+  - Bố cục đã áp dụng:
+    - Khu tập kết là một ô `TAP-KET` 17 × 6 m ở mặt trước.
+    - 6 dãy kệ một hàng. Dãy A sát tường trái mái hiên và dãy B bên phải mái hiên, cách nhau lối đi 7 m. Dãy C, D, E, F chạy ngang nhà kho chính, trước mỗi dãy có lối xe nâng 4,0–4,3 m.
+    - 21 kệ K01–K21, khoang 1,2 × 1,2 m, 3 tầng cao 1,2 m. Tổng 288 ô kệ, mỗi ô tối đa 500 kg.
+  - Kho ở chế độ MONITOR. Ô tập kết không đặt giới hạn tải.
+- **Hạn chế nghiệp vụ người dùng đã chấp nhận:** kho không có ô loại Nhận hàng, nên không nhận được hàng nhập mua, hàng kiểm nhận hay hàng chuyển kho đến (các luồng này bắt buộc ô RECEIVING). Xuất hàng qua ô tập kết vẫn chạy.
+- **Cách ghi:** script cục bộ `.local/build-kho-anh.mjs` (không commit) gọi các service có sẵn `saveWarehouse`, `saveLayout`, `createRack`, `createRackTier`, `setLocationsMaxLoad`, `deleteRackCells` và `deleteLocation`. Mọi bước đều có validation, transaction, audit và idempotency; tài khoản thực hiện là Chủ cửa hàng.
+  - Hai bản trước (29 kệ có hàng áp lưng; 21 kệ khoang 1,2 × 1,0 m với hai khu nhận/xuất) đã được xóa bằng các lệnh xóa có sẵn khi kho chưa có hàng.
+  - Một lần chạy trên DB gốc bị dừng giữa chừng: đã xóa kệ cũ nhưng chưa dựng kệ mới, nên trong khoảng 06:21–06:45 kho không có kệ. Lần chạy sau đã hoàn tất.
+- **API mới `POST /api/warehouse-locations/max-load`:** đặt hoặc bỏ cùng một tải trọng cho 1–500 ô trong một lệnh. FE: khối "Tải trọng tối đa · N ô" trên màn Thiết kế kho. Chi tiết trong [RACK_STORAGE.md](docs/08_api/RACK_STORAGE.md). Không đổi model, không có migration.
+- **Kiểm tra:**
+  - Chạy trước trên DB local `wmsd_demo_rackui`, sau đó trên DB gốc.
+  - Đọc lại DB gốc: 21 kệ, 289 vị trí (288 ô kệ + 1 ô tập kết), mọi ô đều có vị trí, bản áp dụng trùng bản nháp.
+  - FE: `tsc` và eslint đạt. Trình duyệt local: chọn 1 khoang lưu 650 kg cho 3 ô; nhập 0 bị chặn; chọn 3 khoang lưu 700 kg cho 9 ô; không có lỗi console.
+  - Chưa chạy test BE tự động cho API mới; chưa có test mới vì người dùng chưa yêu cầu.
+- **Hạn chế khác:** kích thước, cửa và chiều cao kệ là ước lượng, cần đo thực tế rồi chỉnh trên màn thiết kế. Kho mới chưa được gán cho nhân viên kho nào nên hiện chỉ Chủ cửa hàng thấy.
 
 ## 09/12/2026 - Kiểm tải trọng theo giai đoạn, bỏ từng giữ chỗ ô đích, dropdown vị trí cất có nhóm
 
@@ -3963,3 +3979,7 @@ Warehouse decision: posted purchases and transfer receipts feed the same put-awa
 The queue displays the linked requirement number and the purchase or transfer put-away purpose. Search includes source receipt numbers within warehouse scope.
 
 2026-12-08 — BF04 list review, product names and owner edit/cancel before dispatch. Updated the transfer list projection, commands and frontend, using existing document fields and permissions. See the BF04 API contract.
+## Xác nhận ô đích trên yêu cầu cất hàng
+
+Khi mở yêu cầu, người dùng chọn ô cho từng lần cất rồi kiểm tra ô và số lượng trước khi xác nhận. Máy chủ yêu cầu danh sách đích cả với lệnh đã có kế hoạch. Đã kiểm tra luồng bằng giao diện và bộ kiểm thử nhập mua, cất một phần, chuyển kho trên cơ sở dữ liệu thử.
+
