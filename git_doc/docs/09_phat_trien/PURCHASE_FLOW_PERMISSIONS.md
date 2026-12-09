@@ -10,8 +10,14 @@ Runtime xác định quyền từ mã vai trò đang hoạt động của tài k
 
 | Quyền | Cấp cho | Giới hạn liên quan |
 |---|---|---|
+| `purchase_order:create`, `purchase_order:update` | ACCOUNTANT | Lập và quản lý PO từ RR trong kho được giao |
 | `purchase_order:direct` | OWNER, ACCOUNTANT | Phạm vi ghi vẫn áp dụng theo kho và loại PO |
-| `replenishment_request:read`, `replenishment_request:create`, `replenishment_request:update`, `replenishment_request:evaluate` | Theo catalogue | WAREHOUSE không có bốn quyền này |
+| `replenishment_request:create` | SALES | Tạo nháp hoặc tạo và gửi duyệt trong kho được giao |
+| `replenishment_request:update` | SALES | Sửa, gửi và rút RR do mình lập theo điều kiện của từng lệnh |
+| `replenishment_request:read` | OWNER, ACCOUNTANT, SALES | Phạm vi đọc áp dụng theo vai trò, kho và người lập |
+| `replenishment_request:evaluate` | OWNER, SALES | Kiểm theo phạm vi kho và nguồn nhu cầu |
+| `replenishment_request:approve` | OWNER | Duyệt, trả lại, từ chối và hủy RR đã duyệt theo điều kiện của từng lệnh |
+| `goods_receipt_inspection:create`, `goods_receipt_inspection:update`, `goods_receipt_inspection:post`, `goods_receipt_inspection:reverse` | WAREHOUSE | Lập phiếu, sửa, hủy nháp, nhập kho và đảo trong kho được giao |
 | `sales_order:read` | OWNER, ACCOUNTANT, SALES | SALES chỉ đọc SIMPLE do mình lập |
 
 CLI `npm run seed` khởi tạo dữ liệu mẫu khi DB trống. Các chế độ đồng bộ `roles.permissionIds` đã được gỡ. Kiểm tra quyền sau khi đăng nhập lại bằng tài khoản của từng vai trò. API danh sách đơn bán trả 403 với Warehouse.

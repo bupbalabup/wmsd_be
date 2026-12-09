@@ -56,7 +56,9 @@ describe('Nhập khác — tải chứng cứ thật, ghi tồn vào khu nhận,
 
   test('luồng chính: tải chứng cứ → gắn → gửi duyệt → duyệt → ghi tồn vào khu nhận → BF03 cất vào ô Mixed SKU; sổ kho khớp tồn', async () => {
     const fx = await createFixture();
-    const dock = fx.locations[0];
+    const dock = await m.WarehouseLocation.create({
+      warehouseId: fx.warehouse._id, code: 'DOCK', locationType: 'RECEIVING', usableLengthMm: '10000', usableWidthMm: '10000',
+    });
     const mixed = await storage(fx, 'MIX', BIN.BIG);
     await stockInto(api, fx, mixed, 3); // product A already in the location
     const fxB = await otherProduct(fx);
@@ -138,7 +140,7 @@ describe('Nhập khác — tải chứng cứ thật, ghi tồn vào khu nhận,
   });
 
   test('chứng cứ không hợp lệ, thiếu tệp, tải trùng, lỗi lưu trữ và dọn tệp tạm', async () => {
-    const fx = await createFixture();
+    const fx = await createFixture({ locationType: 'RECEIVING' });
     const created = await api('POST', '/goods-receipts/other', { operationKey: key(), warehouseId: String(fx.warehouse._id), reason: 'Kiểm tra tệp',
       lines: [{ productId: String(fx.product._id), lotId: String(fx.lot._id), enteredUnit: 'PIECE', enteredQty: '5', destinationLocationId: String(fx.locations[0]._id), qualityCode: 'GOOD' }] }, fx.worker);
     assert.ok(okStatus(created), JSON.stringify(created.body));

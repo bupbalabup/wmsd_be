@@ -441,6 +441,7 @@ async function planPutaway(task,requirement,receipt,destinations,session,{remain
   const rows=putawayRows(receipt);
   const posting = receipt.documentKind === 'PURCHASE'
     ? await StockTransaction.findById(receipt.stockTransactionId).select('movements').session(session) : null;
+  const sourceTypes = receipt.documentKind === 'PURCHASE' ? ['RECEIVING', 'STAGING'] : ['RECEIVING'];
   const plan=putawayParts(rows,destinations,remaining);
   const planned=task.items.filter(item=>!posted.has(String(item._id)));
   const current=[],fresh=[];
@@ -465,7 +466,7 @@ async function planPutaway(task,requirement,receipt,destinations,session,{remain
     const balanceId = posting?.movements.find(move => same(move.sourceLineId, row._id))?.toBalanceId ?? row.details?.destinationBalanceId;
     if (!balanceId) throw validationError('Thiếu giao dịch nhập của dòng hàng');
     const ctx=await sourceContext(balanceId,session);
-    if(ctx.balance.qualityStatus!=='GOOD'||ctx.balance.ownerType!=='STORE'||!same(ctx.batch._id,row.lotId)||!same(ctx.product._id,row.productId)||ctx.location?.locationType!=='RECEIVING')throw validationError('Tồn cất hàng không khớp phiếu nhận hàng tốt');
+    if(ctx.balance.qualityStatus!=='GOOD'||ctx.balance.ownerType!=='STORE'||!same(ctx.batch._id,row.lotId)||!same(ctx.product._id,row.productId)||!sourceTypes.includes(ctx.location?.locationType))throw validationError('Tồn cất hàng không khớp phiếu nhận hàng tốt');
     for(const part of parts){
       const target=await locationAt(part.locationId,task.header.warehouseId,['STORAGE'],session);
       if(!ctx.location||!same(ctx.location.warehouseId,task.header.warehouseId)||same(ctx.location._id,target._id))throw validationError('Vị trí nguồn hoặc đích không hợp lệ');

@@ -26,7 +26,7 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
     }
   });
 
-  test('4.G luồng chính: nháp → Nhập kho → INS CONFIRMED, ARR RECORDED, GR POSTED v2, PO +2, tồn ô RECEIVING tăng', async () => {
+  test('4.G luồng chính: nháp → Nhập kho → INS CONFIRMED, ARR RECORDED, GR POSTED v2, PO +2, tồn ô STAGING tăng', async () => {
     const fx = await createFixture();
     const po = await createPurchaseOrder(fx, { pieces: [40] });
     const draft = await createDraft(api, fx, po, { lines: [line(po, fx, { enteredQty: '2' })] });
@@ -46,6 +46,7 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
     assert.equal(arrival.workflowStatus, 'RECORDED');
     assert.equal(gr.workflowStatus, 'POSTED');
     assert.equal(gr.version, 2);
+    assert.equal(String(gr.items[0].destinationLocationId), String(fx.locations[0]._id));
     assert.equal(after1.version, po.version + 2);
     assert.equal(after1.workflowStatus, 'PARTIAL');
     assert.equal((await stockAt(fx.locations[0], fx.lot)).quantity, 20);
@@ -104,17 +105,39 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
     assert.equal(replay.status, 403, JSON.stringify(replay.body));
   });
 
-  test('4.C.2 người không có goods_receipt_inspection:post → 403, không sinh GR; capability receive = false', async () => {
+  test('Chủ cửa hàng và Kế toán chỉ đọc phiếu nhập, Nhân viên kho ngoài kho được giao bị chặn ghi', async () => {
     const fx = await createFixture();
     const po = await createPurchaseOrder(fx);
-    const user = fx.accountant;
     const draft = await createDraft(api, fx, po);
-    const shown = await detail(api, draft._id, user);
-    assert.equal(Boolean(shown.body.data.capabilities?.receive), false);
-    const res = await receive(api, draft, user);
-    assert.equal(res.status, 403);
+    const path = `/goods-inspections/${enc(draft._id)}`;
+    const receiveCommand = await receiveBody(draft);
+    const form = { arrivedAt: arrivedAt(), expectedPoVersion: receiveCommand.expectedPoVersion, lines: [line(po, fx)] };
+
+    for (const actor of [fx.owner, fx.accountant]) {
+      const shown = await detail(api, draft._id, actor);
+      assert.equal(shown.status, 200, JSON.stringify(shown.body));
+      const { edit, cancel, receive: canReceive } = shown.body.data.capabilities;
+      assert.deepEqual({ edit, cancel, canReceive }, { edit: false, cancel: false, canReceive: false });
+      for (const [method, endpoint, body] of [
+        ['POST', `/purchase-orders/${enc(po._id)}/inspections`, { ...form, creationKey: key() }],
+        ['PUT', path, { ...form, expectedVersion: draft.version, operationKey: key() }],
+        ['POST', `${path}/cancel`, { expectedVersion: draft.version, operationKey: key(), reason: 'Nhập sai PO' }],
+        ['POST', `${path}/receive`, receiveCommand],
+      ]) {
+        const res = await api(method, endpoint, body, actor);
+        assert.equal(res.status, 403, JSON.stringify(res.body));
+      }
+    }
+
+    const other = await createFixture();
+    const outside = await api('POST', `${path}/receive`, receiveCommand, other.worker);
+    assert.equal(outside.status, 403, JSON.stringify(outside.body));
     assert.equal(await m.PurchaseReceipt.countDocuments({ 'header.purchaseOrderId': po._id }), 0);
-    assert.equal((await m.GoodsInspection.findById(draft._id)).workflowStatus, 'DRAFT');
+    const persisted = await m.GoodsInspection.findById(draft._id).orFail();
+    assert.equal(persisted.workflowStatus, 'DRAFT');
+    assert.equal(persisted.version, draft.version);
+    assert.equal((await m.PurchaseOrder.findById(po._id).orFail()).version, receiveCommand.expectedPoVersion);
+    assert.equal((await stockAt(fx.locations[0], fx.lot)).quantity, 0);
   });
 
   test('4.C.2 capability: Thủ kho thấy receive; không còn confirm/correct/reopen', async () => {
@@ -150,34 +173,35 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
     assert.equal((await stockAt(fx.locations[0], fx.lot)).quantity, 20);
   });
 
-  test('D8 kho không có ô RECEIVING đang hoạt động → 400 "khu tiếp nhận", phiếu vẫn nháp', async () => {
-    const fx = await createFixture({ receiving: [] });
+  test('kho có khu tiếp nhận nhưng thiếu ô STAGING hoạt động → 400, phiếu vẫn nháp', async () => {
+    const fx = await createFixture({ locationType: 'RECEIVING' });
     await m.WarehouseLocation.create({
-      warehouseId: fx.warehouse._id, code: 'IN-OFF', locationType: 'RECEIVING', isActive: false, usableLengthMm: '10000', usableWidthMm: '10000',
+      warehouseId: fx.warehouse._id, code: 'STG-OFF', locationType: 'STAGING', isActive: false, usableLengthMm: '10000', usableWidthMm: '10000',
     });
     const po = await createPurchaseOrder(fx);
     const draft = await createDraft(api, fx, po);
     const res = await receive(api, draft, fx.worker);
     assert.equal(res.status, 400);
-    assert.match(res.body.message, /khu tiếp nhận/i);
+    assert.match(res.body.message, /khu tập kết/i);
     assert.equal((await m.GoodsInspection.findById(draft._id)).workflowStatus, 'DRAFT');
     assert.equal(await m.PurchaseReceipt.countDocuments({ 'header.purchaseOrderId': po._id }), 0);
+    assert.equal((await stockAt(fx.locations[0], fx.lot)).quantity, 0);
   });
 
-  test('D8 nhiều ô RECEIVING: hàng vào ô đang hoạt động có code nhỏ nhất', async () => {
-    const fx = await createFixture({ receiving: ['IN-Z', 'IN-B'] });
+  test('nhiều ô STAGING: hàng vào ô đang hoạt động có code nhỏ nhất', async () => {
+    const fx = await createFixture({ locationCodes: ['STG-Z', 'STG-B'] });
     await m.WarehouseLocation.create({
-      warehouseId: fx.warehouse._id, code: 'IN-A', locationType: 'RECEIVING', isActive: false, usableLengthMm: '10000', usableWidthMm: '10000',
+      warehouseId: fx.warehouse._id, code: 'STG-A', locationType: 'STAGING', isActive: false, usableLengthMm: '10000', usableWidthMm: '10000',
     });
     const po = await createPurchaseOrder(fx);
     const draft = await createDraft(api, fx, po);
     assert.ok(okStatus(await receive(api, draft, fx.worker)));
-    const [inZ, inB] = fx.locations;
-    assert.equal((await stockAt(inB, fx.lot)).quantity, 20);
-    assert.equal((await stockAt(inZ, fx.lot)).quantity, 0);
+    const [stagingZ, stagingB] = fx.locations;
+    assert.equal((await stockAt(stagingB, fx.lot)).quantity, 20);
+    assert.equal((await stockAt(stagingZ, fx.lot)).quantity, 0);
   });
 
-  test('R4-7 khu tiếp nhận bị khóa kiểm kê → 400, không sinh GR, phiếu vẫn nháp', async () => {
+  test('R4-7 khu tập kết bị khóa kiểm kê → 400, không sinh GR, phiếu vẫn nháp', async () => {
     const fx = await createFixture();
     const po = await createPurchaseOrder(fx);
     const draft = await createDraft(api, fx, po);
@@ -205,9 +229,26 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
 
     const gr = await m.PurchaseReceipt.findById(ref.documentId);
     const poNow = await m.PurchaseOrder.findById(po._id);
-    const reversed = await api('POST', `/goods-receipts/purchase/${enc(gr._id)}/reverse`, {
+    const grPath = `/goods-receipts/purchase/${enc(gr._id)}`;
+    const reverse = {
       expectedVersion: gr.version, operationKey: key(), reason: 'Nhập nhầm', expectedPoVersion: poNow.version,
-    }, fx.worker);
+    };
+    for (const actor of [fx.owner, fx.accountant]) {
+      const shown = await api('GET', grPath, undefined, actor);
+      assert.equal(shown.status, 200, JSON.stringify(shown.body));
+      assert.equal(shown.body.data.capabilities.reversePreflight, false);
+      for (const result of [
+        await api('GET', `${grPath}/reversal-preflight`, undefined, actor),
+        await api('POST', `${grPath}/reverse`, reverse, actor),
+      ]) {
+        assert.equal(result.status, 403, JSON.stringify(result.body));
+      }
+    }
+    assert.equal((await m.PurchaseReceipt.findById(gr._id).orFail()).version, gr.version);
+    assert.equal((await m.PurchaseOrder.findById(po._id).orFail()).version, poNow.version);
+    assert.equal((await stockAt(fx.locations[0], fx.lot)).quantity, 20);
+
+    const reversed = await api('POST', `${grPath}/reverse`, reverse, fx.worker);
     assert.ok(okStatus(reversed), JSON.stringify(reversed.body));
     assert.equal((await m.PurchaseReceipt.findById(gr._id)).workflowStatus, 'REVERSED');
     assert.equal((await m.InternalTransferRequirement.findById(requirement._id)).workflowStatus, 'CANCELLED');

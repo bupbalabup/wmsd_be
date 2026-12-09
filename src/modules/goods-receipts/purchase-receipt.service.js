@@ -91,7 +91,7 @@ export async function postReceiptInSession(actor, receipt, po, input, session) {
     await locationAt(
       item.destinationLocationId,
       po.header.warehouseId,
-      [source.details.qualityCode === "GOOD" ? "RECEIVING" : "QUARANTINE"],
+      ["STAGING", "RECEIVING"],
       session,
     );
     const target = await balanceAt(

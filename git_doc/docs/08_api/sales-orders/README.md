@@ -65,8 +65,8 @@ Availability includes active, pickable `STORAGE` locations of all active warehou
 | Command | Allowed state | New state | Effect |
 | --- | --- | --- | --- |
 | `confirm` | `DRAFT` | `CONFIRMED` | Uses saved `qtyBase`. Reserves every line in one transaction and sets `confirmedAt` and `confirmedBy`. |
-| `reopen` | `CONFIRMED` | `DRAFT` | Releases all remaining reservations, including fragments relocated to other storage locations, and clears confirmation metadata. |
-| `cancel` | `DRAFT`, `CONFIRMED` | `CANCELLED` | Releases reservations if confirmed. Records `cancelledAt`, `cancelledBy` and `cancelReason`. |
+| `reopen` | `CONFIRMED` | `DRAFT` | Requires no active goods issue. Releases all remaining reservations, including fragments relocated to other storage locations, and clears confirmation metadata. |
+| `cancel` | `DRAFT`, `CONFIRMED` | `CANCELLED` | Requires no active goods issue for a confirmed order. Releases reservations if confirmed. Records `cancelledAt`, `cancelledBy` and `cancelReason`. |
 
 All three commands use a positive integer `expectedVersion` and a string `idempotencyKey` of 1–70 characters. Cancellation also requires a nonblank `reason` of at most 2000 characters. The caller needs the route permission and must be the order's creator. Missing permission returns 403, missing or out-of-scope orders return 404, and an invalid state returns 400. A stale version or changed payload against the same key returns 409. A retry of a committed command with the same key and body returns its original receipt after a permission and scope check.
 
@@ -86,7 +86,7 @@ The order's creator can [create a replenishment request from a saved draft](../R
 
 The legacy commands `POST /api/sales-orders/:id/update-remainder`, `POST /api/sales-orders/:id/cancel-remainder` and `POST /api/sales-orders/:id/issue-requests` apply to legacy orders. For an authorized creator of a `SIMPLE` order they return HTTP 400 with `Đơn bán theo luồng mới, dùng nút trên màn đơn bán`. They return 404 when a caller with the route permission does not own the order.
 
-`SIMPLE` orders reserve stock through confirmation. Shipment from a `SIMPLE` order is pending. The creator can release the stock through `reopen` or `cancel`. See the [goods issue contract](../GOODS_ISSUES.md) and [replenishment evaluation contract](../REPLENISHMENT_COVERAGE.md) for source eligibility.
+Warehouse ships confirmed `SIMPLE` orders through the existing direct goods issue form. One order can have several issues as long as each line has quantity remaining. The [goods issue contract](../GOODS_ISSUES.md) defines eligible states, stock effects and delivery progress. See the [replenishment evaluation contract](../REPLENISHMENT_COVERAGE.md) for replenishment source eligibility.
 
 Both update URLs continue to accept the [scheduled order contract](../SALES_DELIVERY_SCHEDULE.md) for pre-existing orders without `header.flow`. The historical source-evidence route still accepts a multipart `file` up to 5 MB and issues an actor-bound signed receipt valid for 24 hours. The draft create schema has no evidence receipt field.
 

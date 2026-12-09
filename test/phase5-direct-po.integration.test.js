@@ -223,7 +223,7 @@ describe('Phase 5 — PO độc lập', { skip: !enabled && 'set RUN_NATIVE_API_
     });
   });
 
-  test('D16/R5-4 Thủ kho không ghi được PO từ RR (8 lệnh); Sales/Thủ kho không lập PO DIRECT', async (t) => {
+  test('D16/R5-4 Chủ cửa hàng và Thủ kho không ghi được PO từ RR; Sales/Thủ kho không lập PO DIRECT', async (t) => {
     const fx = await createFixture();
     const draft = await rrPurchaseOrder(fx, { status: 'DRAFT' });
     const open = await rrPurchaseOrder(fx, { status: 'OPEN' });
@@ -240,16 +240,24 @@ describe('Phase 5 — PO độc lập', { skip: !enabled && 'set RUN_NATIVE_API_
       ['mở lại', 'POST', `${poPath(closed)}/reopen`, cmd(closed, { reason })],
     ]) {
       await t.test(label, async () => {
-        const res = await api(method, path, body, fx.worker);
-        assert.equal(res.status, 403, JSON.stringify(res.body));
+        for (const actor of [fx.owner, fx.worker]) {
+          const res = await api(method, path, body, actor);
+          assert.equal(res.status, 403, JSON.stringify(res.body));
+        }
       });
     }
     for (const po of [draft, open, closed]) assert.equal((await load(po)).version, po.version);
 
-    await t.test('detail PO từ RR với Owner: canManage=true, sourceMode=RR', async () => {
-      const shown = data(await api('GET', poPath(draft), undefined, fx.owner));
-      assert.equal(shown.sourceMode, 'RR');
-      assert.equal(shown.canManage, true);
+    await t.test('Owner chỉ đọc PO từ RR trên cả danh sách và chi tiết', async () => {
+      const detail = await api('GET', poPath(draft), undefined, fx.owner);
+      assert.equal(detail.status, 200, JSON.stringify(detail.body));
+      assert.equal(data(detail).sourceMode, 'RR');
+      assert.equal(data(detail).canManage, false);
+      const list = await api('GET', `/purchase-orders?search=${enc(draft.documentNo)}`, undefined, fx.owner);
+      assert.equal(list.status, 200, JSON.stringify(list.body));
+      const row = rows(list.body).find((item) => item.documentNo === draft.documentNo);
+      assert.equal(row?.sourceMode, 'RR');
+      assert.equal(row?.canManage, false);
     });
 
     for (const actor of ['sales', 'worker']) {
@@ -306,7 +314,7 @@ describe('Phase 5 — PO độc lập', { skip: !enabled && 'set RUN_NATIVE_API_
       await t.test(label, async () => {
         const po = await rrPurchaseOrder(fx, links);
         assert.equal(data(await api('GET', poPath(po), undefined, fx.accountant)).sourceMode, 'RR');
-        assert.equal(data(await api('GET', poPath(po), undefined, fx.owner)).canManage, true);
+        assert.equal(data(await api('GET', poPath(po), undefined, fx.owner)).canManage, false);
         const res = await api('POST', `${poPath(po)}/cancel`, cmd(po, { reason }), fx.worker);
         assert.equal(res.status, 403);
       });
