@@ -89,6 +89,19 @@ Giao diện (`RackPanel`, `RackEntries`, `RackMoveDialog`, `rackMoveFit.ts`) li�
 
 **Đọc:** `GET /api/warehouse-catalogue/:id` thêm mỗi vị trí STORAGE `reservedVolumeMm3` và `load: { status, reason?, maxLoadKg, occupiedKg, reservedKg, remainingKg }`; bảng ô 3D hiện dòng "Tải trọng" và "Lệnh cất khác đang giữ". Gợi ý cất hàng và kiểm chỗ BF04 (`storageBins`, `allocateBins`, `binRoom`) trừ chỗ lệnh khác đã giữ và, chỉ ở kho ENFORCED, giới hạn số lượng theo tải còn lại; ô có giới hạn tải không nhận mã thiếu khối lượng. Ứng viên gợi ý có `loadStatus`, `load` và `maxByLoadBase`; `excluded.loadBlocked` đếm ô hết tải. `GET /api/warehouse-catalogue/:id` thêm `weightEnforcement` và `load.enforced` cho từng ô.
 
+**Nhập tải trọng cho nhiều ô (09/12/2026, yêu cầu người dùng):**
+- **API:** `POST /api/warehouse-locations/max-load`. Body `{ warehouseId, locationIds (1–500, không trùng), maxLoadKg: "500" | null, idempotencyKey }`, quyền `warehouse_location:update`, đúng kho.
+- **Cách lưu:** một lệnh, được hết hoặc không được gì. Các ô cùng nhận một giá trị; `null` bỏ giới hạn.
+- **Áp cùng quy tắc với form vị trí:**
+  - ô đang khóa kiểm kê bị từ chối;
+  - kho ENFORCED không cho bỏ giới hạn của ô STORAGE đang hoạt động;
+  - hàng đang có phải còn vừa (`verifyCapacity`).
+- **Ghi nhận:** mỗi ô đổi tăng `version` và `operationVersion`. Audit `SET_LOCATION_MAX_LOAD` ghi giá trị cũ và mới của từng ô.
+- **Giao diện (màn Thiết kế kho):** khi chọn một hoặc nhiều ô, panel phải có khối "Tải trọng tối đa · N ô", nút "Lưu cho N ô" và nút "Bỏ giới hạn".
+  - Chọn ô kệ trong 3D: áp dụng cho các ô đó.
+  - Chọn ô trên mặt bằng: một khoang kệ tính là mọi tầng của khoang đó, ô sàn là chính vị trí của nó.
+- Mã: `setLocationsMaxLoad`, `locationsMaxLoadBody`, FE `CellsMaxLoad.tsx`.
+
 Giữ chỗ ô đích cho lệnh cất hàng: xem [BF04_API.md](transfers/BF04_API.md#giữ-chỗ-ô-đích-cho-lệnh-cất-hàng--09122026-phase-5e).
 
 ## Điểm mã nguồn

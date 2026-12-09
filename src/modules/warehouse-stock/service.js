@@ -564,6 +564,40 @@ export function deleteRackCells(user, input) {
       auditChanges: rows.map(row => ({ field: 'code', before: row.code, after: null })), reason: `Xóa ${rows.length} ô kệ: ${rows.map(row => row.code).join(', ')}` };
   });
 }
+// 09/12/2026 (user request): enter the maximum load (kg) of one cell or of every selected cell at once on the design
+// screen. Same rules as the location form (saveLocation): warehouse scope, stocktake lock, ENFORCED warehouses keep
+// STORAGE cells configured, and the current stock must still fit (verifyCapacity). All or nothing; null clears it.
+export function setLocationsMaxLoad(user, input) {
+  const replay = async (_subject, actor) => requirePermission(actor, 'warehouse_location:update');
+  return command(user, 'SET_LOCATION_MAX_LOAD', 'warehouse_location:update', input.warehouseId, input, replay, async (session, actor) => {
+    const { warehouseId, locationIds, maxLoadKg } = input;
+    requireWarehouseAccess(actor, warehouseId);
+    await guardWarehouses([warehouseId], session);
+    const warehouse = await m.Warehouse.findOne({ _id: warehouseId, isActive: true }).session(session);
+    if (!warehouse) throw validationError('Kho không hoạt động');
+    const rows = await m.WarehouseLocation.find({ _id: { $in: locationIds }, warehouseId }).sort({ code: 1 }).session(session);
+    if (rows.length !== locationIds.length) throw validationError('Có ô không thuộc kho này. Hãy tải lại sơ đồ.');
+    // Contend with every stock command and stocktake activation on these locations.
+    await m.WarehouseLocation.updateMany({ _id: { $in: locationIds } }, { $inc: { operationVersion: 1 } }, { session });
+    const locked = await m.StocktakeLocationLock.findOne({ locationId: { $in: locationIds }, status: 'LOCKED' }).select('locationId').session(session).lean();
+    if (locked) throw validationError(`Ô ${rows.find(row => same(row._id, locked.locationId))?.code} đang khóa kiểm kê`);
+    const changed = rows.filter(row => (row.maxLoadKg == null ? null : String(row.maxLoadKg)) !== (maxLoadKg == null ? null : exact(maxLoadKg).toFixed()));
+    const previous = new Map(changed.map(row => [String(row._id), row.maxLoadKg == null ? null : String(row.maxLoadKg)]));
+    for (const row of changed) {
+      const before = row.version;
+      row.set({ maxLoadKg });
+      requireLoadWhenEnforced(row, warehouse);
+      row.operationVersion += 1;
+      await saveVersion(row, before, session);
+    }
+    if (changed.length) await verifyCapacity(changed.map(row => row._id), session);
+    const document = rows[0];
+    document.status = document.isActive ? 'ACTIVE' : 'INACTIVE';
+    const text = maxLoadKg == null ? 'bỏ giới hạn' : `${maxLoadKg} kg`;
+    return { document, auditChanges: changed.map(row => ({ field: `maxLoadKg ${row.code}`, before: previous.get(String(row._id)), after: maxLoadKg ?? null })),
+      reason: `Tải trọng tối đa ${text} cho ${changed.length}/${rows.length} ô: ${rows.map(row => row.code).join(', ')}`.slice(0, 1000) };
+  });
+}
 
 const inventoryFields = { _id:1, holdingPointId:1, batchId:1, quantityBase:1, qualityStatus:1, ownerType:1, version:1 };
 const inventoryJoins = () => [

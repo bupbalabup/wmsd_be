@@ -43,3 +43,8 @@ export const rackCreateBody = z.object({
   locationIds: z.array(oid).min(1).max(100).refine(ids => new Set(ids).size === ids.length, 'Ô chọn bị trùng'),
   heightMm: z.number().int().positive(), liftMm: z.number().int().nonnegative().default(0), idempotencyKey: text(64),
 }).strict().refine(v => v.liftMm < v.heightMm, 'Khoảng nâng phải nhỏ hơn chiều cao tầng');
+// 09/12/2026: maximum load of one or several cells of one warehouse (design screen); null clears the limit.
+export const locationsMaxLoadBody = z.object({
+  warehouseId: oid, locationIds: z.array(oid).min(1).max(500).refine(ids => new Set(ids).size === ids.length, 'Ô chọn bị trùng'),
+  maxLoadKg: maxLoadKg.refine(value => value !== undefined, 'Nhập tải trọng tối đa'), idempotencyKey: text(64),
+}).strict();

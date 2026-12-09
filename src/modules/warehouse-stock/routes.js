@@ -29,6 +29,11 @@ router.post('/warehouse-locations/rack',authenticate,catchAsync(async(req,res)=>
   formatApiResponse(res,{data:await service.createRack(req.user,body.data)});
 }));
 router.post('/warehouse-locations/rack-cells/delete',authenticate,catchAsync(async(req,res)=>formatApiResponse(res,{data:await service.deleteRackCells(req.user,parse(v.rackCellsDeleteBody,req.body))})));
+router.post('/warehouse-locations/max-load',authenticate,catchAsync(async(req,res)=>{
+  const body=v.locationsMaxLoadBody.safeParse(req.body);
+  if (!body.success) throw validationError(body.error.issues[0].message);
+  formatApiResponse(res,{data:await service.setLocationsMaxLoad(req.user,body.data)});
+}));
 router.post('/warehouse-locations/rack-tier',authenticate,catchAsync(async(req,res)=>{
   const body=v.rackTierBody.safeParse(req.body);
   if (!body.success) throw validationError(body.error.issues[0].message);
