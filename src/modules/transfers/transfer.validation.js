@@ -56,6 +56,11 @@ export const reserveDestinationsBody = z.object({ idempotencyKey: key, expectedV
   destinations: z.array(z.object({ receiptLineId: oid, locationId: oid, qtyBase: qty }).strict()).max(200)
     .refine(rows => new Set(rows.map(r => r.receiptLineId + ':' + r.locationId)).size === rows.length, { message: 'Mỗi ô chỉ chọn một lần cho một dòng hàng' }),
 }).strict();
+// 09/12/2026: explicit release of one destination reservation (reason code; note required for OTHER).
+export const releaseReservationParams = z.object({ id: documentIdentifier, reservationId: oid }).strict();
+export const releaseReservationBody = z.object({ idempotencyKey: key, expectedVersion: version,
+  reasonCode: z.enum(['PLAN_CHANGED', 'LOCATION_UNAVAILABLE', 'GOODS_NOT_READY', 'OTHER']), note: z.string().trim().max(500).optional(),
+}).strict().refine(v => v.reasonCode !== 'OTHER' || !!v.note, { message: 'Nhập lý do khi chọn "Lý do khác"', path: ['note'] });
 export const receiptBody = z.object({ idempotencyKey: key, expectedVersion: version,
   lines: z.array(z.object({ dispatchLineId: oid, locationId: oid, qtyBase: qty,
     qualityCode: z.enum(['GOOD', 'DAMAGED']), damageReason: z.string().trim().min(1).max(1000).optional(),

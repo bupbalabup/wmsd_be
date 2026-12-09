@@ -75,6 +75,12 @@ export const createDispatch = handle(validation.dispatchBody, service.createDisp
 export const createRequirement = handle(validation.requirementBody, service.createRequirement);
 export const confirmTask = handle(validation.taskConfirmBody, service.confirmTask);
 export const reserveDestinations = handle(validation.reserveDestinationsBody, reservations.reserveDestinations);
+export const releaseDestinationReservation = catchAsync(async (req, res) => {
+  const params = validation.releaseReservationParams.safeParse(req.params), body = validation.releaseReservationBody.safeParse(req.body);
+  if (!params.success) throw new ApiError(400, 'Dữ liệu chuyển kho không hợp lệ');
+  if (!body.success) throw new ApiError(400, body.error.issues.find(issue => issue.path[0] === 'note')?.message ?? 'Dữ liệu bỏ giữ chỗ không hợp lệ');
+  formatApiResponse(res, { data: await reservations.releaseDestinationReservation(req.user, params.data.id, params.data.reservationId, body.data) });
+});
 export const cancelDraftDispatch = handle(validation.cancelDispatchBody, service.cancelDraftDispatch);
 export const updateDraftDispatch = handle(validation.updateDispatchBody, service.updateDraftDispatch);
 export const receiveTransfer = handle(validation.receiptBody, service.receiveTransfer);

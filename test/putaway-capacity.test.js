@@ -8,7 +8,8 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { allocateBins, binRoom, checkBinCapacity, fitsDimensions, locationLoadCheck, productWeight, putawayPriority, rackGeometry } from '../src/models/capacity.js';
 import { consumeDestinationReservations } from '../src/modules/transfers/destination-reservations.js';
-import { createBody as locationBody } from '../src/modules/warehouse-stock/validation.js';
+import { createBody as locationBody, weightEnforcementBody } from '../src/modules/warehouse-stock/validation.js';
+import { releaseReservationBody } from '../src/modules/transfers/transfer.validation.js';
 import { updateProductSchema } from '../src/modules/products/product.validation.js';
 import { putawayParts } from '../src/modules/transfers/transfer.service.js';
 import { putawayProgress } from '../src/modules/transfers/putaway-progress.js';
@@ -216,6 +217,16 @@ describe('tải trọng ô (Phase 5D)', () => {
     assert.equal(error(undefined), false, 'không gửi thì giữ nguyên');
     assert.equal(error('1.0001'), true);
     assert.equal(error('0'), true);
+  });
+  test('dữ liệu nhập 09/12/2026: lệnh đổi chế độ tải trọng của kho và lệnh bỏ một giữ chỗ', () => {
+    const switchBody = { mode: 'ENFORCED', reason: 'Triển khai', expectedUpdatedAt: '2026-12-09T00:00:00.000Z', idempotencyKey: 'k1' };
+    assert.equal(weightEnforcementBody.safeParse(switchBody).success, true);
+    for (const bad of [{ mode: 'ON' }, { reason: ' ' }, { reason: undefined }]) assert.equal(weightEnforcementBody.safeParse({ ...switchBody, ...bad }).success, false, JSON.stringify(bad));
+    const release = { idempotencyKey: 'k1', expectedVersion: 3, reasonCode: 'PLAN_CHANGED' };
+    assert.equal(releaseReservationBody.safeParse(release).success, true);
+    assert.equal(releaseReservationBody.safeParse({ ...release, reasonCode: 'OTHER' }).success, false, 'Lý do khác cần ghi chú');
+    assert.equal(releaseReservationBody.safeParse({ ...release, reasonCode: 'OTHER', note: 'Khách đổi ý' }).success, true);
+    assert.equal(releaseReservationBody.safeParse({ ...release, reasonCode: 'WHATEVER' }).success, false);
   });
 });
 

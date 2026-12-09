@@ -18,6 +18,13 @@ const binOrder = (a, b) => String(a.rackCode ?? '').localeCompare(String(b.rackC
  * Nothing is written or reserved here: the receiver reserves the chosen plan (Phase 5E) and the confirmation
  * transaction checks every destination again. Room other tasks reserved and load limits are excluded.
  */
+/** Load summary of a bin for the picker (null when the bin has no load data, e.g. size unknown). */
+const loadOf = bin => bin.load ? { status: bin.load.status, reason: bin.load.reason ?? null, maxLoadKg: bin.load.maxLoadKg,
+  occupiedKg: bin.load.occupiedKg, reservedKg: bin.load.reservedKg, remainingKg: bin.load.remainingKg } : null;
+/** Whole base units the remaining load allows; null when the limit or the product weight is unknown. */
+const byLoad = (bin, unitWeightKg) => bin.load?.remainingKg == null || unitWeightKg == null || !exact(unitWeightKg).gt(0) ? null
+  : exact(bin.load.remainingKg).div(unitWeightKg).floor().toFixed();
+
 export async function putawaySuggestions(user, id, { receiptLineId } = {}) {
   requirePermission(user, 'stock_transfer:read'); requirePermission(user, 'stock_transfer:receive');
   const task = await TransferOrder.findById(id).select('_id documentNo version workflowStatus header items._id items.sources').lean();
@@ -32,7 +39,7 @@ export async function putawaySuggestions(user, id, { receiptLineId } = {}) {
   if (receiptLineId && !rows.length) throw notFoundError();
 
   const progress = new Map(putawayProgress(task, receipt, await taskPostings(task._id)).map(row => [row.receiptLineId, row]));
-  const [{ warehouse, bins, unknown, locked }, products, batches] = await Promise.all([
+  const [{ warehouse, bins, unknown, locked, enforced }, products, batches] = await Promise.all([
     storageBins(task.header.warehouseId, null, { strict: false, excludeTaskId: task._id }),
     Product.find({ _id: { $in: rows.map(row => row.productId) } }).select('lengthMm widthMm heightMm baseUnit unitWeightKg').lean(),
     ProductBatch.find({ _id: { $in: rows.map(row => row.lotId).filter(Boolean) } }).select('manufacturerLot').lean(),
@@ -55,10 +62,10 @@ export async function putawaySuggestions(user, id, { receiptLineId } = {}) {
     const key = String(row._id), state = progress.get(key), unit = unitOf(row), remaining = exact(state.remainingQtyBase);
     const base = { receiptLineId: key, productId: String(row.productId), lotId: row.lotId ? String(row.lotId) : null,
       productName: row.productNameSnapshot, lotLabel: row.lotLabelSnapshot || batches.find(batch => same(batch._id, row.lotId))?.manufacturerLot || null,
-      baseUnit: row.baseUnitSnapshot, requestedQtyBase: state.requestedQtyBase, confirmedQtyBase: state.previouslyConfirmedQtyBase,
+      baseUnit: row.baseUnitSnapshot, unitWeightKg: weightOf(row) ?? null, requestedQtyBase: state.requestedQtyBase, confirmedQtyBase: state.previouslyConfirmedQtyBase,
       remainingQtyBase: state.remainingQtyBase };
-    if (!remaining.gt(0)) return { ...base, plan: [], unplacedQtyBase: '0', candidates: [], dimensionMismatchCount: 0 };
-    if (!unit) return { ...base, plan: [], unplacedQtyBase: remaining.toFixed(), reason: 'PRODUCT_DIMENSIONS_MISSING', candidates: [], dimensionMismatchCount: 0 };
+    if (!remaining.gt(0)) return { ...base, plan: [], unplacedQtyBase: '0', candidates: [], unavailable: [], dimensionMismatchCount: 0 };
+    if (!unit) return { ...base, plan: [], unplacedQtyBase: remaining.toFixed(), reason: 'PRODUCT_DIMENSIONS_MISSING', candidates: [], unavailable: [], dimensionMismatchCount: 0 };
     const plan = plans.get(key);
     const demand = { productId: base.productId, batchId: base.lotId };
     const scored = bins.map(bin => ({ bin, capacity: binRoom(bin, unit, weightOf(row)) })).filter(row2 => row2.capacity.gt(0));
@@ -68,14 +75,27 @@ export async function putawaySuggestions(user, id, { receiptLineId } = {}) {
         (a.whole ? a.capacity.cmp(b.capacity) : b.capacity.cmp(a.capacity)) || binOrder(a.bin, b.bin))
       .slice(0, CANDIDATE_LIMIT)
       .map(({ bin, capacity, priority, whole }) => ({ locationId: bin.id, locationCode: bin.code, priority, priorityCode: PRIORITY_CODES[priority],
-        remainingQuantityBase: capacity.toFixed(), fitsWholeRemaining: whole, loadStatus: bin.load?.status ?? null }));
+        remainingQuantityBase: capacity.toFixed(), fitsWholeRemaining: whole, loadStatus: bin.load?.status ?? null,
+        load: loadOf(bin), maxByLoadBase: byLoad(bin, weightOf(row)) }));
+    // 09/12/2026: locations that cannot take this line, with the reason, for the "not suitable" group of the picker.
+    const listed = new Set(candidates.map(candidate => candidate.locationId));
+    const unavailable = [
+      ...scored.filter(({ bin }) => !fitsUnit(row, bin)).map(({ bin }) => ({ bin, reason: 'DIMENSION_MISMATCH' })),
+      ...bins.filter(bin => !scored.some(item => item.bin === bin)).map(bin => ({ bin,
+        reason: enforced && bin.freeLoadKg != null && !bin.freeLoadKg.gt(0) ? (bin.load?.reason ?? 'LOAD_EXCEEDED') : 'NO_ROOM' })),
+      ...unknown.map(slot => ({ bin: { id: String(slot._id), code: slot.code }, reason: 'SIZE_UNKNOWN' })),
+      ...locked.map(slot => ({ bin: { id: String(slot._id), code: slot.code }, reason: 'STOCKTAKE_LOCKED' })),
+    ].filter(({ bin }) => !listed.has(bin.id)).map(({ bin, reason }) => ({ locationId: bin.id, locationCode: bin.code, reason, load: loadOf(bin) }));
     return { ...base,
       plan: plan.parts.map(part => ({ locationId: part.binId, locationCode: binById.get(part.binId)?.code, qtyBase: part.qtyBase,
         priority: part.priority, priorityCode: PRIORITY_CODES[part.priority] })),
-      unplacedQtyBase: plan.unplacedQtyBase, candidates, dimensionMismatchCount: mismatched.length };
+      unplacedQtyBase: plan.unplacedQtyBase, candidates, unavailable, dimensionMismatchCount: mismatched.length };
   });
   return { taskId: String(task._id), documentNo: task.documentNo, version: task.version, status: task.workflowStatus,
     warehouseId: String(task.header.warehouseId), generatedAt: new Date().toISOString(), advisory: true,
+    weightEnforcement: enforced ? 'ENFORCED' : 'MONITOR',
+    // Load of every eligible location, so the picker can warn for a location outside the candidate list too.
+    locationLoads: bins.map(bin => ({ locationId: bin.id, load: loadOf(bin) })),
     excluded: { unknownSize: unknown.length, lockedByStocktake: locked.length,
       loadBlocked: bins.filter(bin => bin.freeLoadKg != null && !bin.freeLoadKg.gt(0)).length }, lines };
 }

@@ -137,10 +137,38 @@ export async function expireDestinationReservations({ now = new Date(), limit = 
   return { expired };
 }
 
+export const RELEASE_REASON_CODES = ['PLAN_CHANGED', 'LOCATION_UNAVAILABLE', 'GOODS_NOT_READY', 'OTHER'];
+
+/**
+ * 09/12/2026: release one ACTIVE reservation by id, with a reason code (note required for OTHER). Idempotent through
+ * command() (same key and body return the first result); expectedVersion protects against stale screens. A
+ * reservation that is CONSUMED, RELEASED or EXPIRED (also ACTIVE past expiresAt) is refused with 409
+ * RESERVATION_NOT_ACTIVE. Partly consumed reservations keep consumedQty; no stock is moved. The empty-list form of
+ * reserveDestinations still releases every active reservation of the TO (closeReason CANCELLED).
+ */
+export function releaseDestinationReservation(user, id, reservationId, input) {
+  return command(user, 'RELEASE_PUTAWAY_RESERVATION', 'stock_transfer:read', id, { ...input, reservationId }, taskReplay, async (session, actor) => {
+    const task = await taskReplay(id, actor, session);
+    if (task.header.taskKind !== 'PUTAWAY' || !task.header.requirementId) throw notFoundError();
+    checkVersion(task, input.expectedVersion);
+    const row = (task.destinationReservations ?? []).find(item => same(item._id, reservationId));
+    if (!row) throw notFoundError();
+    const now = new Date(), status = row.status === 'ACTIVE' && row.expiresAt <= now ? 'EXPIRED' : row.status;
+    if (status !== 'ACTIVE') throw new ApiError(409, `Giữ chỗ này đã ${{ CONSUMED: 'được dùng khi cất hàng', RELEASED: 'được bỏ', EXPIRED: 'hết hạn' }[status] ?? 'đóng'}, không bỏ được nữa.`,
+      { code: 'RESERVATION_NOT_ACTIVE', details: { reservationId: String(row._id), status } });
+    await guardLocations([row.locationId], session);
+    close(row, 'RELEASED', 'RELEASED_BY_USER', now);
+    Object.assign(row, { releaseReasonCode: input.reasonCode, releaseNote: input.note || undefined, releasedBy: actor._id });
+    return { document: await saveVersion(task, input.expectedVersion, session), versionBefore: input.expectedVersion,
+      reason: input.reasonCode + (input.note ? ': ' + input.note : ''),
+      auditChanges: [{ field: `destinationReservations.${row._id}.status`, before: 'ACTIVE', after: 'RELEASED' }] };
+  });
+}
+
 /** Reservations of one TO for its detail screen. */
 export function reservationDto(task, now = new Date()) {
   return (task.destinationReservations ?? []).map(row => ({ id: String(row._id), locationId: String(row.locationId), receiptLineId: String(row.receiptLineId),
     productId: String(row.productId), batchId: row.batchId ? String(row.batchId) : null, reservedQtyBase: String(row.reservedQty),
     consumedQtyBase: String(row.consumedQty ?? 0), status: row.status === 'ACTIVE' && row.expiresAt <= now ? 'EXPIRED' : row.status,
-    expiresAt: row.expiresAt, closeReason: row.closeReason ?? null }));
+    expiresAt: row.expiresAt, closeReason: row.closeReason ?? null, releaseReasonCode: row.releaseReasonCode ?? null, releaseNote: row.releaseNote ?? null }));
 }
