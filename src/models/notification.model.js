@@ -13,6 +13,7 @@ export function createNotificationSchema() {
       dedupKey: text(400, { unique: true }),
       ...origin(),
       warehouseIds: refs("Warehouse"),
+      targetAction: { type: String, enum: ['inspect', 'supplier'] },
       title: text(200),
       message: text(2000),
       occurredAt: date(),
