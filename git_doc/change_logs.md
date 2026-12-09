@@ -7,6 +7,29 @@
 
 ## 10/12/2026 - Bảng gọn cho cất hàng và chuyển vị trí, tìm theo mã sản phẩm, lịch sử di chuyển trên trang sản phẩm
 
+## 2026-12-09 — Tên kế hoạch trên danh sách phiếu kiểm kho
+
+API danh sách lấy tiêu đề của kế hoạch liên kết theo từng trang. Giao diện thêm cột Tên kế hoạch.
+
+## 2026-12-09 — Nhập lượng hàng phát hiện tại bảng đếm
+Form thêm lô gọi POST /:id/discoveries để tạo mốc chưa đếm. Số lượng được ghi ở bảng đếm. Dữ liệu ghi chú, bằng chứng và sửa xác nhận trống được giữ đến lần đếm đầu. Trường mới trên mốc là tùy chọn và tương thích dữ liệu cũ.
+
+## 2026-12-09 — Xóa dòng phát hiện nhập nhầm
+
+Bảng đếm hỗ trợ xóa dòng phát hiện bằng lần đếm mới bằng 0, giữ lịch sử và cho ghi nhận lại trong phạm vi được phép đếm.
+
+## 2026-12-09 — Hiển thị kết quả kiểm kê
+
+Ẩn kết quả đếm đang nhập với Chủ cửa hàng trên API chi tiết và giao diện trong trạng thái COUNTING. Kết quả hiển thị sau khi gửi đối chiếu.
+
+## 2026-12-09 — Hàng phát hiện ngoài sổ
+
+Danh sách lô tải đủ các trang và hỗ trợ tìm theo mã hàng, tên hàng, mã lô. Số lượng hỗ trợ nhiều đơn vị theo quy đổi của lô. Bằng chứng tùy chọn khi ghi nhận hàng phát hiện hoặc sửa xác nhận trống.
+
+## 2026-12-09 — Kiểm kê kho
+
+Thủ kho lưu số đếm khi nhấn Enter hoặc rời ô nhập. API đối chiếu chấp nhận kết quả có chênh lệch khi chưa ghi lý do. Dữ liệu lý do đã lưu vẫn dùng được khi duyệt.
+
 Nguồn: yêu cầu người dùng ngày 10/12/2026. Chỉ đổi giao diện FE, không đổi API, model hay dữ liệu. Chưa commit.
 
 - Cất hàng (`PutawayDialog`, `PutawayLocationField`): mỗi ô cất là một dòng bảng; sản phẩm, lô, vị trí nhận gộp một cột; "Còn cất" hiện lượng chờ và lượng còn để lại; ô chọn vị trí và nút bản đồ 3D cùng hàng, bên dưới một dòng "Còn chứa … · Tải …". Câu cảnh báo thể tích và tải trọng rút gọn. Bảng vừa 1440px không cuộn ngang; ở 390px chỉ cuộn trong bảng.

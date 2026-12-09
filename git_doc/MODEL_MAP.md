@@ -1,5 +1,7 @@
 ## Stocktake plan and simplified reconciliation — 22 November 2026
 
+Mốc hàng phát hiện trong stocktake_snapshots có thể lưu conditionNote, correctsEmptyCountId và correctionReason để chuyển sang lần đếm đầu khi thủ kho nhập lượng sau.
+
 
 ### Return planned dates and inspection links (29 November 2026)
 

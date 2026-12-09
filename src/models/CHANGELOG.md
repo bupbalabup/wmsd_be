@@ -1,5 +1,8 @@
 ## 09/12/2026 — Kiểm tải trọng theo kho và bỏ từng giữ chỗ ô đích
 
+## 2026-12-09
+StocktakeSnapshot hỗ trợ lưu ghi chú và liên kết sửa xác nhận trống trước lần đếm đầu. Mọi trường mới là tùy chọn. StocktakeCount chấp nhận sửa xác nhận trống có lý do và bằng chứng tùy chọn.
+
 Thay mục "`maxLoadKg` bắt buộc với ô STORAGE" cùng ngày (chưa commit, đã bỏ). Chỉ thêm trường tùy chọn, không migration, không gán giá trị:
 
 - `warehouses.weightEnforcement` (`MONITOR` / `ENFORCED`, thiếu = MONITOR), `weightEnforcementChangedAt`, `weightEnforcementChangedBy`.

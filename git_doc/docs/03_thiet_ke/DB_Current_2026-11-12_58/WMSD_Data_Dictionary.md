@@ -2,6 +2,8 @@
 
 Runtime đăng ký 59 collection. Dòng nhúng có ID ổn định và thuộc collection của chứng từ cha. Mongoose ref biểu diễn liên kết ở lớp ứng dụng. Các bổ sung và tương thích của luồng trả hàng được mô tả trong [RETURN_WORKFLOWS_NATIVE](../../08_api/RETURN_WORKFLOWS_NATIVE.md). DocumentIdentity hỗ trợ mã chứng từ kiểu String và ObjectId lịch sử. [Quy tắc ID](../../08_api/DOCUMENT_IDENTITIES.md)
 
+stocktake_snapshots lưu tùy chọn conditionNote (chuỗi tối đa 2000 ký tự), correctsEmptyCountId (tham chiếu stocktake_counts) và correctionReason (chuỗi tối đa 2000 ký tự) cho lô phát hiện được thêm trước khi đếm.
+
 ## uoms
 
 Model: [uom.model.js](../../../../src/models/uom.model.js).
