@@ -4,6 +4,8 @@ import mongoose from 'mongoose';
 import * as m from '../src/models/runtime.js';
 import * as service from '../src/modules/return-workflows/native.service.js';
 import * as reads from '../src/modules/return-workflows/native.read.js';
+import { processNotificationEvent } from '../src/modules/notifications/worker.js';
+import { canReadSource, notificationHref } from '../src/modules/notifications/sources.js';
 import { buildReviewedDemo } from '../src/seeds/rebuild/data.js';
 
 const enabled = process.env.RUN_RETURNS_NATIVE_TESTS === '1';
@@ -25,8 +27,9 @@ test('an accepted-only return leaves the remainder open and reverses the same ar
     const users = {};
     for (const code of ['OWNER', 'WAREHOUSE', 'SALES', 'ACCOUNTANT']) {
       const role = await m.Role.findOne({ code });
-      const user = await m.User.findOne({ roleId: role._id }).populate({ path: 'roleId', populate: { path: 'permissionIds' } });
+      const user = await m.User.findOne({ roleId: role._id }).populate('roleId');
       user.warehouseIds = [warehouse._id];
+      await user.save();
       users[code] = user;
     }
     const receiving = await m.WarehouseLocation.create({ warehouseId: warehouse._id, code: 'CR-RECEIVING', locationType: 'RECEIVING', usableLengthMm: 5000, usableWidthMm: 5000 });
@@ -44,11 +47,20 @@ test('an accepted-only return leaves the remainder open and reverses the same ar
 
     const result = await service.createCustomerReturn(users.SALES, { warehouseId: warehouse.id, idempotencyKey: key(),
       lines: [{ historicalExternalLineId: external.items[0].id, qtyBase: '10', reason: 'Unused stock' }] });
+    const deliver = async () => {
+      while (await processNotificationEvent(new Date(0))) { /* drain the test database */ }
+    };
     const load = () => m.CustomerReturn.findById(result.id);
     let doc = await load();
     const cmd = (data) => ({ idempotencyKey: key(), expectedVersion: doc.version, note: 'Test return', ...data });
     await service.reviewCustomerRequest(users.OWNER, doc.id, { idempotencyKey: key(), expectedVersion: doc.version, decision: 'APPROVE' });
     doc = await load();
+    await deliver();
+    const inspectionNotice = await m.Notification.findOne({ recipientId: users.WAREHOUSE._id, type: 'REVIEW_CR_REQUEST' }).lean();
+    assert.ok(inspectionNotice);
+    assert.equal(notificationHref(inspectionNotice), `/returns/${encodeURIComponent(doc.id)}?inspection=inspect`);
+    assert.equal(await canReadSource(users.WAREHOUSE, inspectionNotice), true);
+    assert.equal(await canReadSource({ ...users.WAREHOUSE.toObject(), warehouseIds: [] }, inspectionNotice), false);
     const inspection = (quantity, qualityCode = 'GOOD') => cmd({ lines: [{ returnLineId: doc.items[0].id,
       qtyReceived: quantity, qualityCode, packagingCondition: 'LOOSE' }] });
     await assert.rejects(service.inspectCustomerReturn(users.WAREHOUSE, doc.id, inspection('4', 'DAMAGED')), /Chỉ nhập số lượng chấp nhận/);
@@ -57,6 +69,11 @@ test('an accepted-only return leaves the remainder open and reverses the same ar
     doc = await load();
     assert.equal(doc.workflowStatus, 'ACCEPTED');
     assert.equal(doc.inspections.length, 1);
+    await deliver();
+    const receiptNotice = await m.Notification.findOne({ recipientId: users.WAREHOUSE._id, type: 'INSPECT_CR' }).lean();
+    const draft = await m.CustomerReturnReceipt.findOne({ 'header.returnId': doc._id, workflowStatus: 'DRAFT' });
+    assert.ok(receiptNotice);
+    assert.equal(notificationHref(receiptNotice), `/receipts/${encodeURIComponent(draft.id)}?kind=CUSTOMER_RETURN`);
     await assert.rejects(service.receiveCustomerReturn(users.WAREHOUSE, doc.id, cmd({ recipientName: 'Customer', lines: [] }), true), /không có bước bàn giao/);
     const post = async () => {
       const view = await reads.detail(users.WAREHOUSE, 'customer-returns', doc.id);

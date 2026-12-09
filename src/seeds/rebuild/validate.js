@@ -1,3 +1,4 @@
+import { ROLE_PERMISSIONS } from '../data/permissions.data.js';
 import { exact } from '../../models/model-utils.js';
 import { validateTarget } from '../../migrations/rebuild/verify.js';
 import { verifyReferences } from '../../migrations/rebuild/references.js';
@@ -18,7 +19,7 @@ export async function validateReviewedDemo(data,models) {
   const collectionCount = Object.keys(data).length;
   const recordCount = Object.values(data).reduce((n, rows) => n + rows.length, 0);
   data = expandEmbedded(data);
-  const {documents,items,itemParents,byId,document,ancestor}=dataContext(data);
+  const {documents,items,itemParents,byId,document}=dataContext(data);
   for(const [name,rows] of Object.entries(data)) {
     ensure(rows.length===new Set(rows.map(row=>String(row._id))).size,'duplicate ID in '+name);
   }
@@ -106,9 +107,8 @@ export async function validateReviewedDemo(data,models) {
     for(const portion of hold.allocations) ensure(exact(portion.quantityBase).lte(String(byId('inventory_balances',portion.balanceId).quantityBase)),'hold exceeds balance');
   }
   for(const decision of data.approval_history) {
-    const permission=data.permissions.find(row=>row.code===decision.authoritySnapshot.permissionCode);
     const user=byId('users',decision.decidedBy),role=byId('roles',user.roleId);
-    ensure(permission&&role.permissionIds.some(id=>same(id,permission._id)),'decision permission');
+    ensure(ROLE_PERMISSIONS[role.code]?.includes(decision.authoritySnapshot.permissionCode),'decision permission');
     for(const line of decision.itemDecisions) ensure(same(itemParents.get(String(line.itemId))?._id,decision.subjectId),'decision item owner');
   }
   for(const req of data.warehouse_transfer_requests) {
@@ -151,20 +151,6 @@ export async function validateReviewedDemo(data,models) {
     const staff=byId('users',count.countedBy),location=byId('warehouse_locations',count.locationId);
     ensure(staff.warehouseIds.some(id=>same(id,location.warehouseId)),'stock counter warehouse access');
   }
-  for(const invoice of data.sales_invoices) {
-    const so=byId('sales_orders',invoice.salesOrderId);
-    ensure(same(so.header.customerId,invoice.customerId),'invoice customer mismatch');
-    for(const row of invoice.items) {
-      const issue=byId('sales_goods_issues',row.goodsIssueId);
-      const issued=issue.items.find(item=>same(item._id,row.goodsIssueItemId));
-      const sale=ancestor(row.goodsIssueItemId,'SALES_ORDER');
-      ensure(issued&&same(sale?.document._id,so._id)&&same(sale.item._id,row.salesOrderItemId),'invoice source mismatch');
-      ensure(row.goodsIssueNo===issue.documentNo&&+row.issuedAt===+issue.occurredAt,'invoice dispatch history');
-      const accepted=data.delivery_confirmations.filter(doc=>doc.workflowStatus==='CONFIRMED').flatMap(doc=>doc.items).filter(item=>same(item.details.salesIssueLineId,issued._id));
-      ensure(exact(row.billedQtyBase).eq(sum(accepted,'qtyBase'))&&exact(row.issuedQtyBase).eq(String(issued.qtyBase)),'invoice accepted quantity mismatch');
-      ensure(exact(row.unitSellingPrice).eq(String(issued.salePriceSnapshot.unitSellingPrice)),'invoice historical price mismatch');
-    }
-  }
   for (const receipt of data.goods_receipts.filter(row => row.documentKind === 'PURCHASE')) {
     const po = byId('purchase_orders', receipt.header.purchaseOrderId);
     ensure(po, `purchase receipt ${receipt.documentNo} missing PO`);
@@ -184,5 +170,5 @@ export async function validateReviewedDemo(data,models) {
   return {collections:collectionCount,records:recordCount,
     businessDocuments:documents.size,embeddedItems:items.size,balances:data.inventory_balances.length,
     stockTransactions:data.stock_transactions.length,stockMovements:data.stock_movements.length,
-    invoices:data.sales_invoices.length,checks:['schemas','references','stock ledger','reservations','approval permissions','BF03/BF04 quantities','bin capacities','invoice accepted quantities','outbound messages disabled']};
+    checks:['schemas','references','stock ledger','reservations','approval permissions','BF03/BF04 quantities','bin capacities','outbound messages disabled']};
 }

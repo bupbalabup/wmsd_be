@@ -46,9 +46,9 @@ Chứng từ và chứng từ nhúng không còn `tenLoaiPhieu`, `maDonVi`, `kyD
 
 ## Registry và các file cùng tác động
 
-Registry có 62 collection. `SalesOrder` lưu đơn `SIMPLE` cùng tham chiếu `PAPER` nội bộ. Khi xác nhận, `StockReservation.demandRef` trỏ về đơn và dòng hàng. Chứng từ đã có lịch giao đọc theo [hợp đồng lịch giao](docs/08_api/SALES_DELIVERY_SCHEDULE.md).
+`SalesOrder` lưu đơn `SIMPLE` cùng tham chiếu `PAPER` nội bộ. Khi xác nhận, `StockReservation.demandRef` trỏ về đơn và dòng hàng. Chứng từ đã có lịch giao đọc theo [hợp đồng lịch giao](docs/08_api/SALES_DELIVERY_SCHEDULE.md).
 
-The runtime uses one registry: `src/models/index.js` exports `registerModels(connection)`; `runtime.js` supplies API models. There are 62 collection schemas (`*.model.js`; 59 business + 3 system administration); `GoodsReceipt` có năm discriminator cùng collection. Nested schemas do not create collections. `registerReviewedModels` is a compatibility alias. Pure historical transforms and synthetic fixtures under `src/migrations/rebuild` and `src/seeds/rebuild` remain for regression checks.
+The runtime uses one registry. `src/models/index.js` exports `registerModels(connection)` and `runtime.js` supplies API models. The 59 collection schemas include one `GoodsReceipt` collection with five discriminators. `registerReviewedModels` is a compatibility alias. Pure historical transforms and synthetic fixtures under `src/migrations/rebuild` and `src/seeds/rebuild` remain for regression checks.
 
 [Hợp đồng API hiện hành](docs/08_api/GOODS_RECEIPTS.md). Các bản v8/Atlas trước đây là bằng chứng triển khai có ngày; lượt đồng bộ này không ghi lên Atlas.
 
@@ -74,14 +74,13 @@ receipts without an ITR use the explicit legacy open-task command. See [BF04 API
 | Collection | Một bản ghi dùng để làm gì | Nơi bắt đầu đọc trong src/models |
 |---|---|---|
 | `users` | Tài khoản nhân viên: một vai trò, nhiều kho được phân công; mật khẩu được băm, lý do khoá hiện tại lưu ở `lockReason`; `lastLoginAt` ghi lần đăng nhập thành công gần nhất (23/11/2026). | [user.model.js](../src/models/user.model.js) |
-| `roles` | Vai trò có sẵn hoặc do Administrator tạo; giữ danh sách quyền được chọn. | [role.model.js](../src/models/role.model.js) |
-| `permissions` | Danh mục quyền thao tác có sẵn, phân nhóm theo chức năng. | [permission.model.js](../src/models/permission.model.js) |
-| `warehouses` | Kho vật lý, kích thước; `layout3d` nháp gồm mặt bằng/khu vực/ô, `layout3dApplied` snapshot áp dụng và `layout3dAppliedAt`; `openingCutoffAt`/`openingClosedAt`/`openingClosedBy` là mốc và trạng thái chốt tồn đầu ([hợp đồng](docs/08_api/EXCEL_AND_OPENING_STOCK.md)). Ô thiết kế có thể giữ `locationId` của vị trí nghiệp vụ cùng kho; [hợp đồng chặng 2](docs/10_Kho3D/STAGE2_ZONES.md), [lớp hàng pallet](docs/10_Kho3D/STAGE3_PALLET_LAYERS.md) chỉ là phương án, không ghi tồn. | [warehouse.model.js](../src/models/warehouse.model.js) |
-| `warehouse_locations` | Ô/vị trí thuộc một kho, loại ô, kích thước sử dụng và khoảng nâng phục vụ [kiểm sức chứa lúc xuất, cất và hoàn hàng](docs/08_api/RACK_STORAGE.md). | [warehouse-location.model.js](../src/models/warehouse-location.model.js) |
+| `roles` | Metadata của một trong năm vai trò cố định. Quyền hiệu lực lấy từ [catalogue trong mã](../src/seeds/data/permissions.data.js). | [role.model.js](../src/models/role.model.js) |
+| `warehouses` | Kho vật lý, kích thước; `layout3d` nháp gồm mặt bằng/khu vực/ô, `layout3dApplied` snapshot áp dụng và `layout3dAppliedAt`; `openingCutoffAt`/`openingClosedAt`/`openingClosedBy` là mốc và trạng thái chốt tồn đầu ([hợp đồng](docs/08_api/EXCEL_AND_OPENING_STOCK.md)). Ô thiết kế có thể giữ `locationId` của vị trí nghiệp vụ cùng kho; [hợp đồng chặng 2](docs/10_Kho3D/STAGE2_ZONES.md), [lớp hàng pallet](docs/10_Kho3D/STAGE3_PALLET_LAYERS.md) chỉ là phương án, không ghi tồn. Từ 09/12/2026 `weightEnforcement` (MONITOR mặc định / ENFORCED), `weightEnforcementChangedAt`, `weightEnforcementChangedBy` là chế độ [kiểm tải trọng theo kho](docs/08_api/RACK_STORAGE.md). | [warehouse.model.js](../src/models/warehouse.model.js) |
+| `warehouse_locations` | Ô/vị trí thuộc một kho, loại ô, kích thước sử dụng và khoảng nâng phục vụ [kiểm sức chứa lúc xuất, cất và hoàn hàng](docs/08_api/RACK_STORAGE.md); từ 09/12/2026 có `maxLoadKg` (tải trọng tối đa; tùy chọn; chặn cứng khi tăng tải ở kho `weightEnforcement = ENFORCED`, kho đó bắt buộc ô STORAGE khai báo). | [warehouse-location.model.js](../src/models/warehouse-location.model.js) |
 | `categories` | Nhóm phân loại sản phẩm: 5 nhóm đã duyệt, mỗi sản phẩm thuộc một category. | [category.model.js](../src/models/category.model.js) |
 | `uoms` | Danh mục đơn vị. Mã bất biến và `isCarton` đánh dấu đơn vị thùng. `areaMm2` (mm² của một đơn vị, bất biến, null = không phải đơn vị diện tích; M2 = 1000000) bật quy đổi tự sinh và làm tròn lên tới viên. `Product.baseUnit` tham chiếu mã qua service. | [uom.model.js](../src/models/uom.model.js) |
 | `conversions` | Hệ số Decimal128 có phiên bản theo sản phẩm, lô tùy chọn và UOM. Dòng chứng từ giữ hệ số tại thời điểm lập. | [conversion.model.js](../src/models/conversion.model.js) |
-| `products` | Hãng + SKU + màu; categoryId thuộc một nhóm; dài/rộng/cao từng viên (mm), đơn vị gốc lưu trực tiếp; imageUrls lưu tối đa 5 URL HTTPS theo thứ tự. | [product.model.js](../src/models/product.model.js) |
+| `products` | Hãng + SKU + màu; categoryId thuộc một nhóm; dài/rộng/cao từng viên (mm), `unitWeightKg` tùy chọn (kg/đơn vị gốc, 09/12/2026), đơn vị gốc lưu trực tiếp; imageUrls lưu tối đa 5 URL HTTPS theo thứ tự. | [product.model.js](../src/models/product.model.js) |
 | `customers` | Khách hàng gồm mã WMSD, tên và điện thoại; không lưu địa chỉ giao mặc định. | [customer.model.js](../src/models/customer.model.js) |
 | `suppliers` | Nhà cung cấp và thông tin liên hệ; theo dõi trạng thái chờ/kích hoạt/ngừng. | [supplier.model.js](../src/models/supplier.model.js) |
 | `stock_holding_points` | Điểm theo dõi tồn: một ô kho hoặc phần hàng đang chuyển theo dòng xuất. | [stock-holding-point.model.js](../src/models/stock-holding-point.model.js) |
@@ -107,7 +106,7 @@ receipts without an ITR use the explicit legacy open-task command. See [BF04 API
 | `goods_arrivals` | Mỗi lần hàng mua thực đến; giữ lịch sử kể cả khi từ chối toàn bộ, chưa tự tăng tồn sở hữu. | [goods-arrival.model.js](../src/models/goods-arrival.model.js) |
 | `goods_inspections` | Phiếu nhập kho theo từng phần hàng đến. Phiếu mới lưu `GOOD`, `ACCEPT` và nguyên/lẻ theo đơn vị nhập. Vị trí tiếp nhận do BE gán lúc nhập kho. Thông tin kiểm nhận cũ còn nằm trên chứng từ lịch sử. | [goods-inspection.model.js](../src/models/goods-inspection.model.js) |
 | `goods_receipts` | Phiếu nhập PURCHASE, CUSTOMER_RETURN, FAILED_DELIVERY, TRANSFER, OTHER; `documentKind` chọn header và ràng buộc dòng, ghi tồn theo luồng nguồn. | [goods-receipt.model.js](../src/models/goods-receipt.model.js) |
-| `transfer_orders` | TO dùng chung cho chuyển ô, lấy hàng và xếp hàng; ghi nguồn/đích và xác nhận trọn lệnh một lần. BF03 hỗ trợ nhiều chuyến OPEN/PARTIAL→CONFIRMED; mỗi chuyến là StockTransaction, hủy chỉ phần còn lại. | [transfer-order.model.js](../src/models/transfer-order.model.js) |
+| `transfer_orders` | TO dùng chung cho chuyển ô, lấy hàng và xếp hàng; ghi nguồn/đích. PICK xác nhận trọn lệnh một lần. BF03 và từ 09/12/2026 cả PUTAWAY hỗ trợ nhiều lần OPEN/PARTIAL→CONFIRMED (PUTAWAY: lượng còn lại tính từ stock_transactions của TO, không đổi schema); mỗi chuyến là StockTransaction, hủy chỉ phần còn lại. Từ 09/12/2026 TO PUTAWAY có `destinationReservations[]` ([destination-reservation.schema.js](../src/models/destination-reservation.schema.js)) giữ chỗ ô đích ACTIVE→CONSUMED/RELEASED/EXPIRED; bỏ từng giữ chỗ ghi `releaseReasonCode`, `releaseNote`, `releasedBy`. | [transfer-order.model.js](../src/models/transfer-order.model.js) |
 | `warehouse_transfer_requests` | TR chuyển giữa hai kho: lượng đề nghị/duyệt, lô và phân bổ ô nguồn tùy chọn trên mỗi dòng (`sourceLocations[]`). Một TR có nhiều phiếu xuất; lượng chưa phân bổ có thể lấy từ tồn khả dụng của cùng lô khi xuất. | [warehouse-transfer-request.model.js](../src/models/warehouse-transfer-request.model.js), [transfer-source-location.schema.js](../src/models/transfer-source-location.schema.js) |
 | `internal_transfer_requirements` | Yêu cầu lấy/xếp hàng theo phiếu xuất hoặc nhận, là căn cứ tự sinh TO. | [internal-transfer-requirement.model.js](../src/models/internal-transfer-requirement.model.js) |
 | `transfer_dispatches` | Phiếu xuất điều chuyển từng đợt theo TR; chứa bàn giao và lượng thực xuất sang đang chuyển. | [transfer-dispatch.model.js](../src/models/transfer-dispatch.model.js) |
@@ -121,7 +120,6 @@ receipts without an ITR use the explicit legacy open-task command. See [BF04 API
 | `stocktakes` | Đợt kiểm kê theo kho/phạm vi, lịch, người đếm, mốc kích hoạt và chốt; dòng phương án xử lý chênh lệch mang lý do (`details.reasonCode`, `details.reasonNote`, từ 18/11/2026). Từ 22/11/2026 header thêm `planId`/`planPeriodNo`/`planPeriodDueAt` (phiếu sinh từ kế hoạch), `settledLines[]` (dòng đã duyệt chênh lệch) và `recountLines[]` (dòng Owner yêu cầu đếm lại); `resolutionPlans` chỉ còn là lịch sử. Từ 23/11/2026 header thêm `countReasons[]` (`stocktake-count-reason.schema.js`): lý do chênh lệch do người đếm chọn cho lần đếm mới nhất của từng dòng. | [stocktake.model.js](../src/models/stocktake.model.js) |
 | `stocktake_plans` | Kế hoạch kiểm kê định kỳ (22/11/2026): kho, phạm vi (vị trí/khu vực/lô/sản phẩm), người đếm, tần suất MONTHLY/QUARTERLY/YEARLY, kỳ kế tiếp và phiếu đã sinh; không ghi tồn, không khóa ô. Mã `KHKK-<kho>-YYMMDD-<số>`. | [stocktake-plan.model.js](../src/models/stocktake-plan.model.js) |
 | `app_settings` | Cài đặt hệ thống theo khoá (23/11/2026): `SALES_POLICY` (chính sách bán hàng & ngưỡng kho, có `version`, audit từng trường) và mốc `LOW_STOCK_LAST_SCAN` của tác vụ quét tồn. `value` do API sở hữu khoá kiểm tra. | [app-setting.model.js](../src/models/app-setting.model.js) |
-| `api_endpoints` | Danh mục API (23/11/2026): dòng `SYSTEM` đồng bộ từ router Express, dòng `MANUAL` do Administrator thêm (URL, tên, mô tả). Duy nhất theo `{method,url}`; `isPresent` = còn trong mã nguồn. | [api-endpoint.model.js](../src/models/api-endpoint.model.js) |
 | `error_logs` | Lỗi máy chủ (5xx), tác vụ nền và tiến trình (23/11/2026), gộp theo `fingerprint` (đếm `count`, `firstSeenAt`/`lastSeenAt`); có trạng thái đã xử lý. Không lưu body, query, cookie hay token. | [error-log.model.js](../src/models/error-log.model.js) |
 | `stock_adjustments` | Phiếu điều chỉnh số lượng theo phần thiếu/thừa được duyệt khi chốt kiểm kê. | [stock-adjustment.model.js](../src/models/stock-adjustment.model.js) |
 | `failed_deliveries` | Phần hàng đã xuất nhưng khách không nhận, gồm lý do, lượng và người đang giữ. | [failed-delivery.model.js](../src/models/failed-delivery.model.js) |
@@ -134,7 +132,6 @@ receipts without an ITR use the explicit legacy open-task command. See [BF04 API
 | `custody_releases` | Bàn giao lại hàng giữ hộ chưa chuyển sang sở hữu cửa hàng. | [custody-release.model.js](../src/models/custody-release.model.js) |
 | `stock_reversals` | Phiếu đề nghị/duyệt đảo toàn bộ lần ghi tồn sai đủ điều kiện, giữ liên kết giao dịch gốc. | [stock-reversal.model.js](../src/models/stock-reversal.model.js) |
 | `opening_stocks` | Phiếu số dư ban đầu đã đối chiếu/xác minh theo ô, lô, chất lượng và chủ hàng; mỗi kho nhiều phiếu (nhập từng phần) cho một mốc cho tới khi chốt. | [opening-stock.model.js](../src/models/opening-stock.model.js) |
-| `sales_invoices` | Hóa đơn tổng hợp một SO: từng dòng có phiếu/ngày xuất, lượng xuất, lượng nhận và giá tính tiền. | [sales-invoice.model.js](../src/models/sales-invoice.model.js) |
 
 ## Khi thay một model
 
@@ -160,7 +157,7 @@ Mốc Iteration 1 ngày 06/11: [Data Dictionary 60 collections](docs/03_thiet_ke
 
 ## Lưu theo ô kệ ngày 05/12/2026
 
-Ô kệ có địa chỉ kho/kệ/tầng/ô ngang và chứa tối đa một pallet của một lô. Chiều cao sử dụng lấy từ tầng sau khi trừ khoảng nâng. Quy cách lô và số đo thực tế xác định kích thước cả khối gồm đế. [Quy cách và cách chuyển đổi](docs/08_api/RACK_STORAGE.md).
+Ô kệ có địa chỉ kho/kệ/tầng/ô ngang và chứa tối đa một pallet của một lô (thay thế 09/12/2026: một ô STORAGE chứa nhiều mã hàng, nhiều lô trong sức chứa thể tích; mỗi số dư vẫn tách theo lô, chất lượng, chủ sở hữu). Chiều cao sử dụng lấy từ tầng sau khi trừ khoảng nâng. Quy cách lô và số đo thực tế xác định kích thước cả khối gồm đế. [Quy cách và cách chuyển đổi](docs/08_api/RACK_STORAGE.md).
 
 05/12/2026 · Ô kệ: `inventory_balances.fitAcceptedFor` lưu cấu hình kích thước ô đã được chấp nhận khi pallet vượt chỗ trống. Trường tùy chọn cho số dư cũ, xóa khi hết hàng. Xem `RACK_STORAGE.md` cho quy trình xác nhận.
 

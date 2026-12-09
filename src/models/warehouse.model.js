@@ -27,6 +27,12 @@ export function createWarehouseSchema() {
       layout3d: { type: Schema.Types.Mixed, default: undefined },
       layout3dApplied: { type: Schema.Types.Mixed, default: undefined },
       layout3dAppliedAt: { type: Date, default: undefined },
+      // 09/12/2026 (user decision, staged weight rollout): MONITOR (also when missing) reports load status without
+      // blocking; ENFORCED makes BIN_LOAD_EXCEEDED / WEIGHT_NOT_CONFIGURED hard rules for stock increases in this
+      // warehouse. ENFORCED is only set after the weight readiness report shows every STORAGE location ready.
+      weightEnforcement: code(["MONITOR", "ENFORCED"], { required: false }),
+      weightEnforcementChangedAt: date(false),
+      weightEnforcementChangedBy: ref("User", false),
     },
     options("warehouses"),
   );

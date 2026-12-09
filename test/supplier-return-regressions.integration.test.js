@@ -17,7 +17,7 @@ async function attachment(doc,user){return m.Attachment.create({...stored,ownerD
 test.before(async()=>{
  if(!enabled)return;await mongoose.connect(`mongodb://127.0.0.1:${process.env.RUN_HIEUDT_TESTS === '1' ? 27018 : 27017}/returns_test_${id()}?replicaSet=${process.env.RUN_HIEUDT_TESTS === '1' ? 'hieudt-test' : 'rs0'}`,{serverSelectionTimeoutMS:10000});
  const data=await buildReviewedDemo();for(const [name,Model]of m.models){await Model.createCollection();if(data[name]?.length)await Model.collection.insertMany(data[name]);await Model.createIndexes();}
- users={};for(const code of ['WAREHOUSE','ACCOUNTANT','OWNER']){const role=await m.Role.findOne({code});const u=await m.User.findOne({roleId:role._id});u.warehouseIds=(await m.Warehouse.find()).map(w=>w._id);await u.save();users[code]=await m.User.findById(u._id).populate({path:'roleId',populate:{path:'permissionIds'}});}
+ users={};for(const code of ['WAREHOUSE','ACCOUNTANT','OWNER']){const role=await m.Role.findOne({code});const u=await m.User.findOne({roleId:role._id});u.warehouseIds=(await m.Warehouse.find()).map(w=>w._id);await u.save();users[code]=await m.User.findById(u._id).populate('roleId');}
  warehouse=await m.Warehouse.findOne({code:'WH01'});if(!warehouse)warehouse=await m.Warehouse.findOne();
  location=await m.WarehouseLocation.create({warehouseId:warehouse._id,code:'RET-TEST',locationType:'STORAGE',isPickable:true,usableLengthMm:5000,usableWidthMm:5000});
  receipt=await m.PurchaseReceipt.findOne();batch=await m.ProductBatch.findById(receipt.items[0].lotId);

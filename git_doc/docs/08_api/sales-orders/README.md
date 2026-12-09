@@ -94,7 +94,7 @@ The HieuDT contract covers legacy cancellation, WIR/OD creation and picking. [Go
 
 ## Scope and input
 
-OWNER and ACCOUNTANT can read all orders. SALES can read its own orders. A custom role with `sales_order:read` can read its own `SIMPLE` orders with all lines and legacy orders within its existing execution scope. The default WAREHOUSE role has no `sales_order:read` grant. Warehouse delivery scope still comes from its assigned warehouses. Inaccessible and missing order details both return 404.
+OWNER and ACCOUNTANT can read all orders. SALES can create orders and can read, update or cancel its own orders. The fixed permission catalogue reserves `sales_order:create`, `sales_order:update` and `sales_order:cancel` for SALES. WAREHOUSE has no `sales_order:read` grant, and its delivery access remains scoped to assigned warehouses. The API returns 403 when a supported role lacks the required permission, and 404 when the order is outside the caller's scope or does not exist. Accounts with a historical role outside the five fixed roles receive 401.
 
 Legacy delivery picking can show the document number of a `SIMPLE` order holding stock at a source location. Opening the order still requires `sales_order:read` and the applicable order scope.
 

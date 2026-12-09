@@ -11,12 +11,12 @@ const relationFile = new URL('WMSD_Overview_Relationships.md', output);
 const modelDir = new URL('../src/models/', import.meta.url);
 
 const layout = [
-  'permissions roles users app_settings api_endpoints error_logs notifications system_events attachments',
+  'roles users app_settings error_logs notifications system_events attachments',
   'approval_history audit_logs operation_records stock_reversals stock_reservations stock_holding_points warehouse_locations',
   'stocktake_location_locks stocktake_snapshots opening_stocks stock_transactions inventory_balances supply_allocations warehouses',
   'stocktake_counts stocktakes stocktake_plans categories product_batches products conversions uoms',
   'stock_adjustments defect_reports stock_scrap_records stock_quality_changes external_references customers sales_orders warehouse_issue_requests delivery_orders delivery_schedules',
-  'custody_receipts supplier_return_issues supplier_returns suppliers sales_invoices return_quantity_claims customer_returns sales_goods_issues return_source_locks',
+  'custody_receipts supplier_return_issues supplier_returns suppliers return_quantity_claims customer_returns sales_goods_issues return_source_locks',
   'custody_releases replenishment_requests purchase_orders goods_arrivals goods_inspections goods_receipts failed_deliveries',
   'warehouse_transfer_requests transfer_dispatches stock_discrepancies internal_transfer_requirements transfer_orders',
 ].map(row => row.split(' '));
@@ -25,7 +25,7 @@ const layout = [
 // collection shown in full on another tab; - leaves a grid cell empty.
 const groups = [
   ['he-thong', 'Phân quyền và quản trị hệ thống', [
-    'permissions roles users notifications', 'warehouses* app_settings api_endpoints attachments error_logs', 'system_events']],
+    'roles users notifications', 'warehouses* app_settings attachments error_logs', 'system_events']],
   ['phe-duyet', 'Phê duyệt và nhật ký', [
     'approval_history operation_records stock_transactions*', 'replenishment_requests* audit_logs']],
   ['danh-muc', 'Danh mục hàng hóa', [
@@ -41,7 +41,7 @@ const groups = [
     'suppliers supplier_returns* - goods_receipts custody_receipts',
     'customer_returns* custody_releases transfer_dispatches* internal_transfer_requirements* sales_goods_issues*']],
   ['ban-hang', 'Bán hàng và xuất kho', [
-    'warehouse_issue_requests sales_orders customers delivery_schedules', 'delivery_orders sales_goods_issues sales_invoices',
+    'warehouse_issue_requests sales_orders customers delivery_schedules', 'delivery_orders sales_goods_issues',
     'customer_returns* return_source_locks* failed_deliveries return_quantity_claims* goods_receipts*']],
   ['tra-hang', 'Trả hàng', [
     'external_references sales_goods_issues* return_source_locks', 'goods_receipts* customer_returns return_quantity_claims failed_deliveries*',
@@ -53,12 +53,10 @@ const groups = [
 // Each row identifies the collection storing the path and the collection it references.
 // Diagram edges point from the target of the reference to the collection storing it.
 const primaryRefs = [
-  ['roles', 'permissionIds', 'permissions', '0..n', '0..n'],
   ['users', 'roleId', 'roles', '1', '0..n'],
   ['users', 'warehouseIds', 'warehouses', '0..n', '0..n'],
   ['notifications', 'recipientId', 'users', '1', '0..n'],
   ['app_settings', 'updatedBy', 'users', '0..1', '0..n'],
-  ['api_endpoints', 'updatedBy', 'users', '0..1', '0..n'],
   ['error_logs', 'lastUserId', 'users', '0..1', '0..n'],
   ['error_logs', 'resolvedBy', 'users', '0..1', '0..n'],
   ['attachments', 'uploadedBy', 'users', '1', '0..n'],
@@ -98,13 +96,10 @@ const primaryRefs = [
   ['sales_goods_issues', 'header.salesOrderId', 'sales_orders', '0..1', '0..n'],
   ['failed_deliveries', 'header.goodsIssueId', 'sales_goods_issues', '0..1', '0..n'],
   ['goods_receipts', '{FAILED_DELIVERY}.header.goodsIssueId', 'sales_goods_issues', '0..1', '0..n'],
-  ['sales_invoices', 'salesOrderId', 'sales_orders', '1', '0..n'],
-  ['sales_invoices', 'items[].goodsIssueId', 'sales_goods_issues', '0..n', '0..n'],
   ['supplier_returns', 'header.supplierId', 'suppliers', '1', '0..n'],
   ['supplier_return_issues', 'header.supplierReturnId', 'supplier_returns', '0..1', '0..n'],
   ['goods_receipts', '{CUSTOMER_RETURN}.header.returnId', 'customer_returns', '0..1', '0..n'],
   ['sales_orders', 'header.customerId', 'customers', '0..1', '0..n'],
-  ['sales_invoices', 'customerId', 'customers', '1', '0..n'],
   ['sales_goods_issues', 'header.deliveryOrderId', 'delivery_orders', '0..1', '0..n'],
   ['delivery_schedules', 'salesOrderId', 'sales_orders', '1', '0..1'],
   ['delivery_schedules', 'deliveries[].doId', 'delivery_orders', '0..n', '0..n'],
@@ -150,7 +145,6 @@ const logical = [
   ['approval_history', 'subjectId', 'goods_receipts', 'src/modules/goods-receipts/other-receipt.service.js', 'subjectType = goods_receipts. Phiếu OTHER lưu chiều ngược ở approvalDecisionId.'],
   ['approval_history', 'subjectId', 'customer_returns', returns, 'subjectType = customer_returns. Quyết định nhận hàng hoặc xử lý ngoại lệ.'],
   ['audit_logs', 'subjectId', 'app_settings', 'src/modules/settings/sales-policy.service.js', 'subjectType = app_settings, thao tác đổi chính sách bán hàng.'],
-  ['audit_logs', 'subjectId', 'api_endpoints', 'src/modules/system/api-catalogue.service.js', 'subjectType = api_endpoints, thao tác thêm, sửa hoặc xóa API theo ID.'],
   ['audit_logs', 'subjectId', 'error_logs', 'src/modules/system/monitor.service.js', 'subjectType = error_logs, thao tác đánh dấu đã xử lý.'],
   ['stock_scrap_records', 'header.planId', 'defect_reports', returns, 'Đích là resolutionPlans[] của báo lỗi. sources[].documentId lưu ID báo lỗi.', '1', '0..n'],
   ['stock_quality_changes', 'header.planId', 'defect_reports', returns, 'Đích là resolutionPlans[] của báo lỗi. sources[].documentId lưu ID báo lỗi.', '1', '0..n'],

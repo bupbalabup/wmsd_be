@@ -82,7 +82,6 @@ export const modelDocumentTypes = Object.freeze({
   Stocktake: "ST",
   StocktakePlan: "ST_SCHEDULE",
   OpeningStock: "OPENING",
-  SalesInvoice: "INVOICE",
 });
 export function numberPeriod(now = new Date()) {
   const p = Object.fromEntries(

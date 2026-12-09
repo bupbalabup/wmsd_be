@@ -25,13 +25,15 @@ Supplier return detail shows the current agreement reference and links to readab
 
 The lists at `/returns`, `/supplier-returns` and `/defective-goods` show a **Kho** filter using the existing `warehouseId` parameter and warehouse permissions. Users can combine it with text search, status and other filters on the screen. Changing the warehouse resets pagination. **Xóa bộ lọc** clears all active filters. Excel export uses the selected warehouse. The retired `/failed-deliveries` route uses the same filter component when enabled.
 
+The return request and inspection queues store search, filters and page in the URL. Links from a queue to a request or inspection carry those settings back through the list link. If an action removes the final row on the current request page, the list opens the last available page with the same filters.
+
 ### Customer-return request approval
 
 A new customer-return request enters `PENDING_APPROVAL` on direct submission or on `POST /customer-returns/:id/draft/submit`. Submission reserves the source's remaining return allowance. Warehouse can start inspection only after approval changes the request to `OPEN`. Existing requests already in warehouse processing retain their status.
 
 `POST /customer-returns/:id/review` requires the Owner role, `customer_return:review`, the current `expectedVersion` and an `idempotencyKey`. The request accepts `decision: "APPROVE"` for the complete submitted request or `decision: "REVISE"` with a nonblank `reason`. It accepts no quantity override. Approval leaves the submitted quantities unchanged. Returning for revision releases the reservation and moves the request to `REVISION_REQUIRED`. Only the original requester can edit, resubmit or cancel from that state. Resubmission revalidates and reserves the source allowance again. Pending requests can also be withdrawn by their creator.
 
-Each review is recorded in `approval_history` with scope `CUSTOMER_RETURN_REQUEST`. Detail exposes the latest review as `requestReview`. Warehouse acceptance and stock posting still follow the inspected quantities per arrival. Submit and resubmit notify the Owner. Approval notifies the requester and Warehouse, and a revision request notifies the original requester.
+Each review is recorded in `approval_history` with scope `CUSTOMER_RETURN_REQUEST`. Detail exposes the latest review as `requestReview`. Warehouse acceptance and stock posting still follow the inspected quantities per arrival. Submit and resubmit notify the Owner. Approval notifies the requester and Warehouse, and a revision request notifies the original requester. [Return notification destinations](NOTIFICATIONS.md#return-workflow-notifications)
 
 Run the existing permission catalogue synchronization with `npm run seed:sync-permissions` for the environment before using the workflow. For an existing local database, `scripts/sync-iteration1-permissions.mjs --uri=<local-database-uri> --apply` adds the new Owner permission.
 

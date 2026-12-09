@@ -18,7 +18,6 @@ import mongoose from 'mongoose';
 import bcrypt from 'bcryptjs';
 import { pathToFileURL } from 'node:url';
 import { registerModels } from '../models/registry.js';
-import { PERMISSION_CATALOGUE, PERMISSION_CODES, ROLE_PERMISSIONS, ROLE } from './data/permissions.data.js';
 import { SEED_ACCOUNTS, SEED_WAREHOUSES } from './data/accounts.data.js';
 import { buildReviewedDemo, fixtureId, demoDate } from './rebuild/data.js';
 import { enrichGoodsReceiptsSeedData } from './data/goods-receipts.data.js';
@@ -100,72 +99,15 @@ export async function buildCompleteSeedData(connection = mongoose.connection) {
 }
 
 /**
- * Cập nhật quyền cho các vai trò hiện có mà không insert dữ liệu mới.
- */
-export async function syncExistingRolePermissions() {
-  const Permission = mongoose.connection.model('Permission');
-  const Role = mongoose.connection.model('Role');
-  const catalogueByCode = new Map(PERMISSION_CATALOGUE.map(permission => [permission.code, permission]));
-  const existing = await Permission.find({}).lean();
-  const missing = PERMISSION_CODES.filter(code => !existing.some(permission => permission.code === code));
-  if (missing.length) {
-    await Permission.insertMany(missing.map(code => ({ code, name: catalogueByCode.get(code).description, description: catalogueByCode.get(code).description, isActive: true })));
-  }
-  const permissions = await Permission.find({}).lean();
-  const permissionMap = new Map(permissions.map(({ code, _id }) => [code, _id]));
-  const roles = await Role.find({ code: { $in: Object.keys(ROLE_PERMISSIONS) } });
-
-  for (const role of roles) {
-    for (const code of ROLE_PERMISSIONS[role.code]) {
-      if (!permissionMap.has(code)) {
-        throw new Error(`Cannot sync roles: missing permission ${code}.`);
-      }
-    }
-  }
-
-  for (const role of roles) {
-    role.permissionIds = ROLE_PERMISSIONS[role.code].map((code) => permissionMap.get(code));
-    await role.save();
-  }
-  console.info(`[Seed] Synced permissions for ${roles.length} existing role(s); no records inserted.`);
-  return { seeded: false, syncedRoles: roles.length };
-}
-
-/**
- * Cấp quyền xem mua hàng cho vai trò OWNER và ACCOUNTANT nếu chưa có.
- */
-export async function grantPurchaseReadPermissions() {
-  const Permission = mongoose.connection.model('Permission');
-  const Role = mongoose.connection.model('Role');
-  const codes = ['purchase_order:read', 'goods_receipt_inspection:read'];
-  const permissions = await Permission.find({ code: { $in: codes } }).lean();
-
-  for (const code of codes) {
-    if (!permissions.some((p) => p.code === code)) {
-      throw new Error(`Cannot grant purchase read permissions: missing permission ${code}.`);
-    }
-  }
-  const permissionIds = permissions.map((p) => p._id);
-  const result = await Role.updateMany(
-    { code: { $in: ['OWNER', 'ACCOUNTANT'] }, permissionIds: { $not: { $all: permissionIds } } },
-    { $addToSet: { permissionIds: { $each: permissionIds } } },
-  );
-  console.info(`[Seed] Granted purchase viewing to ${result.modifiedCount} of ${result.matchedCount} existing role(s).`);
-  return { matchedRoles: result.matchedCount, updatedRoles: result.modifiedCount };
-}
-
-/**
  * Hàm kiểm tra và seed dữ liệu nếu database chưa có dữ liệu.
  * Chạy khi khởi động database / server.
  *
  * @param {Object} options
  * @param {mongoose.Connection} [options.connection] - Connection mongoose đang dùng
- * @param {boolean} [options.syncRolePermissions=false] - Nếu có dữ liệu thì có đồng bộ quyền không
  * @returns {Promise<{ seeded: boolean, reason?: string, counts?: Record<string, number> }>}
  */
 export async function seedDatabaseIfEmpty({
   connection = mongoose.connection,
-  syncRolePermissions = false,
 } = {}) {
   if (connection.readyState !== 1) {
     throw new Error('Seeding requires an active MongoDB connection.');
@@ -176,9 +118,6 @@ export async function seedDatabaseIfEmpty({
   // Bước 1: Kiểm tra xem DB đã có dữ liệu chưa
   const hasData = await databaseHasData(db);
   if (hasData) {
-    if (syncRolePermissions) {
-      return syncExistingRolePermissions();
-    }
     console.info('[Seed] Skipped: Cơ sở dữ liệu đã có dữ liệu. Không thực hiện seed lại.');
     return { seeded: false, reason: 'DATABASE_NOT_EMPTY' };
   }
@@ -277,15 +216,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     await mongoose.connect(uri, { serverSelectionTimeoutMS: 5000 });
     console.info('Connected to MongoDB.');
 
-    if (process.argv.includes('--purchase-read-only')) {
-      await grantPurchaseReadPermissions();
-      return;
-    }
-
-    const syncRolePermissions =
-      process.argv.includes('--sync-permissions') || process.env.SEED_SYNC_ROLE_PERMISSIONS === 'true';
-
-    await seedDatabaseIfEmpty({ syncRolePermissions });
+    await seedDatabaseIfEmpty();
   }
 
   cli()

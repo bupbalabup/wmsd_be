@@ -3,6 +3,8 @@ import { formatApiResponse } from '../../shared/utils/ApiResponse.js';
 import { ApiError } from '../../shared/utils/ApiError.js';
 import * as validation from './transfer.validation.js';
 import * as service from './transfer.service.js';
+import * as suggestions from './putaway-suggestions.js';
+import * as reservations from './destination-reservations.js';
 
 export const listTransfers = catchAsync(async (req, res) => {
   const parsed = validation.listQuery.safeParse(req.query);
@@ -46,6 +48,12 @@ export const getPutawayTask = catchAsync(async(req,res)=>{
   formatApiResponse(res,{data:await service.getPutawayTask(req.user,parsed.data.id)});
 });
 
+export const putawaySuggestions = catchAsync(async(req,res)=>{
+  const parsed=validation.detailParams.safeParse(req.params),query=validation.putawaySuggestionsQuery.safeParse(req.query);
+  if(!parsed.success||!query.success)throw new ApiError(400,'Yêu cầu gợi ý vị trí cất không hợp lệ');
+  formatApiResponse(res,{data:await suggestions.putawaySuggestions(req.user,parsed.data.id,query.data)});
+});
+
 export const getTransfer = catchAsync(async (req, res) => {
   const parsed = validation.detailParams.safeParse(req.params);
   if (!parsed.success) throw new ApiError(400, 'Mã điều chuyển không hợp lệ');
@@ -66,6 +74,13 @@ export const reviewRequest = handle(validation.reviewBody, service.reviewRequest
 export const createDispatch = handle(validation.dispatchBody, service.createDispatch);
 export const createRequirement = handle(validation.requirementBody, service.createRequirement);
 export const confirmTask = handle(validation.taskConfirmBody, service.confirmTask);
+export const reserveDestinations = handle(validation.reserveDestinationsBody, reservations.reserveDestinations);
+export const releaseDestinationReservation = catchAsync(async (req, res) => {
+  const params = validation.releaseReservationParams.safeParse(req.params), body = validation.releaseReservationBody.safeParse(req.body);
+  if (!params.success) throw new ApiError(400, 'Dữ liệu chuyển kho không hợp lệ');
+  if (!body.success) throw new ApiError(400, body.error.issues.find(issue => issue.path[0] === 'note')?.message ?? 'Dữ liệu bỏ giữ chỗ không hợp lệ');
+  formatApiResponse(res, { data: await reservations.releaseDestinationReservation(req.user, params.data.id, params.data.reservationId, body.data) });
+});
 export const cancelDraftDispatch = handle(validation.cancelDispatchBody, service.cancelDraftDispatch);
 export const updateDraftDispatch = handle(validation.updateDispatchBody, service.updateDraftDispatch);
 export const receiveTransfer = handle(validation.receiptBody, service.receiveTransfer);

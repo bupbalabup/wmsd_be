@@ -52,15 +52,14 @@ const salesTransferFilter = async user => ({
 const response = (receipt, user) => {
   const value = dto(receipt);
   if (receipt.documentKind === 'OTHER') {
-    const warehouse = currentRole(user)?.code === 'WAREHOUSE';
     const owner = currentRole(user)?.code === 'OWNER';
     value.capabilities = {
-      edit: warehouse && hasPermission(user, 'goods_receipt_other:create') && receipt.workflowStatus === 'DRAFT',
-      submit: warehouse && hasPermission(user, 'goods_receipt_other:create') && receipt.workflowStatus === 'DRAFT',
-      cancel: warehouse && hasPermission(user, 'goods_receipt_other:create') && receipt.workflowStatus === 'DRAFT',
+      edit: hasPermission(user, 'goods_receipt_other:create') && receipt.workflowStatus === 'DRAFT',
+      submit: hasPermission(user, 'goods_receipt_other:create') && receipt.workflowStatus === 'DRAFT',
+      cancel: hasPermission(user, 'goods_receipt_other:create') && receipt.workflowStatus === 'DRAFT',
       approve: owner && hasPermission(user, 'goods_receipt_other:approve') && receipt.workflowStatus === 'PENDING_APPROVAL',
-      post: warehouse && hasPermission(user, 'goods_receipt_other:post') && receipt.workflowStatus === 'APPROVED' && receipt.approvedVersion === receipt.version,
-      reverse: warehouse && hasPermission(user, 'goods_receipt_other:reverse') && receipt.workflowStatus === 'POSTED',
+      post: hasPermission(user, 'goods_receipt_other:post') && receipt.workflowStatus === 'APPROVED' && receipt.approvedVersion === receipt.version,
+      reverse: hasPermission(user, 'goods_receipt_other:reverse') && receipt.workflowStatus === 'POSTED',
     };
   }
   return value;

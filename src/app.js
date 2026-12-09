@@ -1,6 +1,4 @@
 import express from "express";
-// Must load before any route module so mount paths are recorded for the API catalogue.
-import "./shared/utils/routeRegistry.js";
 import cors from "cors";
 import cookieParser from "cookie-parser";
 import apiRoutes from "./routes.js";

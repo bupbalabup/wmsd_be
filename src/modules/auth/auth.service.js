@@ -6,7 +6,7 @@ import {
   ERROR_CODES,
   validationError,
 } from "../../shared/utils/ApiError.js";
-import { rolePermissions, userRoleDto } from "../../shared/utils/userRole.js";
+import { currentRole, rolePermissions, userRoleDto } from "../../shared/utils/userRole.js";
 import { displayRoleName } from "../../shared/utils/roleNames.js";
 import { generateRefreshToken } from "../../config/jwt.js";
 import { escapeRegex } from "../../shared/utils/domain.js";
@@ -36,7 +36,7 @@ import {
 const JWT_SECRET =
   process.env.JWT_SECRET || "wmsd_default_super_secret_jwt_key_2026";
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "7d";
-const rolePopulation = { path: "roleId", populate: { path: "permissionIds" } };
+const rolePopulation = 'roleId';
 
 function profile(user) {
   if (!user || !user.isActive)
@@ -93,6 +93,7 @@ export const loginUser = async (username, password) => {
   if (
     !user ||
     !user.isActive ||
+    !currentRole(user) ||
     !(await bcrypt.compare(password, user.passwordHash))
   ) {
     throw new ApiError(401, "Tên đăng nhập hoặc mật khẩu không chính xác");

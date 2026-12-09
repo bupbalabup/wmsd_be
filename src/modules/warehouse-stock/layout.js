@@ -6,7 +6,7 @@ import { transaction } from '../../shared/utils/persistence.js';
 import { appendAudit } from '../../shared/utils/audit.js';
 import { rectanglesOverlap, applicationIssues, palletIssues, heightWarnings } from './layout-geometry.js';
 import { oid } from './validation.js';
-import { createLocationsForNewSlots, syncLocationSizesFromLayout } from './service.js';
+import { locationTypeForFunction, createLocationsForNewSlots, syncLocationSizesFromLayout } from './service.js';
 
 const point = z.object({ x: z.number().finite().min(0).max(1000), y: z.number().finite().min(0).max(1000) }).strict();
 const id=z.string().trim().min(1).max(80),name=z.string().trim().min(1).max(120),size=z.number().finite().min(0.01).max(1000);
@@ -42,6 +42,12 @@ export const layoutSchema = z.object({
   if(new Set(allPallets.map(pallet=>pallet.id)).size!==allPallets.length||new Set(allPallets.map(pallet=>pallet.code.toLocaleLowerCase('vi'))).size!==allPallets.length)fail('Mã pallet bị trùng');
   if(allSlots.length>2000||new Set(allSlots.map(slot=>slot.id)).size!==allSlots.length)fail('Ô bị trùng mã hoặc vượt giới hạn 2000 ô');
   zones.forEach((zone,index)=>{
+    const fn = functions.find(item => item.id === zone.functionId);
+    if (locationTypeForFunction(fn?.name) === 'RECEIVING') {
+      const [slot] = zone.slots;
+      if (zone.slots.length !== 1 || slot.x !== 0 || slot.y !== 0 || slot.width !== zone.width || slot.length !== zone.length)
+        fail(`Khu nhận hàng ${zone.name} phải có đúng một ô phủ toàn bộ khu vực.`);
+    }
     if(zone.functionId&&!functions.some(f=>f.id===zone.functionId))fail(`Chức năng của khu vực ${zone.name} không tồn tại`);
     if(zone.maxHeight!==undefined&&zone.maxHeight>limit)fail(`Giới hạn chiều cao khu vực ${zone.name} vượt giới hạn kho`);
     if(zones.some((other,j)=>j<index&&rectanglesOverlap(zone,other)))fail('Các khu vực không được chồng lấn');

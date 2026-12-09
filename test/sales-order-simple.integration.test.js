@@ -61,7 +61,6 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
   let fx;
   let salesB;
   let salesNoWarehouse;
-  let custom;
   let pieceOnly;
   let looseProduct;
 
@@ -132,13 +131,7 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     const created = await m.User.create({
       username: `so-${key()}`, fullName: 'SO test', passwordHash: 'test-only-unused', roleId, warehouseIds,
     });
-    return m.User.findById(created._id).populate({ path: 'roleId', populate: { path: 'permissionIds' } });
-  }
-  /** Role that is not SALES but holds the sales permissions (K7: scope by creator, not role code). */
-  async function customSalesUser() {
-    const permissions = await m.Permission.find({ code: { $in: ['sales_order:read', 'sales_order:create', 'sales_order:update', 'sales_order:cancel'] } });
-    const role = await m.Role.create({ code: `SO_${key().slice(-8)}`, name: 'Bán hàng tuỳ chỉnh', permissionIds: permissions.map((p) => p._id) });
-    return newUser(role._id);
+    return m.User.findById(created._id).populate('roleId');
   }
   /** SO of the old flow: no header.flow (K1). Built directly, the old create body is gone after Phase 1. */
   async function legacyOrder(workflowStatus = 'OPEN') {
@@ -156,7 +149,6 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     fx = await createFixture({ piecesPerCarton: 10 });
     salesB = await newUser(fx.sales.roleId._id, [fx.warehouse._id]);
     salesNoWarehouse = await newUser(fx.sales.roleId._id, []);
-    custom = await customSalesUser();
     pieceOnly = await newProduct({ name: 'Gạch không thùng' });
     looseProduct = await newProduct({ name: 'Keo lẻ', wholeBaseUnits: false });
   });
@@ -430,32 +422,32 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     }
   });
 
-  test('T2-11 Quyền, người tạo, phiên bản, trạng thái và DTO của role tùy chỉnh', async () => {
+  test('T2-11 Quyền của các role cố định, người tạo, phiên bản, trạng thái và DTO', async () => {
     const { product } = await stockFixture(10);
-    let order = await createOrder([lineOf(product)], {}, custom);
-    expectStatus(await action(order, 'reopen', commandBody(order), custom), 400);
+    let order = await createOrder([lineOf(product)]);
+    expectStatus(await action(order, 'reopen', commandBody(order)), 400);
     for (const name of ['confirm', 'reopen', 'cancel']) {
       const body = commandBody(order, name === 'cancel' ? { reason: 'Thử quyền' } : {});
       for (const user of [fx.owner, fx.worker, fx.accountant]) expectStatus(await action(order, name, body, user), 403);
       expectStatus(await action(order, name, body, salesB), 404);
-      expectStatus(await action(order, name, { ...body, expectedVersion: 99 }, custom), 409);
+      expectStatus(await action(order, name, { ...body, expectedVersion: 99 }), 409);
     }
     const confirmInput = commandBody(order);
-    expectStatus(await action(order, 'confirm', confirmInput, custom));
-    expectStatus(await action(order, 'confirm', { ...confirmInput, expectedVersion: 2 }, custom), 409);
+    expectStatus(await action(order, 'confirm', confirmInput));
+    expectStatus(await action(order, 'confirm', { ...confirmInput, expectedVersion: 2 }), 409);
     order = await load(order._id);
-    expectStatus(await action(order, 'confirm', commandBody(order), custom), 400);
-    const detail = expectStatus(await getOrder(order, custom));
+    expectStatus(await action(order, 'confirm', commandBody(order)), 400);
+    const detail = expectStatus(await getOrder(order));
     assert.equal(detail.items.length, 1);
     assert.equal(detail.items[0].qtyBase, '10');
     assert.equal(detail.items[0].holds[0].qtyBase, '10');
     expectStatus(await getOrder(order, salesB), 404);
     expectStatus(await getOrder(order, fx.worker), 403);
-    expectStatus(await action(order, 'reopen', commandBody(order), custom));
+    expectStatus(await action(order, 'reopen', commandBody(order)));
     order = await load(order._id);
-    expectStatus(await action(order, 'cancel', commandBody(order, { reason: 'Hủy' }), custom));
+    expectStatus(await action(order, 'cancel', commandBody(order, { reason: 'Hủy' })));
     order = await load(order._id);
-    expectStatus(await action(order, 'cancel', commandBody(order, { reason: 'Đã hủy' }), custom), 400);
+    expectStatus(await action(order, 'cancel', commandBody(order, { reason: 'Đã hủy' })), 400);
     expectStatus(await action(await legacyOrder(), 'confirm'), 400);
   });
 
@@ -512,7 +504,7 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
 
   // Bổ sung từ TEST_CASES_Phase2_DonBan.md (09/12/2026): case chưa có ở các test T2 phía trên.
 
-  test('T2-01b Khả dụng: 100 dòng, dữ liệu sai, SP lạ, role tuỳ chỉnh và không ghi gì', async () => {
+  test('T2-01b Khả dụng: 100 dòng, dữ liệu sai, SP lạ, Sales chưa gán kho và không ghi gì', async () => {
     const { product, balance } = await stockFixture(10);
     const before = await m.StockReservation.countDocuments();
     const hundred = expectStatus(await available(Array.from({ length: 100 }, () => lineOf(product, 'PIECE', '1'))));
@@ -530,7 +522,7 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     const unknown = await available([lineOf({ _id: new mongoose.Types.ObjectId() })]);
     assert.ok([400, 404].includes(unknown.status), show(unknown));
     expectStatus(await available([lineOf(pieceOnly, 'BOX', '1')]), 400);
-    assert.equal(expectStatus(await available([lineOf(product)], custom))[0].availableBase, '10');
+    assert.equal(expectStatus(await available([lineOf(product)], salesNoWarehouse))[0].availableBase, '10');
     assert.equal(await m.StockReservation.countDocuments(), before, '/availability chỉ đọc');
     assert.equal((await m.InventoryBalance.findById(balance._id)).version, 1);
   });
@@ -989,8 +981,8 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     assert.equal(loose.status, 201, show(loose));
   });
 
-  test('T1-06 Warehouse / Owner không tạo được SO (403); Warehouse không còn quyền đọc đơn bán (S13)', async () => {
-    for (const actor of [fx.worker, fx.owner]) {
+  test('T1-06 Warehouse, Owner và Accountant không tạo được SO, Warehouse không đọc được SO', async () => {
+    for (const actor of [fx.worker, fx.owner, fx.accountant]) {
       const res = await create(orderBody([lineOf(fx.product)]), actor);
       assert.equal(res.status, 403, show(res));
     }
@@ -1095,14 +1087,17 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     assert.equal(decimal(order.items[0].qtyBase), 12, 'đổi lại sang thùng thì lấy hệ số hiện hành (12)');
   });
 
-  test('T1-11 Role tuỳ chỉnh có quyền bán hàng tạo SO rồi đọc được chi tiết và thấy trong danh sách (K7)', async () => {
-    const order = await createOrder([lineOf(fx.product)], { customerName: 'Khách của role tuỳ chỉnh' }, custom);
-    const detail = await api('GET', `/sales-orders/${enc(order._id)}`, undefined, custom);
-    assert.equal(detail.status, 200, show(detail));
-    const list = await api('GET', '/sales-orders?limit=100', undefined, custom);
-    assert.equal(list.status, 200, show(list));
-    assert.ok(ids(list).includes(String(order._id)));
-    // Nội dung dòng cho role tuỳ chỉnh được kiểm ở T2-11 (Phase 2 bước 8).
+  test('T1-11 Tài khoản cũ có role ngoài danh sách cố định bị từ chối', async () => {
+    // Insert a historical role that the current schema cannot create.
+    const { insertedId } = await m.Role.collection.insertOne({
+      code: `SO_${key().slice(-8)}`, name: 'Vai trò cũ', isActive: true,
+    });
+    const legacyUser = await newUser(insertedId);
+    const order = await createOrder([lineOf(fx.product)]);
+
+    expectStatus(await create(orderBody([lineOf(fx.product)]), legacyUser), 401);
+    expectStatus(await getOrder(order, legacyUser), 401);
+    expectStatus(await api('GET', '/sales-orders', undefined, legacyUser), 401);
   });
 
   test('T1-12 Route update rẽ nhánh: SO mới → fieldErrors theo schema mới; SO cũ → vẫn đi schema cũ', async () => {
@@ -1125,7 +1120,7 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     assert.notEqual(oldShape.body?.message, 'ID hoặc bộ lọc không hợp lệ', `body cũ hợp lệ với schema cũ: ${show(oldShape)}`);
   });
 
-  test('T1-13 Danh sách: nhiều trạng thái, tìm theo khách; schema dùng chung không đổi; role tuỳ chỉnh chỉ thấy SO của mình', async () => {
+  test('T1-13 Danh sách: nhiều trạng thái, tìm theo khách, Sales chỉ thấy đơn của mình', async () => {
     const draft = await createOrder([lineOf(fx.product)], { customerName: 'Nguyễn Văn Lọc', customerPhone: '0987654321' });
     const confirmed = await createOrder([lineOf(fx.product)], { customerName: 'Khách đã xác nhận' });
     await m.SalesOrder.collection.updateOne({ _id: confirmed._id }, { $set: { workflowStatus: 'CONFIRMED' } });
@@ -1156,13 +1151,12 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     const picking = await api('GET', '/picking-tasks?status=DRAFT,CONFIRMED', undefined, fx.sales);
     assert.equal(picking.status, 400, `outboundQuery dùng chung vẫn chỉ nhận một trạng thái: ${show(picking)}`);
 
-    // Same customer name on the custom role's SO and on a Sales user's SO (R18).
-    const mine = await createOrder([lineOf(fx.product)], { customerName: 'Trần Thị Trùng Tên' }, custom);
+    const mine = await createOrder([lineOf(fx.product)], { customerName: 'Trần Thị Trùng Tên' }, salesB);
     const theirs = await createOrder([lineOf(fx.product)], { customerName: 'Trần Thị Trùng Tên' });
-    const scoped = await list(`q=${encodeURIComponent('Trùng Tên')}`, custom);
+    const scoped = await list(`q=${encodeURIComponent('Trùng Tên')}`, salesB);
     assert.equal(scoped.status, 200, show(scoped));
     assert.ok(ids(scoped).includes(String(mine._id)));
-    assert.ok(!ids(scoped).includes(String(theirs._id)), 'role tuỳ chỉnh không thấy SO của Sales khác');
+    assert.ok(!ids(scoped).includes(String(theirs._id)), 'Sales không thấy đơn do Sales khác lập');
   });
 
   test('T1-14 Tiền là giá trị giữ chỗ 0 / VND (S12); gửi đơn giá → 400; 101 dòng → 400 (K9)', async () => {

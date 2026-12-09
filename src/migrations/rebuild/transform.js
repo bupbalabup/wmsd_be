@@ -1,20 +1,9 @@
 import { isDeepStrictEqual } from 'node:util';
 import { exact } from '../../models/model-utils.js';
 import { legacyDocumentCollections as documentCollections, collectionNames, splitSources, legacyMigrationCollections as newCollections } from '../../models/collections.js';
-import { PERMISSION_CATALOGUE } from '../../seeds/data/permissions.data.js';
 
 // Vietnamese role names (25/11/2026); codes are unchanged.
 const roleNames = { OWNER: 'Chủ cửa hàng', WAREHOUSE: 'Nhân viên kho', ACCOUNTANT: 'Kế toán', SALES: 'Nhân viên bán hàng', ADMIN: 'Quản trị viên' };
-const catalogue = new Map(PERMISSION_CATALOGUE.map(entry => [entry.code, entry]));
-const permissionGroups = {
-  'FE-01': ['replenishment_request', 'notification', 'purchase_order', 'goods_receipt_inspection', 'putaway_task'],
-  'FE-02': ['product', 'product_lot', 'supplier', 'customer'],
-  'FE-04': ['warehouse_location', 'inventory', 'stock_relocation'], 'FE-05': ['stock_transfer'],
-  'FE-06': ['sales_order', 'issue_request', 'outbound_delivery', 'picking_task', 'goods_issue', 'fulfilment_option', 'delivery_confirmation', 'payment_confirmation'],
-  'FE-07': ['defect', 'customer_return', 'supplier_return'], 'FE-08': ['stocktake', 'stock_adjustment'],
-  'FE-09': ['report', 'stock_movement', 'external_reference', 'user', 'access_control'],
-};
-const features = new Map(Object.entries(permissionGroups).flatMap(([group,resources]) => resources.map(resource => [resource,group])));
 const keys = rows => new Map(rows.map(row => [String(row._id), row]));
 function lookup(map, id, label) {
   const value = map.get(String(id));
@@ -26,7 +15,7 @@ const baseFields = row => without(row, ['kind','contactReference','isActive']);
 
 export function transformSnapshot(source) {
   const target = Object.fromEntries(newCollections.map(name => [name, []]));
-  const supported = new Set([...Object.keys(collectionNames), ...splitSources]);
+  const supported = new Set(['permissions', ...Object.keys(collectionNames), ...splitSources]);
   for (const name of Object.keys(source)) if (!supported.has(name)) throw new Error('Unmapped source collection: ' + name);
   const rows = name => source[name] || [];
   const docs = keys(rows('business_documents')), lines = keys(rows('document_lines'));
@@ -130,14 +119,8 @@ export function transformSnapshot(source) {
   const sequence = new Map();
   const changes = {
     users: row => ({ ...row, version: row.version ?? 1 }),
-    roles: row => ({ ...row, name: row.name ?? roleNames[row.code] ?? row.code, version: row.version ?? 1,
+    roles: row => ({ ...without(row, ['permissionIds']), name: row.name ?? roleNames[row.code] ?? row.code, version: row.version ?? 1,
       isSystemRole: row.isSystemRole ?? Object.hasOwn(roleNames, row.code), isActive: row.isActive ?? true }),
-    permissions: row => {
-      const description = catalogue.get(row.code)?.description;
-      const featureCode = row.featureCode ?? features.get(row.code.split(':')[0]);
-      if (!featureCode) flag('permissions',row,'featureCode');
-      return { ...row, name: row.name ?? description ?? row.code, description: row.description ?? description, featureCode, isActive: row.isActive ?? true };
-    },
     warehouses: row => ({ ...row, version: row.version ?? 1 }),
     locations: row => {
       if (!row.usableLengthMm) flag('warehouse_locations',row,'usableDimensions');

@@ -1,5 +1,5 @@
 /**
- * Danh mục quyền nghiệp vụ (operation permission) và ma trận gán quyền mặc định cho 5 vai trò.
+ * Danh mục quyền nghiệp vụ (operation permission) và ma trận quyền cố định cho 5 vai trò.
  *
  * Nguồn:
  *  - WMSD_Report3_Fix §4.4 Permission Matrix (UC-01 … UC-111, bản 3.1.0).
@@ -31,7 +31,7 @@ const BUSINESS_ROLES = [OWNER, ACCOUNTANT, WAREHOUSE, SALES];
  *  - uc: các use case được truy vết.
  *  - roles: vai trò được cấp mặc định.
  */
-export const PERMISSION_CATALOGUE = [
+const permissions = [
   { code: 'opening_stock:read', description: 'Xem tồn đầu kỳ', uc: [], roles: [OWNER] },
   { code: 'opening_stock:create', description: 'Nhập và lập tồn đầu kỳ', uc: [], roles: [OWNER] },
   { code: 'opening_stock:post', description: 'Chủ cửa hàng xác nhận ghi tồn đầu kỳ và chốt kho', uc: [], roles: [OWNER] },
@@ -190,27 +190,32 @@ export const PERMISSION_CATALOGUE = [
   { code: 'user:read', description: 'Xem tài khoản', uc: ['UC-95', 'UC-96'], roles: [ADMIN] },
   { code: 'user:create', description: 'Tạo tài khoản nhân viên', uc: ['UC-97'], roles: [ADMIN] },
   { code: 'user:update', description: 'Cập nhật/khóa tài khoản nhân viên', uc: ['UC-97'], roles: [ADMIN] },
-  { code: 'access_control:read', description: 'Xem vai trò và quyền', uc: ['UC-98'], roles: [ADMIN] },
-  { code: 'access_control:create', description: 'Tạo vai trò mới', uc: ['UC-98'], roles: [ADMIN] },
-  { code: 'access_control:update', description: 'Cập nhật quyền của vai trò', uc: ['UC-98'], roles: [ADMIN] },
   { code: 'warehouse_layout_function:update', description: 'Thêm/sửa/xóa chức năng khu vực Kho 3D', uc: [], roles: [ADMIN] },
   // System administration and owner overview (user decision 23/11/2026).
   { code: 'dashboard:read', description: 'Xem bảng điều hành của Chủ cửa hàng (việc chờ duyệt, cảnh báo tồn, biến động nhập xuất)', uc: [], roles: [OWNER] },
   { code: 'audit_log:read', description: 'Xem nhật ký hệ thống (mọi thao tác đã ghi audit)', uc: [], roles: [ADMIN, OWNER] },
-  { code: 'api_catalogue:read', description: 'Xem danh mục API của hệ thống', uc: [], roles: [ADMIN] },
-  { code: 'api_catalogue:update', description: 'Đồng bộ, thêm và sửa danh mục API', uc: [], roles: [ADMIN] },
   // Administrator-configured numbers: default low-stock minimum, near level, dashboard rows (user decision 25/11/2026).
   { code: 'system_setting:read', description: 'Xem cấu hình hệ thống (ngưỡng tồn mặc định, mức sắp hết, số dòng bảng điều hành)', uc: [], roles: [ADMIN, OWNER] },
   { code: 'system_setting:update', description: 'Sửa cấu hình hệ thống', uc: [], roles: [ADMIN] },
   { code: 'system_monitor:read', description: 'Xem tình trạng server và nhật ký lỗi; đánh dấu lỗi đã xử lý', uc: [], roles: [ADMIN] },
 ];
 
+const salesOrderWritePermissions = new Set(['sales_order:create', 'sales_order:update', 'sales_order:cancel']);
+
+// Sales-order writes stay with Sales. Owner inherits the other business operations.
+export const PERMISSION_CATALOGUE = permissions.map(permission => {
+  const roles = permission.roles;
+  if (salesOrderWritePermissions.has(permission.code) || roles.includes(OWNER)
+    || !roles.some(role => BUSINESS_ROLES.includes(role))) return permission;
+  return { ...permission, roles: [...roles, OWNER] };
+});
+
 export const PERMISSION_CODES = PERMISSION_CATALOGUE.map((p) => p.code);
 
-/** Ma trận mặc định: { ROLE_CODE: [permissionCode, ...] } */
+/** Ma trận cố định: { ROLE_CODE: [permissionCode, ...] } */
 export const ROLE_PERMISSIONS = Object.freeze(
   Object.values(ROLE).reduce((acc, role) => {
-    acc[role] = PERMISSION_CATALOGUE.filter((p) => p.roles.includes(role)).map((p) => p.code);
+    acc[role] = Object.freeze(PERMISSION_CATALOGUE.filter((p) => p.roles.includes(role)).map((p) => p.code));
     return acc;
   }, {}),
 );

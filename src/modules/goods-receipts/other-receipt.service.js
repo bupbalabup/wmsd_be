@@ -31,9 +31,6 @@ import { transferCustodyStock } from "../custody/custody-stock.js";
 import { eligible } from "../stock-reversals/stock-reversal.service.js";
 import { evidenceFor } from "../../shared/utils/purchase-core.js";
 
-const staff = (actor) => {
-  if (currentRole(actor)?.code !== "WAREHOUSE") throw forbiddenError();
-};
 const owner = (actor) => {
   if (currentRole(actor)?.code !== "OWNER") throw forbiddenError();
 };
@@ -72,7 +69,6 @@ export function createOtherReceipt(user, input) {
     input,
     replay,
     async (session, actor) => {
-      staff(actor);
       requireWarehouseAccess(actor, input.warehouseId);
       if (!input.lines?.length) throw validationError("Phiếu phải có dòng hàng");
       const receipt = new OtherGoodsReceipt({
@@ -97,7 +93,6 @@ export function createOtherReceipt(user, input) {
 
 export function updateOtherReceipt(user, id, input) {
   return command(user, 'UPDATE_OTHER_RECEIPT', 'goods_receipt_other:create', id, input, replay, async (session, actor) => {
-    staff(actor);
     const doc = await scoped(id, actor, session);
     checkVersion(doc, input.expectedVersion);
     if (doc.workflowStatus !== 'DRAFT') throw validationError('Phiếu không còn nháp');
@@ -118,7 +113,6 @@ export function submitOtherReceipt(user, id, input) {
     input,
     replay,
     async (session, actor) => {
-      staff(actor);
       const doc = await scoped(id, actor, session);
       checkVersion(doc, input.expectedVersion);
       if (doc.workflowStatus !== "DRAFT")
@@ -202,7 +196,6 @@ export function postOtherReceipt(user, id, input) {
     input,
     replay,
     async (session, actor) => {
-      staff(actor);
       const doc = await scoped(id, actor, session);
       checkVersion(doc, input.expectedVersion);
       if (
@@ -260,7 +253,6 @@ export function reverseOtherReceipt(user, id, input) {
     input,
     replay,
     async (session, actor) => {
-      staff(actor);
       const doc = await scoped(id, actor, session);
       checkVersion(doc, input.expectedVersion);
       await evidenceFor(actor, doc, input.evidenceIds, session);
@@ -306,7 +298,6 @@ export function cancelOtherReceipt(user, id, input) {
     input,
     replay,
     async (session, actor) => {
-      staff(actor);
       const doc = await scoped(id, actor, session);
       checkVersion(doc, input.expectedVersion);
       if (doc.workflowStatus !== "DRAFT")

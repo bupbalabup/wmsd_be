@@ -1,3 +1,101 @@
+## 09/12/2026 - Ghép main vào minhtd với quyền vai trò cố định
+
+- Giữ catalogue năm vai trò của `main` theo quyết định khi xử lý merge. Quy tắc đơn bán ở kế hoạch ngày 08/12 vẫn cấp quyền ghi cho Sales, còn Owner và Accountant xem đơn. Test HTTP xác nhận Warehouse bị chặn đọc và tài khoản có role cũ ngoài danh sách bị từ chối xác thực.
+- Giữ seed cho DB trống, bỏ script đồng bộ quyền mua và bán theo `roles.permissionIds`. Đối chiếu hợp đồng quyền mua và bán, danh sách model đang đăng ký và các mục dữ liệu lịch sử đã ngừng dùng.
+- FE dùng mảng quyền từ phiên. Chi tiết đơn cũ có dữ liệu giá mở xem trước hóa đơn và giữ nút Excel. Đơn `SIMPLE` dùng màn chi tiết riêng.
+- Kiểm chứng trên MongoDB replica set cục bộ bằng dữ liệu test riêng. Đạt 171 ca BE về đơn bán, PO, nhận hàng, cất hàng và sức chứa. Seed trong bộ nhớ xác thực 59 nhóm model. Đạt 75 ca FE và kiểm tra TypeScript. Chrome với dữ liệu giả lập kiểm xem trước hóa đơn, in PDF, nút ở chiều rộng 390 px và chặn URL trực tiếp với Warehouse.
+
+## 10/12/2026 - Bảng gọn cho cất hàng và chuyển vị trí, tìm theo mã sản phẩm, lịch sử di chuyển trên trang sản phẩm
+
+Nguồn: yêu cầu người dùng ngày 10/12/2026. Chỉ đổi giao diện FE, không đổi API, model hay dữ liệu. Chưa commit.
+
+- Cất hàng (`PutawayDialog`, `PutawayLocationField`): mỗi ô cất là một dòng bảng; sản phẩm, lô, vị trí nhận gộp một cột; "Còn cất" hiện lượng chờ và lượng còn để lại; ô chọn vị trí và nút bản đồ 3D cùng hàng, bên dưới một dòng "Còn chứa … · Tải …". Câu cảnh báo thể tích và tải trọng rút gọn. Bảng vừa 1440px không cuộn ngang; ở 390px chỉ cuộn trong bảng.
+- Chuyển vị trí (`MoveForm`): ô "Tìm theo mã sản phẩm" tìm mọi dòng tồn trong kho (mã, tên, lô, vị trí); chọn một dòng thì tự điền vị trí nguồn và tick sẵn dòng hàng. Bảng hàng còn 4 cột (chọn, hàng, tồn tại ô, số lượng chuyển); đơn vị hiển thị bằng tên. Danh sách đơn chuyển vị trí ghi rõ ô tìm kiếm nhận cả mã sản phẩm (máy chủ đã hỗ trợ).
+- Trang sản phẩm: tab "Lịch sử di chuyển hàng" (`ProductMovementHistory`) đọc `GET /api/stock-movements?productId=`, lọc theo loại giao dịch có thật, phân trang 10 dòng; chỉ hiện với quyền `stock_movement:read`. Nhãn loại giao dịch dùng chung `movementLabels.ts` (nhật ký biến động tồn cũng hiện nhãn tiếng Việt).
+- Cất hàng theo hộp (yêu cầu người dùng "tôi chỉ làm theo hộp", "1 cột đơn vị tính, 1 cột số lượng", "bỏ nút gợi ý vị trí"): bảng cất hàng đổi tên cột thành Sản phẩm, Số lượng; thêm cột "Đơn vị tính" (mặc định Hộp, đổi được sang đơn vị gốc) và cột "SL cất" nhập theo đơn vị đó (`rowUnit`, `rowQtyText`, `withQtyText`, `withUnit`); chỗ trống của ô hiện bằng hộp nguyên (`wholeCartonUnits`, `wholeCartonsText`). Bỏ nút "Gợi ý vị trí" và hàm `suggestedAllocations` (cùng 2 case test của nó) vì gợi ý đã nằm trong nhóm "Gợi ý" của dropdown. Không đổi API.
+- Kiểm tra: FE tsc, eslint, vitest 99/99 (bỏ 2 case của `suggestedAllocations` đã xoá, thêm 3 case đơn vị tính vào `putawayAllocation.test.ts`); trình duyệt trên DB local `wmsd_api_test_phase5_ui2` bằng Nhân viên kho (6 Hộp đổi sang Viên thành 60, 55 Viên đổi sang Hộp thành 5, số hộp lẻ báo đỏ; bảng không cuộn ngang ở 1440px; cất hàng chia 2 ô, cảnh báo vượt lượng và vượt tải; tìm theo mã sản phẩm điền vị trí nguồn; tab lịch sử sản phẩm). Chưa kiểm vai trò không có quyền xem biến động tồn trên trình duyệt.
+
+## 09/12/2026 - Kho mới KHO-ANH-01 dựng từ ảnh khảo sát (ghi vào DB gốc), nhập tải trọng cho nhiều ô
+
+Nguồn: yêu cầu của người dùng ngày 09/12/2026, kèm 3 ảnh kho gạch (nhà mái hiên và nhà kho chính) và lệnh dựng kho 3D "vào database trong env đang sử dụng (DB gốc)", sau đó "dựng lại trên wmsd_database, không tạo cluster mới". Người dùng đã chọn:
+- tạo kho mới, toàn bộ khu cất là kệ, tải trọng ô kệ 500 kg;
+- mỗi dãy chỉ một hàng kệ để xe nâng vào lấy hàng được, không đặt hai hàng áp lưng sát tường;
+- gộp khu nhận hàng và khu tập kết thành một "Khu tập kết" gồm một ô (loại STAGING);
+- khoang kệ 1,2 × 1,2 m, 3 tầng;
+- nhập tải trọng cho từng ô hoặc nhiều ô đã chọn.
+
+Chưa commit.
+
+- **Dữ liệu (DB gốc `wmsd_database` trên cluster đang dùng):**
+  - Kho `KHO-ANH-01` "Kho gạch dựng từ ảnh khảo sát", 30 × 28 m, cao 5 m. Kích thước ước lượng từ ảnh vì chưa có số đo thật.
+  - Bố cục đã áp dụng:
+    - Khu tập kết là một ô `TAP-KET` 17 × 6 m ở mặt trước.
+    - 6 dãy kệ một hàng. Dãy A sát tường trái mái hiên và dãy B bên phải mái hiên, cách nhau lối đi 7 m. Dãy C, D, E, F chạy ngang nhà kho chính, trước mỗi dãy có lối xe nâng 4,0–4,3 m.
+    - 21 kệ K01–K21, khoang 1,2 × 1,2 m, 3 tầng cao 1,2 m. Tổng 288 ô kệ, mỗi ô tối đa 500 kg.
+  - Kho ở chế độ MONITOR. Ô tập kết không đặt giới hạn tải.
+- **Hạn chế nghiệp vụ người dùng đã chấp nhận:** kho không có ô loại Nhận hàng, nên không nhận được hàng nhập mua, hàng kiểm nhận hay hàng chuyển kho đến (các luồng này bắt buộc ô RECEIVING). Xuất hàng qua ô tập kết vẫn chạy.
+- **Cách ghi:** script cục bộ `.local/build-kho-anh.mjs` (không commit) gọi các service có sẵn `saveWarehouse`, `saveLayout`, `createRack`, `createRackTier`, `setLocationsMaxLoad`, `deleteRackCells` và `deleteLocation`. Mọi bước đều có validation, transaction, audit và idempotency; tài khoản thực hiện là Chủ cửa hàng.
+  - Hai bản trước (29 kệ có hàng áp lưng; 21 kệ khoang 1,2 × 1,0 m với hai khu nhận/xuất) đã được xóa bằng các lệnh xóa có sẵn khi kho chưa có hàng.
+  - Một lần chạy trên DB gốc bị dừng giữa chừng: đã xóa kệ cũ nhưng chưa dựng kệ mới, nên trong khoảng 06:21–06:45 kho không có kệ. Lần chạy sau đã hoàn tất.
+- **API mới `POST /api/warehouse-locations/max-load`:** đặt hoặc bỏ cùng một tải trọng cho 1–500 ô trong một lệnh. FE: khối "Tải trọng tối đa · N ô" trên màn Thiết kế kho. Chi tiết trong [RACK_STORAGE.md](docs/08_api/RACK_STORAGE.md). Không đổi model, không có migration.
+- **Kiểm tra:**
+  - Chạy trước trên DB local `wmsd_demo_rackui`, sau đó trên DB gốc.
+  - Đọc lại DB gốc: 21 kệ, 289 vị trí (288 ô kệ + 1 ô tập kết), mọi ô đều có vị trí, bản áp dụng trùng bản nháp.
+  - FE: `tsc` và eslint đạt. Trình duyệt local: chọn 1 khoang lưu 650 kg cho 3 ô; nhập 0 bị chặn; chọn 3 khoang lưu 700 kg cho 9 ô; không có lỗi console.
+  - Chưa chạy test BE tự động cho API mới; chưa có test mới vì người dùng chưa yêu cầu.
+- **Hạn chế khác:** kích thước, cửa và chiều cao kệ là ước lượng, cần đo thực tế rồi chỉnh trên màn thiết kế. Kho mới chưa được gán cho nhân viên kho nào nên hiện chỉ Chủ cửa hàng thấy.
+
+## 09/12/2026 - Kiểm tải trọng theo giai đoạn, bỏ từng giữ chỗ ô đích, dropdown vị trí cất có nhóm
+
+Nguồn: chỉ thị phát hành Phase 5 của người dùng ngày 09/12/2026. Thay mục "Bắt buộc khai báo tải trọng tối đa cho ô lưu trữ" viết trước đó cùng ngày (chưa commit, đã gỡ). Chưa commit, chưa push, không ghi Atlas.
+
+- Tải trọng: `warehouses.weightEnforcement` MONITOR (mặc định, mọi kho hiện có) / ENFORCED. Chỉ kho ENFORCED chặn cứng `BIN_LOAD_EXCEEDED` và `WEIGHT_NOT_CONFIGURED` (`LOCATION_MAX_LOAD_MISSING`, `PRODUCT_WEIGHT_MISSING`) với ô STORAGE kệ và sàn; MONITOR chỉ báo, không bao giờ coi thiếu dữ liệu là đạt. Báo cáo sẵn sàng `GET /api/warehouse-catalogue/:id/weight-readiness`, đổi chế độ `POST /api/warehouse-catalogue/:id/weight-enforcement` (Chủ kho, có lý do, audit, idempotent; chỉ bật khi đủ cấu hình). Không tự điền số liệu tải. Tab "Tải trọng" ở chi tiết kho.
+- Giữ chỗ: `POST /api/warehouse-transfers/tasks/:id/destination-reservations/:reservationId/release` với mã lý do, ghi chú, audit, idempotency; giữ chỗ không ACTIVE trả 409 `RESERVATION_NOT_ACTIVE`; lượng đã cất giữ nguyên. Danh sách rỗng vẫn bỏ tất cả như cũ.
+- Cất hàng: dropdown vị trí chia nhóm "Gợi ý" / "Vị trí khác" / "Không phù hợp" (có lý do), cảnh báo thể tích và tải trọng dưới ô chọn; gợi ý thêm `unitWeightKg`, `unavailable`, `load`, `maxByLoadBase`, `locationLoads`, `weightEnforcement`.
+- Nhập khác: giữ nguyên luồng hiện có, không bắt buộc tạo lệnh cất hàng.
+- Dữ liệu: chỉ thêm trường tùy chọn, không migration. Tài liệu: [RACK_STORAGE.md](docs/08_api/RACK_STORAGE.md), [BF04_API.md](docs/08_api/transfers/BF04_API.md), MODEL_MAP, Data Dictionary, `src/models/CHANGELOG.md`.
+- Kiểm tra: BE toàn bộ 124 test (121 đạt, 3 bỏ qua có sẵn, 0 lỗi) trên replica set local; FE tsc, eslint, vitest 97/97; trình duyệt trên DB local `wmsd_api_test_phase5_ui2` với Chủ kho (khối lượng sản phẩm, tải trọng ô, báo cáo, bật ENFORCED, 3D kệ K01 2 mã 3 lô) và Nhân viên kho (dropdown nhóm, vượt tải bị từ chối, giữ chỗ, bỏ giữ chỗ có lý do, cất hàng tiêu thụ giữ chỗ).
+- Hạn chế: chưa kiểm tải hàng hỏng trả về trong giao hàng và chênh lệch tăng khi kiểm kê; seed demo chưa có số liệu tải; chưa có lệnh hủy cả TO cất hàng.
+
+## 09/12/2026 - Phase 5: sơ đồ 3D Mixed SKU, hiển thị chuyển kho, Nhập khác đầu-cuối, tải trọng, giữ chỗ ô đích
+
+Nguồn: chỉ thị "PHASE 5 – WMS CAPACITY & PUTAWAY COMPLETION" của người dùng ngày 09/12/2026. Mã BE và một phần FE đã nằm trong commit `754b1cb`, `fa596cd` (BE) và `5b41391`, `e470e98` (FE) do người dùng tạo lúc 04:58 ngày 09/12/2026; tài liệu này và phần FE còn lại (tải trọng ô, giữ chỗ trong hộp thoại cất hàng) chưa commit.
+
+- **5A sơ đồ 3D:** chuyển nguyên ô nhận ô đích đang có hàng; bảng ô liệt kê mọi dòng tồn (SKU, sản phẩm, lô, chất lượng, chủ hàng, số lượng, đơn vị); thể tích lấy từ máy chủ (`capacityVolumeMm3`, `occupiedVolumeMm3`, `remainingVolumeMm3`). Sửa lỗi `warehouseDetail` thiếu `warehouseId` làm ô ngoài kệ luôn "chưa rõ kích thước". [RACK_STORAGE.md](docs/08_api/RACK_STORAGE.md); mục 5.1 của [PUTAWAY_CAPACITY_GAP_ANALYSIS.md](docs/08_api/PUTAWAY_CAPACITY_GAP_ANALYSIS.md) đã xử lý.
+- **5B màn chuyển kho:** giữ quyết định 08/12/2026 "Tạm ẩn chức năng Chuyển kho" (phiên làm việc Codex ngày 08/12, commit FE `5d35073`; trước đây chưa ghi tài liệu). `warehouseTransfersVisible` đọc `VITE_WAREHOUSE_TRANSFERS_VISIBLE` (mặc định ẩn, `true` hiện lại), ghi trong `.env.example` FE. Hiện màn không cấp quyền: route vẫn cần `stock_transfer:read`, API kiểm quyền và phạm vi kho. Màn cất hàng (`/putaways`, `/transfer-tasks/:id`) không bị ẩn.
+- **5C Nhập khác:** kiểm đầu-cuối bằng API tải tệp thật (`EVIDENCE_STORAGE_PROVIDER=local`, thư mục tạm): tạo → tải → gắn → gửi duyệt → duyệt → ghi tồn vào khu nhận → BF03 cất vào ô Mixed SKU → sổ kho khớp tồn; tệp sai loại, thiếu tệp, tải trùng, tệp của người khác, lỗi lưu trữ, dọn tệp tạm. Không phát hiện lỗi mã. Điểm cần quyết định: Nhập khác không tạo lệnh cất hàng (hàng tốt vào thẳng RECEIVING hoặc STORAGE), giữ nguyên quy tắc hiện có.
+- **5D tải trọng:** trường tùy chọn `products.unitWeightKg`, `warehouse_locations.maxLoadKg`; kiểm trước mọi thao tác tăng tồn; vượt → 400 `BIN_LOAD_EXCEEDED` (không bỏ qua được); ô có giới hạn mà mã hàng thiếu khối lượng → 400 `WEIGHT_NOT_CONFIGURED`; ô chưa có giới hạn không chặn nhưng báo `WEIGHT_NOT_CONFIGURED`; giảm tải không bao giờ bị chặn; gợi ý và phân bổ ô giới hạn theo tải. Không cần script nhập liệu/migration: nhập qua màn sửa sản phẩm và form vị trí.
+- **5E giữ chỗ ô đích:** `POST /api/warehouse-transfers/tasks/:id/destination-reservations`, lưu trong `transfer_orders.destinationReservations[]`; tiêu thụ khi xác nhận, phần còn lại giữ khi cất một phần, giải phóng khi đổi kế hoạch/hủy/TO hoàn tất, hết hạn qua tác vụ nền. Lệnh khác, gợi ý và kiểm sức chứa trừ chỗ đã giữ. [BF04_API.md](docs/08_api/transfers/BF04_API.md).
+
+Tài liệu: [RACK_STORAGE.md](docs/08_api/RACK_STORAGE.md), [BF04_API.md](docs/08_api/transfers/BF04_API.md), [MODEL_MAP.md](MODEL_MAP.md), [Data Dictionary](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_Data_Dictionary.md), `src/models/CHANGELOG.md`.
+
+Dữ liệu: thêm 2 trường tùy chọn, 1 mảng nhúng và 1 index partial; không migration, không ghi database online. Test (chỉ thị yêu cầu): BE unit test/putaway-capacity.test.js 28/28; test/phase5-capacity.integration.test.js 8/8; test/other-receipt-evidence.integration.test.js 2/2; toàn bộ test backend 121 (118 đạt, 3 bỏ qua có sẵn, 0 lỗi) trên replica set local tạm; FE tsc, eslint sạch, vitest 11 tệp 94/94 (gồm test/app/transferRouteAccess.test.ts và test/features/warehouse-3d/rackMixedSku.test.tsx mới).
+
+Còn lại: chưa kiểm tải khi hàng hỏng trả về trong giao hàng và khi chốt kiểm kê; TO PUTAWAY chưa có lệnh hủy riêng. Việc bắt buộc khai báo tải trọng đã được người dùng quyết định cùng ngày (mục ở trên).
+
+## 09/12/2026 - Quyết định và triển khai: Mixed SKU, gợi ý vị trí, cất hàng một phần BF04
+
+Nguồn: chỉ thị duyệt và triển khai của người dùng ngày 09/12/2026.
+
+- **Mixed SKU, nhiều lô:** một ô STORAGE chứa được nhiều mã hàng và nhiều lô; thay quy tắc "mỗi ô một lô" ngày 08/12/2026. Áp dụng cho nhập mua, nhập khác, cất hàng BF04, chuyển vị trí BF03 và các thao tác ghi tồn khác. Giữ truy vết lô, tách chất lượng, chủ sở hữu, hàng cách ly/khóa, ô ngưng hoạt động.
+- **Existing SKU First + Best Fit:** API gợi ý `GET /api/warehouse-transfers/tasks/:id/putaway-suggestions` (chỉ đọc, không giữ chỗ): cùng mã cùng lô → cùng mã khác lô → mã khác → ô trống; trong nhóm chọn ô nhỏ nhất đủ chứa; hòa theo dãy kệ, tầng, khoang, mã ô.
+- **Nhiều ô (multi-bin):** chia một dòng ra nhiều ô `[{locationId, qtyBase}]` và báo lượng chưa xếp được.
+- **Cất hàng một phần BF04:** TO PUTAWAY `OPEN → PARTIAL → CONFIRMED`; thay quyết định 17/11/2026 "xác nhận một lần". Lượng còn lại tính từ sổ kho; idempotent; phiên bản cũ bị từ chối; lỗi chỉ hoàn tác lần hiện tại; đơn BF04 chỉ hoàn thành khi cất hết hàng tốt. Phản hồi thêm khối `putaway`.
+- **Tải trọng hoãn:** không thêm `unitWeightKg`/`maxLoadKg`, không migration, không seed.
+- **Kích thước:** giữ tính thể tích, `RACK_FIT_WARNING`, token bỏ qua; ô không lọt một đơn vị được tách khỏi thiếu thể tích (`fitsDimensions`); thể tích không bảo đảm xếp vừa.
+
+Tài liệu: [RACK_STORAGE.md](docs/08_api/RACK_STORAGE.md), [BF04_API.md](docs/08_api/transfers/BF04_API.md), [PUTAWAY_CAPACITY_GAP_ANALYSIS.md](docs/08_api/PUTAWAY_CAPACITY_GAP_ANALYSIS.md) mục 5, [MODEL_MAP.md](MODEL_MAP.md), `src/models/CHANGELOG.md`.
+
+Dữ liệu: không đổi schema, index, collection; không migration; không ghi database online. Test (người dùng yêu cầu): test/putaway-capacity.test.js 21/21, test/putaway-mixed-partial.integration.test.js 9/9, toàn bộ test backend 98 đạt / 3 bỏ qua có sẵn / 0 lỗi trên replica set local tạm; FE typecheck, eslint và test/features/transfers/putawayAllocation.test.ts 6/6.
+
+Còn lại: màn thiết kế 3D (`features/warehouse-3d/RackMoveDialog.tsx`) chưa sửa theo chỉ thị nên vẫn chặn chọn ô đang có hàng phía giao diện; nhãn ô 3D chỉ hiện lô đầu tiên. Chi tiết và đề xuất sửa: PUTAWAY_CAPACITY_GAP_ANALYSIS.md mục 5.1.
+
+Kiểm tra trước phát hành (09/12/2026): thêm ca integration "phiếu hai dòng chia nhiều ô, dòng đã cất đủ không cất lại, đích sai loại/kho khác hoàn tác" (10/10 đạt). Kiểm tra trên trình duyệt với DB local `wmsd_api_test_phase4_ui`. Sửa hiển thị FE: dòng đã cất đủ hiện "Đã cất đủ …" thay cho "Còn 0 PIECE"; ô lọc trạng thái danh sách cất hàng mở rộng theo nội dung. Trước khi commit: chưa chọn ô thì hiện "Chưa chọn vị trí cất · còn …" thay cho "Lần này cất 0 …"; cảnh báo gợi ý và gợi ý sức chứa dùng tên đơn vị trong danh mục (ví dụ "Viên") và quy ra hộp, không in mã PIECE; mỗi ô được điền từ gợi ý có nhãn P1–P4, nhãn mất khi người dùng đổi ô. Đã xem trên trình duyệt với DB local `wmsd_api_test_phase4_ui2`; vitest putawayAllocation 6/6. Giới hạn: test Nhập khác gắn chứng cứ bằng cách ghi thẳng DB, không qua API tải lên.
+
+## 09/12/2026 - Phân tích sức chứa và gợi ý vị trí cất hàng (đã duyệt, xem mục triển khai cùng ngày)
+
+Thêm [PUTAWAY_CAPACITY_GAP_ANALYSIS.md](docs/08_api/PUTAWAY_CAPACITY_GAP_ANALYSIS.md): khảo sát hiện trạng có dẫn chứng file:line, bảng khoảng trống 12 yêu cầu, đề xuất A (gợi ý vị trí, không đổi schema), B (tải trọng tùy chọn) và C (cất một phần BF04), kèm API, migration/rollback và kế hoạch kiểm thử. Chỉ là tài liệu; chưa đổi code, schema hay database, chưa ghi Atlas. Đang chờ người dùng duyệt.
+
 ## 09/12/2026 - Sửa quyền và hiển thị sau khi chạy thử đơn bán
 
 - `/orders` dùng quyền đọc đơn bán. Router và menu FE đóng các màn `/sales-delivery`, `/delivery-schedules`, `/delivery-orders`, gồm cả URL con.
@@ -46,6 +144,12 @@
 
 - Người dùng yêu cầu đưa `PLAN_doi_luong_mua_nhap_hang_2026-12-07.md` (bản 16, D1–D27) vào [quy tắc BF-01](docs/02_nghiep_vu/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md). Bổ sung vai trò (Owner chỉ quản lý PO độc lập, Thủ kho không xem RR), BR-CM-06 xem giá theo quyền, BR-CM-09 chỉ kiểm quyền, BR-RR-04 bỏ nguồn chứng từ, BR-RR-14 lịch sử sửa sau duyệt và không có hủy duyệt, BR-RR-15 RR của người mất quyền, BR-PO-20 quyền theo dạng PO, BR-PO-21 PO độc lập, BR-KH-05/07/22/23 theo phiếu nhập kho mới, API cũ đã gỡ, script dọn dữ liệu, ma trận trạng thái (sửa RR sau duyệt, "Thu hồi đơn") và các điểm chưa chốt.
 - Chỉ sửa tài liệu. Đối chiếu bằng cách đọc code BE hiện tại; không chạy test. `npm run docs:check` chạy sau khi sửa.
+
+## 08/12/2026 - Điều hướng thông báo và danh sách trả hàng
+
+Thông báo duyệt mở đề nghị. Thông báo cần kiểm hoặc ghi nhập mở phiếu kiểm hay phiếu nhập nháp tương ứng. Chuông và trang thông báo đếm cùng tập thông báo hiển thị và giữ các trang đã tải khi đánh dấu đã đọc. Danh sách đề nghị và phiếu kiểm giữ bộ lọc và trang khi quay lại. [Thông báo](docs/08_api/NOTIFICATIONS.md#return-workflow-notifications) · [Danh sách trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-requests-and-list-filters).
+
+Kiểm tra TypeScript, 60 ca frontend và ca tích hợp MongoDB nhận 6 trên 10, ghi nhập 6, chốt thiếu 4, mở đúng chứng từ từ thông báo và thu hồi quyền kho. Ca hồi quy sức chứa kệ khi đảo phiếu xuất NCC vẫn lỗi ở cùng điều kiện trên bản gốc.
 
 ## Xem hàng trong bin trên sơ đồ kho 3D
 
@@ -3917,3 +4021,6 @@ Warehouse decision: posted purchases and transfer receipts feed the same put-awa
 The queue displays the linked requirement number and the purchase or transfer put-away purpose. Search includes source receipt numbers within warehouse scope.
 
 2026-12-08 — BF04 list review, product names and owner edit/cancel before dispatch. Updated the transfer list projection, commands and frontend, using existing document fields and permissions. See the BF04 API contract.
+## Xác nhận ô đích trên yêu cầu cất hàng
+
+Khi mở yêu cầu, người dùng chọn ô cho từng lần cất rồi kiểm tra ô và số lượng trước khi xác nhận. Máy chủ yêu cầu danh sách đích cả với lệnh đã có kế hoạch. Đã kiểm tra luồng bằng giao diện và bộ kiểm thử nhập mua, cất một phần, chuyển kho trên cơ sở dữ liệu thử.

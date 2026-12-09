@@ -1,9 +1,7 @@
 import { createUserSchema } from "./user.model.js";
 import { createAppSettingSchema } from "./app-setting.model.js";
-import { createApiEndpointSchema } from "./api-endpoint.model.js";
 import { createErrorLogSchema } from "./error-log.model.js";
 import { createRoleSchema } from "./role.model.js";
-import { createPermissionSchema } from "./permission.model.js";
 import { createWarehouseSchema } from "./warehouse.model.js";
 import { createWarehouseLocationSchema } from "./warehouse-location.model.js";
 import { createProductSchema } from "./product.model.js";
@@ -57,7 +55,6 @@ import { createCustodyReceiptSchema } from "./custody-receipt.model.js";
 import { createCustodyReleaseSchema } from "./custody-release.model.js";
 import { createStockReversalSchema } from "./stock-reversal.model.js";
 import { createOpeningStockSchema } from "./opening-stock.model.js";
-import { createSalesInvoiceSchema } from "./sales-invoice.model.js";
 
 import { createUomSchema } from './uom.model.js';
 import { createConversionSchema } from './conversion.model.js';
@@ -67,11 +64,6 @@ export function modelSchemaEntries() {
     { name: "Category", collection: "categories", schema: createCategorySchema() },
     { name: "User", collection: "users", schema: createUserSchema() },
     { name: "Role", collection: "roles", schema: createRoleSchema() },
-    {
-      name: "Permission",
-      collection: "permissions",
-      schema: createPermissionSchema(),
-    },
     {
       name: "Warehouse",
       collection: "warehouses",
@@ -324,18 +316,12 @@ export function modelSchemaEntries() {
       schema: createOpeningStockSchema(),
     },
     {
-      name: "SalesInvoice",
-      collection: "sales_invoices",
-      schema: createSalesInvoiceSchema(),
-    },
-    {
       name: "StocktakePlan",
       collection: "stocktake_plans",
       schema: createStocktakePlanSchema(),
     },
     // System administration collections (user decision 23/11/2026).
     { name: "AppSetting", collection: "app_settings", schema: createAppSettingSchema() },
-    { name: "ApiEndpoint", collection: "api_endpoints", schema: createApiEndpointSchema() },
     { name: "ErrorLog", collection: "error_logs", schema: createErrorLogSchema() },
   ];
 }

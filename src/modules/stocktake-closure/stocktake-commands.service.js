@@ -1,7 +1,7 @@
 import * as m from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
 import { command, checkVersion, saveVersion, same, newId } from '../../shared/utils/document-command.js';
-import { requirePermission, requireWarehouseAccess, hasPermission } from '../../shared/utils/access.js';
+import { requirePermission, requireWarehouseAccess, canAccessWarehouse, isOwner, hasPermission } from '../../shared/utils/access.js';
 import { validationError, notFoundError } from '../../shared/utils/ApiError.js';
 import { nextDocumentFields } from '../../shared/utils/document-number.js';
 import { dto } from '../../shared/utils/persistence.js';
@@ -21,8 +21,12 @@ export async function stocktakeOptions(user) {
         // Optional product filter of the scope (cycle count of selected tiles).
         m.Product.find({ isActive: true }).select('_id sku name').sort({ sku: 1 }).lean(),
     ]);
-    const users = await m.User.find({ isActive: true, warehouseIds: { $in: warehouses.map(w => w._id) } }).populate({ path: 'roleId', populate: { path: 'permissionIds' } });
-    return { warehouses: warehouses.map(dto), locations: locations.map(dto), lockedLocationIds: locked.map(l => String(l.locationId)), products: products.map(p => ({ id: String(p._id), sku: p.sku, name: p.name })), stockedProductIdsByLocation: await stockedProductIdsByLocation(locations.map(l => l._id)), counters: users.filter(u => hasPermission(u, 'stocktake:update')).map(u => ({ id: String(u._id), fullName: u.fullName, warehouseIds: u.warehouseIds.map(String) })) };
+    const warehouseIds = warehouses.map(w => w._id);
+    const ownerRole = await m.Role.findOne({ code: 'OWNER', isActive: true }).select('_id').lean();
+    const scope = [{ warehouseIds: { $in: warehouseIds } }];
+    if (ownerRole) scope.push({ roleId: ownerRole._id });
+    const users = await m.User.find({ isActive: true, $or: scope }).populate('roleId');
+    return { warehouses: warehouses.map(dto), locations: locations.map(dto), lockedLocationIds: locked.map(l => String(l.locationId)), products: products.map(p => ({ id: String(p._id), sku: p.sku, name: p.name })), stockedProductIdsByLocation: await stockedProductIdsByLocation(locations.map(l => l._id)), counters: users.filter(u => hasPermission(u, 'stocktake:update')).map(u => ({ id: String(u._id), fullName: u.fullName, warehouseIds: (isOwner(u) ? warehouseIds : u.warehouseIds).map(String) })) };
 }
 // Products that already have a balance row at each location (the same rows activation would snapshot),
 // so the planner can offer only products that exist in the chosen locations.
@@ -48,10 +52,10 @@ export function assigned(document, actor) {
 }
 export const dedupe = ids => [...new Set(ids.map(id => String(id)))];
 async function loadCounter(session, warehouseId, counterId) {
-    const counter = await m.User.findById(counterId).populate({ path: 'roleId', populate: { path: 'permissionIds' } }).session(session);
+    const counter = await m.User.findById(counterId).populate('roleId').session(session);
     if (!counter || !counter.isActive)
         throw validationError('Người đếm không tồn tại hoặc đã ngừng hoạt động');
-    if (!(counter.warehouseIds || []).some(id => same(id, warehouseId)))
+    if (!canAccessWarehouse(counter, warehouseId))
         throw validationError('Người đếm không thuộc kho của đợt');
     if (!hasPermission(counter, 'stocktake:update'))
         throw validationError('Người đếm thiếu quyền ghi kết quả kiểm kê');

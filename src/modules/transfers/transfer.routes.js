@@ -13,6 +13,8 @@ router.post('/:id/review', controller.reviewRequest);
 router.post('/:id/outbound-deliveries', controller.createDispatch);
 router.post('/documents/:id/internal-requirements', controller.createRequirement);
 router.post('/tasks/:id/confirm', controller.confirmTask);
+router.post('/tasks/:id/destination-reservations', controller.reserveDestinations);
+router.post('/tasks/:id/destination-reservations/:reservationId/release', controller.releaseDestinationReservation);
 router.post('/dispatches/:id/cancel', controller.cancelDraftDispatch);
 router.put('/dispatches/:id', controller.updateDraftDispatch);
 router.post('/dispatches/:id/receipts', controller.receiveTransfer);
@@ -28,6 +30,7 @@ router.get('/pick-assignees', readPermission, controller.pickAssignees);
 router.get('/dispatches', readPermission, controller.listDispatches);
 router.get('/dispatches/:id', readPermission, controller.getDispatch);
 router.get('/tasks', readPermission, controller.listPutaways);
+router.get('/tasks/:id/putaway-suggestions', readPermission, controller.putawaySuggestions);
 router.get('/tasks/:id', readPermission, controller.getPutawayTask);
 router.get('/:id', readPermission, controller.getTransfer);
 

@@ -12,7 +12,6 @@ import * as shared from '../src/modules/return-workflows/native.shared.js';
 import { transaction } from '../src/shared/utils/persistence.js';
 import { nextDocumentFields, newBusinessDocument } from '../src/shared/utils/document-number.js';
 import { SEED_ACCOUNTS } from '../src/seeds/data/accounts.data.js';
-import { ROLE_PERMISSIONS } from '../src/seeds/data/permissions.data.js';
 
 export const DEMO_URI = 'mongodb://127.0.0.1:27017/wmsd_demo_trung_20261112?replicaSet=rs0';
 const root = resolve('.local/trung-demo');
@@ -40,10 +39,6 @@ try {
   const users = {};
   for (const account of SEED_ACCOUNTS) {
     const role = await m.Role.findOne({ code: account.roleCode });
-    const permissions = await m.Permission.find({ code: { $in: ROLE_PERMISSIONS[account.roleCode] } });
-    if (permissions.length !== ROLE_PERMISSIONS[account.roleCode].length) throw new Error('Missing catalogue permissions');
-    role.permissionIds = permissions.map(p => p._id);
-    await role.save();
     const isReceiver = account.username.startsWith('warehouse2');
     let user = await m.User.findOne({ username: account.username });
     if (!user) user = new m.User({ username: account.username, fullName: account.fullName, roleId: role._id });
@@ -51,7 +46,7 @@ try {
     user.isActive = true;
     user.warehouseIds = account.roleCode === 'ADMIN' ? [] : warehouses.map(w => w._id);
     await user.save();
-    users[isReceiver ? 'RECEIVER' : account.roleCode] = await m.User.findById(user._id).populate({ path: 'roleId', populate: { path: 'permissionIds' } });
+    users[isReceiver ? 'RECEIVER' : account.roleCode] = await m.User.findById(user._id).populate('roleId');
   }
   const receipt = await m.PurchaseReceipt.findOne();
   const warehouse = await m.Warehouse.findById(receipt.header.warehouseId);

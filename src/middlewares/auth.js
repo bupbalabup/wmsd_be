@@ -32,10 +32,7 @@ export const authenticate = async (req, _res, next) => {
     }
 
     const decoded = jwt.verify(token, JWT_SECRET);
-    const user = await User.findById(decoded.userId).populate({
-      path: "roleId",
-      populate: { path: "permissionIds" },
-    });
+    const user = await User.findById(decoded.userId).populate('roleId');
     if (!user || !user.isActive || !currentRole(user)) {
       return next(
         unauthenticated("Tài khoản không hợp lệ hoặc đã bị vô hiệu hóa"),

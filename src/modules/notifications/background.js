@@ -3,9 +3,11 @@ import { recordError } from "../../shared/utils/errorLog.js";
 import { processNotificationEvent } from "./worker.js";
 import { processNotificationEmails } from "./email.js";
 import { scanLowStock } from "../stock-alerts/stock-alert.service.js";
+import { expireDestinationReservations } from "../transfers/destination-reservations.js";
 
 // Background jobs shared by the Node server loop and the Cloudflare cron (user decision 23/11/2026):
-// business notifications (only when NOTIFICATIONS_START_AT is set), notification emails and the low-stock scan.
+// business notifications (only when NOTIFICATIONS_START_AT is set), notification emails, the low-stock scan and
+// (09/12/2026) expiry of putaway destination reservations.
 
 export const LOW_STOCK_INTERVAL_MS = Number(process.env.LOW_STOCK_SCAN_MINUTES || 15) * 60 * 1000;
 const LAST_SCAN_KEY = "LOW_STOCK_LAST_SCAN";
@@ -45,6 +47,8 @@ export async function runBackgroundJobs({ cutoff = null, now = new Date() } = {}
   }
   await step("low-stock", () => maybeScanLowStock(now));
   await step("notification-email", () => processNotificationEmails());
+  // 09/12/2026 (Phase 5E): putaway destination reservations past their TTL become EXPIRED.
+  await step("destination-reservations", () => expireDestinationReservations({ now }));
 }
 
 /** Node server: low-stock scan and emails every 30 seconds (business events keep their own 2-second loop). */

@@ -33,14 +33,12 @@ async function otherProduct(fx) {
   });
 }
 
-/** Custom role with exactly these permission codes, assigned to the fixture warehouse (D15: permission, not role code). */
-async function customUser(fx, codes) {
-  const permissions = await m.Permission.find({ code: { $in: codes } });
-  const role = await m.Role.create({ code: `P5_${key().slice(-8)}`, name: 'Phase 5 custom', permissionIds: permissions.map((p) => p._id) });
+async function customUser(fx) {
+  const { insertedId } = await m.Role.collection.insertOne({ code: `P5_${key().slice(-8)}`, name: 'Legacy role' });
   const created = await m.User.create({
-    username: `p5-${key()}`, fullName: 'P5', passwordHash: 'test-only-unused', roleId: role._id, warehouseIds: [fx.warehouse._id],
+    username: `p5-${key()}`, fullName: 'P5', passwordHash: 'test-only-unused', roleId: insertedId, warehouseIds: [fx.warehouse._id],
   });
-  return m.User.findById(created._id).populate({ path: 'roleId', populate: { path: 'permissionIds' } });
+  return m.User.findById(created._id).populate('roleId');
 }
 
 /**
@@ -225,7 +223,7 @@ describe('Phase 5 — PO độc lập', { skip: !enabled && 'set RUN_NATIVE_API_
     });
   });
 
-  test('D16/R5-4 Owner không ghi được PO từ RR (8 lệnh); Sales/Thủ kho không lập PO DIRECT', async (t) => {
+  test('D16/R5-4 Thủ kho không ghi được PO từ RR (8 lệnh); Sales/Thủ kho không lập PO DIRECT', async (t) => {
     const fx = await createFixture();
     const draft = await rrPurchaseOrder(fx, { status: 'DRAFT' });
     const open = await rrPurchaseOrder(fx, { status: 'OPEN' });
@@ -242,16 +240,16 @@ describe('Phase 5 — PO độc lập', { skip: !enabled && 'set RUN_NATIVE_API_
       ['mở lại', 'POST', `${poPath(closed)}/reopen`, cmd(closed, { reason })],
     ]) {
       await t.test(label, async () => {
-        const res = await api(method, path, body, fx.owner);
+        const res = await api(method, path, body, fx.worker);
         assert.equal(res.status, 403, JSON.stringify(res.body));
       });
     }
     for (const po of [draft, open, closed]) assert.equal((await load(po)).version, po.version);
 
-    await t.test('detail PO từ RR với Owner: canManage=false, sourceMode=RR', async () => {
+    await t.test('detail PO từ RR với Owner: canManage=true, sourceMode=RR', async () => {
       const shown = data(await api('GET', poPath(draft), undefined, fx.owner));
       assert.equal(shown.sourceMode, 'RR');
-      assert.equal(shown.canManage, false);
+      assert.equal(shown.canManage, true);
     });
 
     for (const actor of ['sales', 'worker']) {
@@ -278,16 +276,13 @@ describe('Phase 5 — PO độc lập', { skip: !enabled && 'set RUN_NATIVE_API_
     assert.equal((await load(remote)).workflowStatus, 'DRAFT');
   });
 
-  test('5.B.1 role tùy biến chỉ có direct + read + supplier:read làm được PO DIRECT trong kho được gán', async () => {
+  test('5.B.1 vai trò tùy chỉnh cũ không thể thao tác PO DIRECT', async () => {
     const fx = await createFixture();
-    const writer = await customUser(fx, ['purchase_order:direct', 'purchase_order:read', 'supplier:read']);
+    const writer = await customUser(fx);
     const options = await api('GET', '/purchase-orders/warehouse-options', undefined, writer);
-    const warehouseRows = data(options)?.warehouses ?? rows(options.body);
-    assert.deepEqual(warehouseRows.map((w) => String(w.id ?? w._id)), [String(fx.warehouse._id)]);
-    const po = await createDirect(api, fx, writer);
-    assert.equal(data(await api('GET', poPath(po), undefined, writer)).canManage, true);
-    const rrPo = await rrPurchaseOrder(fx);
-    assert.equal((await api('POST', `${poPath(rrPo)}/confirm`, cmd(rrPo), writer)).status, 403);
+    assert.equal(options.status, 401);
+    const result = await api('POST', '/purchase-orders', form(fx, [directLine(fx.product)]), writer);
+    assert.equal(result.status, 401);
   });
 
   test('replay tạo PO DIRECT cùng creationKey trả kết quả cũ, không tạo PO thứ hai', async () => {
@@ -311,8 +306,9 @@ describe('Phase 5 — PO độc lập', { skip: !enabled && 'set RUN_NATIVE_API_
       await t.test(label, async () => {
         const po = await rrPurchaseOrder(fx, links);
         assert.equal(data(await api('GET', poPath(po), undefined, fx.accountant)).sourceMode, 'RR');
-        const res = await api('POST', `${poPath(po)}/cancel`, cmd(po, { reason }), fx.owner);
-        assert.equal(res.status, 403, 'Owner không có purchase_order:update nên không thao tác PO từ RR');
+        assert.equal(data(await api('GET', poPath(po), undefined, fx.owner)).canManage, true);
+        const res = await api('POST', `${poPath(po)}/cancel`, cmd(po, { reason }), fx.worker);
+        assert.equal(res.status, 403);
       });
     }
   });
@@ -336,16 +332,14 @@ describe('Phase 5 — PO độc lập', { skip: !enabled && 'set RUN_NATIVE_API_
     const fx = await createFixture();
     const rrPo = await rrPurchaseOrder(fx, { status: 'OPEN' });
     const directPo = await createDirect(api, fx, fx.accountant);
-    const readOnly = await customUser(fx, ['purchase_order:read']);
-    const directOnly = await customUser(fx, ['purchase_order:read', 'purchase_order:direct']);
     const priced = (doc) => doc?.items?.[0]?.unitPurchasePrice !== undefined && doc?.totalAmount !== undefined;
 
     for (const [label, actor, po, sees] of [
-      ['Owner (direct, không có update) trên PO từ RR', fx.owner, rrPo, true],
+      ['Owner trên PO từ RR', fx.owner, rrPo, true],
       ['Kế toán (update) trên PO từ RR', fx.accountant, rrPo, true],
       ['Thủ kho', fx.worker, directPo, false],
-      ['role tùy biến chỉ read', readOnly, directPo, false],
-      ['role tùy biến read + direct', directOnly, directPo, true],
+      ['Thủ kho trên PO từ RR', fx.worker, rrPo, false],
+      ['Chủ cửa hàng trên PO trực tiếp', fx.owner, directPo, true],
     ]) {
       await t.test(label, async () => {
         const detail = await api('GET', poPath(po), undefined, actor);

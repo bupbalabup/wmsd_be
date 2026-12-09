@@ -1,6 +1,6 @@
 import { exact } from '../../models/model-utils.js';
 import { documentCollections } from '../../models/collections.js';
-import { dataContext, fixtureId, demoDate, decimalValue, hash } from './data.js';
+import { fixtureId, demoDate, decimalValue, hash } from './data.js';
 
 export function createDocument(data,key,kind,actor,header,status='DRAFT',day=28) {
   const document={_id:fixtureId('doc:'+key),documentNo:'DEMO2-'+key,documentKind:kind,workflowStatus:status,
@@ -219,28 +219,6 @@ export function addTransferExamples(context) {
   const moved=addItem(relocation,'relocate',product,batch,'8','WAREHOUSE_TASK',
     {fromLocationId:sourceLocation._id,toLocationId:otherLocation._id,qualityCode:'GOOD',sourceBalanceId:sourceBalance._id});
   post(data,'relocate',relocation,moved,sourceBalance,otherBalance);
-}
-
-export function addInvoiceExample(context) {
-  const {data,actor}=context;
-  const refreshed=dataContext(data);
-  const so=data.sales_orders.find(row=>row.workflowStatus==='COMPLETED');
-  const customer=refreshed.byId('customers',so.header.customerId);
-  const issues=data.sales_goods_issues.filter(issue=>issue.items.some(row=>refreshed.ancestor(row._id,'SALES_ORDER')?.document._id.equals(so._id)));
-  const lines=[];
-  for(const issue of issues) for(const row of issue.items) {
-    const confirmation=data.delivery_confirmations.flatMap(doc=>doc.items).filter(item=>String(item.details.salesIssueLineId)===String(row._id));
-    const accepted=confirmation.reduce((sum,item)=>sum.plus(String(item.qtyBase)),exact(0));
-    const sale=refreshed.ancestor(row._id,'SALES_ORDER').item;
-    lines.push({_id:fixtureId('invoice-line:'+row._id),salesOrderItemId:sale._id,goodsIssueId:issue._id,goodsIssueItemId:row._id,
-      goodsIssueNo:issue.documentNo,issuedAt:issue.occurredAt,productId:row.productId,productNameSnapshot:row.productNameSnapshot,
-      issuedQtyBase:row.qtyBase,billedQtyBase:decimalValue(accepted),saleUnit:sale.enteredUnit,baseUnitsPerSaleUnit:sale.baseUnitsPerUnit,
-      unitSellingPrice:sale.unitSellingPrice,lineAmount:decimalValue(accepted.div(String(sale.baseUnitsPerUnit)).mul(String(sale.unitSellingPrice)).toDecimalPlaces(0))});
-  }
-  data.sales_invoices.push({_id:fixtureId('invoice'),invoiceNo:'DEMO2-INVOICE',salesOrderId:so._id,customerId:customer._id,
-    customerSnapshot:{name:customer.name,phone:customer.phone},currencyCode:'VND',items:lines,
-    totalAmount:decimalValue(lines.reduce((sum,row)=>sum.plus(String(row.lineAmount)),exact(0))),
-    status:'ISSUED',createdBy:actor('ACCOUNTANT'),issuedBy:actor('ACCOUNTANT'),issuedAt:demoDate(14),createdAt:demoDate(14),version:1});
 }
 
 export function addStorageExamples(context,actor) {

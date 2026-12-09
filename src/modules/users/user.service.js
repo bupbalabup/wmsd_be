@@ -1,15 +1,30 @@
+import { ROLE } from '../../seeds/data/permissions.data.js';
 import { guardWarehouseAccessChange, saveAccessChange } from '../../shared/utils/warehouse-work.js';
 import bcrypt from 'bcryptjs';
 import { User, Role, Warehouse } from '../../models/runtime.js';
 import { ApiError } from '../../shared/utils/ApiError.js';
 import { escapeRegex } from '../../shared/utils/domain.js';
-import { userRoleDto, rolePermissions } from '../../shared/utils/userRole.js';
+import { rolePermissions } from '../../shared/utils/userRole.js';
 import { appendAudit } from '../../shared/utils/audit.js';
 import { generatePassword, sendMail, passwordMail } from '../../shared/utils/mailer.js';
 import { issueEmailChange, confirmEmailChange } from '../../shared/utils/emailChange.js';
 
 const normalizeEmail = (value) => value.trim().toLowerCase();
 const emailTaken = async (email, exceptId) => Boolean(await User.exists({ email: new RegExp(`^${escapeRegex(email)}$`, 'i'), ...(exceptId && { _id: { $ne: exceptId } }) }));
+
+// Keep legacy assignments visible to administrators so they can replace them.
+function accountRole(user) {
+  const role = user.roleId?.code?.toLowerCase() ?? '';
+  return { role, roles: role ? [role] : [], primaryRole: role };
+}
+
+async function assignableRole(code) {
+  const normalized = code.trim().toUpperCase();
+  const role = Object.hasOwn(ROLE, normalized)
+    && await Role.findOne({ code: normalized, isActive: true });
+  if (!role) throw new ApiError(400, 'Vai trò không hợp lệ');
+  return role;
+}
 
 export const listUsers = async ({ page = 1, limit = 10, search = '', role = '', status = 'all' }) => {
   const query = {};
@@ -56,7 +71,7 @@ export const listUsers = async ({ page = 1, limit = 10, search = '', role = '', 
       username: u.username,
       fullName: u.fullName,
       phone: u.phone, email:u.email, warehouseIds:(u.warehouseIds||[]).map(String),
-      ...userRoleDto(u),
+      ...accountRole(u),
       status: u.isActive ? 'active' : 'inactive', lockReason: u.lockReason,
       createdAt: u.createdAt,
       lastLogin: u.lastLoginAt ?? null,
@@ -67,7 +82,7 @@ export const listUsers = async ({ page = 1, limit = 10, search = '', role = '', 
 };
 
 export const getUserById = async (id) => {
-  const user = await User.findById(id).populate({ path: 'roleId', populate: { path: 'permissionIds' } }).lean();
+  const user = await User.findById(id).populate('roleId').lean();
   if (!user) {
     throw new ApiError(404, 'Không tìm thấy người dùng');
   }
@@ -77,7 +92,7 @@ export const getUserById = async (id) => {
     username: user.username,
     fullName: user.fullName,
     phone: user.phone, email:user.email, warehouseIds:(user.warehouseIds||[]).map(String),
-    ...userRoleDto(user),
+    ...accountRole(user),
     permissions: rolePermissions(user),
     status: user.isActive ? 'active' : 'inactive', lockReason: user.lockReason,
     createdAt: user.createdAt,
@@ -93,10 +108,7 @@ export const createUser = async ({ username, fullName, roleCode, phone, email: r
     throw new ApiError(400, 'Tên đăng nhập đã được sử dụng');
   }
 
-  const roleDoc = await Role.findOne({ code: roleCode.toUpperCase(), isActive:true });
-  if (!roleDoc) {
-    throw new ApiError(400, 'Vai trò không hợp lệ');
-  }
+  const roleDoc = await assignableRole(roleCode);
 
   if(await Warehouse.countDocuments({_id:{$in:warehouseIds},isActive:true})!==warehouseIds.length)throw new ApiError(400,'Kho phân công không hợp lệ');
   if (await emailTaken(email)) throw new ApiError(400, 'Email đã được sử dụng cho tài khoản khác');
@@ -136,10 +148,7 @@ export const updateUser = async (id, updates) => {
   if (updates.phone !== undefined) user.phone = updates.phone;
 
   if (updates.roleCode) {
-    const roleDoc = await Role.findOne({ code: updates.roleCode.toUpperCase(), isActive:true });
-    if (!roleDoc) {
-      throw new ApiError(400, 'Vai trò không hợp lệ');
-    }
+    const roleDoc = await assignableRole(updates.roleCode);
     roleChanged = String(user.roleId?._id ?? user.roleId) !== String(roleDoc._id);
     user.roleId = roleDoc._id;
   }

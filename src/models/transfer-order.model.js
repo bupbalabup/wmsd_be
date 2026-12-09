@@ -13,6 +13,7 @@ import { objectId, opt, version } from "./schema-helpers.js";
 import { createDocumentSourceSchema } from "./document-source.schema.js";
 import { createDocumentItemSchema } from "./document-item.schema.js";
 import { createTransferOrderHeaderSchema } from "./transfer-order-header.schema.js";
+import { createDestinationReservationSchema } from "./destination-reservation.schema.js";
 import {
   attachDocumentItems,
   addDocumentIndexesAndRules,
@@ -40,6 +41,8 @@ export function createTransferOrderSchema() {
       stockTransactionId: ref("StockTransaction", false),
       postedBy: ref("User", false),
       postedAt: date(false),
+      // 09/12/2026 (Phase 5E): destination space held for a PUTAWAY TO after the receiver confirms the plan.
+      destinationReservations: { type: [createDestinationReservationSchema()], default: undefined },
     },
     options("transfer_orders"),
   );
@@ -53,5 +56,9 @@ export function createTransferOrderSchema() {
     { unique: true, partialFilterExpression: { "header.requirementId": { $type: ["objectId","string"] } } },
   );
 
+  schema.index(
+    { "destinationReservations.locationId": 1, "destinationReservations.status": 1 },
+    { partialFilterExpression: { "destinationReservations.status": "ACTIVE" } },
+  );
   return schema;
 }

@@ -8,7 +8,6 @@ import mongoose from 'mongoose';
 import jwt from 'jsonwebtoken';
 import * as m from '../../src/models/runtime.js';
 import { createApp } from '../../src/app.js';
-import { PERMISSION_CATALOGUE, ROLE_PERMISSIONS } from '../../src/seeds/data/permissions.data.js';
 
 export const enabled = process.env.RUN_NATIVE_API_TESTS === '1';
 export const key = () => new mongoose.Types.ObjectId().toString();
@@ -51,12 +50,10 @@ let shared;
 // Catalogue rows shared by every fixture in one database.
 async function catalogue() {
   if (shared) return shared;
-  const permissions = await m.Permission.insertMany(PERMISSION_CATALOGUE.map((p) => ({ code: p.code, name: p.code, description: p.description })));
   const roles = {};
   for (const code of ['OWNER', 'WAREHOUSE', 'ACCOUNTANT', 'SALES']) {
     roles[code] = await m.Role.create({
       code, name: code,
-      permissionIds: permissions.filter((p) => ROLE_PERMISSIONS[code].includes(p.code)).map((p) => p._id),
     });
   }
   const [piece, box] = await m.Uom.create([
@@ -64,7 +61,7 @@ async function catalogue() {
     { code: 'BOX', name: 'Hộp', isCarton: true },
   ]);
   const category = await m.Category.create({ code: 'TILE', name: 'Tile' });
-  shared = { permissions, roles, piece, box, category };
+  shared = { roles, piece, box, category };
   return shared;
 }
 export const resetCatalogue = () => { shared = undefined; };
@@ -75,7 +72,7 @@ async function user(code, warehouse) {
     username: `${code.toLowerCase()}-${key()}`, fullName: code, passwordHash: 'test-only-unused',
     roleId: roles[code]._id, warehouseIds: [warehouse._id],
   });
-  return m.User.findById(created._id).populate({ path: 'roleId', populate: { path: 'permissionIds' } });
+  return m.User.findById(created._id).populate('roleId');
 }
 
 /**

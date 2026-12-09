@@ -6,7 +6,8 @@ import { isOwner, requirePermission, requireWarehouseAccess, hasPermission } fro
 import { currentRole } from '../../shared/utils/userRole.js';
 import { dto, serialize, page, transaction } from '../../shared/utils/persistence.js';
 import { command, checkVersion, same, saveVersion } from '../../shared/utils/document-command.js';
-import { rackContents } from '../../shared/utils/rack-contents.js';
+import { rackContents, storageCapacityVolume } from '../../shared/utils/rack-contents.js';
+import { locationLoads, weightReadiness } from '../../shared/utils/location-space.js';
 import { locationVolume, productVolume } from '../../models/capacity.js';
 import { remainingReservation, verifyCapacity, guardWarehouses } from '../../shared/utils/stock.js';
 import { stockQuantities } from '../../shared/utils/stock-availability-read.js';
@@ -87,8 +88,52 @@ export function saveWarehouse(user, id, input) {
     return { document: row, versionBefore: 0 };
   });
 }
-export async function warehouseDetail(user, id) { requirePermission(user, 'warehouse_location:read'); const row = await warehouseReplay(id, user); const locations = await m.WarehouseLocation.find({ warehouseId: row._id }).select('_id code name locationType isActive rack usableWidthMm usableLengthMm').sort({ code: 1 }).lean(); const contents = await rackContents(locations);
-  return { ...dto(row), locations: locations.map(location => ({ ...dto(location), contents: contents.get(String(location._id)) })) }; }
+export async function warehouseDetail(user, id) { requirePermission(user, 'warehouse_location:read'); const row = await warehouseReplay(id, user); const locations = await m.WarehouseLocation.find({ warehouseId: row._id }).select('_id warehouseId code name locationType isActive rack usableWidthMm usableLengthMm maxLoadKg').sort({ code: 1 }).lean(); const contents = await rackContents(locations);
+  const loads = await locationLoads(locations.filter(location => location.locationType === 'STORAGE').map(location => location._id), null);
+  // 09/12/2026: capacityVolumeMm3 also for empty STORAGE locations, so the 3D view compares volumes from the server.
+  // Phase 5D/5E: load (weight status) and the volume other putaway tasks have reserved, same rule as the writes.
+  return { ...dto(row), locations: locations.map(location => { const load = loads.get(String(location._id));
+    return { ...dto(location), capacityVolumeMm3: storageCapacityVolume(location, row), contents: contents.get(String(location._id)),
+      ...(load && { reservedVolumeMm3: load.reservedVolumeMm3, load: { status: load.status, reason: load.reason, maxLoadKg: load.maxLoadKg,
+        occupiedKg: load.occupiedKg, reservedKg: load.reservedKg, remainingKg: load.remainingKg, enforced: row.weightEnforcement === 'ENFORCED' } }) }; }),
+    weightEnforcement: row.weightEnforcement ?? 'MONITOR' }; }
+
+/** 09/12/2026: weight data readiness report of one warehouse (see weightReadiness). */
+export async function warehouseWeightReadiness(user, id) {
+  requirePermission(user, 'warehouse_location:read');
+  await warehouseReplay(id, user);
+  return weightReadiness(id, null);
+}
+
+/**
+ * 09/12/2026 (user decision, staged weight rollout): switch one warehouse between MONITOR (report only) and ENFORCED
+ * (hard weight checks). ENFORCED is refused with WEIGHT_NOT_CONFIGURED while any active STORAGE location is not ready;
+ * MONITOR can always be restored (rollback). Idempotent through command(); the reason and the change go to the audit.
+ */
+export function setWeightEnforcement(user, id, input) {
+  return command(user, 'SET_WEIGHT_ENFORCEMENT', 'warehouse_location:update', id, input, warehouseReplay, async (session, actor) => {
+    const row = await warehouseReplay(id, actor, session);
+    if (row.updatedAt?.toISOString() !== new Date(input.expectedUpdatedAt).toISOString()) throw validationError('Kho đã thay đổi, hãy tải lại');
+    // Serializes with stock commands and location edits of this warehouse.
+    await guardWarehouses([row._id], session);
+    const before = row.weightEnforcement ?? 'MONITOR';
+    if (before === input.mode) throw validationError(input.mode === 'ENFORCED' ? 'Kho đã bật kiểm tải trọng' : 'Kho đang ở chế độ theo dõi tải trọng');
+    if (input.mode === 'ENFORCED') {
+      const report = await weightReadiness(row._id, session);
+      if (!report.canEnforce) throw new ApiError(400,
+        `Chưa bật được kiểm tải trọng cho kho ${row.code}: ${report.notReadyLocations}/${report.eligibleStorageLocations.total} vị trí lưu trữ chưa đủ dữ liệu (${report.missingMaxLoad} vị trí thiếu tải trọng tối đa, ${report.stockedProducts.missing.length} mã hàng thiếu khối lượng).`,
+        { code: 'WEIGHT_NOT_CONFIGURED', details: { notReadyLocations: report.notReadyLocations, missingMaxLoad: report.missingMaxLoad,
+          missingWeightProductIds: report.stockedProducts.missing.map(product => product.id),
+          locations: report.locations.filter(location => !location.ready).slice(0, 50).map(({ locationId, locationCode, reasons }) => ({ locationId, locationCode, reasons })) } });
+    }
+    row.weightEnforcement = input.mode;
+    row.weightEnforcementChangedAt = new Date();
+    row.weightEnforcementChangedBy = actor._id;
+    await row.save({ session });
+    row.status = row.isActive ? 'ACTIVE' : 'INACTIVE';
+    return { document: row, reason: input.reason, auditChanges: [{ field: 'weightEnforcement', before, after: input.mode }] };
+  });
+}
 export async function locations(user, query) {
   requirePermission(user, 'warehouse_location:read');
   const context = await scopeContext(user, query);
@@ -208,7 +253,7 @@ export function locationTypeForFunction(name = '') {
   if (value.includes('tap ket')) return 'STAGING';
   if (value.includes('cach ly')) return 'QUARANTINE';
   if (value.includes('ky gui') || value.includes('giu ho')) return 'CUSTODY';
-  if (value.includes('nhan')) return 'RECEIVING';
+  if (value.includes('nhan') || value.includes('receiving')) return 'RECEIVING';
   return 'STORAGE';
 }
 // `requested` = slot ids the user explicitly asked to turn into locations (“Tạo vị trí mới và gán”), even if they
@@ -364,6 +409,11 @@ export function createRack(user, input) {
       reason: `Tạo kệ ${rackCode} tầng 1 với ${ordered.length} khoang: ${codes.join(', ')}` };
   });
 }
+/** 09/12/2026 (staged weight rollout): a warehouse that enforces weight keeps every active STORAGE location configured. */
+function requireLoadWhenEnforced(row, warehouse) {
+  if (warehouse.weightEnforcement === 'ENFORCED' && row.locationType === 'STORAGE' && row.isActive !== false && row.maxLoadKg == null)
+    throw validationError(`Kho ${warehouse.code} đang bắt buộc kiểm tải trọng: vị trí lưu trữ phải khai báo tải trọng tối đa (kg)`);
+}
 export function saveLocation(user,id,input) {
   return command(user,id?'UPDATE_STORAGE_LOCATION':'CREATE_STORAGE_LOCATION',id?'warehouse_location:update':'warehouse_location:create',id,input,locationReplay,async(session,actor)=>{
     const {idempotencyKey,expectedVersion,layoutBinding,adoptLoad,...fields}=input;
@@ -405,6 +455,7 @@ export function saveLocation(user,id,input) {
       row.set(fields);
       if (row.rack || row.locationType!=='STORAGE') row.rackSetupPending=false;
       if (changedRack && busy && !canAdopt) throw validationError('Chỉ đổi cấu hình kệ khi ô trống và hết nhiệm vụ');
+      requireLoadWhenEnforced(row, warehouse);
       await validateRack(row, warehouse, session);
       row.operationVersion+=1;row=await saveVersion(row,expectedVersion,session);await verifyCapacity([id],session);
     }else{
@@ -412,6 +463,7 @@ export function saveLocation(user,id,input) {
       await guardWarehouses([input.warehouseId],session);
       const warehouse=await m.Warehouse.findOne({_id:input.warehouseId,isActive:true}).session(session);if(!warehouse)throw validationError('Kho không hoạt động');
       row=new m.WarehouseLocation({...fields,rackSetupPending:fields.locationType==='STORAGE'&&!fields.rack,version:1});
+      requireLoadWhenEnforced(row, warehouse);
       await validateRack(row, warehouse, session);
       await row.save({session});
     }
@@ -510,6 +562,40 @@ export function deleteRackCells(user, input) {
     document.status = 'DELETED';
     return { document,
       auditChanges: rows.map(row => ({ field: 'code', before: row.code, after: null })), reason: `Xóa ${rows.length} ô kệ: ${rows.map(row => row.code).join(', ')}` };
+  });
+}
+// 09/12/2026 (user request): enter the maximum load (kg) of one cell or of every selected cell at once on the design
+// screen. Same rules as the location form (saveLocation): warehouse scope, stocktake lock, ENFORCED warehouses keep
+// STORAGE cells configured, and the current stock must still fit (verifyCapacity). All or nothing; null clears it.
+export function setLocationsMaxLoad(user, input) {
+  const replay = async (_subject, actor) => requirePermission(actor, 'warehouse_location:update');
+  return command(user, 'SET_LOCATION_MAX_LOAD', 'warehouse_location:update', input.warehouseId, input, replay, async (session, actor) => {
+    const { warehouseId, locationIds, maxLoadKg } = input;
+    requireWarehouseAccess(actor, warehouseId);
+    await guardWarehouses([warehouseId], session);
+    const warehouse = await m.Warehouse.findOne({ _id: warehouseId, isActive: true }).session(session);
+    if (!warehouse) throw validationError('Kho không hoạt động');
+    const rows = await m.WarehouseLocation.find({ _id: { $in: locationIds }, warehouseId }).sort({ code: 1 }).session(session);
+    if (rows.length !== locationIds.length) throw validationError('Có ô không thuộc kho này. Hãy tải lại sơ đồ.');
+    // Contend with every stock command and stocktake activation on these locations.
+    await m.WarehouseLocation.updateMany({ _id: { $in: locationIds } }, { $inc: { operationVersion: 1 } }, { session });
+    const locked = await m.StocktakeLocationLock.findOne({ locationId: { $in: locationIds }, status: 'LOCKED' }).select('locationId').session(session).lean();
+    if (locked) throw validationError(`Ô ${rows.find(row => same(row._id, locked.locationId))?.code} đang khóa kiểm kê`);
+    const changed = rows.filter(row => (row.maxLoadKg == null ? null : String(row.maxLoadKg)) !== (maxLoadKg == null ? null : exact(maxLoadKg).toFixed()));
+    const previous = new Map(changed.map(row => [String(row._id), row.maxLoadKg == null ? null : String(row.maxLoadKg)]));
+    for (const row of changed) {
+      const before = row.version;
+      row.set({ maxLoadKg });
+      requireLoadWhenEnforced(row, warehouse);
+      row.operationVersion += 1;
+      await saveVersion(row, before, session);
+    }
+    if (changed.length) await verifyCapacity(changed.map(row => row._id), session);
+    const document = rows[0];
+    document.status = document.isActive ? 'ACTIVE' : 'INACTIVE';
+    const text = maxLoadKg == null ? 'bỏ giới hạn' : `${maxLoadKg} kg`;
+    return { document, auditChanges: changed.map(row => ({ field: `maxLoadKg ${row.code}`, before: previous.get(String(row._id)), after: maxLoadKg ?? null })),
+      reason: `Tải trọng tối đa ${text} cho ${changed.length}/${rows.length} ô: ${rows.map(row => row.code).join(', ')}`.slice(0, 1000) };
   });
 }
 

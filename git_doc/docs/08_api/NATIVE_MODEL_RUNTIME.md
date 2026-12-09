@@ -160,9 +160,9 @@ dispatch/receive. Giữ ID và createdAt của packagingPortions còn lại khi 
 
 Chuyển ô dùng TransferOrder RELOCATE, một lần xác nhận toàn lệnh bởi người lập. Chuyển liên kho đi TR → duyệt → Dispatch → PICK và bàn giao → transit → Receipt bởi người khác → PUTAWAY → đóng. PICK bắt buộc recipientName, biển số nếu có. Hàng không đạt chuyển vào QUARANTINE. Mỗi bước giữ hạn mức và kiểm quyền/kho/version.
 
-API đơn bán tạo nháp với `header.flow = SIMPLE`. Xác nhận tạo `StockReservation` gắn với từng dòng của đơn và trả mã các bản ghi giữ trong biên nhận. Đưa về nháp hoặc hủy đơn đã xác nhận nhả lượng giữ còn lại. Role tùy chỉnh có `sales_order:read` đọc được đơn `SIMPLE` do mình lập, kể cả khi chưa được gán kho. Đơn theo luồng cũ vẫn áp dụng phạm vi chứng từ thực hiện tại kho được gán. Vai trò WAREHOUSE mặc định không có quyền đọc đơn bán. Xem [hợp đồng đơn bán](sales-orders/README.md).
+API đơn bán tạo nháp với `header.flow = SIMPLE`. Xác nhận tạo `StockReservation` gắn với từng dòng của đơn và trả mã các bản ghi giữ trong biên nhận. Đưa về nháp hoặc hủy đơn đã xác nhận nhả lượng giữ còn lại. Owner và Accountant xem được mọi đơn, Sales xem đơn do mình lập, kể cả đơn SIMPLE chưa gắn kho. Warehouse không có quyền đọc đơn bán. Xem [hợp đồng đơn bán](sales-orders/README.md).
 
-`outbound_delivery:read` cho role tùy chỉnh xem lệnh giao khi cả lệnh và yêu cầu xuất nguồn nằm trong kho được giao. DTO giới hạn ẩn giá, tham chiếu nội bộ và thông tin bằng chứng. API tải ảnh nguồn SO trả 404 cho role tùy chỉnh.
+Quyền phiên lấy từ catalogue theo một trong năm vai trò cố định. Quyền `outbound_delivery:read` tiếp tục chịu phạm vi kho của lệnh giao và yêu cầu xuất nguồn đối với người dùng bị giới hạn theo kho. DTO trong phạm vi này lọc dữ liệu giá, tham chiếu nội bộ và thông tin bằng chứng.
 
 ## Bằng chứng và việc đang làm
 

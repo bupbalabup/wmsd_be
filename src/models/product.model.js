@@ -21,6 +21,8 @@ export function createProductSchema() {
       lengthMm: decimal({ positive: true, scale: 3 }),
       widthMm: decimal({ positive: true, scale: 3 }),
       heightMm: decimal({ positive: true, scale: 3 }),
+      // 09/12/2026 (Phase 5D): weight of one base unit in kg, optional; missing means the load is unknown.
+      unitWeightKg: decimal({ positive: true, scale: 3, required: false }),
       color: text(160),
       isActive: active(),
     },

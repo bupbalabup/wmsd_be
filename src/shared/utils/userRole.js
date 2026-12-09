@@ -1,19 +1,14 @@
-import { PERMISSION_CATALOGUE } from '../../seeds/data/permissions.data.js';
+import { ROLE_PERMISSIONS } from '../../seeds/data/permissions.data.js';
 import { ApiError } from './ApiError.js';
 
-const knownPermissions = new Set(PERMISSION_CATALOGUE.map(permission => permission.code));
-// A populated, active role is authoritative, including administrator-created roles.
 export function currentRole(user) {
   const role = user?.roleId;
-  return role && !Array.isArray(role) && typeof role.code === 'string' && role.isActive !== false ? role : null;
+  return role && !Array.isArray(role) && Object.hasOwn(ROLE_PERMISSIONS, role.code) && role.isActive !== false ? role : null;
 }
 
 export function rolePermissions(user) {
   const role = currentRole(user);
-  if (!role) return [];
-  return [...new Set((role.permissionIds || [])
-    .filter(permission=>permission?.isActive!==false).map((permission) => permission?.code)
-    .filter((code) => knownPermissions.has(code)))];
+  return role ? ROLE_PERMISSIONS[role.code] : [];
 }
 
 export function userRoleDto(user) {
