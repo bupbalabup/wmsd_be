@@ -1177,7 +1177,7 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     assert.ok(fieldPaths(tooMany).includes('body.lines'), show(tooMany));
   });
 
-  // Phase 3 — luồng cũ không nhận SO mới (PLAN bản 12: T3-01..05, R22–R25).
+  // Xuất trực tiếp và các điểm vào cũ liên quan đến SO SIMPLE.
   /** SO mới có hàng trên kệ, ở Nháp hoặc Đã xác nhận (giữ đủ `qtyBase`). */
   async function simpleOrder(status = 'DRAFT', quantity = 10) {
     const stock = await stockFixture(quantity);
@@ -1225,7 +1225,7 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     warehouseId: String(fx.warehouse._id), neededOn: today(), lines: [{ productId: String(product._id), source: shortageSource(order) }],
   });
 
-  test('T3-01 direct-options không có SO mới (Nháp, Đã xác nhận); SO cũ vẫn có dù 100 SO mới tạo sau nó (R22)', async () => {
+  test('T3-01 direct-options có SO SIMPLE đã xác nhận và SO cũ, loại đơn SIMPLE nháp trước giới hạn 100', async () => {
     const legacy = await legacyLotOrder();
     const draft = await simpleOrder('DRAFT');
     const confirmed = await simpleOrder('CONFIRMED');
@@ -1240,23 +1240,66 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
       const listed = expectStatus(await directOptions()).orders.map(row => row.id);
       assert.ok(listed.includes(String(legacy.order._id)), 'SO cũ phải còn trong direct-options');
       assert.ok(!listed.includes(String(draft.order._id)), 'SO mới Nháp không được có trong direct-options');
-      assert.ok(!listed.includes(String(confirmed.order._id)), 'SO mới Đã xác nhận không được có trong direct-options');
+      assert.ok(listed.includes(String(confirmed.order._id)), 'SO mới Đã xác nhận phải có trong direct-options');
     } finally {
       await m.SalesOrder.collection.deleteMany({ _id: { $in: Object.values(crowd.insertedIds) } });
     }
   });
 
-  test('T3-02 Tạo phiếu xuất trực tiếp từ SO mới (Nháp, Đã xác nhận) → 400; không có phiếu, SO và giữ không đổi', async () => {
-    for (const status of ['DRAFT', 'CONFIRMED']) {
-      const { order, balance } = await simpleOrder(status);
-      const before = await untouched(order);
-      const res = await directIssue(order, balance);
-      assert.equal(res.status, 400, `${status}: ${show(res)}`);
-      // 400 phải đến từ chốt luồng mới, không phải từ lỗi lưu phiếu (dòng SO mới thiếu `priceRevision`).
-      assert.match(res.body.message, /luồng mới/, `${status}: ${show(res)}`);
-      assert.equal(await m.SalesGoodsIssue.countDocuments({ 'header.salesOrderId': order._id }), 0, status);
-      assert.deepEqual(await untouched(order), before, status);
-    }
+  test('T3-02 Từ chối lập phiếu xuất từ SO SIMPLE nháp', async () => {
+    const { order, balance } = await simpleOrder();
+    const before = await untouched(order);
+    const res = await directIssue(order, balance);
+    expectStatus(res, 400);
+    assert.match(res.body.message, /phải được xác nhận/);
+    assert.equal(await m.SalesGoodsIssue.countDocuments({ 'header.salesOrderId': order._id }), 0);
+    assert.deepEqual(await untouched(order), before);
+  });
+
+  test('T3-02a Kho xuất SO SIMPLE hai đợt, nhả và tiêu thụ giữ đúng dòng khi đổi nguồn', async () => {
+    const { product, lot, balance } = await stockFixture(10);
+    const loose = qty => ({
+      packagingState: 'LOOSE', quantityBase: qty, volumeUpperBoundMm3: String(Number(qty) * 900_000), createdBy: fx.owner._id,
+    });
+    await m.InventoryBalance.updateOne({ _id: balance._id }, { $set: { packagingPortions: [loose('10')] } });
+    let order = await createOrder([lineOf(product)]);
+    expectStatus(await action(order, 'confirm'));
+    order = await load(order._id);
+    const alternative = await seedStock(lot, await newLocation(), 4, { packagingPortions: [loose('4')] });
+    const issueAction = async (issued, name) => {
+      const doc = await m.SalesGoodsIssue.findById(issued.id).orFail();
+      return expectStatus(await post(`/goods-issues/${enc(doc._id)}/${name}`, commandBody(doc, {
+        recipientName: 'Người nhận thử',
+      }), fx.worker));
+    };
+    const first = expectStatus(await directIssue(order, alternative, '4'), 201);
+    const saved = await m.SalesGoodsIssue.findById(first.id).orFail();
+    assert.equal(saved.workflowStatus, 'DRAFT');
+    assert.equal(saved.header.salesOrderId.toString(), String(order._id));
+    assert.equal(saved.items[0].salePriceSnapshot, undefined);
+    const detail = expectStatus(await api('GET', `/goods-issues/${enc(saved._id)}`, undefined, fx.worker));
+    assert.equal(detail.items[0].saleUnit, 'PIECE');
+
+    order = await load(order._id);
+    expectStatus(await action(order, 'reopen'), 400);
+    expectStatus(await action(order, 'cancel', commandBody(order, { reason: 'Đã có phiếu xuất' })), 400);
+    await issueAction(first, 'post');
+    await issueAction(first, 'complete');
+    order = await load(order._id);
+    assert.equal(order.workflowStatus, 'PARTIAL');
+    assert.equal(openQty(await reservations(order)), 6);
+    const choice = expectStatus(await directOptions()).orders.find(row => row.id === String(order._id));
+    assert.equal(choice.lines[0].remainingQtyBase, '6');
+    expectStatus(await directIssue(order, balance, '7'), 400);
+
+    const second = expectStatus(await directIssue(order, balance, '6'), 201);
+    await issueAction(second, 'post');
+    await issueAction(second, 'complete');
+    assert.equal((await load(order._id)).workflowStatus, 'DELIVERED');
+    assert.equal(openQty(await reservations(order)), 0);
+    assert.equal(String((await m.InventoryBalance.findById(balance._id)).quantityBase), '4');
+    assert.equal(String((await m.InventoryBalance.findById(alternative._id)).quantityBase), '0');
+    assert.equal(expectStatus(await directOptions()).orders.some(row => row.id === String(order._id)), false);
   });
 
   test('T3-03 update-remainder, cancel-remainder, issue-requests với SO mới → 400; Đã xác nhận giữ nguyên (R23, R24); Sales B → 404', async () => {

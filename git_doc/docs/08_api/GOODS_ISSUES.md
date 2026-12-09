@@ -1,10 +1,12 @@
-Warehouse can create a direct goods issue from an eligible legacy sales order. New `SIMPLE` orders follow the [sales order reservation contract](sales-orders/README.md). Sales cannot create goods issues.
+Warehouse can create a direct goods issue from an eligible legacy sales order or an eligible `SIMPLE` order. Sales cannot create goods issues.
 
 Until 26/11/2026 Sales could also create a standalone SALE against an external order reference. A different Store Owner approved the same issue, then Warehouse picked the source lot and posted it. A customer return can draw from multiple posted issues under the same purchase request, warehouse and intake mode. Each return line retains its issue, lot and remaining cap. Inspection does not change stock, and Warehouse posts only the quantity Sales accepts. Supplier dispatch, supplier ACK and closure are separate. ACK and closure do not post stock again. See the [return workflow contract](RETURN_WORKFLOWS_NATIVE.md) and [25 November demo acceptance guide](../09_phat_trien/TRUNG_DEMO_LOCAL.md#nghiệm-thu-kế-hoạch-xuất-bán-và-trả-hàng--25112026).
 
 Backend sequence: the Goods Issue routes and shared picking-confirmation route validate and authorize the request, then call the [Goods Issue controller](../../../src/modules/goods-issues/goods-issue.controller.js). The controller calls the existing service and formats the response. URLs, permissions and inventory behavior are unchanged.
 
-`GET /api/goods-issues/direct-options` excludes `header.flow = SIMPLE` before applying the 100-order limit. A direct `POST /api/goods-issues` with a `SIMPLE` source returns HTTP 400 with `Đơn bán theo luồng mới, dùng nút trên màn đơn bán` after the warehouse checks.
+`GET /api/goods-issues/direct-options` considers `SIMPLE` orders in `CONFIRMED` or `PARTIAL` before applying the 100-order limit. Each listed line has a positive quantity remaining after existing draft and posted issues, undelivered returns and order cancellations are accounted for. `POST /api/goods-issues` enforces the same order states and remaining quantity. Warehouse can select an eligible lot and location for each issue without a lot on the source SO.
+
+Posting a `SIMPLE` issue consumes the order's reservation at the selected balance first. When Warehouse picks free stock at an alternative location, the posting releases any reservation above the remaining demand for that order line in the same transaction. The order moves to `PARTIAL` on posting and to `DELIVERED` once the full order is confirmed received. A `SIMPLE` issue stores no sale price snapshot. Its detail displays the sale unit and conversion from the order line.
 
 ## Customer details on documents — 17 November 2026
 

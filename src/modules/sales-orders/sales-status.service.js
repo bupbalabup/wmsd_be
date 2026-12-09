@@ -101,10 +101,19 @@ async function releaseOrderReservations(order, actor, session) {
   }
 }
 
+async function assertNoActiveIssue(order, session) {
+  if (await m.SalesGoodsIssue.exists({
+    'header.salesOrderId': order._id, workflowStatus: { $ne: 'CANCELLED' },
+  }).session(session)) {
+    throw validationError('Đơn bán đang có phiếu xuất kho');
+  }
+}
+
 export function reopenSalesOrder(user, id, input) {
   return simpleOrderCommand(user, id, input, 'REOPEN_SALES_ORDER', 'sales_order:update', async (order, session, actor) => {
     if (order.workflowStatus !== 'CONFIRMED') throw validationError('Đơn không còn ở trạng thái Đã xác nhận');
 
+    await assertNoActiveIssue(order, session);
     await releaseOrderReservations(order, actor, session);
     // saveVersion sets fields from the document, so clearing stored fields needs an explicit unset.
     await m.SalesOrder.updateOne({ _id: order._id }, { $unset: { confirmedAt: '', confirmedBy: '' } }, { session });
@@ -119,7 +128,10 @@ export function cancelSimpleSalesOrder(user, id, input) {
     if (!['DRAFT', 'CONFIRMED'].includes(order.workflowStatus)) {
       throw validationError('Chỉ có thể hủy đơn Nháp hoặc Đã xác nhận');
     }
-    if (order.workflowStatus === 'CONFIRMED') await releaseOrderReservations(order, actor, session);
+    if (order.workflowStatus === 'CONFIRMED') {
+      await assertNoActiveIssue(order, session);
+      await releaseOrderReservations(order, actor, session);
+    }
     order.workflowStatus = 'CANCELLED';
     order.cancelledAt = new Date();
     order.cancelledBy = actor._id;

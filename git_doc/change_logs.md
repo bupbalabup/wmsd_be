@@ -1,3 +1,11 @@
+## 09/12/2026 - Xuất trực tiếp từ đơn bán SIMPLE
+
+Nguồn: yêu cầu người dùng mở chọn SO `SIMPLE` trên màn Phiếu xuất kho hiện có. Nhân viên kho được chọn đơn đã xác nhận hoặc còn phải giao một phần, rồi lập một hoặc nhiều phiếu trong giới hạn số lượng theo dòng SO.
+
+- Khi ghi xuất, hệ thống tiêu thụ lượng giữ ở vị trí lấy hàng trước và nhả lượng giữ dư nếu kho dùng nguồn thay thế. Phiếu xuất nháp chặn hủy và đưa đơn về nháp cho đến khi phiếu được hủy. Đơn dùng trạng thái Đang giao và Đã giao trên FE.
+- Thay đổi trong dịch vụ phiếu xuất, lệnh trạng thái SO và dải tiến trình FE. Dùng các chứng từ, quyền và giao dịch tồn hiện có, không cần chuyển đổi dữ liệu.
+- 58 ca kiểm thử SO trên MongoDB cục bộ và 23 ca FE cho màn SO đạt. Ca xuất hai đợt kiểm tra lượng giữ, phần còn phải giao và số dư sau khi xuất. Chrome với API cục bộ kiểm tra Warehouse chọn đơn đã xác nhận và tạo phiếu nháp, Sales thấy Đang giao ở 390 px và bị chặn tạo phiếu.
+
 ## 09/12/2026 - Ghép main vào minhtd với quyền vai trò cố định
 
 - Giữ catalogue năm vai trò của `main` theo quyết định khi xử lý merge. Quy tắc đơn bán ở kế hoạch ngày 08/12 vẫn cấp quyền ghi cho Sales, còn Owner và Accountant xem đơn. Test HTTP xác nhận Warehouse bị chặn đọc và tài khoản có role cũ ngoài danh sách bị từ chối xác thực.
