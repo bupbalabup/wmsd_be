@@ -271,7 +271,9 @@ Không đổi schema, index hay collection. Không có migration. `PARTIAL` là 
 
 Kiểm tra: test/putaway-capacity.test.js (21 unit), test/putaway-mixed-partial.integration.test.js (9 integration) và toàn bộ test backend (101 test: 98 đạt, 3 bỏ qua có sẵn, 0 lỗi) trên replica set local tạm; FE: typecheck, eslint và test/features/transfers/putawayAllocation.test.ts (6 kiểm tra giao diện, không tính vào số unit test).
 
-### 5.1 Tồn đọng màn 3D (kiểm tra 09/12/2026, không sửa vì ngoài phạm vi)
+### 5.1 Tồn đọng màn 3D (kiểm tra 09/12/2026; đã sửa cùng ngày trong Phase 5A)
+
+Đã xử lý theo chỉ thị Phase 5 ngày 09/12/2026: sơ đồ 3D nhận ô đích đang có hàng, liệt kê mọi lô và tính cảnh báo bằng thể tích máy chủ. Tải trọng (phương án B) và giữ chỗ ô đích cũng đã triển khai. Xem [RACK_STORAGE.md](RACK_STORAGE.md) mục "Sơ đồ 3D theo Mixed SKU" và "Tải trọng ô và giữ chỗ ô đích", [BF04_API.md](transfers/BF04_API.md). Nội dung dưới đây là ghi nhận lúc kiểm tra.
 
 Module `features/warehouse-3d` chưa theo quy tắc Mixed SKU:
 

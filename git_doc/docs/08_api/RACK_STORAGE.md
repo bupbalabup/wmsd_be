@@ -47,6 +47,50 @@ Giữ tên API RACK_FIT_WARNING và acceptedRackFit để không phá hợp đ�
 
 Các nghiệp vụ khác dùng chung phép tính nhưng giữ cơ chế từ chối khi vượt dung lượng hiện có, không tự bỏ qua.
 
+## Sơ đồ 3D theo Mixed SKU (09/12/2026, Phase 5A)
+
+Nguồn: chỉ thị Phase 5 của người dùng ngày 09/12/2026 (cho phép sửa `features/warehouse-3d`). Chuyển nguyên ô trên sơ đồ 3D nhận cả ô đích đang có hàng (mọi mã hàng, mọi lô). Giao diện chỉ từ chối ô không phải STORAGE trên kệ, ô ngưng hoạt động và chính ô nguồn; khóa kiểm kê, chất lượng, chủ hàng, sức chứa được lệnh BF03 kiểm lại trong giao dịch.
+
+`GET /api/warehouse-catalogue/:id` trả mỗi vị trí STORAGE: `capacityVolumeMm3` (cả ô trống), `contents.entries[]` (mỗi số dư dương: SKU, tên, lô, chất lượng, chủ hàng và tên chủ hàng, số lượng, đơn vị), `contents.occupiedVolumeMm3` và `remainingVolumeMm3` cộng thể tích mọi số dư. Khi ô có nhiều mã hàng, `maxQuantityBase`/`remainingQuantityBase` để trống vì quy về số lượng của một mã sẽ sai. Sửa kèm: `warehouseDetail` trước đây không chọn `warehouseId` nên ô ngoài kệ luôn `capacityUnknown`.
+
+Giao diện (`RackPanel`, `RackEntries`, `RackMoveDialog`, `rackMoveFit.ts`) liệt kê mọi dòng tồn trong ô (mục mở rộng "Hàng trong ô") và tính phần vượt khi chuyển nguyên ô bằng chính số liệu máy chủ: vượt = thể tích đang dùng ở ô đích + chỗ lệnh cất khác đang giữ + thể tích hàng chuyển − sức chứa. Số này trùng với `excessVolumeMm3` của `RACK_FIT_WARNING`, nên nút bỏ qua cảnh báo dùng được ngay.
+
+## Tải trọng ô và giữ chỗ ô đích (09/12/2026, Phase 5D/5E)
+
+**Trường mới:** `products.unitWeightKg` (kg cho một đơn vị gốc) và `warehouse_locations.maxLoadKg` (kg), số dương, tối đa 3 chữ số thập phân. Trong schema cả hai tùy chọn để tài liệu cũ vẫn hợp lệ; không có migration, tài liệu cũ không bị gán giá trị đoán. **Chính sách triển khai theo giai đoạn (chỉ thị người dùng 09/12/2026, thay quyết định "bắt buộc khai báo ngay" cùng ngày):** không bắt mọi ô hiện có khai báo `maxLoadKg` ngay; hệ thống không tự điền hay đoán số liệu tải. Nhập qua `PUT /api/products/:id` (không gửi `unitWeightKg` thì giữ nguyên, `null` thì xóa) và form vị trí `POST /api/warehouse-locations` và `PATCH /api/warehouse-locations/:id`: `maxLoadKg` tùy chọn, trừ khi kho đang ở chế độ ENFORCED thì ô STORAGE đang hoạt động thiếu trường bị từ chối 400 "Kho X đang bắt buộc kiểm tải trọng: vị trí lưu trữ phải khai báo tải trọng tối đa (kg)". Giao diện: ô "Khối lượng một đơn vị cơ bản (kg)" khi sửa sản phẩm, ô "Tải trọng tối đa (kg)" (tùy chọn, "Để trống nếu chưa có số liệu được duyệt") trong form vị trí STORAGE.
+
+**Chế độ kiểm tải theo kho** (`warehouses.weightEnforcement`, thiếu trường = `MONITOR`):
+
+- `MONITOR` (mặc định, mọi kho hiện có): không chặn thao tác kho vì tải trọng. Phép đọc vẫn báo `EXCEEDED` hoặc `WEIGHT_NOT_CONFIGURED`; thiếu dữ liệu không bao giờ hiện là đạt. Gợi ý cất hàng không giới hạn số lượng theo tải.
+- `ENFORCED`: ô STORAGE (ô kệ có `rack`, và ô sàn không có `rack` — `maxLoadKg` của ô sàn là giới hạn tải sàn đã duyệt) bị chặn cứng `BIN_LOAD_EXCEEDED` và `WEIGHT_NOT_CONFIGURED` khi tăng tồn. Loại ô khác (RECEIVING, STAGING, QUARANTINE, CUSTODY) giữ quy tắc vận hành hiện có: không có `maxLoadKg` thì không giới hạn tải.
+- **Báo cáo sẵn sàng** `GET /api/warehouse-catalogue/:id/weight-readiness` (`warehouse_location:read`, đúng kho): `weightEnforcement`, `eligibleStorageLocations {total, rack, floor}` (ô STORAGE đang hoạt động), `configuredMaxLoad`, `missingMaxLoad`, `stockedProducts {total, withUnitWeight, missing[]}`, `catalogueProducts {total, withUnitWeight}`, `readyLocations`, `notReadyLocations`, `overloadedLocations`, `canEnforce` và `locations[]` (`locationCode, kind RACK|FLOOR, maxLoadKg, status, occupiedKg, remainingKg, ready, reasons, missingWeightProductIds`). Ô sẵn sàng = có `maxLoadKg` và mọi mã hàng đang có/đã giữ có `unitWeightKg`.
+- **Đổi chế độ** `POST /api/warehouse-catalogue/:id/weight-enforcement` (`warehouse_location:update`; Chủ kho có quyền, Nhân viên kho không) `{ mode, reason, expectedUpdatedAt, idempotencyKey }`: lệnh `SET_WEIGHT_ENFORCEMENT` có OperationRecord và AuditLog (lý do, trước/sau). Chỉ bật `ENFORCED` khi báo cáo `canEnforce`; nếu không 400 `WEIGHT_NOT_CONFIGURED` với `details { notReadyLocations, missingMaxLoad, missingWeightProductIds, locations }`. Về `MONITOR` lúc nào cũng được (gỡ chặn ngay). Cùng khóa và thân lệnh trả kết quả gốc; `expectedUpdatedAt` cũ trả 409.
+- Giao diện: tab "Tải trọng" ở chi tiết kho (`WeightReadinessPanel`) hiện chế độ, số liệu, ô chưa sẵn sàng (liên kết tới trang sửa vị trí) và mã hàng thiếu khối lượng (liên kết tới sản phẩm); nút "Bật kiểm tải trọng" khóa khi chưa đủ cấu hình.
+
+**Công thức** (một nơi tính: `locationLoadCheck` trong `src/models/capacity.js`, dữ liệu do `src/shared/utils/location-space.js` nạp):
+
+- tải đang có = Σ(số lượng mọi số dư dương ở ô × `unitWeightKg` của sản phẩm), mọi mã hàng, lô, chất lượng, chủ hàng;
+- tải đã giữ = Σ(phần còn mở của giữ chỗ ACTIVE, chưa hết hạn, của **lệnh khác** × `unitWeightKg`); lệnh đang xác nhận không tự trừ chỗ của mình;
+- tải thêm = lượng thao tác này đưa vào × `unitWeightKg`;
+- tải dự kiến = đang có + đã giữ + thêm; vượt khi dự kiến > `maxLoadKg`.
+
+**Trạng thái:** `OK`, `EXCEEDED`, `WEIGHT_NOT_CONFIGURED` với lý do `LOCATION_MAX_LOAD_MISSING` (ô chưa khai báo giới hạn) hoặc `PRODUCT_WEIGHT_MISSING` (ô có giới hạn nhưng có mã hàng chưa khai báo khối lượng). Thiếu dữ liệu không bao giờ được coi là đạt.
+
+**Khi ghi tồn (chỉ kho ENFORCED):** chỉ các thao tác tăng tồn ở ô (`receiveStock`, ô đích của `moveStock`, ô đích custody) gọi kiểm tải trước khi ghi (`assertStorageDestinationReady` → `assertLocationLoad`). Thao tác giảm tải không bao giờ bị chặn, kể cả khi ô đang quá tải.
+
+- Vượt: HTTP 400 `code: BIN_LOAD_EXCEEDED`, `details` = `{ locationId, locationCode, maxLoadKg, occupiedKg, reservedKg, requestedKg, projectedKg }`. Chặn cứng, không có token bỏ qua (`acceptedRackFit` không áp dụng).
+- Ô có `maxLoadKg` mà có mã hàng (đang có, đã giữ hoặc đưa vào) thiếu `unitWeightKg`: HTTP 400 `code: WEIGHT_NOT_CONFIGURED`, `details.missingWeightProductIds`.
+- Lỗi thiếu khối lượng sản phẩm có `details.reason = PRODUCT_WEIGHT_MISSING`.
+- Ô STORAGE không có `maxLoadKg` trong kho ENFORCED: mọi thao tác tăng tồn bị chặn 400 `WEIGHT_NOT_CONFIGURED`, `details: { locationId, locationCode, reason: LOCATION_MAX_LOAD_MISSING }`; gợi ý cất hàng, phân bổ ô BF04 và giữ chỗ coi ô đó không còn tải. Giảm tải vẫn được.
+- Ảnh hưởng dữ liệu hiện có: không có. Mọi kho hiện có ở `MONITOR`, không thao tác nào bị chặn vì tải trọng cho đến khi Chủ kho bật `ENFORCED` sau khi báo cáo sẵn sàng đủ. Ô tạo từ bản vẽ 3D hoặc "Thêm tầng" trong kho đã ENFORCED chưa có `maxLoadKg` nên chưa nhận hàng cho đến khi nhập tải trọng. Seed demo (`src/seeds`) chưa có hai trường này.
+- Chưa kiểm tải: hàng hỏng trả về trong giao hàng (`delivery-stock.js`) và chênh lệch tăng khi chốt kiểm kê (ghi nhận số đếm thực tế).
+
+**Thể tích, kích thước, tải trọng, chỗ đã giữ, tồn đang có là năm số riêng:** thể tích vẫn là cảnh báo bỏ qua được (`RACK_FIT_WARNING`); kích thước một đơn vị (`fitsDimensions`) chỉ là điều kiện cần; tải trọng là chặn cứng; chỗ đã giữ của lệnh khác cộng vào thể tích (cảnh báo có `reservedVolumeMm3`) chỉ ở các ô tăng tồn trong giao dịch này và cộng vào tải trọng.
+
+**Đọc:** `GET /api/warehouse-catalogue/:id` thêm mỗi vị trí STORAGE `reservedVolumeMm3` và `load: { status, reason?, maxLoadKg, occupiedKg, reservedKg, remainingKg }`; bảng ô 3D hiện dòng "Tải trọng" và "Lệnh cất khác đang giữ". Gợi ý cất hàng và kiểm chỗ BF04 (`storageBins`, `allocateBins`, `binRoom`) trừ chỗ lệnh khác đã giữ và, chỉ ở kho ENFORCED, giới hạn số lượng theo tải còn lại; ô có giới hạn tải không nhận mã thiếu khối lượng. Ứng viên gợi ý có `loadStatus`, `load` và `maxByLoadBase`; `excluded.loadBlocked` đếm ô hết tải. `GET /api/warehouse-catalogue/:id` thêm `weightEnforcement` và `load.enforced` cho từng ô.
+
+Giữ chỗ ô đích cho lệnh cất hàng: xem [BF04_API.md](transfers/BF04_API.md#giữ-chỗ-ô-đích-cho-lệnh-cất-hàng--09122026-phase-5e).
+
 ## Điểm mã nguồn
 
 - src/models/capacity.js — productVolume, locationVolume, volumeCapacity, checkBinCapacity; 09/12/2026 thêm fitsDimensions, putawayPriority, allocateBins (Best Fit thuần, không ghi DB).

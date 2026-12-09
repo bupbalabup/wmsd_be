@@ -231,6 +231,9 @@ Model: [warehouse.model.js](../../../../src/models/warehouse.model.js).
 | `layout3d` | Mixed | false |  |
 | `layout3dApplied` | Mixed | false |  |
 | `layout3dAppliedAt` | Date | false |  |
+| `weightEnforcement` | String | false | MONITOR (mặc định khi thiếu) / ENFORCED — 09/12/2026 |
+| `weightEnforcementChangedAt` | Date | false |  |
+| `weightEnforcementChangedBy` | ObjectId | false | User |
 | `_id` | ObjectId | false |  |
 | `createdAt` | Date | false |  |
 | `updatedAt` | Date | false |  |
@@ -269,9 +272,12 @@ Model: [warehouse-location.model.js](../../../../src/models/warehouse-location.m
 | `operationVersion` | Number | true |  |
 | `usableLengthMm` | Number | false |  |
 | `usableWidthMm` | Number | false |  |
+| `maxLoadKg` | Decimal128 | false |  |
 | `_id` | ObjectId | false |  |
 | `createdAt` | Date | false |  |
 | `updatedAt` | Date | false |  |
+
+09/12/2026: `maxLoadKg` là tải trọng tối đa (kg) của ô, số dương, tối đa 3 chữ số thập phân. Tùy chọn trong schema (tài liệu cũ hợp lệ); chỉ bắt buộc và chỉ chặn khi kho ở chế độ `weightEnforcement = ENFORCED`; kho MONITOR (mặc định) chỉ báo tình trạng. Quy tắc: [RACK_STORAGE.md](../../08_api/RACK_STORAGE.md).
 
 Indexes:
 
@@ -309,6 +315,7 @@ Model: [product.model.js](../../../../src/models/product.model.js).
 | `lengthMm` | Decimal128 | true |  |
 | `widthMm` | Decimal128 | true |  |
 | `heightMm` | Decimal128 | true |  |
+| `unitWeightKg` | Decimal128 | false |  |
 | `color` | String | true |  |
 | `isActive` | Boolean | true |  |
 | `_id` | ObjectId | false |  |
@@ -2254,6 +2261,23 @@ Model: [transfer-order.model.js](../../../../src/models/transfer-order.model.js)
 | `stockTransactionId` | ObjectId | false | StockTransaction |
 | `postedBy` | ObjectId | false | User |
 | `postedAt` | Date | false |  |
+| `destinationReservations` | Array | false |  |
+| `destinationReservations[]._id` | ObjectId | false |  |
+| `destinationReservations[].locationId` | ObjectId | true | WarehouseLocation |
+| `destinationReservations[].receiptLineId` | ObjectId | true |  |
+| `destinationReservations[].productId` | ObjectId | true | Product |
+| `destinationReservations[].batchId` | ObjectId | false | ProductBatch |
+| `destinationReservations[].reservedQty` | Decimal128 | true |  |
+| `destinationReservations[].consumedQty` | Decimal128 | true |  |
+| `destinationReservations[].status` | String | true |  |
+| `destinationReservations[].expiresAt` | Date | true |  |
+| `destinationReservations[].createdBy` | ObjectId | true | User |
+| `destinationReservations[].createdAt` | Date | true |  |
+| `destinationReservations[].closedAt` | Date | false |  |
+| `destinationReservations[].closeReason` | String | false |  |
+| `destinationReservations[].releaseReasonCode` | String | false |  |
+| `destinationReservations[].releaseNote` | String | false |  |
+| `destinationReservations[].releasedBy` | ObjectId | false | User |
 | `createdAt` | Date | false |  |
 | `updatedAt` | Date | false |  |
 | `items` | Array | false |  |
@@ -2366,6 +2390,8 @@ Indexes:
 ]
 ```
 
+
+09/12/2026: `destinationReservations` (schema [destination-reservation.schema.js](../../../../src/models/destination-reservation.schema.js)) giữ chỗ ô đích cho TO PUTAWAY: `status` ACTIVE / CONSUMED / RELEASED / EXPIRED, `closeReason` CONFIRMED / REPLANNED / TASK_FINISHED / CANCELLED / TTL / RELEASED_BY_USER; bỏ từng giữ chỗ ghi `releaseReasonCode` (PLAN_CHANGED / LOCATION_UNAVAILABLE / GOODS_NOT_READY / OTHER), `releaseNote`, `releasedBy`. Index `{ destinationReservations.locationId: 1, destinationReservations.status: 1 }` lọc riêng ACTIVE. Quy tắc: [BF04_API.md](../../08_api/transfers/BF04_API.md).
 ## warehouse_transfer_requests
 
 Model: [warehouse-transfer-request.model.js](../../../../src/models/warehouse-transfer-request.model.js).

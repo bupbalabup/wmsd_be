@@ -1,3 +1,21 @@
+## 09/12/2026 — Kiểm tải trọng theo kho và bỏ từng giữ chỗ ô đích
+
+Thay mục "`maxLoadKg` bắt buộc với ô STORAGE" cùng ngày (chưa commit, đã bỏ). Chỉ thêm trường tùy chọn, không migration, không gán giá trị:
+
+- `warehouses.weightEnforcement` (`MONITOR` / `ENFORCED`, thiếu = MONITOR), `weightEnforcementChangedAt`, `weightEnforcementChangedBy`.
+- `destinationReservations[]`: `closeReason` thêm `RELEASED_BY_USER`; trường mới `releaseReasonCode`, `releaseNote`, `releasedBy`.
+- `warehouse_locations.maxLoadKg` vẫn tùy chọn; chỉ bắt buộc với ô STORAGE khi kho ENFORCED. Chi tiết: [RACK_STORAGE.md](../../git_doc/docs/08_api/RACK_STORAGE.md).
+
+## 09/12/2026 — Tải trọng ô và giữ chỗ ô đích (Phase 5D/5E)
+
+Chỉ thêm trường, không đổi trường cũ, không migration, không xóa dữ liệu:
+
+- `products.unitWeightKg` (Decimal128, tùy chọn, > 0, tối đa 3 chữ số thập phân).
+- `warehouse_locations.maxLoadKg` (Decimal128, tùy chọn, > 0, tối đa 3 chữ số thập phân).
+- `transfer_orders.destinationReservations[]` (schema mới [destination-reservation.schema.js](destination-reservation.schema.js)): locationId, receiptLineId, productId, batchId, reservedQty, consumedQty, status ACTIVE/CONSUMED/RELEASED/EXPIRED, expiresAt, createdBy, createdAt, closedAt, closeReason. Index partial `{ destinationReservations.locationId: 1, destinationReservations.status: 1 }` với status ACTIVE.
+
+`capacity.js` thêm `productWeight`, `locationLoadCheck`, `binRoom`; `allocateBins` nhận `freeLoadKg`/`unitWeightKg`; `checkBinCapacity` nhận `data.reserved_volumes`. Rollback: bỏ code mới; dữ liệu cũ vẫn đọc được vì các trường đều tùy chọn (có thể `$unset` ba trường nếu muốn xóa hẳn). Quy tắc: [RACK_STORAGE.md](../../git_doc/docs/08_api/RACK_STORAGE.md), [BF04_API.md](../../git_doc/docs/08_api/transfers/BF04_API.md).
+
 ## 09/12/2026 — Mixed SKU, gợi ý vị trí, cất hàng một phần
 
 Không đổi schema, index hay collection; không migration. `checkBinCapacity` bỏ lỗi "Ô chỉ chứa một lô", cộng thể tích mọi số dư của ô và báo cảnh báo theo m³ khi ô có nhiều mã hàng (`productCount`, các trường số lượng một mã để null; có nhiều lô thì kèm `batchIds`). Thêm hàm thuần `fitsDimensions`, `putawayPriority`, `allocateBins` trong `capacity.js`. `transfer_orders.workflowStatus = 'PARTIAL'` nay dùng cho cả TO PUTAWAY. Tải trọng (unitWeightKg/maxLoadKg) hoãn. [Quy tắc](../../git_doc/docs/08_api/RACK_STORAGE.md)
