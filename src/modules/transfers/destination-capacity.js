@@ -12,7 +12,9 @@ const checked=(work)=>{try{return work();}catch(error){throw validationError(err
  * stocktake-locked). 09/12/2026: a location may hold several products and lots; every positive balance
  * at it uses volume. Locations whose size is unknown are reported, not given unlimited room.
  * Phase 5D/5E (09/12/2026): room other putaway tasks reserved is not free (excludeTaskId keeps a task's own);
- * freeLoadKg is the weight room of a location with a load limit (0 when a product weight is missing).
+ * Weight (staged rollout, user decision 09/12/2026): in a warehouse with weightEnforcement ENFORCED, freeLoadKg is the
+ * weight room of the location (0 when the limit or a product weight is missing). In MONITOR mode weight does not limit
+ * the room (freeLoadKg undefined); `load` still reports the status so screens can warn.
  */
 export async function storageBins(warehouseId, session, { strict = true, excludeTaskId } = {}) {
   const warehouse = await Warehouse.findById(warehouseId).session(session).lean();
@@ -26,6 +28,7 @@ export async function storageBins(warehouseId, session, { strict = true, exclude
   const batches = await ProductBatch.find({ _id: { $in: held.map(row => row.batchId) } }).select('productId').session(session).lean();
   const products = await Product.find({ _id: { $in: batches.map(row => row.productId) } }).session(session).lean();
   const loads = await locationLoads(open.map(slot => slot._id), session, { excludeTaskId });
+  const enforced = warehouse?.weightEnforcement === 'ENFORCED';
   const bins = [], unknown = [];
   for (const slot of open) {
     let free;
@@ -44,11 +47,11 @@ export async function storageBins(warehouseId, session, { strict = true, exclude
     const load = loads.get(String(slot._id));
     if (!measurable || load?.reservedVolumeMm3 == null) { unknown.push(slot); continue; }
     free = free.minus(load.reservedVolumeMm3);
-    const freeLoadKg = load.reason === 'LOCATION_MAX_LOAD_MISSING' ? undefined : exact(load.remainingKg ?? 0);
+    const freeLoadKg = enforced ? exact(load.remainingKg ?? 0) : undefined;
     bins.push({ id: String(slot._id), code: slot.code, rackCode: slot.rack?.code, level: slot.rack?.level, bay: slot.rack?.bay,
       freeVolume: free, freeLoadKg, load, productIds, batchIds, location: slot });
   }
-  return { warehouse, bins, unknown, locked: slots.filter(slot => locked.has(String(slot._id))) };
+  return { warehouse, bins, unknown, locked: slots.filter(slot => locked.has(String(slot._id))), enforced };
 }
 
 // Plan against this transaction's snapshot. The receiver selects and rechecks the actual slots.

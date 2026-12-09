@@ -31,6 +31,9 @@ export const deleteBody = z.object({ expectedVersion: z.number().int().min(1), i
 const warehouseDimension = z.union([dimension, z.number().positive().transform(value => String(value))]);
 const warehouse = { code: text(60), name: text(160), address: z.string().trim().max(500).optional(), description: z.string().trim().max(500).optional(), lengthMm: warehouseDimension, widthMm: warehouseDimension, clearHeightMm: warehouseDimension, isActive: z.boolean() };
 export const warehouseCreateBody = z.object({ ...warehouse, idempotencyKey: text(64) }).strict();
+/** 09/12/2026: switch the warehouse weight policy (staged rollout); a reason is kept in the audit trail. */
+export const weightEnforcementBody = z.object({ mode: z.enum(['MONITOR', 'ENFORCED']), reason: text(500),
+  expectedUpdatedAt: z.iso.datetime({ offset: true }), idempotencyKey: text(64) }).strict();
 export const warehouseEditBody = z.object({ ...warehouse, expectedUpdatedAt: z.iso.datetime({ offset: true }), idempotencyKey: text(64) }).strict().refine(v => v.code === undefined || v.code.length > 0);
 export const rackCellsDeleteBody = z.object({
   warehouseId: oid, locationIds: z.array(oid).min(1).max(200).refine(ids => new Set(ids).size === ids.length, 'Ô chọn bị trùng'), idempotencyKey: text(64),

@@ -41,7 +41,7 @@ export function createWarehouseLocationSchema() {
       rack: { type: createRackSlotSchema(), default: undefined },
       usableLengthMm: dimension(),
       usableWidthMm: dimension(),
-      // 09/12/2026 (Phase 5D): maximum load of the location in kg, optional; missing means no load limit is configured.
+      // 09/12/2026 (Phase 5D): maximum load of the location in kg, optional in the schema so older documents stay valid; it is required for STORAGE locations, and checked as a hard limit, only in warehouses whose weightEnforcement is ENFORCED.
       maxLoadKg: decimal({ positive: true, scale: 3, required: false }),
     },
     options("warehouse_locations"),

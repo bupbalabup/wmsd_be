@@ -13,6 +13,9 @@ get('/warehouse-overview',user=>service.overview(user));
 get('/warehouses',user=>service.options(user,'warehouse_location:read'));
 get('/warehouse-catalogue',(user)=>service.warehouseList(user));
 get('/warehouse-catalogue/:id',(user,q,params)=>service.warehouseDetail(user,parse(v.oid,params.id)));
+// 09/12/2026: staged weight rollout — readiness report and the per-warehouse switch (MONITOR / ENFORCED).
+get('/warehouse-catalogue/:id/weight-readiness',(user,q,params)=>service.warehouseWeightReadiness(user,parse(v.oid,params.id)));
+router.post('/warehouse-catalogue/:id/weight-enforcement',authenticate,catchAsync(async(req,res)=>formatApiResponse(res,{data:await service.setWeightEnforcement(req.user,parse(v.oid,req.params.id),parse(v.weightEnforcementBody,req.body))})));
 get('/warehouse-catalogue/:id/products',(user,query,params)=>service.warehouseProducts(user,parse(v.oid,params.id),query));
 router.put('/warehouse-catalogue/:id/layout',authenticate,catchAsync(async(req,res)=>{
   const body=saveLayoutSchema.safeParse(req.body);
