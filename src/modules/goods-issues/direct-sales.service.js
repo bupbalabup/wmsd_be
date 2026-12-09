@@ -206,7 +206,7 @@ export function complete(user, id, input) {
 }
 export function confirmCustomerReceipt(user, id, input) {
   return command(user, 'CONFIRM_ISSUE_CUSTOMER_RECEIPT', 'delivery_confirmation:confirm', id, input, replay, async (session, actor) => {
-    if (role(actor) !== 'SALES') throw new s.ApiError(403, 'Sales xác nhận khách nhận hàng');
+    if (!['SALES', 'OWNER'].includes(role(actor))) throw new s.ApiError(403, 'Nhân viên bán hàng hoặc chủ cửa hàng xác nhận khách nhận hàng');
     const { issue, order } = await access(actor, id, session);
     checkVersion(issue, input.expectedVersion);
     if (issue.workflowStatus !== 'POSTED') throw validationError('Phiếu chưa ghi xuất');

@@ -223,7 +223,7 @@ describe('Phase 5 — PO độc lập', { skip: !enabled && 'set RUN_NATIVE_API_
     });
   });
 
-  test('D16/R5-4 Owner không ghi được PO từ RR (8 lệnh); Sales/Thủ kho không lập PO DIRECT', async (t) => {
+  test('D16/R5-4 Thủ kho không ghi được PO từ RR (8 lệnh); Sales/Thủ kho không lập PO DIRECT', async (t) => {
     const fx = await createFixture();
     const draft = await rrPurchaseOrder(fx, { status: 'DRAFT' });
     const open = await rrPurchaseOrder(fx, { status: 'OPEN' });
@@ -240,16 +240,16 @@ describe('Phase 5 — PO độc lập', { skip: !enabled && 'set RUN_NATIVE_API_
       ['mở lại', 'POST', `${poPath(closed)}/reopen`, cmd(closed, { reason })],
     ]) {
       await t.test(label, async () => {
-        const res = await api(method, path, body, fx.owner);
+        const res = await api(method, path, body, fx.worker);
         assert.equal(res.status, 403, JSON.stringify(res.body));
       });
     }
     for (const po of [draft, open, closed]) assert.equal((await load(po)).version, po.version);
 
-    await t.test('detail PO từ RR với Owner: canManage=false, sourceMode=RR', async () => {
+    await t.test('detail PO từ RR với Owner: canManage=true, sourceMode=RR', async () => {
       const shown = data(await api('GET', poPath(draft), undefined, fx.owner));
       assert.equal(shown.sourceMode, 'RR');
-      assert.equal(shown.canManage, false);
+      assert.equal(shown.canManage, true);
     });
 
     for (const actor of ['sales', 'worker']) {
@@ -306,8 +306,9 @@ describe('Phase 5 — PO độc lập', { skip: !enabled && 'set RUN_NATIVE_API_
       await t.test(label, async () => {
         const po = await rrPurchaseOrder(fx, links);
         assert.equal(data(await api('GET', poPath(po), undefined, fx.accountant)).sourceMode, 'RR');
-        const res = await api('POST', `${poPath(po)}/cancel`, cmd(po, { reason }), fx.owner);
-        assert.equal(res.status, 403, 'Owner không có purchase_order:update nên không thao tác PO từ RR');
+        assert.equal(data(await api('GET', poPath(po), undefined, fx.owner)).canManage, true);
+        const res = await api('POST', `${poPath(po)}/cancel`, cmd(po, { reason }), fx.worker);
+        assert.equal(res.status, 403);
       });
     }
   });
@@ -334,7 +335,7 @@ describe('Phase 5 — PO độc lập', { skip: !enabled && 'set RUN_NATIVE_API_
     const priced = (doc) => doc?.items?.[0]?.unitPurchasePrice !== undefined && doc?.totalAmount !== undefined;
 
     for (const [label, actor, po, sees] of [
-      ['Owner (direct, không có update) trên PO từ RR', fx.owner, rrPo, true],
+      ['Owner trên PO từ RR', fx.owner, rrPo, true],
       ['Kế toán (update) trên PO từ RR', fx.accountant, rrPo, true],
       ['Thủ kho', fx.worker, directPo, false],
       ['Thủ kho trên PO từ RR', fx.worker, rrPo, false],

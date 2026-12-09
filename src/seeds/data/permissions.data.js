@@ -31,7 +31,7 @@ const BUSINESS_ROLES = [OWNER, ACCOUNTANT, WAREHOUSE, SALES];
  *  - uc: các use case được truy vết.
  *  - roles: vai trò được cấp mặc định.
  */
-export const PERMISSION_CATALOGUE = [
+const permissions = [
   { code: 'opening_stock:read', description: 'Xem tồn đầu kỳ', uc: [], roles: [OWNER] },
   { code: 'opening_stock:create', description: 'Nhập và lập tồn đầu kỳ', uc: [], roles: [OWNER] },
   { code: 'opening_stock:post', description: 'Chủ cửa hàng xác nhận ghi tồn đầu kỳ và chốt kho', uc: [], roles: [OWNER] },
@@ -199,6 +199,13 @@ export const PERMISSION_CATALOGUE = [
   { code: 'system_setting:update', description: 'Sửa cấu hình hệ thống', uc: [], roles: [ADMIN] },
   { code: 'system_monitor:read', description: 'Xem tình trạng server và nhật ký lỗi; đánh dấu lỗi đã xử lý', uc: [], roles: [ADMIN] },
 ];
+
+// Owner inherits every business operation. Administrator-only grants stay exclusive.
+export const PERMISSION_CATALOGUE = permissions.map(permission => {
+  const roles = permission.roles;
+  if (roles.includes(OWNER) || !roles.some(role => BUSINESS_ROLES.includes(role))) return permission;
+  return { ...permission, roles: [...roles, OWNER] };
+});
 
 export const PERMISSION_CODES = PERMISSION_CATALOGUE.map((p) => p.code);
 
