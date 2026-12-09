@@ -1,4 +1,4 @@
-import { Schema, options, text, decimal, ref } from "./model-utils.js";
+import { Schema, options, text, decimal, ref, integer } from "./model-utils.js";
 import { optionalText, active, embedRecordArray } from "./schema-helpers.js";
 
 import { createStockThresholdSchema } from "./stock-threshold.schema.js";
@@ -25,6 +25,7 @@ export function createProductSchema() {
       unitWeightKg: decimal({ positive: true, scale: 3, required: false }),
       color: text(160),
       isActive: active(),
+      stockLockSeq: integer(0, { default: 0, select: false }),
     },
     options("products"),
   );

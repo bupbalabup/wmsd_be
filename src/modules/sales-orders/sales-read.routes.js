@@ -10,17 +10,18 @@ import { same } from '../../shared/utils/document-command.js';
 import { productOptionParamsSchema, productSearchSchema } from '../../shared/utils/product-options.validation.js';
 import { getProductOption, searchProductOptions } from '../../shared/utils/product-options.js';
 import { detailParams, outboundQuery, salesOrderListQuery, createOrderSchema, evidenceParams, updateOrderBody, updateSimpleOrderSchema,
-  cancelOrderBody, cancelSimpleOrderSchema, salesAvailabilitySchema, simpleStatusSchema } from './sales.validation.js';
+  cancelOrderBody, cancelSimpleOrderSchema, closeShortSchema, createSalesGoodsIssueSchema, salesAvailabilitySchema, simpleStatusSchema } from './sales.validation.js';
 import { createSalesOrder, uploadSourceEvidence } from './sales-create.service.js';
 import { updateDraftSalesOrder } from './sales-draft.service.js';
 import { updateSalesOrderSchedule, cancelSalesOrder } from './sales-schedule.service.js';
 import { checkSalesAvailability } from './sales-availability.js';
-import { cancelSimpleSalesOrder, confirmSalesOrder, reopenSalesOrder } from './sales-status.service.js';
+import { cancelSimpleSalesOrder, closeShortSalesOrder, confirmSalesOrder, reopenSalesOrder } from './sales-status.service.js';
 import { uploadSingleImage } from '../../middlewares/upload.js';
 import * as service from './sales-read.service.js';
 import * as execution from './sales-execution.service.js';
 import * as schemas from './sales-execution.validation.js';
 import { confirmIssuePicking } from '../goods-issues/goods-issue.controller.js';
+import { createFromSalesOrder } from '../goods-issues/direct-sales.service.js';
 
 const parse = (schema, value) => {
   const result = schema.safeParse(value);
@@ -67,6 +68,12 @@ const runStatus = handler => catchAsync(async (req, res) => {
 });
 salesOrderRouter.post('/:id/confirm', checkPermission('sales_order:update'), validate(simpleStatusSchema), runStatus(confirmSalesOrder));
 salesOrderRouter.post('/:id/reopen', checkPermission('sales_order:update'), validate(simpleStatusSchema), runStatus(reopenSalesOrder));
+salesOrderRouter.post('/:id/close-short', checkPermission('sales_order:update'), validate(closeShortSchema), runStatus(closeShortSalesOrder));
+salesOrderRouter.post('/:id/goods-issues', checkPermission('sales_order:update'), validate(createSalesGoodsIssueSchema), catchAsync(async (req, res) => {
+  const { params, body } = req.validated;
+  const data = await createFromSalesOrder(req.user, params.id, body);
+  formatApiResponse(res, { statusCode: data.replayed ? 200 : 201, data });
+}));
 const validateSimpleUpdate = validate(updateSimpleOrderSchema);
 const updateSimpleOrder = catchAsync(async (req, res) => {
   const { params, body } = req.validated;

@@ -91,6 +91,42 @@ function quantitiesFromReceipts(po, receipts) {
     };
   });
 }
+export async function incomingByProduct(productIds, warehouseIds, session) {
+  if (!productIds.length || !warehouseIds.length) return new Map();
+  const orders = await PurchaseOrder.find({
+    workflowStatus: { $in: ["OPEN", "PARTIAL"] },
+    "header.warehouseId": { $in: warehouseIds },
+    "items.productId": { $in: productIds },
+  }).select("documentNo header.expectedOn items._id items.productId items.qtyBase items.cancelledRemainderQtyBase")
+    .session(session).lean();
+  if (!orders.length) return new Map();
+  const receipts = await PurchaseReceipt.find({
+    "header.purchaseOrderId": { $in: orders.map(po => po._id) },
+    workflowStatus: "POSTED",
+  }).select("header.purchaseOrderId workflowStatus items.purchaseOrderItemId items.qtyBase").session(session).lean();
+
+  const receiptsByOrder = Map.groupBy(receipts, receipt => String(receipt.header.purchaseOrderId));
+  const requested = new Set(productIds.map(String));
+  const result = new Map();
+  for (const po of orders) {
+    const quantities = quantitiesFromReceipts(po, receiptsByOrder.get(String(po._id)) ?? []);
+    for (const [index, item] of po.items.entries()) {
+      const productId = String(item.productId);
+      const quantity = exact(quantities[index].outstandingQtyBase);
+      if (!requested.has(productId) || !quantity.gt(0)) continue;
+      const byOrder = result.get(productId) ?? new Map();
+      const id = String(po._id);
+      const prior = byOrder.get(id);
+      byOrder.set(id, {
+        id, documentNo: po.documentNo, expectedOn: po.header.expectedOn ?? null,
+        quantityBase: quantity.plus(prior?.quantityBase ?? 0).toFixed(),
+      });
+      result.set(productId, byOrder);
+    }
+  }
+  return result;
+}
+
 // Status of a PO that still has something to receive: PARTIAL once any stock was posted.
 export const receivingStatus = (quantities) =>
   quantities.some((row) => exact(row.receivedQtyBase).gt(0))

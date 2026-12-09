@@ -21,6 +21,8 @@ Implemented routes (authenticated):
 | UC-48 | PUT /api/sales-orders/:id or POST /api/sales-orders/:id/update | sales_order:update |
 | | POST /api/sales-orders/:id/confirm | sales_order:update |
 | | POST /api/sales-orders/:id/reopen | sales_order:update |
+| | POST /api/sales-orders/:id/goods-issues | sales_order:update |
+| | POST /api/sales-orders/:id/close-short | sales_order:update |
 | | POST /api/sales-orders/:id/cancel | sales_order:cancel |
 | UC-49 | GET /api/outbound-deliveries | outbound_delivery:read |
 | UC-50 | GET /api/outbound-deliveries/:id | outbound_delivery:read |
@@ -54,25 +56,52 @@ Product search takes a trimmed `q` of 1–200 characters and returns up to 20 ac
 
 The `/orders/create` form submits the draft payload documented above.
 
-## Availability and reservations
+## Availability and commitments
 
-`POST /api/sales-orders/availability` accepts `{ lines }` with 1–100 rows using the draft line fields `productId`, `enteredUnit` and `enteredQty`. It uses the same conversion as draft creation. Repeated products are grouped by summing their base quantities. The first row for that product supplies the unit for displaying its combined shortage.
+`POST /api/sales-orders/availability` accepts `{ lines, excludeOrderId? }`. Submit 1–100 draft lines with `productId`, `enteredUnit` and `enteredQty`. Only the creator can exclude their own `SIMPLE` order. Repeated products are grouped in base units. The first row supplies the unit for displaying shortage.
 
-Each row in `data` has `productId` and the decimal strings `orderedBase`, `availableBase`, `shortageBase` and `shortageInEnteredUnit`. The last value rounds up to whole cartons for a carton UOM and is rounded to at most six decimal places for other UOMs. Use `shortageBase` as the source quantity when opening the purchase request form.
-
-Availability includes active, pickable `STORAGE` locations of all active warehouses, including for a Sales user without warehouse assignments. Only positive free `GOOD` store-owned stock of verified lots and active products qualifies. Existing reservations, unreserved pending transfers, defect holds and locked stocktake locations reduce sellable stock. Goods in `RECEIVING` become available for sale when put away in an eligible location. `/inventory` also reports zero availability for a locked stocktake position. Compare its totals with this route over qualifying `STORAGE` stock.
+| Field | Meaning |
+| --- | --- |
+| `onHandBase` | Physical good, store-owned stock of verified lots of the active product at active `STAGING` or pickable `STORAGE` in active warehouses. Stocktake-locked locations are outside the calculation. |
+| `otherUseBase` | Active physical reservations for other flows, uncovered pending pick work, and defect holds in those locations. Physical locks for `SIMPLE` order issues are already represented by the sales commitment. |
+| `committedBase` | Remaining `SIMPLE` lines in `CONFIRMED` or `PARTIAL`. Uses ordered quantity less net posted issues and quantities closed short. Net issues account for failed-delivery returns credited back to demand. |
+| `incomingBase` | Outstanding quantity on `OPEN` and `PARTIAL` POs at active warehouses. Draft receipts leave this quantity in incoming. |
+| `incomingDocs` | PO summaries with `id`, `documentNo`, `expectedOn` and outstanding `quantityBase` for the product. |
+| `availableBase` | `onHandBase − otherUseBase − committedBase + incomingBase`. May be negative. |
+| `orderedBase`, `shortageBase`, `shortageInEnteredUnit` | Requested base quantity and shortage in base and entered units. Carton shortage rounds up. Other UOMs round to six decimal places. |
+| `maxSingleLotBase`, `incomingNeededBase` | Largest free quantity of any one lot in a single warehouse, and the requested amount that cannot be supplied from positive uncommitted on-hand stock. These are estimates for the order form. |
 
 | Command | Allowed state | New state | Effect |
 | --- | --- | --- | --- |
-| `confirm` | `DRAFT` | `CONFIRMED` | Uses saved `qtyBase`. Reserves every line in one transaction and sets `confirmedAt` and `confirmedBy`. |
-| `reopen` | `CONFIRMED` | `DRAFT` | Requires no active goods issue. Releases all remaining reservations, including fragments relocated to other storage locations, and clears confirmation metadata. |
-| `cancel` | `DRAFT`, `CONFIRMED` | `CANCELLED` | Requires no active goods issue for a confirmed order. Releases reservations if confirmed. Records `cancelledAt`, `cancelledBy` and `cancelReason`. |
+| `confirm` | `DRAFT` | `CONFIRMED` | Checks saved base quantities against product availability. Commits quantities without selecting lots or locations and sets confirmation metadata. Returns no new reservation references. |
+| `reopen` | `CONFIRMED` | `DRAFT` | Requires no active goods issue. Removes the commitment, releases any historical sales locks and clears confirmation metadata. |
+| `cancel` | `DRAFT`, `CONFIRMED` | `CANCELLED` | A confirmed order requires no active goods issue. Removes the commitment and records cancellation metadata and reason. |
 
-All three commands use a positive integer `expectedVersion` and a string `idempotencyKey` of 1–70 characters. Cancellation also requires a nonblank `reason` of at most 2000 characters. The caller needs the route permission and must be the order's creator. Missing permission returns 403, missing or out-of-scope orders return 404, and an invalid state returns 400. A stale version or changed payload against the same key returns 409. A retry of a committed command with the same key and body returns its original receipt after a permission and scope check.
+All three commands require the route permission, creator scope, `expectedVersion` and `idempotencyKey`. Cancel also requires a nonblank reason of at most 2000 characters. Identical retries recover the original operation receipt. An insufficient confirmation returns 409 `ERR-SO-409-001` with `details.lines` in the availability response shape. The draft stays editable and may link to an RR while short.
 
-Confirmation allocates across eligible balances by the earliest external receipt of the lot, then the earliest entry into the balance, warehouse ID and balance ID. Lots without an external entry follow dated receipts, ordered by lot creation date. Confirm returns `resultRefs` of type `stock_reservations` with each reservation ID. A stock shortage returns 409 `ERR-SO-409-001` with `details.lines` in the availability response shape. A failed confirmation leaves the order in `DRAFT` and commits no holds or operation receipt.
+Order confirmation, independent issue picking and inter-warehouse transfer allocations use the same transactional product lock. Only a direct issue draft selects and locks an inventory balance for a `SIMPLE` order. The [goods issue contract](../GOODS_ISSUES.md) describes the physical lock and the deployment script.
 
-An active sales reservation blocks activation of a stocktake that covers its balance. The order's creator can release the stock by reopening or cancelling the order. Sales holds have no automatic expiration.
+PO cancellation, closing a PO remainder or returning a PO to draft may reduce supply below committed sales. The order creator receives one in-app shortage notification per affected order and product per Vietnam calendar day. Reversals, stocktake and defect holds may also reduce available supply. Detail reflects current supply when read.
+
+## Warehouse issue orders and short closure
+
+The Sales creator can create a draft issue from a `SIMPLE` order in `CONFIRMED` or `PARTIAL`. Each command creates one draft, reserves the selected balances and advances the SO version. The SO status and the sales quantity commitment stay the same until Warehouse posts the issue. [Issue editing and posting](../GOODS_ISSUES.md#issue-drafts-from-simple-orders)
+
+| Body field | Create issue | Close short |
+| --- | --- | --- |
+| `idempotencyKey` | Required string, 1 to 70 characters | Same |
+| `expectedVersion` | Required positive integer, current SO version | Same |
+| `note` | Optional string, up to 2000 characters | Omitted |
+| `lines` | Required array of 1 to 100 distinct SO lines | Omitted |
+| `lines[].salesOrderLineId` | Required ObjectId string of an item on the SO | Omitted |
+| `lines[].qtyBase` | Required positive decimal string, up to six decimal places | Omitted |
+| `reason` | Omitted | Required string, 1 to 2000 characters |
+
+Create checks the line's remaining allowance and selects balances from the one active warehouse assigned to the Sales creator. The warehouse lookup skips inactive and deleted warehouse references. For an SO carton line, the requested amount and the usable stock per balance follow its stored carton factor. The oldest lot that can supply the whole line wins. If no single lot can cover it, the command uses multiple lots from oldest to newest. The resulting draft is limited to 100 issue lines. A shortage on the shelf returns 409 `ERR-SO-409-002` with `details.lines[]` containing `lineId`, `productId`, `requestedQtyBase` and `pickableQtyBase`. Stock at staging and open PO quantities contribute to order availability but cannot supply a draft issue.
+
+Both commands use the standard operation receipt. Create returns 201 with the **issue ID and version**. Close short returns 200 with the SO ID and version. An identical retry returns 200 with `replayed: true`. Reload order detail to read current draft lot counts and issue versions. Stale versions or a reused key with a different body return 409. A different Sales creator's order returns 404. Creation without warehouse assignment returns 403. Creation with assignments but no active warehouse, or with more than one active assigned warehouse, returns 400. Ineligible states, quantities over the allowance and fractional cartons also return 400.
+
+Close short requires `PARTIAL` with every draft issue resolved. The command records each line's outstanding quantity in `closedShortQtyBase`, stores `shortClosedAt`, `shortClosedBy` and `shortCloseReason`, and finishes the order as `COMPLETED`. The remaining sales commitment ends when the order closes.
 
 ## Replenishment for SIMPLE orders
 
@@ -86,7 +115,7 @@ The order's creator can [create a replenishment request from a saved draft](../R
 
 The legacy commands `POST /api/sales-orders/:id/update-remainder`, `POST /api/sales-orders/:id/cancel-remainder` and `POST /api/sales-orders/:id/issue-requests` apply to legacy orders. For an authorized creator of a `SIMPLE` order they return HTTP 400 with `Đơn bán theo luồng mới, dùng nút trên màn đơn bán`. They return 404 when a caller with the route permission does not own the order.
 
-Warehouse ships confirmed `SIMPLE` orders through the existing direct goods issue form. One order can have several issues as long as each line has quantity remaining. The [goods issue contract](../GOODS_ISSUES.md) defines eligible states, stock effects and delivery progress. See the [replenishment evaluation contract](../REPLENISHMENT_COVERAGE.md) for replenishment source eligibility.
+The [Goods Issue contract](../GOODS_ISSUES.md) covers Warehouse execution and the legacy direct issue form. See the [replenishment evaluation contract](../REPLENISHMENT_COVERAGE.md) for replenishment source eligibility.
 
 Both update URLs continue to accept the [scheduled order contract](../SALES_DELIVERY_SCHEDULE.md) for pre-existing orders without `header.flow`. The historical source-evidence route still accepts a multipart `file` up to 5 MB and issues an actor-bound signed receipt valid for 24 hours. The draft create schema has no evidence receipt field.
 
@@ -112,7 +141,23 @@ Standard `{success,message,data}` envelope. List data contains
 Document metadata contains `id`, `documentNo`, `documentKind`, `workflowStatus`,
 `version`, `createdAt`. The runtime field is `workflowStatus` (not `status`). Stored workflow status is not recalculated by GET.
 
-`SIMPLE` detail includes the order header and line conversion snapshots, with `confirmedAt` and `confirmedBy` after confirmation and cancellation metadata after cancellation. Each item includes `holds`, an array of `{ warehouseCode, locationCode, lotCode, qtyBase }` for its remaining reservations. The quantity is a decimal string, and a missing warehouse, location or lot reference yields a null code. A line without remaining holds has an empty array. This detail excludes pricing fields and skips legacy delivery and progress projections.
+`SIMPLE` detail includes confirmation, cancellation and short-closure metadata when present, alongside the order header and line snapshots. Each item includes `holds`, an array of `{ warehouseCode, locationCode, lotCode, qtyBase }` for open reservations. The quantity is a decimal string. Missing warehouse, location or lot references yield a null code.
+
+`goodsIssues[]` lists the visible issue documents with `id`, `documentNo`, `workflowStatus`, `postedAt` (null before posting), `version` and `canCancel`. Use this issue version for cancellation. For the creator of a `CONFIRMED` or `PARTIAL` order, `goodsIssueWarehouseError` is a Vietnamese string when the warehouse lookup blocks creation. In that case the response omits `pickableQtyBase` from each line. Each `lineProgress[]` row includes `lineId` and `productId`.
+
+| Progress field | Meaning |
+| --- | --- |
+| `orderedQtyBase` | Quantity saved on the order line. |
+| `issuedQtyBase` | Net posted issue quantity from the stock ledger. |
+| `pickingQtyBase` | Quantity on draft issue lines. |
+| `closedShortQtyBase` | Quantity accepted as short. Reads as zero when absent. |
+| `outstandingQtyBase`, `remainingQtyBase` | Ordered minus net issued and closed short. The compatibility field `remainingQtyBase` has a floor of zero. |
+| `orderableQtyBase` | Outstanding minus draft issue quantity. |
+| `draftLotCount` | Number of distinct lots in current draft issues for the line. A count above one can display a warning. |
+| `pickableQtyBase` | Free quantity on eligible shelves in the Sales creator's active assigned warehouse, rounded down per balance for carton lines. The response omits this field when it includes `goodsIssueWarehouseError`. For other viewers it reads as zero when the warehouse is unavailable to them. |
+| `availableQtyBase`, `shortageQtyBase` | Product availability with this SO excluded, and shortage against its remaining demand. |
+
+Progress is returned for `CONFIRMED`, `PARTIAL` and `COMPLETED` orders. The shelf, availability and shortage fields apply only to `CONFIRMED` and `PARTIAL`.
 
 Legacy SO detail contains source reference metadata, line conversion snapshots,
 WIR/OD history, cancellations, failed-delivery reopenings and payment
@@ -144,4 +189,4 @@ are not repaired or silently overwritten by read APIs.
 
 ## Tests
 
-`test/sales-order-simple.integration.test.js` covers draft and reservation commands, including concurrent confirmation and the purchase receipt to putaway path. It also checks legacy execution and replenishment evaluation with `SIMPLE` and legacy orders. Set `RUN_NATIVE_API_TESTS=1` and run `node --test test/sales-order-simple.integration.test.js` against the local MongoDB replica set. See the [isolated local test guide](../../09_phat_trien/HIEUDT_LOCAL_TESTS.md).
+`test/product-availability.integration.test.js` covers the receipt-to-issue flow, physical locks, competing commitments, PO shortages, lot estimates and the migration. `test/sales-order-simple.integration.test.js` covers draft and status commands. It also checks legacy execution and replenishment evaluation with `SIMPLE` and legacy orders. Set `RUN_NATIVE_API_TESTS=1` and run `node --test test/sales-order-simple.integration.test.js` against the local MongoDB replica set. See the [isolated local test guide](../../09_phat_trien/HIEUDT_LOCAL_TESTS.md).

@@ -2,15 +2,26 @@ import * as s from '../return-workflows/native.shared.js';
 import { currentRole } from '../../shared/utils/userRole.js';
 import { nextDocumentFields } from '../../shared/utils/document-number.js';
 import { copyItem, sourceLink } from '../../shared/utils/document-copy.js';
+import { addProductQuantity } from '../../shared/utils/product-availability.js';
+import { ERROR_CODES, scopeError } from '../../shared/utils/ApiError.js';
+import { canAccessWarehouse, hasPermission } from '../../shared/utils/access.js';
+import { loadCartonCodes } from '../../shared/utils/conversions.js';
 import { dto } from '../../shared/utils/persistence.js';
-import { freeQuantities, freeQuantity, remainingReservation, restorableDispatchBalances, stocktakeLockedLocations } from '../../shared/utils/stock.js';
+import { freeQuantity, guardLocations, remainingReservation, restorableDispatchBalances } from '../../shared/utils/stock.js';
+import { cartonFactor, cartonFree, lineQuantities, netIssuedByLine, remainingSalesQuantity, SIMPLE_COMMITTED_STATUSES } from '../sales-orders/sales-commitments.js';
+import { authorizeSalesFulfillment } from '../sales-orders/sales-status.service.js';
+import { issueLineHolds, createIssueLineHold, releaseIssueLineHolds } from './direct-sales-holds.js';
+import { sellableBalances, sortByWarehouseLotAge } from '../../shared/utils/sellable-stock.js';
 const { m, exact, same, command, checkVersion, saveVersion, requireWarehouseAccess, requirePermission, validationError, notFoundError, sum } = s;
 const role = user => currentRole(user)?.code;
 const replay = (id, user, session) => access(user, id, session);
 const active = doc => !['CANCELLED', 'CLOSED', 'COMPLETED', 'DELIVERED'].includes(doc.workflowStatus);
 const simple = order => order.header.flow === 'SIMPLE';
-const simpleIssueStatuses = ['CONFIRMED', 'PARTIAL'];
-const canIssue = order => simple(order) ? simpleIssueStatuses.includes(order.workflowStatus) : active(order);
+const canIssue = order => simple(order) ? SIMPLE_COMMITTED_STATUSES.includes(order.workflowStatus) : active(order);
+
+export function canCancel(user, issue) {
+  return issue.workflowStatus === 'DRAFT' && canAccessWarehouse(user, issue.header.warehouseId) && hasPermission(user, 'goods_issue:update');
+}
 // Stock already held on a balance for this request (delivery plan reservations); an issue of the request may use it.
 async function heldForOrder(balanceId, orderId, session) {
   const rows = await m.StockReservation.find({ balanceId, 'demandRef.documentId': orderId }).session(session).lean();
@@ -22,7 +33,9 @@ export async function access(user, id, session, write = false) {
   if (!issue || issue.header.fulfillmentMode !== 'DIRECT') throw notFoundError();
   const order = await m.SalesOrder.findById(issue.header.salesOrderId).session(session);
   if (!order || (role(user) === 'SALES' && !same(order.createdBy, user._id))) throw notFoundError();
-  if (write || !['OWNER', 'ACCOUNTANT', 'SALES'].includes(role(user))) requireWarehouseAccess(user, issue.header.warehouseId);
+  if (write || (simple(order) && role(user) === 'SALES') || !['OWNER', 'ACCOUNTANT', 'SALES'].includes(role(user))) {
+    requireWarehouseAccess(user, issue.header.warehouseId);
+  }
   return { issue, order };
 }
 
@@ -43,52 +56,53 @@ export async function updateOrderProgress(order, session) {
   order.workflowStatus = completed ? issues.length ? 'DELIVERED' : 'CANCELLED' : issues.length ? 'PARTIAL' : 'OPEN';
 }
 
-async function remainingOrder(order, item, session, { exclude, postedOnly } = {}) {
+async function remainingOrder(order, item, session) {
   const issues = await m.SalesGoodsIssue.find({
-    workflowStatus: postedOnly ? 'POSTED' : { $ne: 'CANCELLED' },
+    workflowStatus: { $ne: 'CANCELLED' },
     'items.salesOrderItemId': item._id,
-    ...(exclude && { _id: { $ne: exclude } }),
   }).session(session);
-  let used = exact('0');
-  for (const issue of issues) for (const row of issue.items.filter(i => same(i.salesOrderItemId, item._id))) {
-    used = used.plus(issue.workflowStatus === 'POSTED' ? await s.effectivePosted(issue, row._id, session) : String(row.qtyBase));
-    used = used.minus(await returnedQuantity(row._id, session));
-  }
-  return exact(item.qtyBase).minus(used).minus(sum((order.cancellations || []).filter(c => same(c.salesOrderLineId, item._id)), 'cancelledQtyBase'));
-}
-
-const simpleDemand = order => ({ 'demandRef.documentType': 'sales_orders', 'demandRef.documentId': order._id });
-
-async function releaseExcessHolds(issue, order, actor, session) {
-  for (const lineId of new Set(issue.items.map(row => String(row.salesOrderItemId)))) {
-    const item = order.items.id(lineId);
-    const issuedNow = sum(issue.items.filter(row => same(row.salesOrderItemId, lineId)));
-    const left = (await remainingOrder(order, item, session, { postedOnly: true })).minus(issuedNow);
-    const reservations = await m.StockReservation.find({ ...simpleDemand(order), 'demandRef.itemId': item._id })
-      .sort({ createdAt: -1, _id: -1 }).session(session);
-    let excess = reservations.reduce((total, row) => total.plus(remainingReservation(row)), exact('0')).minus(left);
-    // An alternative pick can leave more stock held than the line still needs.
-    for (const row of reservations) {
-      if (!excess.gt(0)) break;
-      const open = remainingReservation(row);
-      if (!open.gt(0)) continue;
-      const release = open.lt(excess) ? open : excess;
-      row.releasedQty = exact(row.releasedQty).plus(release).toFixed();
-      row.updatedBy = actor._id;
-      await saveVersion(row, row.version, session);
-      excess = excess.minus(release);
-    }
-  }
+  const used = await netIssuedByLine(issues, session);
+  return remainingSalesQuantity(order, item, used.get(String(item._id)));
 }
 
 async function stockSource(user, balanceId, warehouseId, productId, lotId, session) {
   const ctx = await s.sourceContext(balanceId, session);
   requireWarehouseAccess(user, warehouseId);
-  if (!same(ctx.location?.warehouseId, warehouseId) || ctx.location.locationType !== 'STORAGE' || !ctx.location.isPickable
+  if (!same(ctx.location?.warehouseId, warehouseId) || !ctx.location.isActive || ctx.location.locationType !== 'STORAGE' || !ctx.location.isPickable
     || !same(ctx.product._id, productId) || (lotId && !same(ctx.batch._id, lotId)) || !ctx.product.isActive
     || ctx.batch.identificationStatus !== 'VERIFIED' || ctx.balance.ownerType !== 'STORE' || ctx.balance.qualityStatus !== 'GOOD') throw validationError('Nguồn tồn không đủ điều kiện xuất');
   return ctx;
 }
+
+async function draftIssue(order, warehouseId, actor, note, session) {
+  return new m.SalesGoodsIssue({
+    ...await nextDocumentFields(m.SalesGoodsIssue, 'GI', warehouseId, session),
+    workflowStatus: 'DRAFT', version: 1, createdBy: actor._id, note,
+    header: { warehouseId, fulfillmentMode: 'DIRECT', salesOrderId: order._id, customerId: order.header.customerId },
+    sources: [sourceLink(order)], items: [],
+  });
+}
+
+async function appendIssueLine(issue, order, item, row, actor, key, session) {
+  const isSimple = simple(order);
+  const { balance, batch } = await stockSource(actor, row.sourceBalanceId, issue.header.warehouseId, item.productId, isSimple ? null : item.lotId, session);
+  await s.assertWholeQuantity(item.productId, row.qtyBase, session);
+  const quantity = exact(row.qtyBase);
+  const free = await freeQuantity(balance, session);
+  const usable = isSimple ? free : free.plus(await heldForOrder(balance._id, order._id, session))
+    .minus(sum(issue.items.filter(i => same(i.sourceBalanceId, balance._id))));
+  if (quantity.gt(usable)) throw validationError('Không đủ tồn tự do');
+  issue.items.push(copyItem(item, row.qtyBase, {
+    lineNo: issue.items.length + 1, lineKind: 'SALES_GOODS_ISSUE', details: {}, lotId: batch._id, sourceBalanceId: balance._id,
+    enteredUnit: item.baseUnitSnapshot, baseUnitsPerUnit: '1', enteredQty: row.qtyBase, packagingSnapshot: balance.packagingPortions[0]?.packagingSnapshot,
+    ...(!isSimple && {
+      salePriceSnapshot: { saleUnit: item.enteredUnit, baseUnitsPerSaleUnit: item.baseUnitsPerUnit, unitSellingPrice: item.unitSellingPrice, salesOrderRevision: item.priceRevision },
+    }),
+    salesOrderItemId: item._id, sources: [sourceLink(order, item, row.qtyBase)],
+  }));
+  if (isSimple) await createIssueLineHold(issue, issue.items.at(-1), quantity, actor._id, key, session);
+}
+
 export function create(user, input) {
   return command(user, 'CREATE_DIRECT_ISSUE', 'goods_issue:create', input.salesOrderId, input, replay, async (session, actor) => {
     if (role(actor) === 'SALES') throw new s.ApiError(403, 'Kho lập phiếu xuất từ yêu cầu mua hàng của khách');
@@ -96,51 +110,154 @@ export function create(user, input) {
     if (!await m.Warehouse.exists({ _id: input.warehouseId, isActive: true }).session(session)) throw validationError('Kho không hoạt động');
     const order = await m.SalesOrder.findById(input.salesOrderId).session(session);
     if (!order || !active(order)) throw validationError('Yêu cầu mua hàng của khách đã kết thúc');
-    if (!canIssue(order)) throw validationError('Đơn bán phải được xác nhận trước khi xuất kho');
+    if (simple(order)) throw validationError('Sales tạo lệnh xuất kho trên đơn bán');
     checkVersion(order, input.expectedVersion);
     if (await m.WarehouseIssueRequest.exists({ 'header.salesOrderId': order._id, workflowStatus: { $nin: ['CANCELLED', 'CLOSED'] } }).session(session)) throw validationError('Đơn đang có yêu cầu xuất cũ; hoàn tất hoặc hủy yêu cầu trước');
-    const issue = new m.SalesGoodsIssue({ ...await nextDocumentFields(m.SalesGoodsIssue, 'GI', input.warehouseId, session), workflowStatus: 'DRAFT', version: 1, createdBy: actor._id, note: input.note,
-      header: { warehouseId: input.warehouseId, fulfillmentMode: 'DIRECT', salesOrderId: order._id, customerId: order.header.customerId }, sources: [sourceLink(order)], items: [] });
+    const issue = await draftIssue(order, input.warehouseId, actor, input.note, session);
     for (const row of input.lines) {
       const item = order.items.id(row.salesOrderLineId);
       if (!item) throw validationError('Dòng không thuộc yêu cầu mua hàng của khách');
       await s.lockSource(order, item, session);
       const planned = sum(issue.items.filter(i => same(i.salesOrderItemId, item._id)));
       if (exact(row.qtyBase).plus(planned).gt(await remainingOrder(order, item, session))) throw validationError('Vượt số lượng yêu cầu mua hàng của khách còn được xuất');
-      await s.assertWholeQuantity(item.productId, row.qtyBase, session);
-      const ctx = await stockSource(actor, row.sourceBalanceId, input.warehouseId, item.productId, item.lotId, session);
-      const usable = (await freeQuantity(ctx.balance, session)).plus(await heldForOrder(ctx.balance._id, order._id, session));
-      if (exact(row.qtyBase).plus(sum(issue.items.filter(i => same(i.sourceBalanceId, row.sourceBalanceId)))).gt(usable)) throw validationError('Không đủ tồn tự do');
-      issue.items.push(copyItem(item, row.qtyBase, { lineNo: issue.items.length + 1, lineKind: 'SALES_GOODS_ISSUE', details: {}, lotId: ctx.batch._id, sourceBalanceId: ctx.balance._id,
-        enteredUnit: item.baseUnitSnapshot, baseUnitsPerUnit: '1', enteredQty: row.qtyBase, packagingSnapshot: ctx.balance.packagingPortions[0]?.packagingSnapshot,
-        ...(simple(order) ? {} : {
-          salePriceSnapshot: { saleUnit: item.enteredUnit, baseUnitsPerSaleUnit: item.baseUnitsPerUnit, unitSellingPrice: item.unitSellingPrice, salesOrderRevision: item.priceRevision },
-        }),
-        salesOrderItemId: item._id, sources: [sourceLink(order, item, row.qtyBase)] }));
+      await appendIssueLine(issue, order, item, row, actor, input.idempotencyKey, session);
     }
     await issue.save({ session });
     await saveVersion(order, order.version, session);
     return { document: issue };
   });
 }
+
+async function assertCartonQuantity(item, quantity, factor, session) {
+  if (factor && !quantity.mod(factor).isZero()) {
+    const unit = await m.Uom.findOne({ code: item.enteredUnit }).select('name').session(session);
+    throw validationError(`Số ${unit?.name ?? item.enteredUnit} phải là số nguyên`);
+  }
+}
+
+async function salesShelfSources(productIds, warehouseId, session, { includeHeld } = {}) {
+  const activeProducts = await m.Product.distinct('_id', { _id: { $in: productIds }, isActive: true }).session(session);
+  return sellableBalances({ productIds: activeProducts, warehouseIds: [warehouseId], includeHeld }, session);
+}
+
+function pickableQuantity(sources, factor) {
+  return sources.reduce((total, row) => total.plus(cartonFree(row.free, factor)), exact(0));
+}
+
+async function salesIssueWarehouse(user, session) {
+  const assigned = user?.warehouseIds ?? [];
+  if (!assigned.length) return { error: scopeError('Bạn chưa được phân công kho xuất') };
+  const active = await m.Warehouse.find({ _id: { $in: assigned }, isActive: true })
+    .select('_id').limit(2).session(session).lean();
+  if (active.length > 1) return { error: validationError('Bạn đang được phân công nhiều kho hoạt động. Cần đúng một kho để lập lệnh xuất.') };
+  if (!active.length) return { error: validationError('Kho được phân công không còn hoạt động.') };
+  return { warehouseId: active[0]._id };
+}
+
+export async function salesIssueAvailability(user, order, session) {
+  const isCreator = same(user._id, order.createdBy);
+  const creator = isCreator ? user : await m.User.findById(order.createdBy).select('warehouseIds').session(session);
+  const { warehouseId, error } = await salesIssueWarehouse(creator, session);
+  if (error && isCreator) return { warehouseError: error.message };
+  const sources = warehouseId && canAccessWarehouse(user, warehouseId)
+    ? await salesShelfSources(order.items.map(item => item.productId), warehouseId, session) : [];
+  const groups = Map.groupBy(sources, row => row.productId);
+  const cartonCodes = await loadCartonCodes(session);
+  const pickable = new Map(order.items.map(item => [String(item._id),
+    pickableQuantity(groups.get(String(item.productId)) ?? [], cartonFactor(item, cartonCodes))]));
+  return { pickable };
+}
+
+export function createFromSalesOrder(user, id, input) {
+  return command(user, 'CREATE_SALES_ORDER_GOODS_ISSUE', 'sales_order:update', id, input, async (issueId, actor, session) => {
+    await authorizeSalesFulfillment(id, actor, session);
+    await access(actor, issueId, session, true);
+  }, async (session, actor) => {
+    const order = await authorizeSalesFulfillment(id, actor, session);
+    checkVersion(order, input.expectedVersion);
+    if (!canIssue(order)) throw validationError('Chỉ lập lệnh xuất cho đơn đã xác nhận hoặc giao một phần');
+    const { warehouseId, error } = await salesIssueWarehouse(actor, session);
+    if (error) throw error;
+
+    const quantities = await lineQuantities(order, session);
+    const cartonCodes = await loadCartonCodes(session);
+    const requested = [];
+    for (const row of input.lines) {
+      const item = order.items.id(row.salesOrderLineId);
+      if (!item) throw validationError('Dòng không thuộc đơn bán');
+      const quantity = exact(row.qtyBase);
+      const factor = cartonFactor(item, cartonCodes);
+      await s.lockSource(order, item, session);
+      if (quantity.gt(quantities.get(String(item._id)).orderableQtyBase)) throw validationError('Vượt số lượng đơn bán còn được lập lệnh xuất');
+      await assertCartonQuantity(item, quantity, factor, session);
+      requested.push({ item, quantity, factor });
+    }
+    const sources = await sortByWarehouseLotAge(await salesShelfSources(requested.map(row => row.item.productId), warehouseId, session), session);
+    const groups = Map.groupBy(sources, row => row.productId);
+    const allocations = [];
+    const shortages = [];
+    for (const { item, quantity, factor } of requested) {
+      const candidates = groups.get(String(item.productId)) ?? [];
+      const pickable = pickableQuantity(candidates, factor);
+      if (quantity.gt(pickable)) {
+        shortages.push({ lineId: String(item._id), productId: String(item.productId), requestedQtyBase: quantity.toFixed(), pickableQtyBase: pickable.toFixed() });
+        continue;
+      }
+      for (const { source, qty } of suggestLots(candidates, quantity, factor)) {
+        source.free = source.free.minus(qty);
+        allocations.push({ item, locationId: source.locationId, sourceBalanceId: source.balance._id, qtyBase: qty.toFixed() });
+      }
+    }
+    if (shortages.length) throw new s.ApiError(409, 'Không đủ tồn tự do trên kệ để lập lệnh xuất', {
+      code: ERROR_CODES.SALES_PICKABLE_SHORTAGE, details: { lines: shortages },
+    });
+    if (allocations.length > 100) throw validationError('Một phiếu xuất được tối đa 100 dòng sau khi chia theo ô');
+    await guardLocations(allocations.map(row => row.locationId), session);
+    const issue = await draftIssue(order, warehouseId, actor, input.note, session);
+    for (const row of allocations) await appendIssueLine(issue, order, row.item, row, actor, input.idempotencyKey, session);
+    await issue.save({ session });
+    await saveVersion(order, input.expectedVersion, session);
+    return { document: issue };
+  });
+}
 export async function post(issue, order, actor, input, session) {
   if (issue.workflowStatus !== 'DRAFT' || !canIssue(order)) throw validationError('Phiếu hoặc yêu cầu mua hàng của khách không còn cho phép xuất');
+  const isSimple = simple(order);
+  const quantities = isSimple ? await lineQuantities(order, session, { postingIssue: issue }) : null;
   const posting = s.beginStock(issue, actor, 'PGI', input);
   for (const item of issue.items) {
     const soItem = order.items.id(item.salesOrderItemId);
     if (!soItem) throw validationError('Dòng yêu cầu mua hàng của khách không tồn tại');
     await s.lockSource(order, soItem, session);
-    if ((await remainingOrder(order, soItem, session)).lt(0)) throw validationError('Số lượng yêu cầu mua hàng của khách đã thay đổi');
+    const remaining = isSimple ? quantities.get(String(soItem._id)).orderableQtyBase : await remainingOrder(order, soItem, session);
+    if (remaining.lt(0)) throw validationError('Số lượng yêu cầu mua hàng của khách đã thay đổi');
     await stockSource(actor, item.sourceBalanceId, issue.header.warehouseId, item.productId, item.lotId, session);
-    // Consumes the request's own holds on the balance first, so planned stock is not counted twice.
-    await s.takeStock(item.sourceBalanceId, String(item.qtyBase), item._id, posting, actor, session, { allowOpening: true, reservationDocumentId: order._id });
+    if (isSimple) {
+      const holds = await issueLineHolds(issue, item, session);
+      for (const hold of holds) {
+        hold.consumedQty = exact(hold.consumedQty).plus(remainingReservation(hold)).toFixed();
+        hold.updatedBy = actor._id;
+        await saveVersion(hold, hold.version, session);
+      }
+    }
+    await s.takeStock(item.sourceBalanceId, String(item.qtyBase), item._id, posting, actor, session, {
+      allowOpening: true,
+      ...(!isSimple && { reservationDocumentId: order._id }),
+    });
   }
-  if (simple(order)) await releaseExcessHolds(issue, order, actor, session);
   await posting.save({ session });
   issue.workflowStatus = 'POSTED'; issue.postedAt = new Date(); issue.postedBy = actor._id; issue.stockTransactionId = posting._id;
-  issue.header.issuedToName = input.recipientName;
-  issue.header.issuedAt = new Date(); issue.header.issuedBy = actor._id;
-  order.workflowStatus = 'PARTIAL';
+  issue.header.issuedToName = isSimple ? order.header.customerName : input.recipientName;
+  issue.header.issuedAt = issue.postedAt; issue.header.issuedBy = actor._id;
+  if (isSimple) {
+    issue.header.completedAt = issue.postedAt;
+    issue.header.completedBy = actor._id;
+    issue.customerReceipts = issue.items.map(item => ({
+      issueLineId: item._id, quantityBase: item.qtyBase, recipientName: order.header.customerName,
+      receivedAt: issue.postedAt, recordedAt: issue.postedAt, recordedBy: actor._id, evidenceIds: [],
+    }));
+  }
+  order.workflowStatus = isSimple && [...quantities.values()].every(line => line.outstandingQtyBase.isZero()) ? 'COMPLETED' : 'PARTIAL';
   await saveVersion(order, order.version, session);
   return posting;
 }
@@ -149,45 +266,114 @@ async function openQuantity(issue, item, session) {
   return (await s.effectivePosted(issue, item._id, session)).minus(confirmedQuantity(issue, item._id)).minus(await returnedQuantity(item._id, session)).minus(await s.claimTotal(item._id, 'FD', session));
 }
 const assertOpen = issue => { if (issue.header.completedAt) throw validationError('Phiếu xuất đã hoàn tất, không sửa được'); };
+const assertDeliveryFlow = order => { if (simple(order)) throw validationError('Phiếu của đơn SIMPLE hoàn tất khi xuất kho'); };
 
-/** Draft direct issue: change line quantities within the request remainder and the usable stock of the source. */
 export async function updateDraft(issue, order, actor, input, session) {
   if (issue.workflowStatus !== 'DRAFT') throw validationError('Chỉ sửa phiếu nháp');
   requireWarehouseAccess(actor, issue.header.warehouseId);
-  const changedLines = new Set();
-  for (const row of input.lines) {
-    const item = issue.items.id(row.lineId); if (!item) throw validationError('Dòng không thuộc phiếu');
-    const soItem = order.items.id(item.salesOrderItemId); if (!soItem) throw validationError('Dòng yêu cầu mua hàng của khách không tồn tại');
-    await s.lockSource(order, soItem, session);
-    await s.assertWholeQuantity(item.productId, row.qtyBase, session);
-    const ctx = await stockSource(actor, item.sourceBalanceId, issue.header.warehouseId, item.productId, item.lotId, session);
-    if (!simple(order)) {
-      // Give this row's current quantity back before checking the change.
-      if (exact(row.qtyBase).gt((await remainingOrder(order, soItem, session)).plus(String(item.qtyBase)))) throw validationError('Vượt số lượng yêu cầu mua hàng của khách còn được xuất');
-    }
-    changedLines.add(String(soItem._id));
-    const others = sum(issue.items.filter(i => same(i.sourceBalanceId, item.sourceBalanceId) && !same(i._id, item._id)));
-    if (exact(row.qtyBase).plus(others).gt((await freeQuantity(ctx.balance, session)).plus(await heldForOrder(ctx.balance._id, order._id, session)))) throw validationError('Không đủ tồn tự do');
-    item.qtyBase = row.qtyBase; item.enteredQty = row.qtyBase;
-    item.sources = [sourceLink(order, soItem, row.qtyBase)];
-  }
   if (simple(order)) {
-    for (const lineId of changedLines) {
-      const planned = sum(issue.items.filter(row => same(row.salesOrderItemId, lineId)));
-      if (planned.gt(await remainingOrder(order, order.items.id(lineId), session, { exclude: issue._id }))) {
-        throw validationError('Vượt số lượng yêu cầu mua hàng của khách còn được xuất');
-      }
+    await updateSimpleDraft(issue, order, actor, input, session);
+  } else {
+    for (const row of input.lines) {
+      const item = issue.items.id(row.lineId);
+      if (!item) throw validationError('Dòng không thuộc phiếu');
+      const soItem = order.items.id(item.salesOrderItemId);
+      if (!soItem) throw validationError('Dòng yêu cầu mua hàng của khách không tồn tại');
+      await s.lockSource(order, soItem, session);
+      await s.assertWholeQuantity(item.productId, row.qtyBase, session);
+      const { balance } = await stockSource(actor, item.sourceBalanceId, issue.header.warehouseId, item.productId, item.lotId, session);
+      if (exact(row.qtyBase).gt((await remainingOrder(order, soItem, session)).plus(String(item.qtyBase)))) throw validationError('Vượt số lượng yêu cầu mua hàng của khách còn được xuất');
+      const others = sum(issue.items.filter(i => same(i.sourceBalanceId, item.sourceBalanceId) && !same(i._id, item._id)));
+      if (exact(row.qtyBase).plus(others).gt((await freeQuantity(balance, session)).plus(await heldForOrder(balance._id, order._id, session)))) throw validationError('Không đủ tồn tự do');
+      setIssueLineQuantity(item, order, soItem, row.qtyBase);
     }
   }
   if (input.note !== undefined) issue.note = input.note;
   issue.updatedBy = actor._id;
 }
 
+function setIssueLineQuantity(item, order, soItem, quantity) {
+  item.qtyBase = quantity;
+  item.enteredQty = quantity;
+  item.sources = [sourceLink(order, soItem, quantity)];
+}
+
+async function updateSimpleDraft(issue, order, actor, input, session) {
+  const quantities = await lineQuantities(order, session);
+  const cartonCodes = await loadCartonCodes(session);
+  const updates = new Map();
+  const deltas = new Map();
+  for (const row of input.lines) {
+    const item = issue.items.id(row.lineId);
+    if (!item) throw validationError('Dòng không thuộc phiếu');
+    const soItem = order.items.id(item.salesOrderItemId);
+    if (!soItem) throw validationError('Dòng đơn bán không tồn tại');
+    const quantity = exact(row.qtyBase);
+    await s.lockSource(order, soItem, session);
+    await s.assertWholeQuantity(item.productId, row.qtyBase, session);
+    await assertCartonQuantity(soItem, quantity, cartonFactor(soItem, cartonCodes), session);
+    addProductQuantity(deltas, soItem._id, quantity.minus(String(item.qtyBase)));
+    updates.set(row.lineId, row);
+  }
+  for (const [lineId, delta] of deltas) {
+    if (delta.gt(quantities.get(lineId).orderableQtyBase)) throw validationError('Vượt số lượng đơn bán còn được lập lệnh xuất');
+  }
+
+  const groups = Map.groupBy(issue.items.map(item => {
+    const row = updates.get(String(item._id));
+    const source = row?.sourceBalanceId ?? item.sourceBalanceId;
+    return { item, row, source, sameSource: same(source, item.sourceBalanceId), quantity: exact(row?.qtyBase ?? item.qtyBase) };
+  }), entry => `${entry.item.salesOrderItemId}:${entry.source}`);
+  const locations = [];
+  const changes = [];
+  for (const group of groups.values()) {
+    if (!group.some(entry => entry.row)) continue;
+    group.sort((a, b) => Number(b.sameSource) - Number(a.sameSource) || a.item.lineNo - b.item.lineNo);
+    const [kept] = group;
+    const ctx = await stockSource(actor, kept.source, issue.header.warehouseId, kept.item.productId, null, session);
+    locations.push(ctx.location._id);
+    const quantity = group.reduce((total, entry) => total.plus(entry.quantity), exact(0));
+    const original = exact(kept.item.qtyBase);
+    const retained = !kept.sameSource ? exact(0) : kept.quantity.lt(original) ? kept.quantity : original;
+    for (const entry of group) {
+      if (!entry.sameSource) {
+        const old = await s.sourceContext(entry.item.sourceBalanceId, session);
+        if (!old.location) throw validationError('Không xác định được ô nguồn cũ');
+        locations.push(old.location._id);
+      }
+    }
+    changes.push({ group, kept, ctx, retained, quantity });
+  }
+
+  await guardLocations(locations, session);
+  for (const { group, kept, retained } of changes) {
+    for (const entry of group) {
+      const holds = await issueLineHolds(issue, entry.item, session);
+      const released = exact(entry.item.qtyBase).minus(entry === kept ? retained : 0);
+      await releaseIssueLineHolds(holds, released, entry.item.sourceBalanceId, actor._id, session);
+    }
+  }
+  for (const { group, kept, ctx, retained, quantity } of changes) {
+    const { item } = kept;
+    const added = quantity.minus(retained);
+    if (added.gt(0) && added.gt(await freeQuantity(ctx.balance, session))) throw validationError('Không đủ tồn tự do');
+    if (!kept.sameSource) {
+      item.sourceBalanceId = ctx.balance._id;
+      item.lotId = ctx.batch._id;
+      item.packagingSnapshot = ctx.balance.packagingPortions[0]?.packagingSnapshot;
+    }
+    setIssueLineQuantity(item, order, order.items.id(item.salesOrderItemId), quantity.toFixed());
+    if (added.gt(0)) await createIssueLineHold(issue, item, added, actor._id, input.idempotencyKey, session);
+    for (const removed of group.slice(1)) issue.items.pull(removed.item._id);
+  }
+}
+
 /** After handover and before completion: record how much the customer really takes on each line. */
 export function setDeliveredQuantities(user, id, input) {
   return command(user, 'SET_ISSUE_DELIVERED_QTY', 'goods_issue:update', id, input, replay, async (session, actor) => {
     if (role(actor) === 'SALES') throw new s.ApiError(403, 'Kho cập nhật số lượng thực giao');
-    const { issue } = await access(actor, id, session, true);
+    const { issue, order } = await access(actor, id, session, true);
+    assertDeliveryFlow(order);
     checkVersion(issue, input.expectedVersion);
     if (issue.workflowStatus !== 'POSTED') throw validationError('Phiếu chưa bàn giao cho tài xế');
     assertOpen(issue);
@@ -210,6 +396,7 @@ export function complete(user, id, input) {
   return command(user, 'COMPLETE_DIRECT_ISSUE', 'goods_issue:post', id, input, replay, async (session, actor) => {
     if (role(actor) === 'SALES') throw new s.ApiError(403, 'Kho hoàn tất phiếu xuất');
     const { issue, order } = await access(actor, id, session, true);
+    assertDeliveryFlow(order);
     checkVersion(issue, input.expectedVersion);
     if (issue.workflowStatus !== 'POSTED') throw validationError('Phiếu chưa bàn giao cho tài xế');
     assertOpen(issue);
@@ -256,6 +443,7 @@ export function confirmCustomerReceipt(user, id, input) {
   return command(user, 'CONFIRM_ISSUE_CUSTOMER_RECEIPT', 'delivery_confirmation:confirm', id, input, replay, async (session, actor) => {
     if (!['SALES', 'OWNER'].includes(role(actor))) throw new s.ApiError(403, 'Nhân viên bán hàng hoặc chủ cửa hàng xác nhận khách nhận hàng');
     const { issue, order } = await access(actor, id, session);
+    assertDeliveryFlow(order);
     checkVersion(issue, input.expectedVersion);
     if (issue.workflowStatus !== 'POSTED') throw validationError('Phiếu chưa ghi xuất');
     assertOpen(issue);
@@ -279,6 +467,7 @@ export function receiveUndelivered(user, id, input) {
   return command(user, 'RECEIVE_UNDELIVERED_ISSUE', 'failed_delivery:post', id, input, replay, async (session, actor) => {
     if (role(actor) === 'SALES') throw new s.ApiError(403, 'Kho nhận lại hàng chưa giao');
     const { issue, order } = await access(actor, id, session, true);
+    assertDeliveryFlow(order);
     checkVersion(issue, input.expectedVersion);
     if (issue.workflowStatus !== 'POSTED') throw validationError('Phiếu chưa ghi xuất');
     assertOpen(issue);
@@ -301,27 +490,72 @@ export function receiveUndelivered(user, id, input) {
   });
 }
 
+function suggestLots(sources, required, factor) {
+  const candidates = sources.map(source => ({ source, free: cartonFree(source.free, factor) })).filter(row => row.free.gt(0));
+  const lots = new Map();
+  for (const { source, free } of candidates) addProductQuantity(lots, source.batch._id, free);
+  const adequate = [...lots].find(([, quantity]) => quantity.gte(required))?.[0];
+  const preferred = adequate ? candidates.filter(row => same(row.source.batch._id, adequate)) : candidates;
+  const allocations = [];
+  let left = required;
+  for (const { source, free } of preferred) {
+    if (!left.gt(0)) break;
+    const qty = free.lt(left) ? free : left;
+    allocations.push({ source, qty });
+    left = left.minus(qty);
+  }
+  return allocations;
+}
+
+export async function draftSourceOptions(issue, order, reservations, session) {
+  if (!await m.Warehouse.exists({ _id: issue.header.warehouseId, isActive: true }).session(session)) return new Map();
+  const sources = await sortByWarehouseLotAge(await salesShelfSources(
+    issue.items.map(item => item.productId), issue.header.warehouseId, session, { includeHeld: true },
+  ), session);
+  const groups = Map.groupBy(sources, source => source.productId);
+  const cartonCodes = await loadCartonCodes(session);
+  return new Map(issue.items.map(item => {
+    const own = reservations.filter(row => same(row.executionRef?.itemId, item._id) && same(row.balanceId, item.sourceBalanceId))
+      .reduce((total, row) => total.plus(remainingReservation(row)), exact(0));
+    const soItem = order.items.id(item.salesOrderItemId);
+    const factor = soItem && cartonFactor(soItem, cartonCodes);
+    const options = (groups.get(String(item.productId)) ?? []).flatMap(source => {
+      const free = same(item.sourceBalanceId, source.balance._id) ? source.free.plus(own) : source.free;
+      const available = cartonFree(free, factor);
+      if (!available.gt(0)) return [];
+      return [{
+        id: String(source.balance._id), locationId: String(source.locationId), locationCode: source.locationCode,
+        lotId: String(source.batch._id), lotCode: source.batch.manufacturerLot, availableQtyBase: available.toFixed(),
+        label: `${source.locationCode} · ${source.batch.manufacturerLot} · ${available.toFixed()}`,
+      }];
+    });
+    options.sort((a, b) => Number(same(b.lotId, item.lotId)) - Number(same(a.lotId, item.lotId)));
+    return [String(item._id), options];
+  }));
+}
+
 export async function options(user, query) {
   requirePermission(user, 'goods_issue:create');
   return s.transaction(async session => {
     const warehouses = await m.Warehouse.find({ isActive: true, ...(role(user) !== 'OWNER' && { _id: { $in: user.warehouseIds || [] } }) }).select('code name').session(session);
     const orders = await m.SalesOrder.find({
-      $or: [
-        { 'header.flow': { $ne: 'SIMPLE' }, workflowStatus: { $nin: ['CANCELLED', 'CLOSED', 'COMPLETED', 'DELIVERED'] } },
-        { 'header.flow': 'SIMPLE', workflowStatus: { $in: simpleIssueStatuses } },
-      ],
+      ...(query.salesOrderId && { _id: query.salesOrderId }),
+      'header.flow': { $ne: 'SIMPLE' }, workflowStatus: { $nin: ['CANCELLED', 'CLOSED', 'COMPLETED', 'DELIVERED'] },
       ...(role(user) === 'SALES' && { createdBy: user._id }),
     }).sort({ createdAt: -1 }).limit(100).session(session);
     const choices = [];
     const held = await m.StockReservation.find({ 'demandRef.documentId': { $in: orders.map(order => order._id) } }).session(session).lean();
     const lots = new Map((await m.ProductBatch.find({ _id: { $in: orders.flatMap(order => order.items.map(item => item.lotId)).filter(Boolean) } }).select('manufacturerLot').session(session).lean()).map(lot => [String(lot._id), lot.manufacturerLot]));
+    const productIds = [...new Set(orders.flatMap(order => order.items.map(item => String(item.productId))))];
+    const warehouseIds = warehouses.map(w => w._id).filter(id => !query.warehouseId || same(id, query.warehouseId));
+    const sources = await sortByWarehouseLotAge(await sellableBalances({ productIds, warehouseIds, includeHeld: held.length > 0 }, session), session);
     for (const order of orders) {
       if (await m.WarehouseIssueRequest.exists({ 'header.salesOrderId': order._id, workflowStatus: { $nin: ['CANCELLED', 'CLOSED'] } }).session(session)) continue;
       const lines = [];
       for (const item of order.items) {
         const left = await remainingOrder(order, item, session);
         if (!left.gt(0)) continue;
-        // Stock held for this line per balance; the form adds it to the free stock of that balance.
+        // Only scheduled sales use the order's own holds as a source.
         const heldByBalance = {};
         for (const row of held.filter(r => same(r.demandRef?.itemId, item._id))) {
           const qty = remainingReservation(row);
@@ -333,22 +567,12 @@ export async function options(user, query) {
       }
       if (lines.length) choices.push({ id: String(order._id), documentNo: order.documentNo, version: order.version, customerName: order.header?.customerName ?? null, lines });
     }
-    const locations = await m.WarehouseLocation.find({ warehouseId: { $in: warehouses.map(w => w._id) }, isActive: true, locationType: 'STORAGE', isPickable: true }).session(session);
-    const points = await m.StockHoldingPoint.find({ type: 'LOCATION', locationId: { $in: locations.map(l => l._id) } }).session(session);
-    const balances = await m.InventoryBalance.find({ holdingPointId: { $in: points.map(p => p._id) }, ownerType: 'STORE', qualityStatus: 'GOOD', quantityBase: { $gt: 0 } }).session(session);
-    const batches = await m.ProductBatch.find({ _id: { $in: balances.map(b => b.batchId) }, identificationStatus: 'VERIFIED' }).session(session);
-    const stockSources = [], frozen = await stocktakeLockedLocations(locations.map(l => l._id), session);
-    // One batch of queries for every balance instead of several per balance (the per-balance loop took over a minute on Atlas).
-    const free = await freeQuantities(balances, session);
-    for (const balance of balances) {
-      const batch = batches.find(b => same(b._id, balance.batchId)); if (!batch) continue;
-      const point = points.find(p => same(p._id, balance.holdingPointId)), location = locations.find(l => same(l._id, point.locationId));
-      if (frozen.has(String(location._id))) continue; // locked by a stocktake: nothing selectable
-      const available = free.get(String(balance._id)) ?? exact('0');
-      const heldHere = held.some(r => same(r.balanceId, balance._id) && remainingReservation(r).gt(0));
-      if (!available.gt(0) && !heldHere) continue;
-      stockSources.push({ id: String(balance._id), productId: String(batch.productId), lotId: String(batch._id), warehouseId: String(location.warehouseId), label: location.code + ' · ' + batch.manufacturerLot + ' · ' + available.toFixed(), availableQtyBase: available.toFixed() });
-    }
+    const legacyHeldBalances = new Set(held.filter(row => remainingReservation(row).gt(0)).map(row => String(row.balanceId)));
+    const stockSources = sources.filter(row => row.free.gt(0) || legacyHeldBalances.has(String(row.balance._id)))
+      .map(({ balance, batch, productId, warehouseId, locationCode, free }) => ({
+        id: String(balance._id), productId, lotId: String(batch._id), warehouseId: String(warehouseId),
+        label: `${locationCode} · ${batch.manufacturerLot} · ${free.toFixed()}`, availableQtyBase: free.toFixed(),
+      }));
     return { warehouses: warehouses.map(dto), orders: choices, stockSources };
   });
 }

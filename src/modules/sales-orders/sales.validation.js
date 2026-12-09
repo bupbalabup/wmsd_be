@@ -51,7 +51,16 @@ const orderCommandBody = z.object({ idempotencyKey: label(70), expectedVersion: 
 export const cancelOrderBody = orderCommandBody.extend({ reason: label(2000) });
 export const simpleStatusSchema = z.object({ params: detailParams, query: empty, body: orderCommandBody });
 export const cancelSimpleOrderSchema = simpleStatusSchema.extend({ body: cancelOrderBody });
-export const salesAvailabilitySchema = z.object({ params: empty, query: empty, body: z.object({ lines: draftLines }).strict() });
+export const closeShortSchema = simpleStatusSchema.extend({ body: cancelOrderBody });
+export const createSalesGoodsIssueSchema = simpleStatusSchema.extend({
+  body: orderCommandBody.extend({
+    note: z.string().trim().max(2000).optional(),
+    lines: z.array(z.object({ salesOrderLineId: objectId, qtyBase: decimalStringSchema({ positive: true }) }).strict())
+      .min(1).max(100)
+      .refine(lines => new Set(lines.map(line => line.salesOrderLineId)).size === lines.length, 'Không được lặp dòng đơn bán'),
+  }),
+});
+export const salesAvailabilitySchema = z.object({ params: empty, query: empty, body: z.object({ lines: draftLines, excludeOrderId: documentIdentifier.optional() }).strict() });
 export const outboundQuery = z.object({
   q: label(100).optional(),
   warehouseId: objectId.optional(), salesOrderId: documentIdentifier.optional(), issueRequestId: documentIdentifier.optional(),

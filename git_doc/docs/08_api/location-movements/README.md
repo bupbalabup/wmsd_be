@@ -86,6 +86,8 @@ balance version, different active locations in the same warehouse, available
 quantity after other open tasks, and capacity at confirmation.  Quantities are
 positive integer strings for cartons/pieces, never JavaScript numbers or fractional quantities. The service also verifies integer base quantities and simulates packaging splits while creating/editing: sealed cartons remain whole, and measured loose/open portions move whole unless an explicit LOOSE line requests the bounded split described above. Confirmation still checks the live stock and packaging again.
 
+Stock reserved by a direct issue stays at its source balance. Create and edit reject a relocation plan that uses that quantity, and confirmation checks the same restriction against live stock. Use the [issue source change](../GOODS_ISSUES.md#issue-drafts-from-simple-orders) to move the lock to another eligible balance before planning the relocation.
+
 ## Partial confirmation — user decision 17/11/2026
 
 The user explicitly authorizes multiple confirmations on the same relocation.

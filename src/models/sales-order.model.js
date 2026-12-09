@@ -49,6 +49,9 @@ export function createSalesOrderSchema() {
       cancelledBy: ref("User", false),
       cancelledAt: date(false),
       cancelReason: opt(2000),
+      shortClosedAt: date(false),
+      shortClosedBy: ref("User", false),
+      shortCloseReason: opt(2000),
     },
     options("sales_orders"),
   );
@@ -56,6 +59,7 @@ export function createSalesOrderSchema() {
   item.add({ unitSellingPrice: decimal(), lineAmount: decimal() });
   item.add({ note: opt(2000), evidenceIds: refs("Attachment") });
   item.add({ priceRevision: revision() });
+  item.add({ closedShortQtyBase: decimal({ required: false }) });
   attachDocumentItems(schema, item);
   addDocumentIndexesAndRules(schema);
   schema.add({ orderAmount: decimal(), currencyCode: text(3) });

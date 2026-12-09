@@ -7,7 +7,7 @@ import { requirePermission, requireWarehouseAccess, canAccessWarehouse, hasPermi
 import { command, newId, same, saveVersion, checkVersion, hash } from '../../shared/utils/document-command.js';
 import { cartonUnitCode, findUom } from '../../shared/utils/conversions.js';
 import { transaction, serialize } from '../../shared/utils/persistence.js';
-import { balanceAt, sourceContext, guardLocations, locationAt, beginStock, splitPortions, retainPortions, remainingReservation, pendingTaskQuantity, heldQuantity, verifyCapacity, receiveStock, INBOUND_LOCATION_TYPES } from '../../shared/utils/stock.js';
+import { balanceAt, sourceContext, guardLocations, locationAt, beginStock, splitPortions, retainPortions, remainingReservation, pendingTaskQuantity, unreservedPendingTaskQuantity, heldQuantity, verifyCapacity, receiveStock, INBOUND_LOCATION_TYPES } from '../../shared/utils/stock.js';
 export { m, exact, ApiError, validationError, notFoundError, versionConflict, requirePermission, requireWarehouseAccess, canAccessWarehouse, hasPermission, isOwner, command, newId, same, saveVersion, checkVersion, hash, transaction, serialize, balanceAt, sourceContext, guardLocations, locationAt, beginStock, splitPortions, remainingReservation, pendingTaskQuantity, heldQuantity, verifyCapacity, receiveStock };
 export const resources = {
  'defects': [m.DefectReport,'defect:read'], 'customer-returns': [m.CustomerReturn,'customer_return:read'],
@@ -221,7 +221,7 @@ export async function takeStock(balanceId,quantity,itemId,posting,user,session,{
  if(!amount.gt(0)||(product.wholeBaseUnits&&!amount.isInteger()))throw validationError('Lượng thực hiện không hợp lệ');
  const reservations=await m.StockReservation.find({balanceId}).session(session);
  const own=reservations.filter(r=>same(r.demandRef.documentId,reservationDocumentId)),other=reservations.filter(r=>!same(r.demandRef.documentId,reservationDocumentId));
- const blocked=await heldQuantity(balanceId,session,holdId),pending=await pendingTaskQuantity(balanceId,session);
+ const blocked=await heldQuantity(balanceId,session,holdId),pending=await unreservedPendingTaskQuantity(balanceId,session);
  if(amount.plus(sum(other.map(r=>({qtyBase:remainingReservation(r)})))).plus(blocked).plus(pending).gt(before))throw validationError('Không đủ tồn tự do hoặc tồn đang bị chặn');
  const {kept,taken}=splitPortions(balance.packagingPortions,amount,user._id,{allowOpening});balance.quantityBase=before.minus(amount).toFixed();
  // Keep subdocument identity when consuming an earlier arrival, as moveStock does.

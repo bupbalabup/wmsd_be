@@ -214,7 +214,7 @@ export function createDelivery(user, input) {
             const selected = candidates.find(c => c.id === row.sourceBalanceId);
             const oldest = candidates[0];
             if (oldest?.firstReceivedAt && selected && (!selected.firstReceivedAt || +new Date(oldest.firstReceivedAt) < +new Date(selected.firstReceivedAt)) && !input.fifoExceptionReason?.trim())
-                throw validationError('Có nguồn tương thích nhận trước; chọn nguồn FIFO hoặc ghi lý do ngoại lệ');
+                throw validationError('Có nguồn tương thích nhận trước; chọn nguồn nhận trước hoặc ghi lý do ngoại lệ');
             const total = (quantities.get(row.lineId) || exact('0')).plus(row.qtyBase);
             quantities.set(row.lineId, total);
             const item = copyItem(source, row.qtyBase, { lineNo: delivery.items.length + 1, lineKind: 'OUTBOUND_DELIVERY', lotId: ctx.batch._id, details: { issueRequestLineId: source._id }, sources: [sourceLink(request, source, row.qtyBase)] });
