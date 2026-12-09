@@ -66,6 +66,7 @@ export const createProductSchema = schema(
     stockThresholds: z.array(stockThresholdItemSchema).optional().default([]),
     imageUrls: productImageUrlsSchema,
     ...fields,
+    unitWeightKg: decimal,
     manufacturerCode: fields.manufacturerCode.transform(value => catalogName("brand", value)),
   })
     .strict().refine(hasOneCategory, categoryIssue)

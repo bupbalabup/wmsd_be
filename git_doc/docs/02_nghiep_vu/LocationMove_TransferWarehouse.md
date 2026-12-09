@@ -29,6 +29,8 @@ Nếu giao thiếu hoặc có chênh lệch, kho đối chiếu số đã xuất
 3. **Ghi sổ.** Trong cùng giao dịch, hệ thống trừ nguồn, cộng đích và lưu lịch sử theo lệnh, lô và người thực hiện. Tổng lượng của lô trong kho được bảo toàn, kể cả khi còn hàng ở ô nguồn.
 4. **Kết thúc hoặc xử lý phần dư.** Đủ mọi dòng thì lệnh thành `CONFIRMED`. Nếu mới chuyển một phần, lệnh thành `PARTIAL`; người lập có thể xác nhận chuyến sau hoặc hủy phần còn lại có lý do. Hủy phần dư giữ nguyên các lượt đã ghi sổ. Gửi lại cùng yêu cầu sau khi mất kết nối chỉ ghi nhận lượt đó một lần.
 
+Phiếu xuất trực tiếp từ SO SIMPLE khóa số lượng theo từng dòng phiếu tại ô nguồn. BF03 bảo vệ lượng khóa ngay khi lập, sửa và xác nhận lệnh. Kho có thể đổi ô nguồn trên phiếu Nháp để dời khóa trước khi lập lệnh chuyển phần hàng đó. Khi phân bổ xuất điều chuyển, BE kiểm phần tăng ròng tại các ô thuộc tập tính khả dụng của đơn bán. [Hợp đồng phiếu xuất](../08_api/GOODS_ISSUES.md) · [Hợp đồng BF04](../08_api/transfers/BF04_API.md#sales-availability-during-allocation)
+
 ## Quyết định một ô có đủ chỗ
 
 - **Chọn ô ứng viên.** Khi dự tính trước bàn giao, hệ thống xét các ô lưu trữ đang hoạt động ở kho đích, bỏ qua ô có hàng, ô chờ cấu hình kệ và ô bị khóa kiểm kê. Phép tính dành chỗ cho cả hàng đang trên đường tới kho và hàng tốt của cửa hàng đang chờ cất ở khu nhận.

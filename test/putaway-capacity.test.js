@@ -10,7 +10,7 @@ import { allocateBins, binRoom, checkBinCapacity, fitsDimensions, locationLoadCh
 import { consumeDestinationReservations } from '../src/modules/transfers/destination-reservations.js';
 import { createBody as locationBody, weightEnforcementBody } from '../src/modules/warehouse-stock/validation.js';
 import { releaseReservationBody } from '../src/modules/transfers/transfer.validation.js';
-import { updateProductSchema } from '../src/modules/products/product.validation.js';
+import { createProductSchema, updateProductSchema } from '../src/modules/products/product.validation.js';
 import { putawayParts } from '../src/modules/transfers/transfer.service.js';
 import { putawayProgress } from '../src/modules/transfers/putaway-progress.js';
 import { exact } from '../src/models/model-utils.js';
@@ -203,6 +203,19 @@ describe('tải trọng ô (Phase 5D)', () => {
     assert.deepEqual(result.parts, [{ binId: 'OPEN', qtyBase: '10', priority: 0 }]);
     const [split] = allocateBins([bin('LIGHT', 100, { freeLoadKg: '10' })], [demand({ qtyBase: '10', unitWeightKg: '2' })]);
     assert.deepEqual([split.parts, split.unplacedQtyBase], [[{ binId: 'LIGHT', qtyBase: '5', priority: 0 }], '5']);
+  });
+  test('tạo sản phẩm yêu cầu khối lượng đơn vị dương', () => {
+    const body = {
+      sku: 'TILE-01', name: 'Gạch thử', manufacturerCode: 'Test', categoryId: 'a'.repeat(24),
+      baseUnit: 'PIECE', lengthMm: '600', widthMm: '600', heightMm: '10', color: 'Trắng',
+    };
+    const parse = (weight) => createProductSchema.safeParse({ body: { ...body, ...weight }, query: {}, params: {} });
+    assert.equal(parse({ unitWeightKg: '8.425' }).data?.body.unitWeightKg, '8.425');
+    for (const weight of [{}, ...[null, '', '0', '-1', '8.1234'].map(unitWeightKg => ({ unitWeightKg }))]) {
+      const result = parse(weight);
+      assert.equal(result.success, false);
+      assert.ok(result.error.issues.some(issue => issue.path.join('.') === 'body.unitWeightKg'));
+    }
   });
   test('dữ liệu nhập: maxLoadKg dương, tối đa 3 chữ số thập phân, null để bỏ giới hạn; unitWeightKg tương tự', () => {
     const base = { warehouseId: 'a'.repeat(24), code: 'S1', name: 'Ô 1', locationType: 'STORAGE', usableLengthMm: '600', usableWidthMm: '600', isPickable: true, isActive: true, idempotencyKey: 'k1' };
