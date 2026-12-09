@@ -349,15 +349,15 @@ export function receiveInspection(user, id, input) {
       const po = await activePo(actor, arrival.header.purchaseOrderId, input.expectedPoVersion, session);
       await lockOpenPo(po, session);
       await checkDeliveryReference(po, arrival, arrival.header.deliveryReference, session);
-      const receiving = await WarehouseLocation.findOne({
+      const staging = await WarehouseLocation.findOne({
         warehouseId: po.header.warehouseId,
-        locationType: "RECEIVING",
+        locationType: "STAGING",
         isActive: true,
       }).sort({ code: 1, _id: 1 }).select("_id").session(session);
-      if (!receiving) throw validationError("Kho chưa có khu tiếp nhận đang hoạt động");
+      if (!staging) throw validationError("Kho chưa có khu tập kết đang hoạt động");
 
       const confirmed = await confirmInSession(
-        actor, inspection, arrival, po, receiving._id, input.expectedVersion, session,
+        actor, inspection, arrival, po, staging._id, input.expectedVersion, session,
       );
       const { document: posted, stockTransactionId, resultRefs } = await postReceiptInSession(actor, confirmed.receipt, po, {
         expectedVersion: confirmed.receipt.version,

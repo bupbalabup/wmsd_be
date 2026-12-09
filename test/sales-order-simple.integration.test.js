@@ -991,6 +991,45 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     assert.equal((await api('GET', `/sales-orders/${enc(order._id)}`, undefined, fx.worker)).status, 403);
   });
 
+  test('T7-02 Warehouse bị chặn API Đơn bán nhưng đọc được phiếu khách trả có nguồn xuất bán', async () => {
+    const { product, lot, balance } = await stockFixture(10);
+    const order = await createOrder([lineOf(product)]);
+    expectStatus(await action(order, 'confirm'));
+    const item = {
+      lineNo: 1, productId: product._id, lotId: lot._id, productNameSnapshot: product.name,
+      enteredUnit: 'PIECE', baseUnitSnapshot: 'PIECE', baseUnitsPerUnit: '1', enteredQty: '1', qtyBase: '1',
+    };
+    const header = { warehouseId: fx.warehouse._id };
+    const issue = await m.SalesGoodsIssue.create({
+      documentNo: `PXB-TEST-${key()}`, workflowStatus: 'POSTED', version: 1, createdBy: fx.worker._id,
+      header: { ...header, fulfillmentMode: 'DIRECT', salesOrderId: order._id },
+      items: [{ ...item, lineKind: 'STANDARD', salesOrderItemId: order.items[0]._id, sourceBalanceId: balance._id }],
+    });
+    const customerReturn = await m.CustomerReturn.create({
+      documentNo: `CR-TEST-${key()}`, workflowStatus: 'OPEN', version: 1, createdBy: fx.sales._id, header,
+      items: [{
+        ...item, lineKind: 'CUSTOMER_RETURN',
+        details: { originalIssueLineId: issue.items[0]._id, reason: 'Khách trả một viên' },
+        sources: [{
+          subjectCollection: 'sales_goods_issues', relationCode: 'RETURN_SOURCE', documentId: issue._id,
+          itemId: issue.items[0]._id, linkedQty: '1',
+        }],
+      }],
+    });
+
+    expectStatus(await api('GET', '/sales-orders', undefined, fx.worker), 403);
+    expectStatus(await getOrder(order, fx.worker), 403);
+    const url = `/customer-returns/${enc(customerReturn._id)}`;
+    const warehouseView = expectStatus(await api('GET', url, undefined, fx.worker));
+    const ownerView = expectStatus(await api('GET', url, undefined, fx.owner));
+
+    assert.equal(warehouseView.documentNo, customerReturn.documentNo);
+    assert.deepEqual(warehouseView.sourceIssues, [{ id: String(issue._id), documentNo: issue.documentNo }]);
+    assert.deepEqual(warehouseView.sourceOrders, []);
+    assert.ok(!JSON.stringify(warehouseView).includes(order.documentNo));
+    assert.deepEqual(ownerView.sourceOrders, [{ id: String(order._id), documentNo: order.documentNo }]);
+  });
+
   test('T1-07 Sửa nháp: đúng version → 200 và version +1; sai version → 409; Sales B → 404; không còn Nháp → 400', async () => {
     const order = await createOrder([lineOf(fx.product)]);
     const res = await update(order, updateBody(order, { customerName: 'Khách đã sửa', customerPhone: '0911111111' }));
@@ -1356,6 +1395,62 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     });
     assert.equal(created.status, 400, show(created));
     assert.equal(await m.ReplenishmentRequest.countDocuments({ 'items.productId': product._id }), 0);
+  });
+
+  test('Chỉ Sales tạo được đề nghị nhập hàng, Owner vẫn xem và duyệt được', async () => {
+    const product = await newProduct();
+    const form = {
+      warehouseId: String(fx.warehouse._id), neededOn: today(), triggerReason: 'Bổ sung hàng',
+      lines: [{
+        productId: String(product._id), enteredUnit: 'PIECE', enteredQty: '5',
+        independentNeedConfirmed: true, independentNeedReason: 'Kiểm thử hai nhu cầu độc lập',
+      }],
+    };
+    const submitted = expectStatus(await post('/replenishments', {
+      ...form, action: 'SUBMIT', creationKey: key(),
+    }), 201);
+    assert.equal(submitted.workflowStatus, 'SUBMITTED');
+
+    for (const action of ['SAVE_DRAFT', 'SUBMIT']) {
+      expectStatus(await post('/replenishments', { ...form, action, creationKey: key() }, fx.owner), 403);
+    }
+    const ownerProfile = expectStatus(await api('GET', '/auth/me', undefined, fx.owner));
+    assert.ok(!ownerProfile.permissions.includes('replenishment_request:create'));
+
+    const url = `/replenishments/${enc(submitted.id)}`;
+    expectStatus(await api('GET', url, undefined, fx.owner));
+    const request = await m.ReplenishmentRequest.findById(submitted.id).orFail();
+    const approved = expectStatus(await post(`${url}/review`, {
+      expectedVersion: submitted.version, operationKey: key(), decision: 'APPROVE', reason: 'Đồng ý bổ sung hàng',
+      lines: [{ lineId: String(request.items[0]._id), approvedQtyBase: '5' }],
+    }, fx.owner));
+    assert.equal(approved.workflowStatus, 'APPROVED');
+    assert.equal(await m.ReplenishmentRequest.countDocuments({ 'items.productId': product._id }), 1);
+  });
+
+  test('Chủ cửa hàng thiếu quyền sửa RR kể cả phiếu nháp do mình lập', async () => {
+    const product = await newProduct();
+    const form = {
+      warehouseId: String(fx.warehouse._id), neededOn: today(), triggerReason: 'Bổ sung hàng',
+      lines: [{ productId: String(product._id), enteredUnit: 'PIECE', enteredQty: '5' }],
+    };
+    const draft = expectStatus(await post('/replenishments', {
+      ...form, action: 'SAVE_DRAFT', creationKey: key(),
+    }), 201);
+    await m.ReplenishmentRequest.collection.updateOne({ _id: draft.id }, { $set: { createdBy: fx.owner._id } });
+    const url = `/replenishments/${enc(draft.id)}`;
+    const command = () => ({ expectedVersion: draft.version, operationKey: key() });
+
+    const profile = expectStatus(await api('GET', '/auth/me', undefined, fx.owner));
+    assert.ok(!profile.permissions.includes('replenishment_request:update'));
+    expectStatus(await api('GET', url, undefined, fx.owner));
+    expectStatus(await api('PUT', url, { ...form, ...command() }, fx.owner), 403);
+    expectStatus(await post(`${url}/submit`, command(), fx.owner), 403);
+    expectStatus(await post(`${url}/cancel`, { ...command(), reason: 'Rút nháp' }, fx.owner), 403);
+    const saved = await m.ReplenishmentRequest.findById(draft.id).orFail();
+    assert.equal(String(saved.createdBy), String(fx.owner._id));
+    assert.equal(saved.workflowStatus, 'DRAFT');
+    assert.equal(saved.version, draft.version);
   });
 
   // Phase 3b — mọi đường đọc tồn bán được phải ra cùng số trên cùng dữ liệu (R20, R27).

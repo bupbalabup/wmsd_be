@@ -200,12 +200,23 @@ const permissions = [
   { code: 'system_monitor:read', description: 'Xem tình trạng server và nhật ký lỗi; đánh dấu lỗi đã xử lý', uc: [], roles: [ADMIN] },
 ];
 
-const salesOrderWritePermissions = new Set(['sales_order:create', 'sales_order:update', 'sales_order:cancel']);
+const ownerInheritanceExclusions = new Set([
+  'sales_order:create',
+  'sales_order:update',
+  'sales_order:cancel',
+  'replenishment_request:create',
+  'replenishment_request:update',
+  'purchase_order:create',
+  'purchase_order:update',
+  'goods_receipt_inspection:create',
+  'goods_receipt_inspection:update',
+  'goods_receipt_inspection:post',
+  'goods_receipt_inspection:reverse',
+]);
 
-// Sales-order writes stay with Sales. Owner inherits the other business operations.
 export const PERMISSION_CATALOGUE = permissions.map(permission => {
   const roles = permission.roles;
-  if (salesOrderWritePermissions.has(permission.code) || roles.includes(OWNER)
+  if (ownerInheritanceExclusions.has(permission.code) || roles.includes(OWNER)
     || !roles.some(role => BUSINESS_ROLES.includes(role))) return permission;
   return { ...permission, roles: [...roles, OWNER] };
 });

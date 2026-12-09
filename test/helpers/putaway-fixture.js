@@ -1,5 +1,5 @@
 // Shared helpers for the putaway and capacity integration tests (phase 5, 09/12/2026).
-// Starting stock comes from a purchase receipt into RECEIVING, which opens an empty PUTAWAY TO.
+// Starting stock comes from a purchase receipt into STAGING, which opens an empty PUTAWAY TO.
 import assert from 'node:assert/strict';
 import * as m from '../../src/models/runtime.js';
 import { key, createPurchaseOrder, createLot, createDraft, receive, line, okStatus } from './phase4-fixture.js';
@@ -14,7 +14,7 @@ export async function storage(fx, code, [usableLengthMm, usableWidthMm], fields 
   return m.WarehouseLocation.create({ warehouseId: fx.warehouse._id, code: `${code}-${key().slice(-4)}`, locationType: 'STORAGE', usableLengthMm, usableWidthMm, ...fields });
 }
 
-/** Purchase receipt of `boxes` cartons (10 pieces each) into RECEIVING; returns the PUTAWAY TO and the receipt line. */
+/** Purchase receipt of `boxes` cartons (10 pieces each) into STAGING; returns the PUTAWAY TO and the receipt line. */
 export async function receiveForPutaway(api, fx, { boxes = 10 } = {}) {
   const po = await createPurchaseOrder(fx, { pieces: [boxes * 10] });
   const draft = await createDraft(api, fx, po, { lines: [line(po, fx, { enteredQty: String(boxes) })] });

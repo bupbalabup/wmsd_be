@@ -38,7 +38,7 @@ Bộ quyền gốc: [permissions.data.js](../../../src/seeds/data/permissions.da
 | BR-CM-06 | Giá và thành tiền của PO, GR, chứng từ nhận hàng và bằng chứng loại giá chỉ trả cho người có `purchase_order:update` hoặc `purchase_order:direct` (mặc định `OWNER`, `ACCOUNTANT`). Người khác bị che ([canSeePrices](../../../src/shared/utils/purchase-permissions.js), [redactPrices](../../../src/modules/sales-orders/sales-read.service.js)). Phiếu nhập kho không có đơn giá, thành tiền, giá vốn (D12) |
 | BR-CM-07 | Bằng chứng đính kèm (`evidenceIds`) phải thuộc đúng chứng từ đích, ở trạng thái `ATTACHED`, không trùng ([evidenceFor](../../../src/shared/utils/purchase-core.js#L63)) |
 | BR-CM-08 | **Hiển thị số lượng** (quyết định 02/12/2026, triển khai 05/12/2026 cho RR, PO, kiểm hàng, phiếu nhập): hiển thị "X thùng + Y viên", phần viên chỉ hiện khi thùng bị lẻ. Số viên/thùng lấy theo lô của dòng, rồi `packagingSnapshot`, rồi `fallbackPiecesPerCarton` (lô mới nhất còn tồn trong kho, không có thì lô mới nhất của sản phẩm). Không hiển thị m². Hàm định dạng chung `formatCartons` ở FE. Màn hình tồn kho chưa đổi (module khác) |
-| BR-CM-09 | **Chỉ kiểm quyền, không kiểm mã vai trò** (D15). "Chỉ Sales lập RR", "chỉ Owner duyệt" là cấu hình quyền mặc định. Admin cấp quyền cho vai trò tùy biến là có chủ đích. Riêng phạm vi xem mọi kho của PO vẫn theo `OWNER`/`ACCOUNTANT` |
+| BR-CM-09 | Danh mục cấp quyền cho năm vai trò cố định. Lệnh nghiệp vụ kiểm quyền và phạm vi chứng từ. `OWNER` và `ACCOUNTANT` có phạm vi đọc PO ở mọi kho. [Ma trận quyền](../09_phat_trien/PURCHASE_FLOW_PERMISSIONS.md#quyền-có-hiệu-lực) |
 
 ## 3. Yêu cầu bổ sung hàng (RR)
 
@@ -46,7 +46,7 @@ Trạng thái: `DRAFT` → `SUBMITTED` → `APPROVED` | `REJECTED`, hoặc về 
 
 | Mã | Quy tắc |
 | --- | --- |
-| BR-RR-01 | Theo cấu hình mặc định, chỉ `SALES` lập, sửa và gửi RR do mình lập (D2). `OWNER`, `ACCOUNTANT` và `SALES` đọc RR theo phạm vi được cấp. `WAREHOUSE` không có quyền RR nào, kể cả đọc (D25). Admin có thể cấp quyền RR cho vai trò tùy biến |
+| BR-RR-01 | Chỉ `SALES` lập, sửa và gửi RR do mình lập (D2). `OWNER`, `ACCOUNTANT` và `SALES` đọc RR theo phạm vi được cấp. `WAREHOUSE` theo dõi hàng sắp về qua PO (D25) |
 | BR-RR-02 | Kho phải đang hoạt động và thuộc phạm vi người lập. Sau khi cấp mã RR không đổi kho. Muốn đổi thì hủy và lập RR mới |
 | BR-RR-03 | Ngày cần hàng không được trước hôm nay theo giờ Việt Nam. Ngày đã lưu giữ nguyên thì không bị kiểm lại |
 | BR-RR-04 | API tạo, sửa và gợi ý chỉ nhận nguồn dòng `MANUAL_OTHER` (D1, D22). Dòng khi tạo hoặc lưu lại có nguồn `MANUAL_OTHER` và `sources: []`. Chi tiết, bản chụp gửi duyệt và API đánh giá vẫn hỗ trợ nguồn dòng lịch sử còn lưu. Theo S23 ngày 09/12/2026, người tạo SO `SIMPLE` đang Nháp có thể lập RR với `header.salesOrderId` bất biến, cần quyền sửa SO, tạo RR và vào kho nhận. Mỗi SO có tối đa một RR `DRAFT`, `SUBMITTED`, `APPROVED` hoặc `CLOSED`. RR `CANCELLED` và `REJECTED` giữ liên kết lịch sử và cho phép lập RR thay thế |
