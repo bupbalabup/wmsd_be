@@ -32,7 +32,7 @@ const mismatch = (field, current) => ({ field, message: `Khác danh mục (đang
 function compareProduct(product, row, category) {
   const errors = [];
   if (!sameText(product.name, row.name)) errors.push(mismatch('name', product.name));
-  if (!category || String(category._id) !== String(product.categoryId)) errors.push({ field: 'categoryCode', message: 'Khác nhóm sản phẩm trong danh mục' });
+  if (!category || String(category._id) !== String(product.categoryId)) errors.push({ field: 'categoryCode', message: 'Khác công dụng trong danh mục' });
   if (fold(product.baseUnit) !== fold(row.baseUnit)) errors.push(mismatch('baseUnit', product.baseUnit));
   for (const field of ['lengthMm', 'widthMm', 'heightMm']) {
     if (!sameNumber(product[field], row[field])) errors.push(mismatch(field, product[field]));

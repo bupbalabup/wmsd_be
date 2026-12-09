@@ -3983,3 +3983,17 @@ The queue displays the linked requirement number and the purchase or transfer pu
 
 Khi mở yêu cầu, người dùng chọn ô cho từng lần cất rồi kiểm tra ô và số lượng trước khi xác nhận. Máy chủ yêu cầu danh sách đích cả với lệnh đã có kế hoạch. Đã kiểm tra luồng bằng giao diện và bộ kiểm thử nhập mua, cất một phần, chuyển kho trên cơ sở dữ liệu thử.
 
+
+- 09/12/2026 — Theo yêu cầu Owner, bổ sung quản lý phân loại và thuộc tính, tách menu Hàng hoá, đổi đơn vị nhập kích thước và mặc định Viên trong form tạo sản phẩm. Chi tiết trong `docs/08_api/ITERATION1_NATIVE_2026-11-06.md`.
+
+- 09/12/2026 — Đồng bộ ba kích thước theo cm trên màn hình tạo, sửa và chi tiết, cho phép chọn lại thương hiệu và thuộc tính, hiển thị các lô theo ID sản phẩm.
+
+- 09/12/2026 — Chỉ ghi thuộc tính mới từ dropdown khi giao dịch lưu sản phẩm thành công.
+
+- 09/12/2026 — Cho phép Owner tạo phân loại tạm từ tìm kiếm trên form sản phẩm và ghi cùng giao dịch. Bỏ dòng Thêm mặc định ở các dropdown của hai form.
+
+- 09/12/2026 — Đổi nhãn thuộc tính thành Công dụng, thêm danh sách sản phẩm liên quan cho từng giá trị ở Hàng hoá → Phân loại.
+
+- 09/12/2026 — Chọn nhóm phân loại bằng nút, hiển thị `productCount` của từng giá trị và mở danh sách khi bấm số lượng.
+
+- 09/12/2026 — Tìm theo mã hàng hoặc tên không dấu trong danh sách sản phẩm liên quan của cả năm nhóm phân loại.

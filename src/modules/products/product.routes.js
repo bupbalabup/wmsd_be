@@ -1,6 +1,9 @@
 import { Router } from "express";
 import multer from "multer";
-import { authenticate } from "../../middlewares/auth.js";
+import { getCatalog, saveCatalog } from "./product-catalog.js";
+import { catchAsync } from "../../shared/utils/catchAsync.js";
+import { formatApiResponse } from "../../shared/utils/ApiResponse.js";
+import { authenticate, authorize } from "../../middlewares/auth.js";
 import checkPermission from "../../middlewares/permission.js";
 import { validate } from "../../middlewares/validate.js";
 import { validationError } from "../../shared/utils/ApiError.js";
@@ -10,6 +13,13 @@ import { importCatalogueSchema } from "./product-import.validation.js";
 
 const router = Router();
 router.use(authenticate);
+
+router.get("/catalog", authorize(["OWNER"]), checkPermission("product:read"), catchAsync(async (_req, res) => {
+  formatApiResponse(res, { data: await getCatalog() });
+}));
+router.put("/catalog", authorize(["OWNER"]), checkPermission("product:update"), catchAsync(async (req, res) => {
+  formatApiResponse(res, { data: await saveCatalog(req.user, req.body) });
+}));
 
 const multerUpload = multer({
   storage: multer.memoryStorage(),
