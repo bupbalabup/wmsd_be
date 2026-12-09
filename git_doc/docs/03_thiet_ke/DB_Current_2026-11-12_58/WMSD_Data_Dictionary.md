@@ -1389,6 +1389,8 @@ Indexes:
 
 Model: [replenishment-request.model.js](../../../../src/models/replenishment-request.model.js).
 
+RR tạo từ đơn bán có tối đa một `header.salesOrderId`. BE kiểm đơn `SIMPLE` đang Nháp, người tạo và quyền của hai chứng từ khi ghi. Trường bất biến, không mặc định. Index unique partial `rr_current_sales_order_unique` theo `header.salesOrderId` áp dụng cho giá trị BSON string hoặc ObjectId khi RR ở `DRAFT`, `SUBMITTED`, `APPROVED` hoặc `CLOSED`. RR `CANCELLED` và `REJECTED` vẫn giữ liên kết, nên một SO có thể có nhiều RR trong lịch sử. RR thủ công và dữ liệu cũ thiếu trường tương thích trực tiếp.
+
 | Trường | Kiểu | Bắt buộc | Liên kết |
 |---|---|---|---|
 | `documentNo` | String | true |  |
@@ -1414,6 +1416,7 @@ Model: [replenishment-request.model.js](../../../../src/models/replenishment-req
 | `header.neededOn` | Date | true |  |
 | `header.triggerReason` | String | true |  |
 | `header.creationKey` | String | true |  |
+| `header.salesOrderId` | DocumentIdentity | false | SalesOrder |
 | `header.submittedBy` | ObjectId | false | User |
 | `header.submittedAt` | Date | false |  |
 | `header.approvedRevision` | Number | false |  |

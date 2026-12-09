@@ -25,6 +25,8 @@ async function ownOrder(user, id, session) {
     const order = await orderSource(user, id, session, { replay: true });
     if (!same(order.createdBy, user._id))
         throw notFoundError();
+    if (order.header?.flow === 'SIMPLE')
+        throw validationError('Đơn bán theo luồng mới, dùng nút trên màn đơn bán');
     return order;
 }
 async function requestSource(user, id, session, own = false) {

@@ -5,19 +5,20 @@ import {
   Product,
   PurchaseOrder,
   ApprovalHistory,
-  Conversion,
   Uom,
   ProductBatch,
+  SalesOrder,
 } from "../../models/runtime.js";
 import { exact } from "../../models/model-utils.js";
+import { CURRENT_SALES_REPLENISHMENT_INDEX, currentSalesReplenishmentFilter } from "../../models/replenishment-request.model.js";
 import {
   findUom,
   isCartonLine,
   loadCartonCodes,
   normalizedEnteredQty,
-  purchasePriceFactorFor,
 } from "../../shared/utils/conversions.js";
-import { escapeRegex, saigonDateOnly } from "../../shared/utils/domain.js";
+import { saigonDateOnly } from "../../shared/utils/domain.js";
+import { activeOptionUnits, buildProductOptions, productOptionFields } from "../../shared/utils/product-options.js";
 import {
   hasPermission,
   requirePermission,
@@ -26,6 +27,8 @@ import {
 } from "../../shared/utils/access.js";
 import { currentRole } from "../../shared/utils/userRole.js";
 import {
+  ApiError,
+  ERROR_CODES,
   validationError,
   forbiddenError,
   notFoundError,
@@ -41,6 +44,7 @@ import {
   hash,
 } from "../../shared/utils/document-command.js";
 import { keepsItemConversion, makeItem } from "../../shared/utils/document-items.js";
+import { authorizeDraftReplay } from "../sales-orders/sales-draft.service.js";
 import {
   evaluateLines,
   reviewRequired,
@@ -338,62 +342,6 @@ export async function requireEditableRequest(user, requestId) {
   await requireNoPurchaseOrder(document._id);
 }
 
-const productSummaryFields = "_id sku name baseUnit lengthMm widthMm imageUrls";
-const productOptionFields = `${productSummaryFields} wholeBaseUnits`;
-const activeOptionUnits = () => Uom.find({ isActive: true })
-  .select("_id code name isCarton areaMm2")
-  .lean();
-
-export async function searchReplenishmentProducts(
-  user,
-  query,
-  { permission = "replenishment_request:create" } = {},
-) {
-  requirePermission(user, permission);
-  const pattern = escapeRegex(query);
-  const textMatch = { $regex: pattern, $options: "i" };
-  const products = await Product.find({
-    isActive: true,
-    $or: [
-      { sku: textMatch },
-      { name: textMatch },
-      { $expr: { $regexMatch: {
-        input: { $ifNull: [{ $concat: [{ $toString: "$lengthMm" }, "x", { $toString: "$widthMm" }] }, ""] },
-        regex: pattern,
-        options: "i",
-      } } },
-    ],
-  })
-    .select(productSummaryFields)
-    .slice("imageUrls", 1)
-    .sort({ _id: 1 })
-    .limit(20)
-    .lean();
-  return { items: products.map(dto) };
-}
-
-export async function getReplenishmentProductOptions(
-  user,
-  productId,
-  { permission = "replenishment_request:create", includePriceUnits = false } = {},
-) {
-  requirePermission(user, permission);
-  const [option] = await getProductOptionsByIds([productId], { includePriceUnits });
-  if (!option) throw notFoundError("Không tìm thấy sản phẩm đang hoạt động");
-  return option;
-}
-
-export async function getProductOptionsByIds(
-  productIds,
-  { includePriceUnits = false, includeInactiveProducts = false } = {},
-) {
-  const products = await Product.find({
-    _id: { $in: productIds },
-    ...(!includeInactiveProducts && { isActive: true }),
-  }).select(productOptionFields).lean();
-  return buildProductOptions(products, await activeOptionUnits(), includePriceUnits);
-}
-
 export async function getReplenishmentOptions(
   user,
   mode,
@@ -428,109 +376,6 @@ export async function getReplenishmentOptions(
   };
 }
 
-async function buildProductOptions(products, units, includePriceUnits = false) {
-  const conversions = await Conversion.aggregate([
-    {
-      $match: {
-        productId: { $in: products.map((product) => product._id) },
-        uomId: { $in: units.map((unit) => unit._id) },
-        validFrom: { $lte: new Date() },
-      },
-    },
-    // The same pick as resolvePurchaseConversion without a lot: cartons take the newest lot conversion first, other units the product level.
-    { $addFields: { fromLot: { $gt: ["$productBatchId", null] } } },
-    {
-      $addFields: {
-        fallback: {
-          $ne: [
-            "$fromLot",
-            {
-              $in: [
-                "$uomId",
-                units.filter((unit) => unit.isCarton).map((unit) => unit._id),
-              ],
-            },
-          ],
-        },
-      },
-    },
-    {
-      $sort: { productId: -1, uomId: -1, fallback: 1, validFrom: -1, _id: -1 },
-    },
-    {
-      $group: {
-        _id: { productId: "$productId", uomId: "$uomId" },
-        basePerUnit: { $first: "$basePerUnit" },
-        ...(includePriceUnits && { fromLot: { $first: "$fromLot" } }),
-      },
-    },
-  ]);
-  const unitById = new Map(units.map((unit) => [String(unit._id), dto(unit)]));
-  const unitByCode = new Map(
-    [...unitById.values()].map((unit) => [unit.code, unit]),
-  );
-  const unitsByProduct = new Map(
-    products.map((product) => {
-      const base = unitByCode.get(product.baseUnit);
-      return [String(product._id), base ? [{ ...base, basePerUnit: "1" }] : []];
-    }),
-  );
-  for (const { _id, basePerUnit } of conversions) {
-    const productUnits = unitsByProduct.get(String(_id.productId));
-    const unit = unitById.get(String(_id.uomId));
-    if (unit.code !== productUnits[0]?.code) {
-      productUnits.push({ ...unit, basePerUnit: exact(basePerUnit).toFixed() });
-    }
-  }
-  const priceFactors = new Map();
-  const areaUnits = includePriceUnits
-    ? units.filter((unit) => unit.areaMm2 != null && !unit.isCarton)
-    : [];
-  if (includePriceUnits) {
-    for (const { _id, basePerUnit, fromLot } of conversions) {
-      if (!fromLot)
-        priceFactors.set(`${_id.productId}:${_id.uomId}`, basePerUnit);
-    }
-  }
-  return products.map((product) => {
-    const value = {
-      ...dto(product),
-      units: unitsByProduct.get(String(product._id)),
-    };
-    if (includePriceUnits) {
-      const base = unitByCode.get(product.baseUnit);
-      value.priceUnits = (
-        base
-          ? [base, ...areaUnits.filter((unit) => unit.code !== base.code)]
-          : []
-      ).flatMap((unit) => {
-        const factor = purchasePriceFactorFor(
-          product,
-          unit,
-          base,
-          priceFactors.get(`${product._id}:${unit._id ?? unit.id}`),
-        );
-        return factor
-          ? [
-              {
-                code: unit.code,
-                name: unit.name,
-                priceUnitsPerBase: factor.toFixed(),
-              },
-            ]
-          : [];
-      });
-      // Every non-base entry above is an area unit: suppliers usually quote tiles per m², so prefer it.
-      value.defaultPriceUnit =
-        (
-          value.priceUnits.find((unit) => unit.code !== product.baseUnit) ??
-          value.priceUnits[0]
-        )?.code ?? null;
-    }
-    return value;
-  });
-}
-
 export async function getReplenishmentLotOptions(user, query) {
   const { productId, warehouseId, requestId } = query;
   requirePermission(
@@ -559,6 +404,32 @@ export async function getReplenishmentLotOptions(user, query) {
     })),
   };
 }
+const currentSalesReplenishmentConflict = () =>
+  new ApiError(409, "Đơn bán đã có yêu cầu mua hàng hiện hành", {
+    code: ERROR_CODES.RR_CURRENT_SALES_ORDER_EXISTS,
+  });
+
+async function linkedSalesOrder(id, actor, session) {
+  requirePermission(actor, "sales_order:update");
+  const order = await authorizeDraftReplay(id, actor, session);
+  if (order.header.flow !== "SIMPLE")
+    throw validationError("Chỉ liên kết yêu cầu mua hàng với đơn bán theo luồng mới");
+  return order;
+}
+
+async function linkDraftSalesOrder(id, actor, session) {
+  const order = await linkedSalesOrder(id, actor, session);
+  if (order.workflowStatus !== "DRAFT")
+    throw validationError("Chỉ tạo yêu cầu mua hàng từ đơn bán Nháp");
+  if (await ReplenishmentRequest.exists(currentSalesReplenishmentFilter(order._id)).session(session))
+    throw currentSalesReplenishmentConflict();
+
+  // Serialize RR creation with SO edits and status changes without advancing its public version.
+  const updatedAt = new Date(Math.max(Date.now(), (order.updatedAt?.getTime() ?? 0) + 1));
+  await SalesOrder.updateOne({ _id: order._id }, { $set: { updatedAt } }, { session, timestamps: false });
+  return order._id;
+}
+
 export function createReplenishment(user, input) {
   return command(
     user,
@@ -566,8 +437,14 @@ export function createReplenishment(user, input) {
     "replenishment_request:create",
     null,
     input,
-    replay,
+    async (id, actor, session) => {
+      const request = await readRequest(id, actor, session);
+      if (request.header.salesOrderId)
+        await linkedSalesOrder(request.header.salesOrderId, actor, session);
+    },
     async (session, actor) => {
+      const requestHeader = await header(input, actor, session);
+      const salesOrderId = input.salesOrderId && await linkDraftSalesOrder(input.salesOrderId, actor, session);
       const document = new ReplenishmentRequest({
         ...(await nextDocumentFields(
           ReplenishmentRequest,
@@ -580,8 +457,9 @@ export function createReplenishment(user, input) {
         createdBy: actor._id,
         note: input.note,
         header: {
-          ...(await header(input, actor, session)),
+          ...requestHeader,
           creationKey: input.creationKey,
+          ...(salesOrderId && { salesOrderId }),
         },
         items: await items(input, actor, session),
       });
@@ -589,7 +467,13 @@ export function createReplenishment(user, input) {
       await document.save({ session });
       return { document };
     },
-  );
+  ).catch((error) => {
+    if (error.code === 11000 && (
+      error.keyPattern?.["header.salesOrderId"] === 1 ||
+      error.message?.includes(`index: ${CURRENT_SALES_REPLENISHMENT_INDEX} `)
+    )) throw currentSalesReplenishmentConflict();
+    throw error;
+  });
 }
 export function updateReplenishment(user, id, input) {
   return command(

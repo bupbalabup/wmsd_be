@@ -1,9 +1,7 @@
 import * as m from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
 import { requirePermission } from '../../shared/utils/access.js';
-import { stocktakeLockedLocations } from '../../shared/utils/stock.js';
-import { stockQuantities } from '../../shared/utils/stock-availability-read.js';
-import { availableStocks } from '../replenishments/replenishment.evaluation.js';
+import { sellableBalances } from '../../shared/utils/sellable-stock.js';
 import { resolveDraftItem } from './sales-draft.service.js';
 
 const byId = rows => new Map(rows.map(row => [String(row._id), row]));
@@ -12,34 +10,7 @@ const activeWarehouses = session => m.Warehouse.distinct('_id', { isActive: true
 export async function sellableCandidates(productIds, session) {
   const warehouseIds = await activeWarehouses(session);
   const activeProducts = await m.Product.distinct('_id', { _id: { $in: productIds }, isActive: true }).session(session);
-  if (!warehouseIds.length || !activeProducts.length) return [];
-
-  // Keep the stock filters in sync with replenishment.evaluation.js availableStock.
-  const locations = await m.WarehouseLocation.find({
-    warehouseId: { $in: warehouseIds }, isActive: true, locationType: 'STORAGE', isPickable: true,
-  }).select('warehouseId').session(session).lean();
-  const locked = await stocktakeLockedLocations(locations.map(row => row._id), session);
-  const points = await m.StockHoldingPoint.find({
-    type: 'LOCATION', locationId: { $in: locations.map(row => row._id).filter(id => !locked.has(String(id))) },
-  }).select('locationId').session(session).lean();
-  if (!points.length) return [];
-  const batches = await m.ProductBatch.find({
-    productId: { $in: activeProducts }, identificationStatus: 'VERIFIED',
-  }).select('productId createdAt').session(session).lean();
-  const balances = await m.InventoryBalance.find({
-    holdingPointId: { $in: points.map(row => row._id) }, batchId: { $in: batches.map(row => row._id) },
-    qualityStatus: 'GOOD', ownerType: 'STORE', quantityBase: { $gt: 0 },
-  }).select('holdingPointId batchId quantityBase').session(session).lean();
-  const stock = await stockQuantities(balances, session);
-  const batchById = byId(batches), pointById = byId(points), locationById = byId(locations);
-  const candidates = balances.flatMap(balance => {
-    const { free } = stock.get(String(balance._id));
-    if (!free.gt(0)) return [];
-    const { locationId } = pointById.get(String(balance.holdingPointId));
-    const { warehouseId } = locationById.get(String(locationId));
-    const { productId } = batchById.get(String(balance.batchId));
-    return [{ balance, locationId, warehouseId, productId: String(productId), free }];
-  });
+  const candidates = await sellableBalances({ productIds: activeProducts, warehouseIds }, session);
   if (!candidates.length) return candidates;
 
   // A lot's first receipt may be recorded on an emptied receiving or former storage balance.
@@ -65,7 +36,7 @@ export async function sellableCandidates(productIds, session) {
     receivedByBatch.set(batchId, Math.min(receivedByBatch.get(batchId) ?? Infinity, +firstReceipt));
   }
   const lotAge = row => receivedByBatch.get(String(row.balance.batchId)) ?? Infinity;
-  const createdAt = row => +(batchById.get(String(row.balance.batchId)).createdAt ?? Infinity);
+  const createdAt = row => +(row.batch.createdAt ?? Infinity);
   const balanceAge = row => +(entryById.get(String(row.balance._id))?.firstEntry ?? Infinity);
   return candidates.sort((a, b) =>
     lotAge(a) - lotAge(b) ||
@@ -115,9 +86,8 @@ export async function checkSalesAvailability(user, input) {
     }
   }
   const warehouseIds = await activeWarehouses();
-  const pairs = [...grouped.keys()].flatMap(productId => warehouseIds.map(warehouseId => ({ productId, warehouseId })));
-  const byPair = await availableStocks(pairs);
+  const balances = await sellableBalances({ productIds: [...grouped.keys()], warehouseIds });
   const stock = new Map();
-  for (const { productId, warehouseId } of pairs) addProductStock(stock, productId, byPair.get(`${productId}:${warehouseId}`));
+  for (const { productId, free } of balances) addProductStock(stock, productId, free);
   return availability([...grouped.values()], stock);
 }

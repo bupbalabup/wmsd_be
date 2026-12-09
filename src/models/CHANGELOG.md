@@ -1,3 +1,7 @@
+## 09/12/2026 - Liên kết yêu cầu mua hàng với đơn bán SIMPLE
+
+`ReplenishmentRequest.header.salesOrderId` thêm `DocumentIdentity` tùy chọn, bất biến, tham chiếu `SalesOrder`. Index `rr_current_sales_order_unique` chỉ giữ duy nhất trong `DRAFT`, `SUBMITTED`, `APPROVED`, `CLOSED` và chỉ nhận ref BSON string/ObjectId. RR thủ công, RR lịch sử và dữ liệu đang có không cần backfill. [Cài index](../../git_doc/docs/09_phat_trien/DB_PHASE_ONE.md#index-rr-từ-đơn-bán--09122026)
+
 ## 09/12/2026 - Biên nhận xác nhận đơn bán
 
 `operation_records.resultRefs[].documentType` chấp nhận `stock_reservations`. Lệnh xác nhận đơn bán `SIMPLE` dùng các tham chiếu này để trả ID của bản ghi giữ hàng. Không cần backfill hoặc đổi index. [Hợp đồng đơn bán](../../git_doc/docs/08_api/sales-orders/README.md)

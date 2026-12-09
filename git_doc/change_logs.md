@@ -1,3 +1,16 @@
+## 09/12/2026 - Yêu cầu mua hàng cho đơn bán SIMPLE
+
+- Phase 6 bản 17 của `PLAN_ban_hang_2026-12-08.md` thêm liên kết bất biến `header.salesOrderId`. Mỗi SO có một RR hiện hành và có thể có nhiều RR lịch sử. Cùng `creationKey` và body trả biên nhận cũ. Key khác tranh RR hiện hành trả `ERR-RR-409-005`. [Hợp đồng RR](docs/08_api/REPLENISHMENT_COVERAGE.md#yêu-cầu-mua-hàng-từ-đơn-bán-simple)
+- Chi tiết SO trả cờ và thông tin RR theo quyền. Chi tiết RR trả `salesOrder` theo quyết định ngày 09/12/2026 và tra các PO cùng chuỗi qua tham chiếu chứng từ hoặc dòng RR. Các lệnh SO vẫn xử lý giữ hàng theo trạng thái SO. [Hợp đồng SO](docs/08_api/sales-orders/README.md#replenishment-for-simple-orders)
+- Replica set cục bộ đạt 15/15 ca HTTP luồng mua và Phase 6, gồm chặn trùng ở index, replay, lịch sử và quyền theo hai chiều. Bộ hồi quy SO đạt 57/57. DB triển khai cần [tạo index](docs/09_phat_trien/DB_PHASE_ONE.md#index-rr-từ-đơn-bán--09122026). Không có backfill.
+
+## 09/12/2026 - Tương thích luồng cũ với đơn bán SIMPLE
+
+- Phase 3 của `PLAN_ban_hang_2026-12-08.md` (bản 12) bảo vệ trạng thái, số lượng và phần giữ hàng của đơn `SIMPLE`. `direct-sales.service.js` lọc đơn `SIMPLE` trước giới hạn 100 đơn và từ chối lập phiếu xuất trực tiếp. `sales-execution.service.js` từ chối sửa hoặc hủy phần còn lại và lập yêu cầu xuất sau khi kiểm người tạo. [Hợp đồng đơn bán](docs/08_api/sales-orders/README.md) · [Hợp đồng phiếu xuất](docs/08_api/GOODS_ISSUES.md)
+- `replenishment.evaluation.js` từ chối nguồn `SALES_SHORTAGE` trỏ tới đơn `SIMPLE`. Nguồn đơn cũ còn dùng được khi đánh giá. [Hợp đồng đánh giá RR](docs/08_api/REPLENISHMENT_COVERAGE.md)
+- MongoDB replica set cục bộ đạt 53/53 ca trong `test/sales-order-simple.integration.test.js`, gồm T3-01 đến T3-05. Các ca T3 kiểm đơn Nháp và Đã xác nhận, phần giữ hàng, quyền truy cập và đối chứng trên đơn cũ.
+- Thay đổi chỉ ở dịch vụ BE và tài liệu hợp đồng, không cần migration. Phiếu xuất cho đơn `SIMPLE` thuộc đợt sau. Mã đơn giữ hàng có thể xuất hiện trong màn lấy hàng của lệnh giao cũ theo ghi nhận R26.
+
 ## 09/12/2026 - Khả dụng và giữ hàng cho đơn bán
 
 - Phase 2 của `PLAN_ban_hang_2026-12-08.md` (bản 11) bổ sung API khả dụng, xác nhận, đưa về nháp, hủy và chi tiết cho đơn `SIMPLE`. Xác nhận dùng `qtyBase` đã lưu, giữ đủ theo FIFO trên kệ của các kho hoạt động hoặc rollback cả đơn. Khi đưa về nháp hoặc hủy đơn đã xác nhận, hệ thống nhả cả các phần giữ đã chuyển kệ. [Hợp đồng đơn bán](docs/08_api/sales-orders/README.md)

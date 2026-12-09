@@ -72,7 +72,17 @@ Confirmation allocates across eligible balances by the earliest external receipt
 
 An active sales reservation blocks activation of a stocktake that covers its balance. The order's creator can release the stock by reopening or cancelling the order. Sales holds have no automatic expiration.
 
-## Scheduled orders and source evidence
+## Replenishment for SIMPLE orders
+
+`GET /api/sales-orders/:id` returns `hasReplenishment` on `SIMPLE` orders. A current RR is in `DRAFT`, `SUBMITTED`, `APPROVED` or `CLOSED`. When the caller can also read the linked RR within their warehouse and record scope, the detail includes `replenishment: { id, documentNo, workflowStatus }`. A cancelled or rejected RR remains linked on its own detail for historical lookup and no longer counts towards `hasReplenishment`.
+
+The order's creator can [create a replenishment request from a saved draft](../REPLENISHMENT_COVERAGE.md#yêu-cầu-mua-hàng-từ-đơn-bán-simple). The RR can supply several POs under its approved line limits. SO confirmation, reopening and cancellation leave the RR and its POs in their existing workflow states. A stored link remains readable after confirmation or cancellation, subject to the same document permissions.
+
+## Legacy execution and source evidence
+
+The legacy commands `POST /api/sales-orders/:id/update-remainder`, `POST /api/sales-orders/:id/cancel-remainder` and `POST /api/sales-orders/:id/issue-requests` apply to legacy orders. For an authorized creator of a `SIMPLE` order they return HTTP 400 with `Đơn bán theo luồng mới, dùng nút trên màn đơn bán`. They return 404 when a caller with the route permission does not own the order.
+
+`SIMPLE` orders reserve stock through confirmation. Shipment from a `SIMPLE` order is pending. The creator can release the stock through `reopen` or `cancel`. See the [goods issue contract](../GOODS_ISSUES.md) and [replenishment evaluation contract](../REPLENISHMENT_COVERAGE.md) for source eligibility.
 
 Both update URLs continue to accept the [scheduled order contract](../SALES_DELIVERY_SCHEDULE.md) for pre-existing orders without `header.flow`. The historical source-evidence route still accepts a multipart `file` up to 5 MB and issues an actor-bound signed receipt valid for 24 hours. The draft create schema has no evidence receipt field.
 
@@ -81,6 +91,8 @@ The HieuDT contract covers legacy cancellation, WIR/OD creation and picking. [Go
 ## Scope and input
 
 OWNER and ACCOUNTANT can read all orders. SALES can read its own orders. A custom role with `sales_order:read` can read its own `SIMPLE` orders with all lines and legacy orders within its existing execution scope. The default WAREHOUSE role has no `sales_order:read` grant. Warehouse delivery scope still comes from its assigned warehouses. Inaccessible and missing order details both return 404.
+
+Legacy delivery picking can show the document number of a `SIMPLE` order holding stock at a source location. Opening the order still requires `sales_order:read` and the applicable order scope.
 
 The SO list accepts `status` as one uppercase code or up to ten comma-separated codes. It searches the order number, customer name and customer phone with a literal case-insensitive `q`, within the reader's scope. List rows include `header.neededOn` and, for drafts in the new flow, `header.flow`.
 
@@ -128,4 +140,4 @@ are not repaired or silently overwritten by read APIs.
 
 ## Tests
 
-`test/sales-order-simple.integration.test.js` covers draft and reservation commands, including concurrent confirmation and the purchase receipt to putaway path. Set `RUN_NATIVE_API_TESTS=1` and run `node --test test/sales-order-simple.integration.test.js` against the local MongoDB replica set. See the [isolated local test guide](../../09_phat_trien/HIEUDT_LOCAL_TESTS.md).
+`test/sales-order-simple.integration.test.js` covers draft and reservation commands, including concurrent confirmation and the purchase receipt to putaway path. It also checks legacy execution and replenishment evaluation with `SIMPLE` and legacy orders. Set `RUN_NATIVE_API_TESTS=1` and run `node --test test/sales-order-simple.integration.test.js` against the local MongoDB replica set. See the [isolated local test guide](../../09_phat_trien/HIEUDT_LOCAL_TESTS.md).

@@ -1,7 +1,8 @@
 import { SalesOrder, WarehouseIssueRequest, DeliveryOrder, SalesGoodsIssue, FailedDeliveryReceipt,
   StockReservation, StockTransaction, DeliverySchedule, Warehouse, WarehouseLocation, TransferOrder, Attachment, ExternalReference,
-  InventoryBalance, StockHoldingPoint, ProductBatch } from '../../models/runtime.js';
+  InventoryBalance, StockHoldingPoint, ProductBatch, ReplenishmentRequest } from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
+import { currentSalesReplenishmentFilter } from '../../models/replenishment-request.model.js';
 import { requirePermission, requireWarehouseAccess } from '../../shared/utils/access.js';
 import { currentRole } from '../../shared/utils/userRole.js';
 import { notFoundError, validationError } from '../../shared/utils/ApiError.js';
@@ -12,6 +13,7 @@ import { remainingReservation } from '../../shared/utils/stock.js';
 import { cloudinary } from '../../config/cloudinary.js';
 import { syncAllocationChain } from './reservation-tree.js';
 import { lineProgress, orderReferences } from './sales-progress.service.js';
+import { canReadReplenishment } from '../replenishments/replenishment.access.js';
 
 export function redactPrices(value) {
   if(Array.isArray(value))return value.map(redactPrices);
@@ -22,6 +24,10 @@ export function redactPrices(value) {
 const hasNamedSalesScope = user => ['OWNER', 'ACCOUNTANT', 'SALES', 'ADMIN'].includes(currentRole(user)?.code);
 const hasCustomSalesScope = user => !hasNamedSalesScope(user) && currentRole(user)?.code !== 'WAREHOUSE';
 const assignedRequests = user => ({ 'header.requestedWarehouseId': { $in: user.warehouseIds || [] } });
+
+export function inSimpleSalesOrderScope(user, order) {
+  return same(order.createdBy, user._id) || (hasNamedSalesScope(user) && currentRole(user)?.code !== 'SALES');
+}
 
 function hideInternalReferences(value) {
   if (Array.isArray(value)) return value.map(hideInternalReferences);
@@ -39,11 +45,12 @@ function scopedSalesDto(user, result) {
 
 export async function orderSource(user,id,session,{ replay = false } = {}) {
   const order=await SalesOrder.findById(id).session(session);
-  if(!order||(currentRole(user)?.code==='SALES'&&!same(order.createdBy,user._id)))throw notFoundError();
+  if (!order) throw notFoundError();
   if (order.header.flow === 'SIMPLE') {
-    if (!hasNamedSalesScope(user) && !same(order.createdBy, user._id)) throw notFoundError();
+    if (!inSimpleSalesOrderScope(user, order)) throw notFoundError();
     return order;
   }
+  if (currentRole(user)?.code === 'SALES' && !same(order.createdBy, user._id)) throw notFoundError();
   // A custom-role creator can recover their own command receipt before a WIR exists.
   if (replay && hasCustomSalesScope(user)) {
     if (!same(order.createdBy, user._id)) throw notFoundError();
@@ -151,6 +158,16 @@ async function simpleSalesDetail(user, order, session) {
     }
   }
   result.items = result.items.map(item => ({ ...item, holds: holds.get(item._id) }));
+  const replenishment = await ReplenishmentRequest.findOne(currentSalesReplenishmentFilter(order._id))
+    .select('documentNo workflowStatus header.warehouseId createdBy').session(session).lean();
+  result.hasReplenishment = Boolean(replenishment);
+  if (replenishment && canReadReplenishment(user, replenishment)) {
+    result.replenishment = {
+      id: String(replenishment._id),
+      documentNo: replenishment.documentNo,
+      workflowStatus: replenishment.workflowStatus,
+    };
+  }
   return hasCustomSalesScope(user) ? hideInternalReferences(result) : result;
 }
 

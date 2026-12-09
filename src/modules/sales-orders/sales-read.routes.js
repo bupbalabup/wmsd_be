@@ -7,8 +7,8 @@ import { ApiError, notFoundError } from '../../shared/utils/ApiError.js';
 import { SalesOrder } from '../../models/runtime.js';
 import { validate } from '../../middlewares/validate.js';
 import { same } from '../../shared/utils/document-command.js';
-import { replenishmentProductOptionsSchema, replenishmentProductSearchSchema } from '../replenishments/replenishment.validation.js';
-import { getReplenishmentProductOptions, searchReplenishmentProducts } from '../replenishments/replenishment.commands.js';
+import { productOptionParamsSchema, productSearchSchema } from '../../shared/utils/product-options.validation.js';
+import { getProductOption, searchProductOptions } from '../../shared/utils/product-options.js';
 import { detailParams, outboundQuery, salesOrderListQuery, createOrderSchema, evidenceParams, updateOrderBody, updateSimpleOrderSchema,
   cancelOrderBody, cancelSimpleOrderSchema, salesAvailabilitySchema, simpleStatusSchema } from './sales.validation.js';
 import { createSalesOrder, uploadSourceEvidence } from './sales-create.service.js';
@@ -31,12 +31,12 @@ export const salesOrderRouter = Router();
 salesOrderRouter.use(authenticate);
 salesOrderRouter.get('/options', catchAsync(async (req,res) => formatApiResponse(res,{data:await execution.salesOptions(req.user)})));
 const productOptionAccess = { permission: 'sales_order:create' };
-salesOrderRouter.get('/options/products', checkPermission(productOptionAccess.permission), validate(replenishmentProductSearchSchema), catchAsync(async (req, res) => {
-  const data = await searchReplenishmentProducts(req.user, req.validated.query.q, productOptionAccess);
+salesOrderRouter.get('/options/products', checkPermission(productOptionAccess.permission), validate(productSearchSchema), catchAsync(async (req, res) => {
+  const data = await searchProductOptions(req.user, req.validated.query.q, productOptionAccess);
   formatApiResponse(res, { data });
 }));
-salesOrderRouter.get('/options/products/:productId', checkPermission(productOptionAccess.permission), validate(replenishmentProductOptionsSchema), catchAsync(async (req, res) => {
-  const data = await getReplenishmentProductOptions(req.user, req.validated.params.productId, productOptionAccess);
+salesOrderRouter.get('/options/products/:productId', checkPermission(productOptionAccess.permission), validate(productOptionParamsSchema), catchAsync(async (req, res) => {
+  const data = await getProductOption(req.user, req.validated.params.productId, productOptionAccess);
   formatApiResponse(res, { data });
 }));
 salesOrderRouter.get('/', checkPermission('sales_order:read'), catchAsync(async(req,res)=>formatApiResponse(res,{data:await execution.listSalesOrders(req.user,parse(salesOrderListQuery,req.query))})));
