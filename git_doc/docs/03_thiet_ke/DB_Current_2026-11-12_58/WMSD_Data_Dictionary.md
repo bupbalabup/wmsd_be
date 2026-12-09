@@ -1,8 +1,8 @@
 # Từ điển dữ liệu hiện hành — 12/11/2026
 
-stocktake_snapshots lưu tùy chọn conditionNote (chuỗi tối đa 2000 ký tự), correctsEmptyCountId (tham chiếu stocktake_counts) và correctionReason (chuỗi tối đa 2000 ký tự) cho lô phát hiện được thêm trước khi đếm.
+Runtime đăng ký 59 collection. Dòng nhúng có ID ổn định và thuộc collection của chứng từ cha. Mongoose ref biểu diễn liên kết ở lớp ứng dụng. Các bổ sung và tương thích của luồng trả hàng được mô tả trong [RETURN_WORKFLOWS_NATIVE](../../08_api/RETURN_WORKFLOWS_NATIVE.md). DocumentIdentity hỗ trợ mã chứng từ kiểu String và ObjectId lịch sử. [Quy tắc ID](../../08_api/DOCUMENT_IDENTITIES.md)
 
-62 collection. Dòng nhúng có ID ổn định; không phải collection độc lập. Mongoose ref là liên kết ứng dụng, không phải foreign key do MongoDB kiểm. Native return workflow additions and compatibility are documented in [RETURN_WORKFLOWS_NATIVE](../../08_api/RETURN_WORKFLOWS_NATIVE.md). DocumentIdentity = String mã phiếu mới hoặc ObjectId lịch sử; xem [quy tắc ID](../../08_api/DOCUMENT_IDENTITIES.md).
+stocktake_snapshots lưu tùy chọn conditionNote (chuỗi tối đa 2000 ký tự), correctsEmptyCountId (tham chiếu stocktake_counts) và correctionReason (chuỗi tối đa 2000 ký tự) cho lô phát hiện được thêm trước khi đếm.
 
 ## uoms
 
@@ -152,12 +152,13 @@ Indexes:
 
 Model: [role.model.js](../../../../src/models/role.model.js).
 
+Mã vai trò thuộc tập `OWNER`, `ACCOUNTANT`, `WAREHOUSE`, `SALES` và `ADMIN`. Quyền hiệu lực lấy từ [catalogue trong mã](../../../../src/seeds/data/permissions.data.js).
+
 | Trường | Kiểu | Bắt buộc | Liên kết |
 |---|---|---|---|
 | `code` | String | true |  |
 | `name` | String | true |  |
 | `description` | String | false |  |
-| `permissionIds` | Array | false |  |
 | `isSystemRole` | Boolean | false |  |
 | `isActive` | Boolean | true |  |
 | `version` | Number | true |  |
@@ -183,7 +184,7 @@ Indexes:
 
 ## permissions
 
-Model: [permission.model.js](../../../../src/models/permission.model.js).
+Schema lịch sử. Runtime dùng [catalogue quyền trong mã](../../../../src/seeds/data/permissions.data.js).
 
 | Trường | Kiểu | Bắt buộc | Liên kết |
 |---|---|---|---|
@@ -1209,7 +1210,7 @@ Model: [operation-record.model.js](../../../../src/models/operation-record.model
 | `versionBefore` | Number | true |  |
 | `versionAfter` | Number | true |  |
 | `resultRefs` | Array | false |  |
-| `resultRefs[].documentType` | String | true |  |
+| `resultRefs[].documentType` | String | true | `stock_reservations` được chấp nhận cho biên nhận xác nhận đơn bán `SIMPLE`. |
 | `resultRefs[].itemId` | ObjectId | false |  |
 | `resultRefs[].revision` | Number | false |  |
 | `resultRefs[].documentId` | DocumentIdentity | true |  |
@@ -1398,6 +1399,8 @@ Indexes:
 
 Model: [replenishment-request.model.js](../../../../src/models/replenishment-request.model.js).
 
+RR tạo từ đơn bán có tối đa một `header.salesOrderId`. BE kiểm đơn `SIMPLE` đang Nháp, người tạo và quyền của hai chứng từ khi ghi. Trường bất biến, không mặc định. Index unique partial `rr_current_sales_order_unique` theo `header.salesOrderId` áp dụng cho giá trị BSON string hoặc ObjectId khi RR ở `DRAFT`, `SUBMITTED`, `APPROVED` hoặc `CLOSED`. RR `CANCELLED` và `REJECTED` vẫn giữ liên kết, nên một SO có thể có nhiều RR trong lịch sử. RR thủ công và dữ liệu cũ thiếu trường tương thích trực tiếp.
+
 | Trường | Kiểu | Bắt buộc | Liên kết |
 |---|---|---|---|
 | `documentNo` | String | true |  |
@@ -1423,6 +1426,7 @@ Model: [replenishment-request.model.js](../../../../src/models/replenishment-req
 | `header.neededOn` | Date | true |  |
 | `header.triggerReason` | String | true |  |
 | `header.creationKey` | String | true |  |
+| `header.salesOrderId` | DocumentIdentity | false | SalesOrder |
 | `header.submittedBy` | ObjectId | false | User |
 | `header.submittedAt` | Date | false |  |
 | `header.approvedRevision` | Number | false |  |
@@ -2911,6 +2915,8 @@ Indexes:
 
 Model: [sales-order.model.js](../../../../src/models/sales-order.model.js).
 
+Đơn `SIMPLE` lưu ngày giao ở đầu ngày Việt Nam, giữ nguyên mã dòng khi sửa và không lưu lô trên dòng. Tham chiếu `PAPER` do BE tạo với danh sách dòng nguồn rỗng. Các trường giá bắt buộc lưu giá trị giữ chỗ `0` và `VND`. Các trường mới đều tùy chọn và không yêu cầu cập nhật chứng từ đã lưu. [Hợp đồng đơn bán](../../08_api/sales-orders/README.md)
+
 | Trường | Kiểu | Bắt buộc | Liên kết |
 |---|---|---|---|
 | `documentNo` | String | true |  |
@@ -2933,6 +2939,7 @@ Model: [sales-order.model.js](../../../../src/models/sales-order.model.js).
 | `sources[].documentId` | DocumentIdentity | true |  |
 | `header` | Embedded | true |  |
 | `header.externalReferenceId` | ObjectId | true | ExternalReference |
+| `header.flow` | String | false | Enum `SIMPLE`. Bỏ trống với đơn theo luồng cũ. |
 | `header.customerId` | ObjectId | false | Customer |
 | `header.customerName` | String | false |  |
 | `header.customerPhone` | String | false |  |
@@ -2942,6 +2949,8 @@ Model: [sales-order.model.js](../../../../src/models/sales-order.model.js).
 | `header.recipientPhone` | String | false |  |
 | `updatedBy` | ObjectId | false | User |
 | `evidenceIds` | Array | false |  |
+| `confirmedAt` | Date | false | Để trống khi lưu nháp. |
+| `confirmedBy` | ObjectId | false | User, để trống khi lưu nháp. |
 | `cancelledBy` | ObjectId | false | User |
 | `cancelledAt` | Date | false |  |
 | `cancelReason` | String | false |  |
@@ -6455,7 +6464,7 @@ Indexes:
 
 ## sales_invoices
 
-Model: [sales-invoice.model.js](../../../../src/models/sales-invoice.model.js).
+Schema lịch sử. FE dựng bản in của đơn cũ có giá từ dữ liệu chi tiết đơn bán.
 
 | Trường | Kiểu | Bắt buộc | Liên kết |
 |---|---|---|---|
@@ -6622,7 +6631,7 @@ Indexes:
 
 ## api_endpoints
 
-Model: [api-endpoint.model.js](../../../../src/models/api-endpoint.model.js).
+Schema lịch sử. API và màn danh mục đã được gỡ. [Hợp đồng quản trị hệ thống](../../08_api/SYSTEM_ADMIN.md#danh-mục-api)
 
 | Trường | Kiểu | Bắt buộc | Liên kết |
 |---|---|---|---|

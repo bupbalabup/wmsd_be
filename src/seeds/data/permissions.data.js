@@ -101,9 +101,9 @@ const permissions = [
   { code: 'stock_transfer:approve_variance', description: 'Duyệt phương án xử lý chênh lệch điều chuyển', uc: ['UC-44'], roles: [OWNER] },
 
   // ---------- FE-06: Bán hàng, xuất kho, giao hàng (BF-06) ----------
-  { code: 'sales_order:read', description: 'Xem SO sao chép (theo phạm vi)', uc: ['UC-45', 'UC-46'], roles: BUSINESS_ROLES },
-  { code: 'sales_order:create', description: 'Tạo SO sao chép từ nguồn ngoài đã xác minh', uc: ['UC-47'], roles: [SALES] },
-  { code: 'sales_order:update', description: 'Sửa/hủy phần SO chưa xuất', uc: ['UC-48'], roles: [SALES] },
+  { code: 'sales_order:read', description: 'Xem đơn bán theo phạm vi', uc: ['UC-45', 'UC-46'], roles: [OWNER, ACCOUNTANT, SALES] },
+  { code: 'sales_order:create', description: 'Tạo đơn bán nháp', uc: ['UC-47'], roles: [SALES] },
+  { code: 'sales_order:update', description: 'Sửa đơn bán nháp hoặc sửa/hủy phần chưa xuất của đơn cũ', uc: ['UC-48'], roles: [SALES] },
   { code: 'sales_order:cancel', description: 'Hủy SO và lịch giao chưa xuất kho', uc: ['UC-48'], roles: [SALES] },
   { code: 'delivery_schedule:read', description: 'Xem lịch giao (kho xem theo kho được giao)', uc: ['UC-48'], roles: BUSINESS_ROLES },
   { code: 'delivery_order:read', description: 'Xem DO và báo cáo vấn đề', uc: ['UC-48'], roles: BUSINESS_ROLES },
@@ -194,16 +194,19 @@ const permissions = [
   // System administration and owner overview (user decision 23/11/2026).
   { code: 'dashboard:read', description: 'Xem bảng điều hành của Chủ cửa hàng (việc chờ duyệt, cảnh báo tồn, biến động nhập xuất)', uc: [], roles: [OWNER] },
   { code: 'audit_log:read', description: 'Xem nhật ký hệ thống (mọi thao tác đã ghi audit)', uc: [], roles: [ADMIN, OWNER] },
-  // Administrator-configured numbers: default low-stock minimum, near level, dashboard rows (user decision 25/11/2026).
+  // Owner-configured numbers: default low-stock minimum, near level, dashboard rows (user decision 25/11/2026).
   { code: 'system_setting:read', description: 'Xem cấu hình hệ thống (ngưỡng tồn mặc định, mức sắp hết, số dòng bảng điều hành)', uc: [], roles: [ADMIN, OWNER] },
-  { code: 'system_setting:update', description: 'Sửa cấu hình hệ thống', uc: [], roles: [ADMIN] },
+  { code: 'system_setting:update', description: 'Sửa cấu hình hệ thống', uc: [], roles: [OWNER] },
   { code: 'system_monitor:read', description: 'Xem tình trạng server và nhật ký lỗi; đánh dấu lỗi đã xử lý', uc: [], roles: [ADMIN] },
 ];
 
-// Owner inherits every business operation. Administrator-only grants stay exclusive.
+const salesOrderWritePermissions = new Set(['sales_order:create', 'sales_order:update', 'sales_order:cancel']);
+
+// Sales-order writes stay with Sales. Owner inherits the other business operations.
 export const PERMISSION_CATALOGUE = permissions.map(permission => {
   const roles = permission.roles;
-  if (roles.includes(OWNER) || !roles.some(role => BUSINESS_ROLES.includes(role))) return permission;
+  if (salesOrderWritePermissions.has(permission.code) || roles.includes(OWNER)
+    || !roles.some(role => BUSINESS_ROLES.includes(role))) return permission;
   return { ...permission, roles: [...roles, OWNER] };
 });
 

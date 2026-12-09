@@ -2,6 +2,18 @@
 
 Nguồn: người dùng phê duyệt kế hoạch trong chat và yêu cầu triển khai. Các quyết định này thay các phần tương ứng trong phiếu duyệt cũ.
 
+## Danh mục hàng hoá (09/12/2026)
+
+Trong Hàng hoá → Phân loại, `category` mang nhãn Công dụng. Mỗi giá trị trả về `productCount`, số sản phẩm sử dụng giá trị (gồm cả sản phẩm ngừng kinh doanh). Bấm số lượng để mở danh sách sản phẩm liên quan. `GET /api/products` hỗ trợ lọc theo `categoryId`, `origin`, `brand`, `material` hoặc `surface`, có phân trang. Các bộ lọc tên so khớp toàn bộ giá trị danh mục. Tham số `skuOrName` tìm chuỗi con không dấu trong mã hàng hoặc tên sản phẩm, kết hợp với bộ lọc nhóm trước khi phân trang.
+
+Owner đọc `GET /api/products/catalog` với quyền `product:read`. Mỗi nhóm `category/material/surface/brand/origin` trả về tên và trạng thái, riêng phân loại có thêm ID. `PUT /api/products/catalog` yêu cầu Owner và `product:update`, nhận `{kind, name, isActive, id?}`. Dùng ID để sửa phân loại. Trạng thái và tên thuộc tính được lưu trong AppSetting theo từng giá trị. Danh sách bao gồm cả thuộc tính trên sản phẩm hiện có. Ngừng dùng ẩn lựa chọn khi tạo sản phẩm và giữ lịch sử.
+
+POST/PUT sản phẩm nhận đúng một trong hai trường `categoryId` hoặc `categoryName`. Với tên mới, Owner tạo phân loại và gán ID cho sản phẩm trong cùng giao dịch. Nếu tên đã tồn tại, dùng phân loại đang hoạt động tương ứng. Dropdown chỉ hiện hành động tạo khi tìm không thấy kết quả.
+
+Trên form tạo và sửa, nhập thuộc tính mới chỉ chọn tạm. POST/PUT sản phẩm ghi các thuộc tính mới vào danh mục trong cùng giao dịch lưu sản phẩm. Hủy form hoặc lưu thất bại không tạo giá trị trong danh mục.
+
+Form tạo sản phẩm dùng đơn vị Viên và số lượng nguyên. Cả dài, rộng và độ dày đều nhập, sửa và hiển thị bằng cm. Owner sửa thương hiệu, chất liệu, bề mặt và xuất xứ bằng cách chọn từ danh mục. PUT sản phẩm giữ kiểm tra trùng hãng/SKU/màu và phiên bản cập nhật. Chi tiết liệt kê lô qua GET /api/lots?productId=… theo quyền đọc lô. API tiếp tục nhận cả ba kích thước bằng mm. Hãng và xuất xứ chuẩn hoá chữ cái đầu mỗi từ khi tạo.
+
 ## Model hiện hành
 
 Registry có 60 collection, gồm Uom. UOM chỉ quản lý mã/tên/isActive/timestamps, mã bất biến; không có conversion collection. Product.baseUnit là mã được BE kiểm ở danh mục hoạt động, không phải ObjectId. Dòng chứng từ giữ hệ số và đơn vị snapshot. Ngừng dùng UOM không đổi lịch sử. Custom UOM chỉ dùng với factor=1 khi là đơn vị gốc; BOX/Thùng lấy số viên từ lô, M2/m² theo kích thước; không chấp nhận làm tròn.

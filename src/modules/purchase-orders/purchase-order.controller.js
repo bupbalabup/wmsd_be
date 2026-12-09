@@ -1,9 +1,6 @@
 import { respondWithData } from "../../shared/utils/catchAsync.js";
 import { PO_DIRECT_PERMISSION } from "../../shared/utils/purchase-permissions.js";
-import {
-  getReplenishmentProductOptions,
-  searchReplenishmentProducts,
-} from "../replenishments/replenishment.commands.js";
+import { getProductOption, searchProductOptions } from "../../shared/utils/product-options.js";
 import * as service from "./purchase-order.service.js";
 import * as commands from "./purchase-order.commands.js";
 
@@ -18,12 +15,12 @@ export const supplierOptions = respondWithData((req) =>
   service.listPurchaseOrderSupplierOptions(req.user, req.validated.query),
 );
 export const searchProducts = respondWithData((req) =>
-  searchReplenishmentProducts(req.user, req.validated.query.q, {
+  searchProductOptions(req.user, req.validated.query.q, {
     permission: PO_DIRECT_PERMISSION,
   }),
 );
 export const productOptions = respondWithData((req) =>
-  getReplenishmentProductOptions(req.user, req.validated.params.productId, {
+  getProductOption(req.user, req.validated.params.productId, {
     permission: PO_DIRECT_PERMISSION,
     includePriceUnits: true,
   }),

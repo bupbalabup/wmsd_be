@@ -7,7 +7,7 @@ domain: Replenishment
 tags: [replenishment, warnings]
 depends_on: [DOC-API-NATIVE-RUNTIME]
 author: Codex
-last_updated: 2026-11-29
+last_updated: 2026-12-09
 ---
 
 # Cảnh báo yêu cầu bổ sung hàng
@@ -63,6 +63,8 @@ Mỗi dòng có `productId` và có thể có `id`, `source`, `lotId`, `enteredU
 - `SALES_SHORTAGE` gửi `documentType` là `sales_orders` hoặc `warehouse_issue_requests`, cùng `documentId`, `itemId` và `version`. Server kiểm quyền đọc, dòng nguồn hợp lệ và sản phẩm khớp. WIR giữ tham chiếu WIR và thêm liên kết SO gốc. Khi gửi lại, dùng các trường đầu vào của source, bỏ ba trường SO do server bổ sung.
 - `STOCKTAKE_LOW_STOCK` gửi `documentType: "stocktakes"`, `documentId` và `version`. Server kiểm quyền đọc, sản phẩm, kho nhận và kiểm kê đã chốt có thời điểm hoàn tất.
 
+Với nguồn `SALES_SHORTAGE` trỏ tới SO có `header.flow = SIMPLE`, trực tiếp hoặc qua WIR, server trả HTTP 400 cho cả yêu cầu với thông báo `Đơn bán luồng mới không làm nguồn yêu cầu mua hàng`. Khi lập RR từ lượng thiếu của đơn `SIMPLE`, gửi `MANUAL_OTHER` hoặc bỏ `source`.
+
 Response `data` là mảng theo thứ tự dòng đầu vào.
 
 | Trường | Giá trị |
@@ -112,3 +114,15 @@ Lưu RR `APPROVED` đánh giá lại nhu cầu, tăng phiên bản và tạo b�
 Các input `evaluationKey` và `quantityAdjustmentReason` của RR, `evaluations` của lệnh review RR và các lệnh PO vẫn nhận theo schema cũ và bị bỏ qua. `POST /evaluate` trả hợp đồng cảnh báo mới. FE hiện vẫn đọc các trường lượng thiếu, token và lượng đề xuất theo hợp đồng trước. Màn hình cần cập nhật để hiển thị đúng từng loại cảnh báo và bỏ giới hạn lượng đề nghị phía FE.
 
 Các snapshot coverage đời cũ có thể còn trên dữ liệu đã lưu. Khi tạo PO, transaction cập nhật `updatedAt` của RR nguồn. Nếu lệnh tạo PO chạy cùng lúc với lệnh sửa RR, cả hai cùng ghi một RR và MongoDB thử lại giao dịch gặp xung đột. Lệnh thử lại kiểm tra PO liên kết hoặc trạng thái RR mới nhất. Xem [hướng dẫn migration lịch sử](../09_phat_trien/DB_PHASE_ONE.md) và [nhật ký kiểm chứng](../../change_logs.md).
+
+## Yêu cầu mua hàng từ đơn bán SIMPLE
+
+`POST /api/replenishments` nhận `salesOrderId` tùy chọn ở đầu body, dưới dạng mã chứng từ hoặc ObjectId lịch sử. Người gọi cần `replenishment_request:create`, `sales_order:update`, là người tạo SO `SIMPLE` đang `DRAFT` và có quyền tại kho nhận đang hoạt động. Đơn ngoài phạm vi trả 404. Sai luồng hoặc trạng thái trả 400. Các dòng vẫn dùng `MANUAL_OTHER` và qua quy tắc cảnh báo hiện có. `PUT /api/replenishments/:id` từ chối trường `salesOrderId` trong body. Liên kết đã lưu được giữ khi sửa.
+
+Một SO có tối đa một RR trong các trạng thái `DRAFT`, `SUBMITTED`, `APPROVED`, `CLOSED`. RR `REJECTED` và `CANCELLED` giữ liên kết để tra lịch sử và cho phép lập RR thay thế khi SO còn Nháp. Cùng `creationKey` và payload trả biên nhận cũ sau khi kiểm lại quyền, kể cả sau khi SO đổi trạng thái. Key khác đụng RR hiện hành trả 409 `ERR-RR-409-005`. Cảnh báo đánh giá vẫn trả `ERR-RR-409-004`. FE tải lại [chi tiết SO](sales-orders/README.md#replenishment-for-simple-orders) khi gặp `ERR-RR-409-005`.
+
+`GET /api/replenishments/:id` trả `salesOrder: { id, documentNo, workflowStatus }` khi người gọi có `sales_order:read` và đọc được SO liên kết. RR lịch sử trả cùng trường theo quyền. Danh sách RR và `header` trong DTO chi tiết ẩn ID SO lưu nội bộ.
+
+Chi tiết RR trả `purchaseOrders` có liên kết đúng RR qua `replenishmentRequestId` hoặc dấu vết nguồn lưu trên PO lịch sử, gồm PO hủy để đối chiếu. `purchaseLineLinks` tính tiến độ cho các PO chưa hủy. Xem ngày dự kiến và các lượng theo dòng qua API chi tiết PO trong phạm vi quyền của người gọi. RR, PO và nhập hàng ở khu nhận chưa tạo giữ cho SO. Giữ hàng chỉ được tạo khi xác nhận SO thành công với tồn đã lên kệ.
+
+Cài [index Phase 6](../09_phat_trien/DB_PHASE_ONE.md#index-rr-từ-đơn-bán--09122026) trước khi mở API trên DB triển khai.

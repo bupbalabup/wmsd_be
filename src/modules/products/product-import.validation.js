@@ -1,3 +1,4 @@
+import { catalogName } from "./product-catalog.js";
 import { z } from 'zod';
 import { calendarDateString, decimalStringSchema, saigonDateOnly } from '../../shared/utils/domain.js';
 
@@ -8,9 +9,9 @@ const dimension = decimalStringSchema({ positive: true, scale: 3, label: 'Kích 
 const rowNo = z.number().int().min(1).optional();
 
 export const productRow = z.object({
-  rowNo, sku: text(60), name: text(200), manufacturerCode: text(100), color: text(160),
+  rowNo, sku: text(60), name: text(200), manufacturerCode: text(100).transform(value => catalogName("brand", value)), color: text(160),
   categoryCode: text(60), baseUnit: text(60), lengthMm: dimension, widthMm: dimension, heightMm: dimension,
-  material: optional(160), surface: optional(100), origin: optional(100), description: optional(2000),
+  material: optional(160), surface: optional(100), origin: optional(100).transform(value => value && catalogName("origin", value)), description: optional(2000),
 }).strict();
 
 export const lotRow = z.object({

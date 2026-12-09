@@ -1,3 +1,4 @@
+import { catalogName, persistProductAttributes, resolveDraftCategory } from "./product-catalog.js";
 import {
   configureConversion,
   conversionDto,
@@ -93,6 +94,7 @@ async function planningOperation(user, row, input, code, session, warehouseId) {
   return operation._id;
 }
 const editableFields = [
+  "manufacturerCode",
   "name",
   "categoryId",
   "material",
@@ -103,13 +105,14 @@ const editableFields = [
   "origin",
   "description",
 ];
-async function category(id, session) {
+async function category(user, { categoryId: id, categoryName }, session) {
+  if (categoryName) return resolveDraftCategory(user, categoryName, session);
   const found = await Category.findOne({ _id: id, isActive: true })
     .select("_id name")
     .session(session)
     .lean();
   if (!found)
-    throw validationError("Nhóm sản phẩm không tồn tại hoặc đã ngừng sử dụng");
+    throw validationError("Công dụng không tồn tại hoặc đã ngừng sử dụng");
   return found;
 }
 async function product(id, session) {
@@ -117,11 +120,37 @@ async function product(id, session) {
   if (!row) throw notFoundError("Không tìm thấy sản phẩm");
   return row;
 }
+const vietnameseLetters = {
+  a: "aàáảãạăằắẳẵặâầấẩẫậ", e: "eèéẻẽẹêềếểễệ", i: "iìíỉĩị",
+  o: "oòóỏõọôồốổỗộơờớởỡợ", u: "uùúủũụưừứửữự", y: "yỳýỷỹỵ", d: "dđ",
+};
+
+function skuOrNamePattern(value) {
+  const folded = value.toLocaleLowerCase("vi").normalize("NFD")
+    .replace(/\p{M}/gu, "").replace(/đ/g, "d").replace(/\s+/g, " ").trim();
+  const pattern = Array.from(folded, letter => {
+    if (letter === " ") return "\\s+";
+    if (letter === "d") return "[dđ]";
+    // Match precomposed vowels as well as decomposed tone and vowel marks in older names.
+    if (vietnameseLetters[letter]) return "[" + vietnameseLetters[letter] + "][\u0300-\u036f]{0,2}";
+    return escapeRegex(letter);
+  }).join("");
+  return new RegExp(pattern, "i");
+}
+
 export async function listProducts(user, query) {
   requirePermission(user, "product:read");
   const filter = {};
   if (query.isActive !== undefined) filter.isActive = query.isActive;
   if (query.categoryId) filter.categoryId = query.categoryId;
+  for (const kind of ["origin", "brand", "material", "surface"]) {
+    if (!query[kind]) continue;
+    const field = kind === "brand" ? "manufacturerCode" : kind;
+    // Older products may store different casing, Unicode forms or spacing for one catalogue entry.
+    const name = catalogName(kind, query[kind]).toLocaleLowerCase("vi");
+    const values = await Product.distinct(field);
+    filter[field] = { $in: values.filter(value => value && catalogName(kind, value).toLocaleLowerCase("vi") === name) };
+  }
   if (query.search) {
     const search = new RegExp(escapeRegex(query.search), "i");
     filter.$or = [
@@ -129,6 +158,10 @@ export async function listProducts(user, query) {
       { name: search },
       { manufacturerCode: search },
     ];
+  }
+  if (query.skuOrName) {
+    const pattern = skuOrNamePattern(query.skuOrName);
+    filter.$and = [{ $or: [{ sku: pattern }, { name: pattern }] }];
   }
   const result = await page(Product, filter, query);
   const categoryMap = await loadCategoryMap(result.items);
@@ -221,7 +254,7 @@ export async function createProduct(user, input) {
   requirePermission(user, "product:create");
   try {
     return await transaction(async (session) => {
-      const cat = await category(input.categoryId, session);
+      const cat = await category(user, input, session);
       if (
         !(await Uom.exists({ code: input.baseUnit, isActive: true }).session(
           session,
@@ -230,7 +263,7 @@ export async function createProduct(user, input) {
         throw validationError("Đơn vị gốc không hoạt động");
       }
 
-      const { conversions = [], stockThresholds = [], ...productData } = input;
+      const { conversions = [], stockThresholds = [], categoryName, ...productData } = input;
 
       const formattedThresholds = [];
       for (const th of stockThresholds) {
@@ -255,9 +288,11 @@ export async function createProduct(user, input) {
 
       const row = await new Product({
         ...productData,
+        categoryId: cat._id,
         stockThresholds: formattedThresholds,
         isActive: true,
       }).save({ session });
+      await persistProductAttributes(row, null, user, session);
 
       for (const th of formattedThresholds) {
         const opInput = {
@@ -321,6 +356,7 @@ export async function createProduct(user, input) {
       };
     });
   } catch (error) {
+    if (error.code === 11000 && error.keyPattern?.code) throw duplicateError("Công dụng vừa được tạo. Hãy lưu lại sản phẩm.");
     if (error.code === 11000)
       throw duplicateError("Hãng, SKU và màu đã tồn tại");
     throw error;
@@ -330,17 +366,12 @@ export async function updateProduct(user, id, input) {
   requirePermission(user, "product:update");
   return transaction(async (session) => {
     const before = await product(id, session);
-    const identityErrors = [
-      { field: "manufacturerCode", message: "Không thể đổi hãng của sản phẩm đã tạo" },
-      { field: "color", message: "Không thể đổi màu của sản phẩm đã tạo" },
-    ].filter(({ field }) => input[field] !== before[field]);
-    if (identityErrors.length) {
-      throw validationError(
-        "Hãng và màu là thông tin định danh cố định của sản phẩm",
-        identityErrors.map(({ field, message }) => ({ path: `body.${field}`, message })),
-      );
+    if (input.color !== before.color) {
+      throw validationError("Không thể đổi màu của sản phẩm đã tạo", [
+        { path: "body.color", message: "Không thể đổi màu của sản phẩm đã tạo" },
+      ]);
     }
-    const cat = await category(input.categoryId, session);
+    const cat = await category(user, input, session);
     if (
       input.baseUnit !== before.baseUnit ||
       input.wholeBaseUnits !== before.wholeBaseUnits
@@ -349,6 +380,10 @@ export async function updateProduct(user, id, input) {
     const changes = Object.fromEntries(
       editableFields.map((field) => [field, input[field] ?? null]),
     );
+    changes.categoryId = cat._id;
+    if (changes.manufacturerCode !== before.manufacturerCode) {
+      changes.manufacturerCode = catalogName("brand", changes.manufacturerCode);
+    }
     const auditFields = [...editableFields];
     // 09/12/2026 (Phase 5D): unit weight changes only when the request names it (older clients do not send it).
     if (input.unitWeightKg !== undefined) {
@@ -366,6 +401,7 @@ export async function updateProduct(user, id, input) {
       changes,
       session,
     );
+    await persistProductAttributes(row, before, user, session);
     const sizeChanged = ["lengthMm", "widthMm"].some(
       (f) => String(before[f] ?? "") !== String(row[f] ?? ""),
     );
@@ -387,6 +423,10 @@ export async function updateProduct(user, id, input) {
       session,
     });
     return dto(row, new Map([[String(cat._id), cat.name]]));
+  }).catch(error => {
+    if (error.code === 11000 && error.keyPattern?.code) throw duplicateError("Công dụng vừa được tạo. Hãy lưu lại sản phẩm.");
+    if (error.code === 11000) throw duplicateError("Hãng, SKU và màu đã tồn tại");
+    throw error;
   });
 }
 export async function changeProductStatus(user, id, input) {

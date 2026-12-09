@@ -1,29 +1,22 @@
-# Script quyền cho đổi luồng mua hàng (07/12/2026)
+# Quyền mua và bán hàng
 
 - Nguồn quyết định: người dùng chốt ngày 07/12/2026 trong `PLAN_doi_luong_mua_nhap_hang_2026-12-07.md` (thư mục gốc workspace): D2 chỉ Sales lập RR, D25 Thủ kho không còn xem RR, D16 Owner và Kế toán quản lý PO không tham chiếu RR.
-- Mã: `src/seeds/purchase-flow-permissions.js`, chạy qua `src/seeds/run.js --purchase-flow-only`.
+- Quyền đơn bán áp dụng quyết định S13 trong `PLAN_ban_hang_2026-12-08.md` (bản 11).
+- Nguồn quyền thực thi là [catalogue quyền cố định](../../../src/seeds/data/permissions.data.js) và [hàm đọc quyền](../../../src/shared/utils/userRole.js).
 
-## Script làm gì
+## Quyền có hiệu lực
 
-Runtime đọc quyền từ `roles.permissionIds` trong DB, nên sửa `src/seeds/data/permissions.data.js` không cập nhật DB đang chạy. Script chỉ đổi đúng các quyền dưới đây trên role hệ thống. Mọi quyền khác của role hệ thống và mọi role tùy biến được giữ nguyên.
+Runtime xác định quyền từ mã vai trò đang hoạt động của tài khoản. Năm mã được hỗ trợ là `OWNER`, `ACCOUNTANT`, `WAREHOUSE`, `SALES` và `ADMIN`. Cùng một catalogue áp dụng cho DB đã có dữ liệu và DB mới. Tài khoản còn gắn vai trò ngoài danh sách bị từ chối xác thực.
 
-| Thao tác | Quyền | Role |
+| Quyền | Cấp cho | Giới hạn liên quan |
 |---|---|---|
-| Tạo nếu chưa có, rồi cấp | `purchase_order:direct` | OWNER, ACCOUNTANT |
-| Thu hồi | `replenishment_request:read`, `replenishment_request:create`, `replenishment_request:update`, `replenishment_request:evaluate` | WAREHOUSE |
+| `purchase_order:direct` | OWNER, ACCOUNTANT | Phạm vi ghi vẫn áp dụng theo kho và loại PO |
+| `replenishment_request:read`, `replenishment_request:create`, `replenishment_request:update`, `replenishment_request:evaluate` | Theo catalogue | WAREHOUSE không có bốn quyền này |
+| `sales_order:read` | OWNER, ACCOUNTANT, SALES | SALES chỉ đọc SIMPLE do mình lập |
 
-Script chạy trong một transaction và chạy lại được nhiều lần: lần sau không đổi gì. Kết quả in ra gồm `created`, `granted`, `revoked`.
+CLI `npm run seed` khởi tạo dữ liệu mẫu khi DB trống. Các chế độ đồng bộ `roles.permissionIds` đã được gỡ. Kiểm tra quyền sau khi đăng nhập lại bằng tài khoản của từng vai trò. API danh sách đơn bán trả 403 với Warehouse.
 
-## Lệnh
-
-```bash
-npm run seed:purchase-flow-permissions -- --dry-run   # chỉ in thay đổi, không ghi
-npm run seed:purchase-flow-permissions                 # ghi
-```
-
-Script dùng `MONGODB_URI` trong `.env`. Chạy `--dry-run` trước. Ghi vào DB remote cần chỉ thị triển khai rõ ràng của người dùng.
-
-## Kiểm tra đã chạy
+## Lịch sử kiểm chứng của script cũ
 
 07/12/2026, trên DB cục bộ dùng một lần `wmsd_purchase_perm_check_261207` (đã xóa sau khi chạy), MongoDB `localhost:27017`:
 
@@ -38,15 +31,21 @@ Script dùng `MONGODB_URI` trong `.env`. Chạy `--dry-run` trước. Ghi vào D
 
 Chưa chạy trên DB remote.
 
+Ngày 09/12/2026, kiểm phần thu hồi quyền đơn bán trên DB tạm cục bộ `wmsd_api_test_phase4_<id>` trong replica set `rs0`. Xem trước liệt kê quyền cần thu hồi và giữ nguyên dữ liệu. Chạy thật thu hồi đúng quyền của WAREHOUSE. Owner, Accountant, Sales và role tùy chỉnh vẫn có quyền đọc. Chạy lại ở chế độ xem trước trả ba mảng rỗng và API chi tiết trả 403 với tài khoản kho. DB thử đã được xóa.
+
+Ngày 09/12/2026, đồng bộ trên `wmsd_demo_tile_shop_v9` (`localhost:27017`, replica set `rs0`). Lệnh chỉ thu hồi `sales_order:read` của WAREHOUSE. Xem trước sau khi chạy trả ba mảng rỗng. Đối chiếu trước và sau lệnh seed vẫn có 25 tài khoản, 62 đơn bán, 77 đơn mua, 108 yêu cầu mua, 156 phiếu nhập và 664 bản ghi tồn. Seed riêng trên DB trống xác nhận quyền đọc đơn bán thuộc chủ cửa hàng, kế toán và Sales.
+
+Lượt UI đầu sau đó trỏ nhầm vào DB đích và tạo đơn thử `ĐBH-KD-261209-000001`. Đã hủy riêng đơn thử và nhả đủ 4 viên. DB giữ bản ghi đã hủy để truy vết. Lượt UI xác nhận kết quả chạy trên DB thử riêng.
+
 ## Quyền PO độc lập
 
-Catalogue mặc định cấp `purchase_order:direct` cho Owner và Accountant. Khi cấu hình vai trò tùy biến lập PO độc lập, cấp thêm `purchase_order:read` để mở danh sách và chi tiết, `supplier:read` để chọn NCC, và gán kho người dùng được phép thao tác. Admin rà riêng các quyền RR đã cấp cho vai trò tùy biến.
+Owner và Accountant nhận các quyền đọc PO, đọc nhà cung cấp và lập PO độc lập từ catalogue. Phạm vi kho của tài khoản vẫn được kiểm khi ghi.
 
 `purchase_order:approve_exception` còn trong danh mục phân quyền. API chốt thiếu và API ghi bằng chứng áp dụng quyền quản lý theo loại PO. [Ma trận quyền theo loại PO](../08_api/NATIVE_MODEL_RUNTIME.md#mua-và-nhập)
 
 ### Trình tự trước triển khai PO độc lập
 
-1. Xem trước trên đúng database đích bằng `npm run seed:purchase-flow-permissions -- --dry-run`. Chạy `npm run seed:purchase-flow-permissions` để cập nhật, rồi chạy lại lệnh xem trước. Ba mảng `created`, `granted` và `revoked` phải rỗng. Cấp quyền trước khi đưa BE mới vào sử dụng để Owner có quyền lập PO độc lập và tiếp tục xem giá, lịch sử.
+1. Kiểm tra các tài khoản triển khai đã gắn với vai trò cố định hợp lệ. Đối chiếu kho gán cho Owner và Accountant thực hiện PO độc lập.
 2. Trong `mongosh` của mỗi database đích, kiểm số PO hiện có thiếu mọi liên kết RR.
 
    ```javascript
@@ -63,7 +62,7 @@ Catalogue mặc định cấp `purchase_order:direct` cho Owner và Accountant. 
 
 3. Sau khi đưa BE vào sử dụng, kiểm tra Owner thấy giá trên PO và có thể lập PO độc lập. Danh sách và chi tiết PO tiếp tục yêu cầu quyền đọc riêng. [Hợp đồng API PO](../08_api/NATIVE_MODEL_RUNTIME.md#mua-và-nhập)
 
-Script và truy vấn phân loại đã được kiểm trên MongoDB cục bộ với dữ liệu thử. Các bước trên áp dụng cho từng database đích khi triển khai.
+Truy vấn phân loại đã được kiểm trên MongoDB cục bộ với dữ liệu thử. Các bước trên áp dụng cho từng database đích khi triển khai.
 
 ## Dọn dữ liệu trước khi chuyển luồng nhập
 

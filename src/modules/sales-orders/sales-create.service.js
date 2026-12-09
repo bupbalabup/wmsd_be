@@ -13,6 +13,7 @@ import { toBaseQuantity } from '../../shared/utils/conversions.js';
 import { allocateAndReserve } from './sales-schedule.service.js';
 import { notifySalesShortage } from './sales-progress.service.js';
 import { createHash } from 'node:crypto';
+import { authorizeDraftReplay, buildDraftItems, draftHeader } from './sales-draft.service.js';
 const secret=()=>process.env.JWT_SECRET||'wmsd_default_super_secret_jwt_key_2026';
 export async function uploadSourceEvidence(user,file){
   requirePermission(user,'sales_order:create');if(!file)throw validationError('Thiếu ảnh đơn nguồn');
@@ -22,7 +23,34 @@ export async function uploadSourceEvidence(user,file){
   const receipt=jwt.sign({actorId:String(user._id),storageKey:stored.public_id,checksum:createHash('sha256').update(bytes).digest('hex'),mediaType:png?'image/png':jpeg?'image/jpeg':'image/webp',sizeBytes:bytes.length,originalName:file.originalname},secret(),{algorithm:'HS256',audience:'sales-source-evidence',expiresIn:'24h'});
   return {receipt};
 }
-export function createSalesOrder(user,input){
+export function createSalesOrder(user, input) {
+  return command(user, 'CREATE_SALES_ORDER', 'sales_order:create', null, input, authorizeDraftReplay, async (session, actor) => {
+    const header = draftHeader(input);
+    const numbers = await nextDocumentFields(SalesOrder, 'SO', null, session);
+    const reference = new ExternalReference({
+      sourceSystem: 'PAPER', referenceNo: numbers.documentNo, referenceKind: 'SALES_ORDER',
+      correlationId: 'so:' + newId(), items: [],
+    });
+    const order = new SalesOrder({
+      ...numbers,
+      workflowStatus: 'DRAFT',
+      version: 1,
+      createdBy: actor._id,
+      externalReferenceIds: [reference._id],
+      header: { ...header, flow: 'SIMPLE', externalReferenceId: reference._id },
+      note: input.note,
+      items: await buildDraftItems(input.lines, session),
+      orderAmount: '0',
+      currencyCode: 'VND',
+    });
+    await reference.save({ session });
+    await order.save({ session });
+    return { document: order };
+  });
+}
+
+// Keep the scheduled creation flow for legacy integrations.
+export function createLegacySalesOrder(user,input){
   return command(user,'CREATE_SALES_ORDER','sales_order:create',null,input,(id,actor,session)=>orderSource(actor,id,session,{ replay: true }),async(session,actor)=>{
     let evidence;
     if(input.evidenceReceipt){

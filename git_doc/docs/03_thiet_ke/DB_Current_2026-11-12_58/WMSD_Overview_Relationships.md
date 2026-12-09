@@ -984,6 +984,7 @@ Chạy `node scripts/generate-db-overview.mjs` tại BE để sinh sơ đồ và
 | `opening_stocks` | `stockTransactionId` | ObjectId | `stock_transactions` | Mongoose ref |  |  | [opening-stock.model.js](../../../../src/models/opening-stock.model.js) |  |
 | `opening_stocks` | `updatedBy` | ObjectId | `users` | Mongoose ref |  |  | [opening-stock.model.js](../../../../src/models/opening-stock.model.js) |  |
 | `operation_records` | `actorId` | ObjectId | `users` | Mongoose ref |  |  | [operation-record.model.js](../../../../src/models/operation-record.model.js) |  |
+| `operation_records` | `resultRefs[].documentId` | DocumentIdentity | `stock_reservations` | Tham chiếu nghiệp vụ |  |  | [operation-record.model.js](../../../../src/models/operation-record.model.js) | `documentType = stock_reservations` trong biên nhận xác nhận đơn bán `SIMPLE`. |
 | `product_batches` | `verifiedBy` | ObjectId | `users` | Mongoose ref |  |  | [product-batch.model.js](../../../../src/models/product-batch.model.js) |  |
 | `products` | `stockThresholds[].updatedBy` | ObjectId | `users` | Mongoose ref |  |  | [product.model.js](../../../../src/models/product.model.js) |  |
 | `purchase_orders` | `cancelledBy` | ObjectId | `users` | Mongoose ref |  |  | [purchase-order.model.js](../../../../src/models/purchase-order.model.js) |  |
@@ -1252,6 +1253,7 @@ Chạy `node scripts/generate-db-overview.mjs` tại BE để sinh sơ đồ và
 | `sales_orders` | `cancellations[].operationId` | ObjectId | `operation_records` | Mongoose ref |  |  | [sales-order.model.js](../../../../src/models/sales-order.model.js) |  |
 | `sales_orders` | `cancellations[].salesOrderId` | DocumentIdentity | `sales_orders` | Mongoose ref |  |  | [sales-order.model.js](../../../../src/models/sales-order.model.js) |  |
 | `sales_orders` | `cancelledBy` | ObjectId | `users` | Mongoose ref |  |  | [sales-order.model.js](../../../../src/models/sales-order.model.js) |  |
+| `sales_orders` | `confirmedBy` | ObjectId | `users` | Mongoose ref |  | 0..1 ↔ 0..n | [sales-order.model.js](../../../../src/models/sales-order.model.js) | Người xác nhận, để trống khi lưu nháp. |
 | `sales_orders` | `createdBy` | ObjectId | `users` | Mongoose ref |  |  | [sales-order.model.js](../../../../src/models/sales-order.model.js) |  |
 | `sales_orders` | `deliveryConfirmations[].cancelledBy` | ObjectId | `users` | Mongoose ref |  |  | [sales-order.model.js](../../../../src/models/sales-order.model.js) |  |
 | `sales_orders` | `deliveryConfirmations[].createdBy` | ObjectId | `users` | Mongoose ref |  |  | [sales-order.model.js](../../../../src/models/sales-order.model.js) |  |

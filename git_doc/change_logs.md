@@ -1,3 +1,10 @@
+## 09/12/2026 - Ghép main vào minhtd với quyền vai trò cố định
+
+- Giữ catalogue năm vai trò của `main` theo quyết định khi xử lý merge. Quy tắc đơn bán ở kế hoạch ngày 08/12 vẫn cấp quyền ghi cho Sales, còn Owner và Accountant xem đơn. Test HTTP xác nhận Warehouse bị chặn đọc và tài khoản có role cũ ngoài danh sách bị từ chối xác thực.
+- Giữ seed cho DB trống, bỏ script đồng bộ quyền mua và bán theo `roles.permissionIds`. Đối chiếu hợp đồng quyền mua và bán, danh sách model đang đăng ký và các mục dữ liệu lịch sử đã ngừng dùng.
+- FE dùng mảng quyền từ phiên. Chi tiết đơn cũ có dữ liệu giá mở xem trước hóa đơn và giữ nút Excel. Đơn `SIMPLE` dùng màn chi tiết riêng.
+- Kiểm chứng trên MongoDB replica set cục bộ bằng dữ liệu test riêng. Đạt 171 ca BE về đơn bán, PO, nhận hàng, cất hàng và sức chứa. Seed trong bộ nhớ xác thực 59 nhóm model. Đạt 75 ca FE và kiểm tra TypeScript. Chrome với dữ liệu giả lập kiểm xem trước hóa đơn, in PDF, nút ở chiều rộng 390 px và chặn URL trực tiếp với Warehouse.
+
 ## 10/12/2026 - Bảng gọn cho cất hàng và chuyển vị trí, tìm theo mã sản phẩm, lịch sử di chuyển trên trang sản phẩm
 
 ## 2026-12-09 — Tên kế hoạch trên danh sách phiếu kiểm kho
@@ -111,6 +118,41 @@ Kiểm tra trước phát hành (09/12/2026): thêm ca integration "phiếu hai 
 ## 09/12/2026 - Phân tích sức chứa và gợi ý vị trí cất hàng (đã duyệt, xem mục triển khai cùng ngày)
 
 Thêm [PUTAWAY_CAPACITY_GAP_ANALYSIS.md](docs/08_api/PUTAWAY_CAPACITY_GAP_ANALYSIS.md): khảo sát hiện trạng có dẫn chứng file:line, bảng khoảng trống 12 yêu cầu, đề xuất A (gợi ý vị trí, không đổi schema), B (tải trọng tùy chọn) và C (cất một phần BF04), kèm API, migration/rollback và kế hoạch kiểm thử. Chỉ là tài liệu; chưa đổi code, schema hay database, chưa ghi Atlas. Đang chờ người dùng duyệt.
+
+## 09/12/2026 - Sửa quyền và hiển thị sau khi chạy thử đơn bán
+
+- `/orders` dùng quyền đọc đơn bán. Router và menu FE đóng các màn `/sales-delivery`, `/delivery-schedules`, `/delivery-orders`, gồm cả URL con.
+- Chi tiết đơn `SIMPLE` tra SKU từ danh mục để hiển thị cùng tên snapshot, kể cả đơn đã xác nhận hoặc đã hủy. Dữ liệu đơn cũ đọc được mà không cần backfill. [Hợp đồng đơn bán](docs/08_api/sales-orders/README.md)
+- Seed DB trống loại quyền đọc SO của WAREHOUSE kế thừa từ fixture cũ. DB có dữ liệu cập nhật bằng lệnh đồng bộ quyền đã có. [Hướng dẫn đồng bộ](docs/09_phat_trien/PURCHASE_FLOW_PERMISSIONS.md)
+- Kiểm chứng đạt 57 ca HTTP của BE và 41 ca FE. Trình duyệt với DB seed riêng chặn sáu URL cũ, chặn Warehouse vào danh sách và chi tiết, hiển thị SKU sau xác nhận trên desktop, mobile và sau hủy.
+
+## 09/12/2026 - Yêu cầu mua hàng cho đơn bán SIMPLE
+
+- Phase 6 bản 17 của `PLAN_ban_hang_2026-12-08.md` thêm liên kết bất biến `header.salesOrderId`. Mỗi SO có một RR hiện hành và có thể có nhiều RR lịch sử. Cùng `creationKey` và body trả biên nhận cũ. Key khác tranh RR hiện hành trả `ERR-RR-409-005`. [Hợp đồng RR](docs/08_api/REPLENISHMENT_COVERAGE.md#yêu-cầu-mua-hàng-từ-đơn-bán-simple)
+- Chi tiết SO trả cờ và thông tin RR theo quyền. Chi tiết RR trả `salesOrder` theo quyết định ngày 09/12/2026 và tra các PO cùng chuỗi qua tham chiếu chứng từ hoặc dòng RR. Các lệnh SO vẫn xử lý giữ hàng theo trạng thái SO. [Hợp đồng SO](docs/08_api/sales-orders/README.md#replenishment-for-simple-orders)
+- Replica set cục bộ đạt 15/15 ca HTTP luồng mua và Phase 6, gồm chặn trùng ở index, replay, lịch sử và quyền theo hai chiều. Bộ hồi quy SO đạt 57/57. DB triển khai cần [tạo index](docs/09_phat_trien/DB_PHASE_ONE.md#index-rr-từ-đơn-bán--09122026). Không có backfill.
+
+## 09/12/2026 - Tương thích luồng cũ với đơn bán SIMPLE
+
+- Phase 3 của `PLAN_ban_hang_2026-12-08.md` (bản 12) bảo vệ trạng thái, số lượng và phần giữ hàng của đơn `SIMPLE`. `direct-sales.service.js` lọc đơn `SIMPLE` trước giới hạn 100 đơn và từ chối lập phiếu xuất trực tiếp. `sales-execution.service.js` từ chối sửa hoặc hủy phần còn lại và lập yêu cầu xuất sau khi kiểm người tạo. [Hợp đồng đơn bán](docs/08_api/sales-orders/README.md) · [Hợp đồng phiếu xuất](docs/08_api/GOODS_ISSUES.md)
+- `replenishment.evaluation.js` từ chối nguồn `SALES_SHORTAGE` trỏ tới đơn `SIMPLE`. Nguồn đơn cũ còn dùng được khi đánh giá. [Hợp đồng đánh giá RR](docs/08_api/REPLENISHMENT_COVERAGE.md)
+- MongoDB replica set cục bộ đạt 53/53 ca trong `test/sales-order-simple.integration.test.js`, gồm T3-01 đến T3-05. Các ca T3 kiểm đơn Nháp và Đã xác nhận, phần giữ hàng, quyền truy cập và đối chứng trên đơn cũ.
+- Thay đổi chỉ ở dịch vụ BE và tài liệu hợp đồng, không cần migration. Phiếu xuất cho đơn `SIMPLE` thuộc đợt sau. Mã đơn giữ hàng có thể xuất hiện trong màn lấy hàng của lệnh giao cũ theo ghi nhận R26.
+
+## 09/12/2026 - Khả dụng và giữ hàng cho đơn bán
+
+- Phase 2 của `PLAN_ban_hang_2026-12-08.md` (bản 11) bổ sung API khả dụng, xác nhận, đưa về nháp, hủy và chi tiết cho đơn `SIMPLE`. Xác nhận dùng `qtyBase` đã lưu, giữ đủ theo FIFO trên kệ của các kho hoạt động hoặc rollback cả đơn. Khi đưa về nháp hoặc hủy đơn đã xác nhận, hệ thống nhả cả các phần giữ đã chuyển kệ. [Hợp đồng đơn bán](docs/08_api/sales-orders/README.md)
+- Biên nhận xác nhận trả tham chiếu `stock_reservations` trong `OperationRecord.resultRefs`. Không cần migrate dữ liệu hoặc đổi index. Giao hàng cho đơn `SIMPLE`, chặn đường thực hiện cũ và giao diện mới nằm ở phase sau. [Bản đồ model](MODEL_MAP.md)
+- Kiểm chứng trên MongoDB replica set cục bộ. Bộ đơn bán bao phủ T1-01 đến T1-14 và toàn bộ ca tự động T2, gồm nhả giữ sau chuyển kệ, cạnh tranh xác nhận và chặn kích hoạt kiểm kê. Ba bộ kiểm thử đơn bán, nhập kho Phase 4 và PO độc lập Phase 5 đạt 90/90.
+- Đo HTTP trên bản sao tạm của dữ liệu demo local gồm 547 vị trí, 664 balance và 503 giao dịch kho. Qua 5 lượt với 20 dòng, API khả dụng mất 52–71 ms và xác nhận mất 95–139 ms. Bản sao đo được xóa sau khi chạy. Dữ liệu demo gốc được dùng để đọc.
+
+## 09/12/2026 - API tạo và sửa đơn bán nháp
+
+- Thực hiện Phase 1 của `PLAN_ban_hang_2026-12-08.md` (bản 11). API tạo đơn `DRAFT` với `header.flow = SIMPLE`. Người tạo sửa theo phiên bản và giữ ID dòng cùng hệ số quy đổi khi giữ sản phẩm và đơn vị. API dùng biên nhận chống ghi lặp, hỗ trợ gợi ý sản phẩm và tìm đơn theo khách hoặc nhiều trạng thái. [Hợp đồng đơn bán](docs/08_api/sales-orders/README.md)
+- Bổ sung các trường tùy chọn trên `SalesOrder` và cập nhật bản đồ model, Data Dictionary cùng quan hệ người xác nhận. Giữ dữ liệu lịch sử và lịch giao đã lưu. Lưu nháp không tạo lịch giao hoặc giữ hàng. [Bản đồ model](MODEL_MAP.md)
+- Bỏ quyền đọc đơn bán của WAREHOUSE trong catalogue BE, lệnh đồng bộ và quyền dự phòng FE. Đã kiểm xem trước, thu hồi và chạy lại trên DB tạm cục bộ. [Hướng dẫn đồng bộ](docs/09_phat_trien/PURCHASE_FLOW_PERMISSIONS.md)
+- Kiểm thử cục bộ: 14/14 ca T1, 63/63 ca hồi quy PO và phiếu nhập, 22/22 ca FE về quyền và đơn vị RR. Kiểm thêm cập nhật đơn có lịch giao, gửi lại cùng thao tác qua PUT và POST, hai lệnh tạo đồng thời dùng cùng key và hai lệnh sửa tranh cùng phiên bản.
+- Màn tạo đơn hiện hành vẫn gửi hợp đồng cũ. Phần xác nhận, giữ hàng, DTO chi tiết riêng và chặn các đường xuất cũ đối với đơn `SIMPLE` thuộc các phase tiếp theo.
 
 ## 08/12/2026 - Chuẩn hóa tên trạng thái đơn mua và phiếu nhập kho
 
@@ -4006,3 +4048,17 @@ The queue displays the linked requirement number and the purchase or transfer pu
 
 Khi mở yêu cầu, người dùng chọn ô cho từng lần cất rồi kiểm tra ô và số lượng trước khi xác nhận. Máy chủ yêu cầu danh sách đích cả với lệnh đã có kế hoạch. Đã kiểm tra luồng bằng giao diện và bộ kiểm thử nhập mua, cất một phần, chuyển kho trên cơ sở dữ liệu thử.
 
+
+- 09/12/2026 — Theo yêu cầu Owner, bổ sung quản lý phân loại và thuộc tính, tách menu Hàng hoá, đổi đơn vị nhập kích thước và mặc định Viên trong form tạo sản phẩm. Chi tiết trong `docs/08_api/ITERATION1_NATIVE_2026-11-06.md`.
+
+- 09/12/2026 — Đồng bộ ba kích thước theo cm trên màn hình tạo, sửa và chi tiết, cho phép chọn lại thương hiệu và thuộc tính, hiển thị các lô theo ID sản phẩm.
+
+- 09/12/2026 — Chỉ ghi thuộc tính mới từ dropdown khi giao dịch lưu sản phẩm thành công.
+
+- 09/12/2026 — Cho phép Owner tạo phân loại tạm từ tìm kiếm trên form sản phẩm và ghi cùng giao dịch. Bỏ dòng Thêm mặc định ở các dropdown của hai form.
+
+- 09/12/2026 — Đổi nhãn thuộc tính thành Công dụng, thêm danh sách sản phẩm liên quan cho từng giá trị ở Hàng hoá → Phân loại.
+
+- 09/12/2026 — Chọn nhóm phân loại bằng nút, hiển thị `productCount` của từng giá trị và mở danh sách khi bấm số lượng.
+
+- 09/12/2026 — Tìm theo mã hàng hoặc tên không dấu trong danh sách sản phẩm liên quan của cả năm nhóm phân loại.

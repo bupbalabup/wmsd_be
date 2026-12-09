@@ -17,7 +17,7 @@ import {
   resolveConversion,
   toBaseQuantity,
 } from "../../shared/utils/conversions.js";
-import { freeQuantity, freeQuantities } from "../../shared/utils/stock.js";
+import { sellableBalances } from "../../shared/utils/sellable-stock.js";
 import {
   canReadRelated,
   canAccessWarehouse,
@@ -103,9 +103,11 @@ export async function resolveSource(line, warehouseId, user, session) {
       authorizedViaWir = true;
     }
     const so = id && (await m.SalesOrder.findById(id).session(session));
-    const item = so?.items.id(itemId);
     if (!so) throw notFoundError("Không tìm thấy nguồn SO");
     if (!authorizedViaWir && !canReadRelated(so, user)) throw forbiddenError();
+    if (so.header?.flow === "SIMPLE")
+      throw validationError("Đơn bán luồng mới không làm nguồn yêu cầu mua hàng");
+    const item = so.items.id(itemId);
     if (
       !item ||
       ["CANCELLED", "REJECTED", "COMPLETED"].includes(so.workflowStatus)
@@ -272,133 +274,22 @@ async function incomingPurchaseOrders(
   return incoming;
 }
 
-// Exported for low-stock alerts and the owner dashboard (23/11/2026).
 export async function availableStock(productId, warehouseId, lotId, session) {
-  const locations = await m.WarehouseLocation.find({
-    warehouseId,
-    isActive: true,
-    locationType: "STORAGE",
-    isPickable: true,
-  })
-    .select("_id")
-    .session(session);
-  const locationIds = locations.map((location) => location._id);
-  const locks = await m.StocktakeLocationLock.find({
-    locationId: { $in: locationIds },
-    status: "LOCKED",
-  })
-    .select("locationId")
-    .session(session);
-  const locked = new Set(locks.map((lock) => String(lock.locationId)));
-  const points = await m.StockHoldingPoint.find({
-    type: "LOCATION",
-    locationId: { $in: locationIds.filter((id) => !locked.has(String(id))) },
-  })
-    .select("_id")
-    .session(session);
-  const batches = await m.ProductBatch.find({
-    productId,
-    identificationStatus: "VERIFIED",
-    ...(lotId && { _id: lotId }),
-  })
-    .select("_id")
-    .session(session);
-  const balances = await m.InventoryBalance.find({
-    holdingPointId: { $in: points.map((point) => point._id) },
-    batchId: { $in: batches.map((batch) => batch._id) },
-    qualityStatus: "GOOD",
-    ownerType: "STORE",
-  }).session(session);
-  let available = exact("0");
-  for (const balance of balances)
-    available = available.plus(positive(await freeQuantity(balance, session)));
-  return available;
+  const balances = await sellableBalances({ productIds: [productId], warehouseIds: [warehouseId], lotId }, session);
+  return balances.reduce((total, { free }) => total.plus(free), exact("0"));
 }
 
-/**
- * availableStock() for many product×warehouse pairs with a constant number of queries (read-only listings).
- * Returns Map `${productId}:${warehouseId}` -> Decimal, identical to availableStock for each pair.
- */
+/** Returns a Decimal for every requested product and warehouse pair, including zero. */
 export async function availableStocks(pairs, session) {
-  const result = new Map();
-  if (!pairs.length) return result;
   const key = (productId, warehouseId) =>
     `${idString(productId)}:${idString(warehouseId)}`;
-  const warehouseIds = [
-    ...new Set(pairs.map((pair) => String(pair.warehouseId))),
-  ];
-  const productIds = [...new Set(pairs.map((pair) => String(pair.productId)))];
-  const [locations, batches] = await Promise.all([
-    m.WarehouseLocation.find({
-      warehouseId: { $in: warehouseIds },
-      isActive: true,
-      locationType: "STORAGE",
-      isPickable: true,
-    })
-      .select("_id warehouseId")
-      .session(session),
-    m.ProductBatch.find({
-      productId: { $in: productIds },
-      identificationStatus: "VERIFIED",
-    })
-      .select("_id productId")
-      .session(session),
-  ]);
-  const locationIds = locations.map((location) => location._id);
-  const [locks, points] = await Promise.all([
-    m.StocktakeLocationLock.find({
-      locationId: { $in: locationIds },
-      status: "LOCKED",
-    })
-      .select("locationId")
-      .session(session),
-    m.StockHoldingPoint.find({
-      type: "LOCATION",
-      locationId: { $in: locationIds },
-    })
-      .select("_id locationId")
-      .session(session),
-  ]);
-  const locked = new Set(locks.map((lock) => idString(lock.locationId)));
-  const warehouseOfLocation = new Map(
-    locations.map((location) => [
-      idString(location._id),
-      idString(location.warehouseId),
-    ]),
-  );
-  const warehouseOfPoint = new Map(
-    points
-      .filter((point) => !locked.has(idString(point.locationId)))
-      .map((point) => [
-        idString(point._id),
-        warehouseOfLocation.get(idString(point.locationId)),
-      ]),
-  );
-  const productOfBatch = new Map(
-    batches.map((batch) => [idString(batch._id), idString(batch.productId)]),
-  );
-  const balances =
-    warehouseOfPoint.size && productOfBatch.size
-      ? await m.InventoryBalance.find({
-          holdingPointId: { $in: [...warehouseOfPoint.keys()] },
-          batchId: { $in: [...productOfBatch.keys()] },
-          qualityStatus: "GOOD",
-          ownerType: "STORE",
-        }).session(session)
-      : [];
-  const free = await freeQuantities(balances, session);
-  for (const pair of pairs)
-    result.set(key(pair.productId, pair.warehouseId), exact("0"));
-  for (const balance of balances) {
-    const pairKey = key(
-      productOfBatch.get(idString(balance.batchId)),
-      warehouseOfPoint.get(idString(balance.holdingPointId)),
-    );
-    if (result.has(pairKey))
-      result.set(
-        pairKey,
-        result.get(pairKey).plus(positive(free.get(String(balance._id)))),
-      );
+  const result = new Map(pairs.map(({ productId, warehouseId }) => [key(productId, warehouseId), exact("0")]));
+  const productIds = [...new Set(pairs.map(({ productId }) => String(productId)))];
+  const warehouseIds = [...new Set(pairs.map(({ warehouseId }) => String(warehouseId)))];
+  const balances = await sellableBalances({ productIds, warehouseIds }, session);
+  for (const { productId, warehouseId, free } of balances) {
+    const pairKey = key(productId, warehouseId);
+    if (result.has(pairKey)) result.set(pairKey, result.get(pairKey).plus(free));
   }
   return result;
 }

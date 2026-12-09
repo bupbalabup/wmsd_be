@@ -33,7 +33,7 @@ const optionalNote = z
   .nullable()
   .optional()
   .transform((value) => (value == null || value === "" ? null : value));
-const lineQty = decimalStringSchema({
+export const lineQty = decimalStringSchema({
   scale: 6,
   precision: 20,
   positive: true,
@@ -45,7 +45,7 @@ const approvedQty = decimalStringSchema({
   label: "Lượng duyệt",
 });
 
-const calendarDate = z
+export const calendarDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "Ngày phải có dạng YYYY-MM-DD")
   .refine((value) => {
@@ -169,6 +169,7 @@ export const createReplenishmentSchema = z.object({
     .object({
       action: z.enum(["SAVE_DRAFT", "SUBMIT"]),
       creationKey,
+      salesOrderId: documentIdentifier.optional(),
       ...headerShape,
       lines: z.array(createLineSchema).min(1).max(100),
     })
@@ -264,18 +265,6 @@ export const replenishmentOptionsSchema = z.object({
     message: "warehousesOnly chỉ được hỗ trợ khi tạo mới yêu cầu",
     path: ["warehousesOnly"],
   }),
-});
-
-export const replenishmentProductSearchSchema = z.object({
-  params: emptyQuery,
-  body: emptyQuery,
-  query: z.object({ q: z.string().trim().min(1).max(200) }).strict(),
-});
-
-export const replenishmentProductOptionsSchema = z.object({
-  params: z.object({ productId: objectIdSchema }).strict(),
-  body: emptyQuery,
-  query: emptyQuery,
 });
 
 export const evaluateReplenishmentSchema = z.object({

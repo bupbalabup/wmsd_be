@@ -2,7 +2,7 @@
 
 **Nguồn quyết định.** Người dùng yêu cầu ngày 23/11/2026: ghi 5 tài khoản demo vào README và gỡ khỏi trang đăng nhập; cho `/owner` và Chính sách bán hàng & ngưỡng kho chạy dữ liệu thật; thêm màn hình Nhật ký hệ thống; sửa "Lần đăng nhập cuối"; đưa danh sách API vào DB, admin thêm được URL/tên/mô tả; bỏ menu "Cài đặt hệ thống"; gửi thông báo qua email; cảnh báo tồn dưới ngưỡng; tìm kiếm nhanh toàn hệ thống; log lỗi và theo dõi server cho admin; dọn mã thừa.
 
-Model mới: [app-setting](../../../src/models/app-setting.model.js), [api-endpoint](../../../src/models/api-endpoint.model.js), [error-log](../../../src/models/error-log.model.js); xem [MODEL_MAP](../../MODEL_MAP.md).
+Model hiện hành gồm [app-setting](../../../src/models/app-setting.model.js) và [error-log](../../../src/models/error-log.model.js). [MODEL_MAP](../../MODEL_MAP.md)
 
 ## Quyền mới
 
@@ -10,13 +10,11 @@ Model mới: [app-setting](../../../src/models/app-setting.model.js), [api-endpo
 | --- | --- | --- |
 | `dashboard:read` | OWNER | `GET /api/dashboard/owner`, route FE `/owner` |
 | `audit_log:read` | ADMIN, OWNER | `/api/system/audit-logs*`, route FE `/system/audit-logs` |
-| `api_catalogue:read` | ADMIN | `GET /api/system/api-endpoints` |
-| `api_catalogue:update` | ADMIN | Đồng bộ, thêm, sửa, xoá mục danh mục API |
 | `system_setting:read` | ADMIN, OWNER | `GET /api/settings/system`, route FE `/system/settings` (thêm 25/11/2026) |
 | `system_setting:update` | ADMIN | `PUT /api/settings/system` (thêm 25/11/2026) |
 | `system_monitor:read` | ADMIN | `/api/system/monitor`, `/api/system/error-logs*` |
 
-**Triển khai:** chạy `npm run seed:sync-permissions` để thêm 7 bản ghi quyền (5 quyền ngày 23/11 và `system_setting:*` ngày 25/11; chưa chạy thì Admin/Chủ cửa hàng nhận 403 ở `/api/settings/system`) vào DB và gán lại quyền mặc định cho các vai trò hiện có (lệnh này ghi đè chỉnh sửa quyền thủ công của 5 vai trò hệ thống bằng bộ mặc định — đây là hành vi sẵn có của lệnh). Trước khi chạy, vai trò Chủ cửa hàng sẽ bị chặn ở `/owner` vì thiếu `dashboard:read`.
+Các quyền trên do catalogue vai trò cố định cung cấp khi xác thực. Admin quản lý tài khoản và gán một trong năm vai trò. Các API tạo vai trò và sửa danh sách quyền đã được gỡ. [Nguồn quyền thực thi](../../../src/shared/utils/userRole.js)
 
 ## Lần đăng nhập cuối
 
@@ -37,7 +35,7 @@ Model mới: [app-setting](../../../src/models/app-setting.model.js), [api-endpo
 Theo phạm vi dự án LI-10 (người dùng quyết định "bỏ toàn bộ chính sách bán hàng"), API `GET/PUT /api/settings/sales-policy`, service `sales-policy.service.js`, quyền `sales_policy:read`/`sales_policy:update` và màn hình FE `/settings/sales-policy` bị xoá; hai route trả 404.
 
 - Ngưỡng lô tồn lâu cố định 180 ngày (xem bảng điều hành). Bản ghi `app_settings` khoá `SALES_POLICY` và audit `UPDATE_SALES_POLICY` cũ vẫn còn trong DB, không còn được đọc.
-- Bản ghi quyền `sales_policy:*` trong DB cũ không còn hiệu lực: `rolePermissions` bỏ qua mã ngoài danh mục, `GET /api/roles` và `GET /api/roles/permissions` không liệt kê chúng.
+- Catalogue hiện hành đã loại các mã `sales_policy:*`. Bản ghi quyền cũ chỉ còn giá trị lịch sử.
 - Ngưỡng tồn tối thiểu/mục tiêu theo sản phẩm × kho (FE-04, trong phạm vi) vẫn sửa ở `PUT /api/products/:id/warehouse-policies/:warehouseId`; danh sách cảnh báo chuyển sang màn hình FE `/inventory/stock-alerts` "Cảnh báo tồn thấp" (Chủ cửa hàng, nhân viên kho; quyền `inventory:read`).
 
 ## Cấu hình hệ thống — 25/11/2026
@@ -84,9 +82,11 @@ Chỉ đọc, quyền `audit_log:read`.
 - `GET /api/system/audit-logs?page&limit(≤100)&search&action&subjectType&actorId&result&from&to` → `{ items, total, page, limit }`, mới nhất trước. `search` khớp lý do/thao tác/loại đối tượng hoặc đúng mã đối tượng. Mỗi dòng có `actionLabel`, `subjectLabel` tiếng Việt khi biết, `changeCount`. Each row also returns `actorSnapshot` `{ username, roleCode }`, preserving the identity used to authorize the operation (`null` for historical or system events without a snapshot). `appendAudit` uses an immutable request-scoped snapshot captured by authentication; document commands override that scope with the actor reloaded and authorized inside each transaction attempt, including audits emitted by nested work. Scoped USER actor IDs must match after normalization; a mismatch fails instead of reloading a later role. Since 30/11/2026 an authorized actor without a username or role code gets no scope (the request is not rejected) and its audits use the write-time lookup. An omitted/null actor ID retains the existing SYSTEM-event contract even within an actor scope and does not receive a user snapshot. Legacy calls outside these scopes retain a write-time User lookup; lookup failures omit the snapshot. Audit-save failures propagate except where the caller deliberately ignores them (error-log resolve and every API-catalogue write — sync, create, update, delete — audit best-effort). Since 30/11/2026 `auditEvent` also captures the scoped snapshot, so bulk `auditEvent` + `insertMany` writers inside an authorized request store it; outside a scope they still do not.
 - `GET /api/system/audit-logs/options` → danh sách thao tác, loại đối tượng, người thực hiện đã xuất hiện.
 - `GET /api/system/audit-logs/:id` → chi tiết gồm `changes[]` (trường, trước, sau). Từ 29/11/2026 giá trị của trường có một từ (tách theo camelCase/snake_case) là `password`, `passwd`, `pass`, `hash`, `token`, `tokens`, `otp`, `secret` hoặc `salt` (kể cả khoá lồng trong object; `passed`, `bypass` không bị che) được trả là `[ĐÃ ẨN]`, áp dụng cả bản ghi cũ vì che khi đọc. Giá mua/bán và dữ liệu liên hệ chưa bị che; chờ quyết định nghiệp vụ.
-- Từ 24/11/2026 thao tác vai trò cũng ghi audit (đối tượng `roles`): `CREATE_ROLE` ("Tạo vai trò", `changes` = mã và danh sách quyền) và `UPDATE_ROLE_PERMISSIONS` ("Cập nhật quyền vai trò", `changes` = quyền trước/sau). Bản ghi viết sau khi lưu vai trò; nếu ghi audit lỗi thì API trả lỗi dù vai trò đã lưu, giống khoá/mở khoá tài khoản.
+- Nhật ký từ cơ chế phân quyền cũ có thể chứa `CREATE_ROLE` và `UPDATE_ROLE_PERMISSIONS` với đối tượng `roles`.
 
 ## Danh mục API
+
+Phần này ghi lại hợp đồng cũ. Collection `api_endpoints`, các API dưới `/api/system/api-endpoints` và màn FE tương ứng đã được gỡ.
 
 Bảng `api_endpoints`. `src/shared/utils/routeRegistry.js` (nạp trước mọi route) ghi lại đường dẫn mount để dựng URL đầy đủ, vì Express 5 không lưu chuỗi này.
 

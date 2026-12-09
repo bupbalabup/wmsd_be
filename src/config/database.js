@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 
-export async function connectDatabase(uri = process.env.MONGODB_URI) {
+export async function connectDatabase(uri = process.env.MONGODB_URI_LOCAL) {
   if (!uri) {
     console.info("MONGODB_URI is not set; skipping MongoDB connection.");
     return;

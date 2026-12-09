@@ -1,3 +1,4 @@
+import { catalogName } from "./product-catalog.js";
 import { z } from 'zod';
 import { calendarDateString, decimalStringSchema, normalizeCode, objectIdString as oid } from '../../shared/utils/domain.js';
 import { exact } from '../../models/model-utils.js';
@@ -6,13 +7,15 @@ const empty = z.object({}).strict();
 const text = max => z.string().trim().min(1).max(max);
 const decimal = decimalStringSchema({ positive: true, scale: 3 });
 const fields = {
-  name: text(200), manufacturerCode: text(100), categoryId: oid, material: text(160).nullable().optional(),
-  surface: text(100).nullable().optional(), origin: text(100).nullable().optional(), description: text(2000).nullable().optional(),
+  name: text(200), manufacturerCode: text(100), categoryId: oid.optional(), categoryName: text(160).optional(), material: text(160).nullable().optional(),
+  surface: text(100).nullable().optional(), origin: text(100).transform(value => catalogName("origin", value)).nullable().optional(), description: text(2000).nullable().optional(),
   baseUnit: text(60), wholeBaseUnits: z.boolean().default(true),
   lengthMm: decimal, widthMm: decimal, heightMm: decimal, color: text(160),
   // 09/12/2026 (Phase 5D): kg per base unit, at most 3 decimals; null clears it, absent keeps it on update.
   unitWeightKg: decimal.nullable().optional(),
 };
+const hasOneCategory = body => Boolean(body.categoryId) !== Boolean(body.categoryName);
+const categoryIssue = { path: ['categoryId'], message: 'Chọn công dụng hoặc nhập tên công dụng mới' };
 const timestamp = z.string().datetime({ offset: true });
 const conversionDate = z.union([timestamp, calendarDateString]);
 const conversionFactor = decimalStringSchema({ positive: true, scale: 12, precision: 24 });
@@ -49,7 +52,8 @@ const stockThresholdItemSchema = z.object({
   { message: 'Định mức tồn tối đa (targetQty) phải lớn hơn hoặc bằng định mức tồn tối thiểu (minimumQty)' }
 );
 
-export const listProductsSchema = schema(empty, z.object({ page: pager(1), limit: pager(10, 100), search: z.string().trim().max(100).optional(), categoryId: oid.optional(),
+export const listProductsSchema = schema(empty, z.object({ page: pager(1), limit: pager(10, 100), search: z.string().trim().max(100).optional(), skuOrName: text(200).optional(), categoryId: oid.optional(),
+  origin: text(100).optional(), brand: text(100).optional(), material: text(160).optional(), surface: text(100).optional(),
   isActive: z.enum(['true', 'false']).transform(v => v === 'true').optional(),
   sortBy: z.enum(['createdAt', 'sku', 'name']).default('createdAt'), sortOrder: z.enum(['asc', 'desc']).default('desc'),
 }).strict().refine(q => Number.isSafeInteger((q.page - 1) * q.limit)), empty);
@@ -62,8 +66,9 @@ export const createProductSchema = schema(
     stockThresholds: z.array(stockThresholdItemSchema).optional().default([]),
     imageUrls: productImageUrlsSchema,
     ...fields,
+    manufacturerCode: fields.manufacturerCode.transform(value => catalogName("brand", value)),
   })
-    .strict()
+    .strict().refine(hasOneCategory, categoryIssue)
     .refine(
       b => {
         const uomIds = b.conversions.map(c => c.uomId);
@@ -81,7 +86,7 @@ export const createProductSchema = schema(
   empty,
   empty,
 );
-export const updateProductSchema = schema(z.object({ expectedUpdatedAt: timestamp, imageUrls: productImageUrlsSchema, ...fields }).strict());
+export const updateProductSchema = schema(z.object({ expectedUpdatedAt: timestamp, imageUrls: productImageUrlsSchema, ...fields }).strict().refine(hasOneCategory, categoryIssue));
 export const changeProductStatusSchema = schema(z.object({ expectedUpdatedAt: timestamp, isActive: z.boolean(), reason: text(2000) }).strict());
 export const listPoliciesSchema = schema();
 export const configurePolicySchema = schema(
