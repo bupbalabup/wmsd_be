@@ -44,6 +44,8 @@ export function createSalesOrderSchema() {
       header: { type: createSalesOrderHeaderSchema(), required: true },
       updatedBy: ref("User", false),
       evidenceIds: refs("Attachment"),
+      confirmedAt: date(false),
+      confirmedBy: ref("User", false),
       cancelledBy: ref("User", false),
       cancelledAt: date(false),
       cancelReason: opt(2000),

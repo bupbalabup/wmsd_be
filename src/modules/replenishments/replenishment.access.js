@@ -1,6 +1,7 @@
 import { databaseId } from '../../models/document-identity.js';
 import mongoose from "mongoose";
 import { ApiError } from "../../shared/utils/ApiError.js";
+import { hasPermission } from "../../shared/utils/access.js";
 import { currentRole, rolePermissions } from "../../shared/utils/userRole.js";
 
 export const READ_PERMISSION = "replenishment_request:read";
@@ -20,6 +21,12 @@ export function canAccessWarehouse(user, warehouseId) {
     currentRole(user)?.code === "OWNER" ||
     (user.warehouseIds || []).some((id) => sameId(id, warehouseId))
   );
+}
+
+export function canReadReplenishment(user, document) {
+  return hasPermission(user, READ_PERMISSION) &&
+    canAccessWarehouse(user, document.header?.warehouseId) &&
+    (!["SALES", "WAREHOUSE"].includes(currentRole(user)?.code) || sameId(document.createdBy, user._id));
 }
 
 // authenticate/checkPermission authorize the request before this record filter.

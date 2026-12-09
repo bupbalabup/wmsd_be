@@ -63,6 +63,7 @@ export function create(user, input) {
     requireWarehouseAccess(actor, input.warehouseId);
     if (!await m.Warehouse.exists({ _id: input.warehouseId, isActive: true }).session(session)) throw validationError('Kho không hoạt động');
     const order = await m.SalesOrder.findById(input.salesOrderId).session(session);
+    if (order?.header?.flow === 'SIMPLE') throw validationError('Đơn bán theo luồng mới, dùng nút trên màn đơn bán');
     if (!order || !active(order)) throw validationError('Yêu cầu mua hàng của khách đã kết thúc');
     checkVersion(order, input.expectedVersion);
     if (await m.WarehouseIssueRequest.exists({ 'header.salesOrderId': order._id, workflowStatus: { $nin: ['CANCELLED', 'CLOSED'] } }).session(session)) throw validationError('Đơn đang có yêu cầu xuất cũ; hoàn tất hoặc hủy yêu cầu trước');
@@ -257,7 +258,11 @@ export async function options(user, query) {
   requirePermission(user, 'goods_issue:create');
   return s.transaction(async session => {
     const warehouses = await m.Warehouse.find({ isActive: true, ...(role(user) !== 'OWNER' && { _id: { $in: user.warehouseIds || [] } }) }).select('code name').session(session);
-    const orders = await m.SalesOrder.find({ workflowStatus: { $nin: ['CANCELLED', 'CLOSED', 'COMPLETED', 'DELIVERED'] }, ...(role(user) === 'SALES' && { createdBy: user._id }) }).sort({ createdAt: -1 }).limit(100).session(session);
+    const orders = await m.SalesOrder.find({
+      'header.flow': { $ne: 'SIMPLE' },
+      workflowStatus: { $nin: ['CANCELLED', 'CLOSED', 'COMPLETED', 'DELIVERED'] },
+      ...(role(user) === 'SALES' && { createdBy: user._id }),
+    }).sort({ createdAt: -1 }).limit(100).session(session);
     const choices = [];
     const held = await m.StockReservation.find({ 'demandRef.documentId': { $in: orders.map(order => order._id) } }).session(session).lean();
     const lots = new Map((await m.ProductBatch.find({ _id: { $in: orders.flatMap(order => order.items.map(item => item.lotId)).filter(Boolean) } }).select('manufacturerLot').session(session).lean()).map(lot => [String(lot._id), lot.manufacturerLot]));

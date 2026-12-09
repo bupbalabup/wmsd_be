@@ -2,6 +2,7 @@ import { Router } from "express";
 import { authenticate } from "../../middlewares/auth.js";
 import checkPermission from "../../middlewares/permission.js";
 import { validate } from "../../middlewares/validate.js";
+import { productOptionParamsSchema, productSearchSchema } from "../../shared/utils/product-options.validation.js";
 import { CANCEL_PERMISSIONS, READ_PERMISSION } from "./replenishment.access.js";
 import * as controller from "./replenishment.controller.js";
 import * as validation from "./replenishment.validation.js";
@@ -26,12 +27,12 @@ router.get(
 );
 router.get(
   "/options/products",
-  validate(validation.replenishmentProductSearchSchema),
+  validate(productSearchSchema),
   controller.searchProducts,
 );
 router.get(
   "/options/products/:productId",
-  validate(validation.replenishmentProductOptionsSchema),
+  validate(productOptionParamsSchema),
   controller.productOptions,
 );
 router.get(

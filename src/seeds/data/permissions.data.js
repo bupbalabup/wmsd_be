@@ -101,9 +101,9 @@ const permissions = [
   { code: 'stock_transfer:approve_variance', description: 'Duyệt phương án xử lý chênh lệch điều chuyển', uc: ['UC-44'], roles: [OWNER] },
 
   // ---------- FE-06: Bán hàng, xuất kho, giao hàng (BF-06) ----------
-  { code: 'sales_order:read', description: 'Xem SO sao chép (theo phạm vi)', uc: ['UC-45', 'UC-46'], roles: BUSINESS_ROLES },
-  { code: 'sales_order:create', description: 'Tạo SO sao chép từ nguồn ngoài đã xác minh', uc: ['UC-47'], roles: [SALES] },
-  { code: 'sales_order:update', description: 'Sửa/hủy phần SO chưa xuất', uc: ['UC-48'], roles: [SALES] },
+  { code: 'sales_order:read', description: 'Xem đơn bán theo phạm vi', uc: ['UC-45', 'UC-46'], roles: [OWNER, ACCOUNTANT, SALES] },
+  { code: 'sales_order:create', description: 'Tạo đơn bán nháp', uc: ['UC-47'], roles: [SALES] },
+  { code: 'sales_order:update', description: 'Sửa đơn bán nháp hoặc sửa/hủy phần chưa xuất của đơn cũ', uc: ['UC-48'], roles: [SALES] },
   { code: 'sales_order:cancel', description: 'Hủy SO và lịch giao chưa xuất kho', uc: ['UC-48'], roles: [SALES] },
   { code: 'delivery_schedule:read', description: 'Xem lịch giao (kho xem theo kho được giao)', uc: ['UC-48'], roles: BUSINESS_ROLES },
   { code: 'delivery_order:read', description: 'Xem DO và báo cáo vấn đề', uc: ['UC-48'], roles: BUSINESS_ROLES },
@@ -200,10 +200,13 @@ const permissions = [
   { code: 'system_monitor:read', description: 'Xem tình trạng server và nhật ký lỗi; đánh dấu lỗi đã xử lý', uc: [], roles: [ADMIN] },
 ];
 
-// Owner inherits every business operation. Administrator-only grants stay exclusive.
+const salesOrderWritePermissions = new Set(['sales_order:create', 'sales_order:update', 'sales_order:cancel']);
+
+// Sales-order writes stay with Sales. Owner inherits the other business operations.
 export const PERMISSION_CATALOGUE = permissions.map(permission => {
   const roles = permission.roles;
-  if (roles.includes(OWNER) || !roles.some(role => BUSINESS_ROLES.includes(role))) return permission;
+  if (salesOrderWritePermissions.has(permission.code) || roles.includes(OWNER)
+    || !roles.some(role => BUSINESS_ROLES.includes(role))) return permission;
   return { ...permission, roles: [...roles, OWNER] };
 });
 

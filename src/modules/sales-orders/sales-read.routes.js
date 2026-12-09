@@ -3,10 +3,19 @@ import { authenticate } from '../../middlewares/auth.js';
 import checkPermission from '../../middlewares/permission.js';
 import { catchAsync } from '../../shared/utils/catchAsync.js';
 import { formatApiResponse } from '../../shared/utils/ApiResponse.js';
-import { ApiError } from '../../shared/utils/ApiError.js';
-import { detailParams, outboundQuery, createOrderBody, evidenceParams, updateOrderBody, cancelOrderBody } from './sales.validation.js';
+import { ApiError, notFoundError } from '../../shared/utils/ApiError.js';
+import { SalesOrder } from '../../models/runtime.js';
+import { validate } from '../../middlewares/validate.js';
+import { same } from '../../shared/utils/document-command.js';
+import { productOptionParamsSchema, productSearchSchema } from '../../shared/utils/product-options.validation.js';
+import { getProductOption, searchProductOptions } from '../../shared/utils/product-options.js';
+import { detailParams, outboundQuery, salesOrderListQuery, createOrderSchema, evidenceParams, updateOrderBody, updateSimpleOrderSchema,
+  cancelOrderBody, cancelSimpleOrderSchema, salesAvailabilitySchema, simpleStatusSchema } from './sales.validation.js';
 import { createSalesOrder, uploadSourceEvidence } from './sales-create.service.js';
+import { updateDraftSalesOrder } from './sales-draft.service.js';
 import { updateSalesOrderSchedule, cancelSalesOrder } from './sales-schedule.service.js';
+import { checkSalesAvailability } from './sales-availability.js';
+import { cancelSimpleSalesOrder, confirmSalesOrder, reopenSalesOrder } from './sales-status.service.js';
 import { uploadSingleImage } from '../../middlewares/upload.js';
 import * as service from './sales-read.service.js';
 import * as execution from './sales-execution.service.js';
@@ -21,7 +30,16 @@ const parse = (schema, value) => {
 export const salesOrderRouter = Router();
 salesOrderRouter.use(authenticate);
 salesOrderRouter.get('/options', catchAsync(async (req,res) => formatApiResponse(res,{data:await execution.salesOptions(req.user)})));
-salesOrderRouter.get('/', checkPermission('sales_order:read'), catchAsync(async(req,res)=>formatApiResponse(res,{data:await execution.listSalesOrders(req.user,parse(outboundQuery,req.query))})));
+const productOptionAccess = { permission: 'sales_order:create' };
+salesOrderRouter.get('/options/products', checkPermission(productOptionAccess.permission), validate(productSearchSchema), catchAsync(async (req, res) => {
+  const data = await searchProductOptions(req.user, req.validated.query.q, productOptionAccess);
+  formatApiResponse(res, { data });
+}));
+salesOrderRouter.get('/options/products/:productId', checkPermission(productOptionAccess.permission), validate(productOptionParamsSchema), catchAsync(async (req, res) => {
+  const data = await getProductOption(req.user, req.validated.params.productId, productOptionAccess);
+  formatApiResponse(res, { data });
+}));
+salesOrderRouter.get('/', checkPermission('sales_order:read'), catchAsync(async(req,res)=>formatApiResponse(res,{data:await execution.listSalesOrders(req.user,parse(salesOrderListQuery,req.query))})));
 for (const [path, permission, schema, handler] of [
   ['update-remainder','sales_order:update',schemas.updateSalesBody,execution.updateSalesOrder],
   ['cancel-remainder','sales_order:update',schemas.cancelSalesBody,execution.cancelSalesRemainder],
@@ -36,19 +54,48 @@ salesOrderRouter.get('/:id/evidence/:evidenceId', checkPermission('sales_order:r
   res.set('Cache-Control', 'no-store');
   formatApiResponse(res, { data: await service.getSalesEvidence(req.user, params.id, params.evidenceId) });
 }));
-salesOrderRouter.post('/', checkPermission('sales_order:create'), catchAsync(async (req, res) => {
-  const data = await createSalesOrder(req.user, parse(createOrderBody, req.body));
+salesOrderRouter.post('/', checkPermission('sales_order:create'), validate(createOrderSchema), catchAsync(async (req, res) => {
+  const data = await createSalesOrder(req.user, req.validated.body);
   formatApiResponse(res, { statusCode: data.replayed ? 200 : 201, data });
 }));
-salesOrderRouter.put('/:id', checkPermission('sales_order:update'), catchAsync(async (req, res) => {
-  formatApiResponse(res, { data: await updateSalesOrderSchedule(req.user, parse(detailParams, req.params).id, parse(updateOrderBody, req.body)) });
+salesOrderRouter.post('/availability', checkPermission('sales_order:create'), validate(salesAvailabilitySchema), catchAsync(async (req, res) => {
+  formatApiResponse(res, { data: await checkSalesAvailability(req.user, req.validated.body) });
 }));
-// 26/11/2026: same command as PUT /:id for clients that only send POST document commands.
-salesOrderRouter.post('/:id/update', checkPermission('sales_order:update'), catchAsync(async (req, res) => {
-  formatApiResponse(res, { data: await updateSalesOrderSchedule(req.user, parse(detailParams, req.params).id, parse(updateOrderBody, req.body)) });
-}));
-salesOrderRouter.post('/:id/cancel', checkPermission('sales_order:cancel'), catchAsync(async (req, res) => {
-  formatApiResponse(res, { data: await cancelSalesOrder(req.user, parse(detailParams, req.params).id, parse(cancelOrderBody, req.body)) });
+const runStatus = handler => catchAsync(async (req, res) => {
+  const { params, body } = req.validated;
+  formatApiResponse(res, { data: await handler(req.user, params.id, body) });
+});
+salesOrderRouter.post('/:id/confirm', checkPermission('sales_order:update'), validate(simpleStatusSchema), runStatus(confirmSalesOrder));
+salesOrderRouter.post('/:id/reopen', checkPermission('sales_order:update'), validate(simpleStatusSchema), runStatus(reopenSalesOrder));
+const validateSimpleUpdate = validate(updateSimpleOrderSchema);
+const updateSimpleOrder = catchAsync(async (req, res) => {
+  const { params, body } = req.validated;
+  const data = await updateDraftSalesOrder(req.user, params.id, body);
+  formatApiResponse(res, { data });
+});
+const updateOrder = catchAsync(async (req, res, next) => {
+  const { id } = parse(detailParams, req.params);
+  const order = await SalesOrder.findById(id).select('header.flow createdBy').lean();
+  if (!order) throw notFoundError();
+  if (order.header?.flow === 'SIMPLE') {
+    if (!same(order.createdBy, req.user._id)) throw notFoundError();
+    return validateSimpleUpdate(req, res, error => error ? next(error) : updateSimpleOrder(req, res, next));
+  }
+  const data = await updateSalesOrderSchedule(req.user, id, parse(updateOrderBody, req.body));
+  formatApiResponse(res, { data });
+});
+salesOrderRouter.put('/:id', checkPermission('sales_order:update'), updateOrder);
+salesOrderRouter.post('/:id/update', checkPermission('sales_order:update'), updateOrder);
+const validateSimpleCancel = validate(cancelSimpleOrderSchema);
+const cancelSimpleOrder = runStatus(cancelSimpleSalesOrder);
+salesOrderRouter.post('/:id/cancel', checkPermission('sales_order:cancel'), catchAsync(async (req, res, next) => {
+  const { id } = parse(detailParams, req.params);
+  const order = await SalesOrder.findById(id).select('header.flow createdBy').lean();
+  if (order?.header?.flow === 'SIMPLE') {
+    if (!same(order.createdBy, req.user._id)) throw notFoundError();
+    return validateSimpleCancel(req, res, error => error ? next(error) : cancelSimpleOrder(req, res, next));
+  }
+  formatApiResponse(res, { data: await cancelSalesOrder(req.user, id, parse(cancelOrderBody, req.body)) });
 }));
 salesOrderRouter.get('/:id', checkPermission('sales_order:read'), catchAsync(async (req, res) => {
   formatApiResponse(res, { data: await service.getSalesOrder(req.user, parse(detailParams, req.params).id) });

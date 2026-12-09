@@ -22,6 +22,7 @@ import { replenishmentScope } from "./replenishment.access.js";
 import { readRequest } from "./replenishment.commands.js";
 import { creationDateRange } from "./replenishment.validation.js";
 import { addFallbackPiecesPerCarton, enrichLineItems } from "../../shared/utils/document-items.js";
+import { inSimpleSalesOrderScope } from "../sales-orders/sales-read.service.js";
 
 function rrLineIdOf(item) {
   return (
@@ -105,7 +106,7 @@ async function pageWithPurchaseOrders(
       ...(hasPo === undefined
         ? []
         : [{ $match: { "purchaseOrders.0": { $exists: hasPo } } }]),
-      { $project: { submissions: 0 } },
+      { $project: { submissions: 0, "header.salesOrderId": 0 } },
     ]);
     const matched = rows.filter(
       (row) => hasRemainingApprovedQty(row, row.purchaseOrders) === hasRemainingForPo,
@@ -132,7 +133,7 @@ async function pageWithPurchaseOrders(
           { $skip: (page - 1) * limit },
           { $limit: limit },
           ...(filtered ? [lookup] : []),
-          { $project: { submissions: 0 } },
+          { $project: { submissions: 0, "header.salesOrderId": 0 } },
         ],
         total: [{ $count: "count" }],
       },
@@ -288,10 +289,18 @@ export async function getReplenishment(user, id) {
       .lean(),
   ]);
   // Cancelled POs no longer hold replenishmentRequestId; keep them visible as history.
+  const rrSource = { subjectCollection: "replenishment_requests", documentId: document._id };
   const purchaseOrders = await PurchaseOrder.find({
     $or: [
       { replenishmentRequestId: document._id },
-      { sources: { $elemMatch: { subjectCollection: "replenishment_requests", documentId: document._id } } },
+      {
+        replenishmentRequestId: null,
+        $or: [
+          { sources: { $elemMatch: rrSource } },
+          { "items.sources": { $elemMatch: rrSource } },
+          { "items.requestItemId": { $in: document.items.map((item) => item._id) } },
+        ],
+      },
     ],
   })
     .select(
@@ -382,6 +391,10 @@ export async function getReplenishment(user, id) {
         .filter(Boolean),
     ),
   ];
+  const salesOrderId = document.header?.salesOrderId;
+  const salesOrderSourceIds = salesOrderId && hasPermission(user, "sales_order:read")
+    ? [...sourceDocIds, salesOrderId]
+    : sourceDocIds;
 
   const userIds = [
     document.createdBy,
@@ -401,9 +414,9 @@ export async function getReplenishment(user, id) {
           .select("_id sku name isActive imageUrls wholeBaseUnits")
           .lean()
       : [],
-    sourceDocIds.length
-      ? SalesOrder.find({ _id: { $in: sourceDocIds } })
-          .select("_id documentNo workflowStatus version")
+    salesOrderSourceIds.length
+      ? SalesOrder.find({ _id: { $in: salesOrderSourceIds } })
+          .select("_id documentNo workflowStatus version createdBy header.flow")
           .lean()
       : [],
     sourceDocIds.length
@@ -465,6 +478,10 @@ export async function getReplenishment(user, id) {
   });
 
   const baseDoc = dto(document);
+  delete baseDoc.header.salesOrderId;
+  const salesOrder = salesOrders.find((order) => String(order._id) === String(salesOrderId));
+  const canReadSalesOrder = salesOrder?.header?.flow === "SIMPLE" &&
+    hasPermission(user, "sales_order:read") && inSimpleSalesOrderScope(user, salesOrder);
   const areaUoms = await Uom.find({ areaMm2: { $ne: null } }).select("code areaMm2").lean();
   const areaByCode = new Map(
     areaUoms.map((u) => [u.code, String(u.areaMm2)]),
@@ -510,6 +527,13 @@ export async function getReplenishment(user, id) {
 
   return {
     ...baseDoc,
+    ...(canReadSalesOrder && {
+      salesOrder: {
+        id: String(salesOrder._id),
+        documentNo: salesOrder.documentNo,
+        workflowStatus: salesOrder.workflowStatus,
+      },
+    }),
     ...(mappedWarehouse && { warehouse: mappedWarehouse }),
     ...(createdByUser && {
       createdByUser: {
