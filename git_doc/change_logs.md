@@ -1,3 +1,10 @@
+## 09/12/2026 - Sửa quyền và hiển thị sau khi chạy thử đơn bán
+
+- `/orders` dùng quyền đọc đơn bán. Router và menu FE đóng các màn `/sales-delivery`, `/delivery-schedules`, `/delivery-orders`, gồm cả URL con.
+- Chi tiết đơn `SIMPLE` tra SKU từ danh mục để hiển thị cùng tên snapshot, kể cả đơn đã xác nhận hoặc đã hủy. Dữ liệu đơn cũ đọc được mà không cần backfill. [Hợp đồng đơn bán](docs/08_api/sales-orders/README.md)
+- Seed DB trống loại quyền đọc SO của WAREHOUSE kế thừa từ fixture cũ. DB có dữ liệu cập nhật bằng lệnh đồng bộ quyền đã có. [Hướng dẫn đồng bộ](docs/09_phat_trien/PURCHASE_FLOW_PERMISSIONS.md)
+- Kiểm chứng đạt 57 ca HTTP của BE và 41 ca FE. Trình duyệt với DB seed riêng chặn sáu URL cũ, chặn Warehouse vào danh sách và chi tiết, hiển thị SKU sau xác nhận trên desktop, mobile và sau hủy.
+
 ## 09/12/2026 - Yêu cầu mua hàng cho đơn bán SIMPLE
 
 - Phase 6 bản 17 của `PLAN_ban_hang_2026-12-08.md` thêm liên kết bất biến `header.salesOrderId`. Mỗi SO có một RR hiện hành và có thể có nhiều RR lịch sử. Cùng `creationKey` và body trả biên nhận cũ. Key khác tranh RR hiện hành trả `ERR-RR-409-005`. [Hợp đồng RR](docs/08_api/REPLENISHMENT_COVERAGE.md#yêu-cầu-mua-hàng-từ-đơn-bán-simple)

@@ -271,6 +271,7 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     assert.equal(detail.confirmedBy, String(fx.sales._id));
     assert.ok(detail.confirmedAt);
     assert.equal(detail.items[0].qtyBase, '10');
+    assert.equal(detail.items[0].productSkuSnapshot, first.product.sku);
     assert.equal(detail.items[0].unitSellingPrice, undefined);
     assert.equal(detail.orderAmount, undefined);
     assert.equal(detail.currencyCode, undefined);

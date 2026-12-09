@@ -1,6 +1,6 @@
 import { SalesOrder, WarehouseIssueRequest, DeliveryOrder, SalesGoodsIssue, FailedDeliveryReceipt,
   StockReservation, StockTransaction, DeliverySchedule, Warehouse, WarehouseLocation, TransferOrder, Attachment, ExternalReference,
-  InventoryBalance, StockHoldingPoint, ProductBatch, ReplenishmentRequest } from '../../models/runtime.js';
+  InventoryBalance, StockHoldingPoint, Product, ProductBatch, ReplenishmentRequest } from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
 import { currentSalesReplenishmentFilter } from '../../models/replenishment-request.model.js';
 import { requirePermission, requireWarehouseAccess } from '../../shared/utils/access.js';
@@ -157,7 +157,14 @@ async function simpleSalesDetail(user, order, session) {
       });
     }
   }
-  result.items = result.items.map(item => ({ ...item, holds: holds.get(item._id) }));
+  const products = await Product.find({ _id: { $in: result.items.map(item => item.productId) } })
+    .select('sku').session(session).lean();
+  const productSkus = new Map(products.map(product => [String(product._id), product.sku]));
+  result.items = result.items.map(item => ({
+    ...item,
+    productSkuSnapshot: productSkus.get(item.productId),
+    holds: holds.get(item._id),
+  }));
   const replenishment = await ReplenishmentRequest.findOne(currentSalesReplenishmentFilter(order._id))
     .select('documentNo workflowStatus header.warehouseId createdBy').session(session).lean();
   result.hasReplenishment = Boolean(replenishment);

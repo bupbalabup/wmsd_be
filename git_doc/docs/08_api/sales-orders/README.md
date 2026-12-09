@@ -2,6 +2,8 @@
 
 The [HieuDT contract](../HIEUDT_ITERATIONS_NATIVE.md) covers orders using legacy execution, including remainder edits, WIR/OD, picking and permissions.
 
+The web app uses `/orders` for sales orders. It hides and blocks the retired `/sales-delivery`, `/delivery-schedules` and `/delivery-orders` screens and their child URLs. The legacy API contracts continue to apply to their existing callers.
+
 Customer returns can include several goods issues from one purchase request and warehouse. See the [return source contract](../RETURN_WORKFLOWS_NATIVE.md#purchase-request-and-goods-issue-links).
 
 Implemented routes (authenticated):
@@ -50,7 +52,7 @@ Writes return `{ id, version, workflowStatus, operationId, resultRefs, replayed 
 
 Product search takes a trimmed `q` of 1–200 characters and returns up to 20 active products by SKU, name or dimensions. The detail route returns the selected product's available UOM options, including `basePerUnit` and `isCarton`, or 404 if the product is unavailable. Both routes use the same data as the [replenishment form](../REPLENISHMENT_COVERAGE.md) and work without a warehouse assignment.
 
-The existing order creation forms submit the scheduled-order payload. The draft endpoint requires the body documented above.
+The `/orders/create` form submits the draft payload documented above.
 
 ## Availability and reservations
 
@@ -73,6 +75,8 @@ Confirmation allocates across eligible balances by the earliest external receipt
 An active sales reservation blocks activation of a stocktake that covers its balance. The order's creator can release the stock by reopening or cancelling the order. Sales holds have no automatic expiration.
 
 ## Replenishment for SIMPLE orders
+
+On `SIMPLE` order detail, each line includes `productSkuSnapshot` when its catalogue product still exists. The server resolves the SKU at read time, including for existing, confirmed and cancelled orders. The product name remains the stored `productNameSnapshot`.
 
 `GET /api/sales-orders/:id` returns `hasReplenishment` on `SIMPLE` orders. A current RR is in `DRAFT`, `SUBMITTED`, `APPROVED` or `CLOSED`. When the caller can also read the linked RR within their warehouse and record scope, the detail includes `replenishment: { id, documentNo, workflowStatus }`. A cancelled or rejected RR remains linked on its own detail for historical lookup and no longer counts towards `hasReplenishment`.
 

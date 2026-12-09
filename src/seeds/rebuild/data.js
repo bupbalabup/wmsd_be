@@ -100,6 +100,12 @@ export async function buildReviewedDemo({ consolidate = true } = {}) {
   }
   for(const permission of PERMISSION_CATALOGUE)if(!data.permissions.some(p=>p.code===permission.code))data.permissions.push({_id:fixtureId('permission:'+permission.code),code:permission.code,name:permission.description,description:permission.description,isActive:true,createdAt:demoDate(1),updatedAt:demoDate(1)});
   for(const role of data.roles)if(ROLE_PERMISSIONS[role.code])for(const permission of data.permissions)if(ROLE_PERMISSIONS[role.code].includes(permission.code)&&!role.permissionIds.some(id=>String(id)===String(permission._id)))role.permissionIds.push(permission._id);
+  // The legacy fixtures still grant this permission even though the current Warehouse default omits it.
+  const salesOrderRead = data.permissions.find(permission => permission.code === 'sales_order:read');
+  const warehouseRole = data.roles.find(role => role.code === 'WAREHOUSE');
+  if (salesOrderRead && warehouseRole) {
+    warehouseRole.permissionIds = warehouseRole.permissionIds.filter(id => String(id) !== String(salesOrderRead._id));
+  }
   const context = dataContext(data);
   const actor = roleCode => {
     const role = data.roles.find(row => row.code === roleCode);

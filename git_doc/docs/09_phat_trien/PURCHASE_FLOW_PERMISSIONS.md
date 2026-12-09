@@ -8,6 +8,8 @@
 
 Runtime đọc quyền từ `roles.permissionIds` trong DB, nên sửa `src/seeds/data/permissions.data.js` không cập nhật DB đang chạy. Script chỉ đổi đúng các quyền dưới đây trên role hệ thống. Mọi quyền khác của role hệ thống và mọi role tùy biến được giữ nguyên.
 
+Khi seed DB trống, bộ dựng dữ liệu mẫu loại `sales_order:read` khỏi role WAREHOUSE nếu quyền này còn trong fixture lịch sử. Với DB đã có dữ liệu, dùng lệnh đồng bộ bên dưới để giữ nguyên chứng từ và tồn kho.
+
 | Thao tác | Quyền | Role |
 |---|---|---|
 | Tạo nếu chưa có, rồi cấp | `purchase_order:direct` | OWNER, ACCOUNTANT |
@@ -43,6 +45,10 @@ Khi triển khai đơn bán, kiểm `revoked` có `WAREHOUSE -= sales_order:read
 Chưa chạy trên DB remote.
 
 Ngày 09/12/2026, kiểm phần thu hồi quyền đơn bán trên DB tạm cục bộ `wmsd_api_test_phase4_<id>` trong replica set `rs0`. Xem trước liệt kê quyền cần thu hồi và giữ nguyên dữ liệu. Chạy thật thu hồi đúng quyền của WAREHOUSE. Owner, Accountant, Sales và role tùy chỉnh vẫn có quyền đọc. Chạy lại ở chế độ xem trước trả ba mảng rỗng và API chi tiết trả 403 với tài khoản kho. DB thử đã được xóa.
+
+Ngày 09/12/2026, đồng bộ trên `wmsd_demo_tile_shop_v9` (`localhost:27017`, replica set `rs0`). Lệnh chỉ thu hồi `sales_order:read` của WAREHOUSE. Xem trước sau khi chạy trả ba mảng rỗng. Đối chiếu trước và sau lệnh seed vẫn có 25 tài khoản, 62 đơn bán, 77 đơn mua, 108 yêu cầu mua, 156 phiếu nhập và 664 bản ghi tồn. Seed riêng trên DB trống xác nhận quyền đọc đơn bán thuộc chủ cửa hàng, kế toán và Sales.
+
+Lượt UI đầu sau đó trỏ nhầm vào DB đích và tạo đơn thử `ĐBH-KD-261209-000001`. Đã hủy riêng đơn thử và nhả đủ 4 viên. DB giữ bản ghi đã hủy để truy vết. Lượt UI xác nhận kết quả chạy trên DB thử riêng.
 
 ## Quyền PO độc lập
 
