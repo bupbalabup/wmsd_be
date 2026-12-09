@@ -39,13 +39,15 @@ full completion is automatic after related tasks/variance checks; stopping a sho
 transfer remains explicit with a reason. See [BF04 lifecycle and task API](transfers/BF04_API.md#main-flow).
 ### Purchase and transfer put-away queue (8 December 2026)
 
-Posting a purchase receipt now creates one OPEN ITR and PUTAWAY order for the accepted GOOD lines in the same transaction, including approved custody accepted into ownership. Posting records stock at RECEIVING. Confirmation moves the quantity to STORAGE and records PURCHASE_PUTAWAY. A reversal cancels an unplanned OPEN task and its requirement atomically. A completed put-away remains a dependent document.
+Posting a purchase receipt creates one OPEN ITR and PUTAWAY order for the accepted GOOD lines in the same transaction, including approved custody accepted into ownership. Put-away moves stock from its recorded STAGING or RECEIVING location to STORAGE and records PURCHASE_PUTAWAY. A reversal cancels an unplanned OPEN task and its requirement atomically. A completed put-away remains a dependent document.
 
 The warehouse screen at /putaways reads GET /warehouse-transfers/tasks with status (OPEN by default, CONFIRMED or CANCELLED), page, limit and optional search q by product SKU on put-away lines or source receipt number before pagination. Each row returns the requirement number (requirementNo), task ID, source receipt, source kind and warehouse. The list labels the put-away purpose from the source kind. List, detail and confirmation use stock_transfer:read and stock_transfer:receive within warehouse scope. Purchase receipt detail returns putawayTaskId for authorized operators. For an eligible posted purchase receipt without a task, Cất hàng opens or creates the linked requirement and task. The operator selects destination bins for lines from that receipt. Opening the task does not post stock. Opening the list never backfills tasks.
 
 <a id="kiểm-hàng-hàng-tạm-giữ-và-hàng-đợi-ghi-nhập"></a>
 
 ## Phiếu nhập kho theo PO
+
+Nhân viên kho có quyền tạo, sửa, hủy nháp, nhập kho và đảo phiếu nhập mua trong kho được giao. Chủ cửa hàng và Kế toán đọc được phiếu. API trả HTTP `403` cho hai vai trò này khi gọi lệnh ghi hoặc kiểm tra trước khi đảo. Màn `/inspections/create` yêu cầu quyền tạo, còn danh sách và chi tiết yêu cầu quyền đọc. [Ma trận quyền](../09_phat_trien/PURCHASE_FLOW_PERMISSIONS.md#quyền-có-hiệu-lực)
 
 | API | Quyền tại kho | Dữ liệu chính |
 |---|---|---|
@@ -58,7 +60,7 @@ Mỗi phiếu có 1–100 dòng gồm `poLineId`, `lotId`, `enteredQty`, `entere
 
 Số chứng từ giao là tùy chọn. Khi có số, tạo, sửa và Nhập kho đều kiểm trùng trên cùng PO sau khi khóa PO. Phép so sánh bỏ khoảng trắng ở hai đầu và bỏ khác biệt hoa thường. Có thể tái sử dụng số sau khi phiếu cũ đã hủy hoặc mọi GR còn hiệu lực của phiếu đã đảo.
 
-Nhập kho dùng ô `STAGING` (khu tập kết) đang hoạt động có mã nhỏ nhất trong kho PO (09/12/2026, quyết định người dùng: hàng tốt chỉ nhập vào khu tập kết; trước đó dùng ô `RECEIVING`). Kho không có ô tập kết đang hoạt động, vượt hạn mức, khóa kiểm kê, vượt sức chứa hoặc sai quy cách lô trả `400` và rollback toàn bộ. Một transaction ghi INS `CONFIRMED`, ARR `RECORDED`, GR `POSTED`, tồn `STORE` và công việc cất hàng. GR có phiên bản 2. Phiên bản PO tăng hai lần. Lỗi phiên bản trả `409`. Gửi lại cùng payload và khóa thao tác trả biên nhận cũ khi vẫn đủ cả hai quyền và có quyền vào kho. `resultRefs` chứa `{ documentType: "goods_receipts", documentId, revision: 2 }`. Audit và OperationRecord ghi `RECEIVE_GOODS_INSPECTION` trên INS. OperationRecord lưu liên kết GR và giao dịch tồn.
+Khi xác nhận **Nhập kho** từ phiếu kiểm hàng, hệ thống dùng ô khu tập kết (`STAGING`) đang hoạt động có mã nhỏ nhất trong kho của PO. Nếu kho thiếu ô tập kết đang hoạt động, API trả `400` và phiếu vẫn ở trạng thái nháp. Vượt hạn mức, khóa kiểm kê, vượt sức chứa hoặc sai quy cách lô cũng trả `400` và rollback toàn bộ. Một transaction ghi INS `CONFIRMED`, ARR `RECORDED`, GR `POSTED`, tồn `STORE` và công việc cất hàng. GR có phiên bản 2. Phiên bản PO tăng hai lần. Lỗi phiên bản trả `409`. Gửi lại cùng payload và khóa thao tác trả biên nhận cũ khi vẫn đủ cả hai quyền và có quyền vào kho. `resultRefs` chứa `{ documentType: "goods_receipts", documentId, revision: 2 }`. Audit và OperationRecord ghi `RECEIVE_GOODS_INSPECTION` trên INS. OperationRecord lưu liên kết GR và giao dịch tồn.
 
 ### Danh sách, chi tiết và lịch sử PO
 

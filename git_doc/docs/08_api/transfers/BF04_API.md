@@ -190,6 +190,8 @@ receipt retains the exact product/lot/quantity/stock links. Destination staff op
 confirm the TO once (superseded 09/12/2026: the TO may be confirmed several times, OPEN → PARTIAL → CONFIRMED; see the 09/12/2026 section at the top). Planning and stock posting happen atomically on confirmation.
 An all-DAMAGED receipt needs no PUTAWAY; its quarantine/defect records remain. Since 20 November 2026, each generated damage report also creates an ACTIVE hold for its own report item, destination balance and received quantity in the same receipt transaction. The quantity is blocked until its evidenced disposition resolves that hold; progress and proposal commands use the existing hold workflow. This corrects newly created reports and does not backfill historical reports.
 
+Dispatch capacity checks also account for purchased stock at STAGING that still has an open put-away task at the destination. Space reserved for the same put-away counts once. [Purchase receipt contract](../GOODS_RECEIPTS.md#phiếu-nhập-kho-theo-po)
+
 Per user decision on 17 November, the request page groups dispatches/receipts under
 **Đơn phiếu**, picking/putaway under **Nhiệm vụ**, and discrepancy handling under
 **Báo cáo**. It has no inline putaway destination form or full-completion button.

@@ -8,6 +8,9 @@ const { m, exact, same, command, checkVersion, saveVersion, requireWarehouseAcce
 const role = user => currentRole(user)?.code;
 const replay = (id, user, session) => access(user, id, session);
 const active = doc => !['CANCELLED', 'CLOSED', 'COMPLETED', 'DELIVERED'].includes(doc.workflowStatus);
+const simple = order => order.header.flow === 'SIMPLE';
+const simpleIssueStatuses = ['CONFIRMED', 'PARTIAL'];
+const canIssue = order => simple(order) ? simpleIssueStatuses.includes(order.workflowStatus) : active(order);
 // Stock already held on a balance for this request (delivery plan reservations); an issue of the request may use it.
 async function heldForOrder(balanceId, orderId, session) {
   const rows = await m.StockReservation.find({ balanceId, 'demandRef.documentId': orderId }).session(session).lean();
@@ -40,8 +43,12 @@ export async function updateOrderProgress(order, session) {
   order.workflowStatus = completed ? issues.length ? 'DELIVERED' : 'CANCELLED' : issues.length ? 'PARTIAL' : 'OPEN';
 }
 
-async function remainingOrder(order, item, session) {
-  const issues = await m.SalesGoodsIssue.find({ workflowStatus: { $ne: 'CANCELLED' }, 'items.salesOrderItemId': item._id }).session(session);
+async function remainingOrder(order, item, session, { exclude, postedOnly } = {}) {
+  const issues = await m.SalesGoodsIssue.find({
+    workflowStatus: postedOnly ? 'POSTED' : { $ne: 'CANCELLED' },
+    'items.salesOrderItemId': item._id,
+    ...(exclude && { _id: { $ne: exclude } }),
+  }).session(session);
   let used = exact('0');
   for (const issue of issues) for (const row of issue.items.filter(i => same(i.salesOrderItemId, item._id))) {
     used = used.plus(issue.workflowStatus === 'POSTED' ? await s.effectivePosted(issue, row._id, session) : String(row.qtyBase));
@@ -49,6 +56,31 @@ async function remainingOrder(order, item, session) {
   }
   return exact(item.qtyBase).minus(used).minus(sum((order.cancellations || []).filter(c => same(c.salesOrderLineId, item._id)), 'cancelledQtyBase'));
 }
+
+const simpleDemand = order => ({ 'demandRef.documentType': 'sales_orders', 'demandRef.documentId': order._id });
+
+async function releaseExcessHolds(issue, order, actor, session) {
+  for (const lineId of new Set(issue.items.map(row => String(row.salesOrderItemId)))) {
+    const item = order.items.id(lineId);
+    const issuedNow = sum(issue.items.filter(row => same(row.salesOrderItemId, lineId)));
+    const left = (await remainingOrder(order, item, session, { postedOnly: true })).minus(issuedNow);
+    const reservations = await m.StockReservation.find({ ...simpleDemand(order), 'demandRef.itemId': item._id })
+      .sort({ createdAt: -1, _id: -1 }).session(session);
+    let excess = reservations.reduce((total, row) => total.plus(remainingReservation(row)), exact('0')).minus(left);
+    // An alternative pick can leave more stock held than the line still needs.
+    for (const row of reservations) {
+      if (!excess.gt(0)) break;
+      const open = remainingReservation(row);
+      if (!open.gt(0)) continue;
+      const release = open.lt(excess) ? open : excess;
+      row.releasedQty = exact(row.releasedQty).plus(release).toFixed();
+      row.updatedBy = actor._id;
+      await saveVersion(row, row.version, session);
+      excess = excess.minus(release);
+    }
+  }
+}
+
 async function stockSource(user, balanceId, warehouseId, productId, lotId, session) {
   const ctx = await s.sourceContext(balanceId, session);
   requireWarehouseAccess(user, warehouseId);
@@ -63,8 +95,8 @@ export function create(user, input) {
     requireWarehouseAccess(actor, input.warehouseId);
     if (!await m.Warehouse.exists({ _id: input.warehouseId, isActive: true }).session(session)) throw validationError('Kho không hoạt động');
     const order = await m.SalesOrder.findById(input.salesOrderId).session(session);
-    if (order?.header?.flow === 'SIMPLE') throw validationError('Đơn bán theo luồng mới, dùng nút trên màn đơn bán');
     if (!order || !active(order)) throw validationError('Yêu cầu mua hàng của khách đã kết thúc');
+    if (!canIssue(order)) throw validationError('Đơn bán phải được xác nhận trước khi xuất kho');
     checkVersion(order, input.expectedVersion);
     if (await m.WarehouseIssueRequest.exists({ 'header.salesOrderId': order._id, workflowStatus: { $nin: ['CANCELLED', 'CLOSED'] } }).session(session)) throw validationError('Đơn đang có yêu cầu xuất cũ; hoàn tất hoặc hủy yêu cầu trước');
     const issue = new m.SalesGoodsIssue({ ...await nextDocumentFields(m.SalesGoodsIssue, 'GI', input.warehouseId, session), workflowStatus: 'DRAFT', version: 1, createdBy: actor._id, note: input.note,
@@ -81,7 +113,9 @@ export function create(user, input) {
       if (exact(row.qtyBase).plus(sum(issue.items.filter(i => same(i.sourceBalanceId, row.sourceBalanceId)))).gt(usable)) throw validationError('Không đủ tồn tự do');
       issue.items.push(copyItem(item, row.qtyBase, { lineNo: issue.items.length + 1, lineKind: 'SALES_GOODS_ISSUE', details: {}, lotId: ctx.batch._id, sourceBalanceId: ctx.balance._id,
         enteredUnit: item.baseUnitSnapshot, baseUnitsPerUnit: '1', enteredQty: row.qtyBase, packagingSnapshot: ctx.balance.packagingPortions[0]?.packagingSnapshot,
-        salePriceSnapshot: { saleUnit: item.enteredUnit, baseUnitsPerSaleUnit: item.baseUnitsPerUnit, unitSellingPrice: item.unitSellingPrice, salesOrderRevision: item.priceRevision },
+        ...(simple(order) ? {} : {
+          salePriceSnapshot: { saleUnit: item.enteredUnit, baseUnitsPerSaleUnit: item.baseUnitsPerUnit, unitSellingPrice: item.unitSellingPrice, salesOrderRevision: item.priceRevision },
+        }),
         salesOrderItemId: item._id, sources: [sourceLink(order, item, row.qtyBase)] }));
     }
     await issue.save({ session });
@@ -90,7 +124,7 @@ export function create(user, input) {
   });
 }
 export async function post(issue, order, actor, input, session) {
-  if (issue.workflowStatus !== 'DRAFT' || !active(order)) throw validationError('Phiếu hoặc yêu cầu mua hàng của khách không còn cho phép xuất');
+  if (issue.workflowStatus !== 'DRAFT' || !canIssue(order)) throw validationError('Phiếu hoặc yêu cầu mua hàng của khách không còn cho phép xuất');
   const posting = s.beginStock(issue, actor, 'PGI', input);
   for (const item of issue.items) {
     const soItem = order.items.id(item.salesOrderItemId);
@@ -101,6 +135,7 @@ export async function post(issue, order, actor, input, session) {
     // Consumes the request's own holds on the balance first, so planned stock is not counted twice.
     await s.takeStock(item.sourceBalanceId, String(item.qtyBase), item._id, posting, actor, session, { allowOpening: true, reservationDocumentId: order._id });
   }
+  if (simple(order)) await releaseExcessHolds(issue, order, actor, session);
   await posting.save({ session });
   issue.workflowStatus = 'POSTED'; issue.postedAt = new Date(); issue.postedBy = actor._id; issue.stockTransactionId = posting._id;
   issue.header.issuedToName = input.recipientName;
@@ -119,18 +154,30 @@ const assertOpen = issue => { if (issue.header.completedAt) throw validationErro
 export async function updateDraft(issue, order, actor, input, session) {
   if (issue.workflowStatus !== 'DRAFT') throw validationError('Chỉ sửa phiếu nháp');
   requireWarehouseAccess(actor, issue.header.warehouseId);
+  const changedLines = new Set();
   for (const row of input.lines) {
     const item = issue.items.id(row.lineId); if (!item) throw validationError('Dòng không thuộc phiếu');
     const soItem = order.items.id(item.salesOrderItemId); if (!soItem) throw validationError('Dòng yêu cầu mua hàng của khách không tồn tại');
     await s.lockSource(order, soItem, session);
     await s.assertWholeQuantity(item.productId, row.qtyBase, session);
-    // remainingOrder already counts this draft; give its current quantity back before checking the new one.
-    if (exact(row.qtyBase).gt((await remainingOrder(order, soItem, session)).plus(String(item.qtyBase)))) throw validationError('Vượt số lượng yêu cầu mua hàng của khách còn được xuất');
     const ctx = await stockSource(actor, item.sourceBalanceId, issue.header.warehouseId, item.productId, item.lotId, session);
+    if (!simple(order)) {
+      // Give this row's current quantity back before checking the change.
+      if (exact(row.qtyBase).gt((await remainingOrder(order, soItem, session)).plus(String(item.qtyBase)))) throw validationError('Vượt số lượng yêu cầu mua hàng của khách còn được xuất');
+    }
+    changedLines.add(String(soItem._id));
     const others = sum(issue.items.filter(i => same(i.sourceBalanceId, item.sourceBalanceId) && !same(i._id, item._id)));
     if (exact(row.qtyBase).plus(others).gt((await freeQuantity(ctx.balance, session)).plus(await heldForOrder(ctx.balance._id, order._id, session)))) throw validationError('Không đủ tồn tự do');
     item.qtyBase = row.qtyBase; item.enteredQty = row.qtyBase;
     item.sources = [sourceLink(order, soItem, row.qtyBase)];
+  }
+  if (simple(order)) {
+    for (const lineId of changedLines) {
+      const planned = sum(issue.items.filter(row => same(row.salesOrderItemId, lineId)));
+      if (planned.gt(await remainingOrder(order, order.items.id(lineId), session, { exclude: issue._id }))) {
+        throw validationError('Vượt số lượng yêu cầu mua hàng của khách còn được xuất');
+      }
+    }
   }
   if (input.note !== undefined) issue.note = input.note;
   issue.updatedBy = actor._id;
@@ -259,8 +306,10 @@ export async function options(user, query) {
   return s.transaction(async session => {
     const warehouses = await m.Warehouse.find({ isActive: true, ...(role(user) !== 'OWNER' && { _id: { $in: user.warehouseIds || [] } }) }).select('code name').session(session);
     const orders = await m.SalesOrder.find({
-      'header.flow': { $ne: 'SIMPLE' },
-      workflowStatus: { $nin: ['CANCELLED', 'CLOSED', 'COMPLETED', 'DELIVERED'] },
+      $or: [
+        { 'header.flow': { $ne: 'SIMPLE' }, workflowStatus: { $nin: ['CANCELLED', 'CLOSED', 'COMPLETED', 'DELIVERED'] } },
+        { 'header.flow': 'SIMPLE', workflowStatus: { $in: simpleIssueStatuses } },
+      ],
       ...(role(user) === 'SALES' && { createdBy: user._id }),
     }).sort({ createdAt: -1 }).limit(100).session(session);
     const choices = [];

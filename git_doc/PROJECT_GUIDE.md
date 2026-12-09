@@ -58,7 +58,7 @@ The runtime uses one registry: `src/models/index.js` exports `registerModels(con
 
 [Hợp đồng runtime mới](docs/08_api/NATIVE_MODEL_RUNTIME.md) phân biệt API đã chuyển và phạm vi kiểm chứng. Việc có schema cho một nghiệp vụ không có nghĩa mọi màn hình demo đã thành chức năng vận hành.
 
-[Hợp đồng GoodsReceipt BE](docs/08_api/GOODS_RECEIPTS.md) là nguồn hiện hành cho năm loại phiếu nhập, quyền tách riêng khách trả/giao thất bại, phiếu `OTHER`, Bỏ ghi và API đã gỡ. FE dùng danh sách phiếu nhập gộp, chi tiết theo loại và form ghi tồn từ chứng từ nguồn. Kiểm hàng và tạm giữ có màn hình riêng. Nhập mua hoàn tất ở `POSTED`. Kho dùng Chuyển vị trí (BF03) để đưa hàng từ RECEIVING lên STORAGE, với quyền `stock_relocation:read/create/confirm` theo từng thao tác. Bán hàng chọn tồn tại STORAGE có `isPickable`. Xếp hàng điều chuyển liên kho thực hiện qua ITR (BF04).
+[Hợp đồng GoodsReceipt BE](docs/08_api/GOODS_RECEIPTS.md) là nguồn hiện hành cho năm loại phiếu nhập, quyền tách riêng khách trả/giao thất bại, phiếu `OTHER`, Bỏ ghi và API đã gỡ. FE dùng danh sách phiếu nhập gộp, chi tiết theo loại và form ghi tồn từ chứng từ nguồn. Kiểm hàng và tạm giữ có màn hình riêng. Khi xác nhận nhập mua từ phiếu kiểm hàng, kho ghi tồn tại khu tập kết (`STAGING`) và mở lệnh Cất hàng vào ô `STORAGE`. Bán hàng chọn tồn tại `STORAGE` có `isPickable`. Xếp hàng điều chuyển liên kho thực hiện qua ITR (BF04).
 
 Dòng kiểm nhận **Hàng lẻ** dùng đơn vị gốc để đếm hàng rời, ví dụ **Viên**. [Quy tắc trên form Kiểm hàng](docs/08_api/GOODS_RECEIPTS.md#lựa-chọn-trên-form-kiểm-hàng).
 

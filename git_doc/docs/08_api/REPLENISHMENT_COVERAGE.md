@@ -16,7 +16,7 @@ RR mới dùng nguồn thủ công. Người lập quyết định lượng đ�
 
 ## Quyền mặc định
 
-Sales có quyền tạo, sửa và gửi RR của mình tại kho được giao. Owner có quyền duyệt. Owner, Accountant và Sales có quyền đọc theo phạm vi hiện hành. Warehouse Staff theo dõi hàng sắp về qua PO. Backend kiểm quyền được cấp và phạm vi chứng từ, bao gồm các vai trò tùy biến. Xem [đồng bộ quyền và xử lý RR cũ](../09_phat_trien/PURCHASE_FLOW_PERMISSIONS.md).
+Sales có quyền `replenishment_request:create` và `replenishment_request:update` trong kho được giao. Sửa, gửi và rút RR chưa duyệt còn yêu cầu đúng người lập. Owner có quyền duyệt và hủy RR đã duyệt theo điều kiện của từng lệnh. Các lệnh tạo, sửa, gửi và rút nháp trả HTTP `403` cho Owner, kể cả với nháp cũ do tài khoản đó lập. Owner, Accountant và Sales có quyền đọc theo phạm vi hiện hành. Warehouse Staff theo dõi hàng sắp về qua PO. [Ma trận quyền](../09_phat_trien/PURCHASE_FLOW_PERMISSIONS.md)
 
 ## Tùy chọn nhập phiếu
 

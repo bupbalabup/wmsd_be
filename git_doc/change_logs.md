@@ -1,3 +1,33 @@
+## 09/12/2026 - Quyền ghi trong luồng mua và nhập hàng
+
+Theo D2, D3 và D16, danh mục loại bảy quyền khỏi phần kế thừa của Chủ cửa hàng. Sales sửa, gửi và rút RR của mình theo trạng thái. Kế toán quản lý PO từ RR. Chủ cửa hàng vẫn duyệt RR, xem giá trên PO từ RR và quản lý PO độc lập. Nhân viên kho lập, sửa, hủy nháp, nhập và đảo phiếu mua trong kho được giao. Màn tạo phiếu nhập yêu cầu quyền tạo. [Ma trận quyền](docs/09_phat_trien/PURCHASE_FLOW_PERMISSIONS.md#quyền-có-hiệu-lực)
+
+Quyền áp dụng từ catalogue của BE cho tài khoản hiện có. Hai quyền quyết định và thực hiện giữ hộ NCC cùng hai quyền duyệt cũ chờ chốt riêng. Các lệnh giữ hộ dùng chung quyền kiểm nhận áp dụng danh mục đã sửa.
+
+Trên DB thử cục bộ, 63 bài kiểm PO và nhận hàng, 2 bài kiểm RR và 20 bài kiểm theo kế hoạch đạt. Ca bị chặn xác nhận phiên bản chứng từ và tồn kho giữ nguyên. 46 bài kiểm FE và kiểm tra TypeScript đạt.
+
+## 09/12/2026 - Nhập mua vào khu tập kết
+
+Theo yêu cầu người dùng, xác nhận Nhập kho từ phiếu kiểm hàng ghi tồn tại ô `STAGING` đang hoạt động có mã nhỏ nhất trong kho của PO. Hộp xác nhận báo đích đến. Khi ghi tồn, hệ thống tạo lệnh Cất hàng để chuyển từ khu tập kết vào ô lưu trữ. Lệnh Cất hàng đọc được vị trí `RECEIVING` đã ghi trên phiếu mua cũ. Kiểm sức chứa kho đích khi xuất điều chuyển tính lượng mua đang chờ cất ở khu tập kết, sau khi trừ phần đã giữ ô đích. [Hợp đồng nhận hàng](docs/08_api/GOODS_RECEIPTS.md#phiếu-nhập-kho-theo-po) · [Hợp đồng điều chuyển](docs/08_api/transfers/BF04_API.md#main-flow)
+
+Thay đổi nằm ở dịch vụ kiểm nhận, ghi phiếu nhập mua, cất hàng và hộp xác nhận FE. Kho cần có ô tập kết đang hoạt động để nhập từ phiếu kiểm mới. Thay đổi dùng các loại vị trí và chứng từ hiện có.
+
+49 ca BE đạt trên MongoDB cục bộ trong các bộ kiểm nhận, cất hàng, sức chứa, dọn dữ liệu cũ và nhập khác. 13 ca FE kiểm tra form và danh sách phiếu kiểm đạt. Chromium xác nhận Thủ kho nhập thành công ở 1440 px và 390 px, tài khoản Sales bị chặn khi mở trực tiếp phiếu kiểm hàng.
+
+## 09/12/2026 - Quyền tạo đề nghị nhập hàng
+
+Theo yêu cầu người dùng, catalogue chỉ cấp `replenishment_request:create` cho Sales. API tạo trả 403 cho Chủ cửa hàng khi lưu nháp hoặc tạo và gửi duyệt. Quyền từ catalogue có hiệu lực khi backend chạy phiên bản mới. Giao diện lấy quyền khi phiên được cập nhật. [Hợp đồng RR](docs/08_api/REPLENISHMENT_COVERAGE.md#quyền-mặc-định)
+
+Bốn ca HTTP trên MongoDB cục bộ đạt, gồm tạo, xem và duyệt theo vai trò, giới hạn của Thủ kho và quyền tra cứu sản phẩm trên form.
+
+## 09/12/2026 - Xuất trực tiếp từ đơn bán SIMPLE
+
+Nguồn: yêu cầu người dùng mở chọn SO `SIMPLE` trên màn Phiếu xuất kho hiện có. Nhân viên kho được chọn đơn đã xác nhận hoặc còn phải giao một phần, rồi lập một hoặc nhiều phiếu trong giới hạn số lượng theo dòng SO.
+
+- Khi ghi xuất, hệ thống tiêu thụ lượng giữ ở vị trí lấy hàng trước và nhả lượng giữ dư nếu kho dùng nguồn thay thế. Phiếu xuất nháp chặn hủy và đưa đơn về nháp cho đến khi phiếu được hủy. Đơn dùng trạng thái Đang giao và Đã giao trên FE.
+- Thay đổi trong dịch vụ phiếu xuất, lệnh trạng thái SO và dải tiến trình FE. Dùng các chứng từ, quyền và giao dịch tồn hiện có, không cần chuyển đổi dữ liệu.
+- 58 ca kiểm thử SO trên MongoDB cục bộ và 23 ca FE cho màn SO đạt. Ca xuất hai đợt kiểm tra lượng giữ, phần còn phải giao và số dư sau khi xuất. Chrome với API cục bộ kiểm tra Warehouse chọn đơn đã xác nhận và tạo phiếu nháp, Sales thấy Đang giao ở 390 px và bị chặn tạo phiếu.
+
 ## 09/12/2026 - Ghép main vào minhtd với quyền vai trò cố định
 
 - Giữ catalogue năm vai trò của `main` theo quyết định khi xử lý merge. Quy tắc đơn bán ở kế hoạch ngày 08/12 vẫn cấp quyền ghi cho Sales, còn Owner và Accountant xem đơn. Test HTTP xác nhận Warehouse bị chặn đọc và tài khoản có role cũ ngoài danh sách bị từ chối xác thực.

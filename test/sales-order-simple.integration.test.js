@@ -991,6 +991,45 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     assert.equal((await api('GET', `/sales-orders/${enc(order._id)}`, undefined, fx.worker)).status, 403);
   });
 
+  test('T7-02 Warehouse bị chặn API Đơn bán nhưng đọc được phiếu khách trả có nguồn xuất bán', async () => {
+    const { product, lot, balance } = await stockFixture(10);
+    const order = await createOrder([lineOf(product)]);
+    expectStatus(await action(order, 'confirm'));
+    const item = {
+      lineNo: 1, productId: product._id, lotId: lot._id, productNameSnapshot: product.name,
+      enteredUnit: 'PIECE', baseUnitSnapshot: 'PIECE', baseUnitsPerUnit: '1', enteredQty: '1', qtyBase: '1',
+    };
+    const header = { warehouseId: fx.warehouse._id };
+    const issue = await m.SalesGoodsIssue.create({
+      documentNo: `PXB-TEST-${key()}`, workflowStatus: 'POSTED', version: 1, createdBy: fx.worker._id,
+      header: { ...header, fulfillmentMode: 'DIRECT', salesOrderId: order._id },
+      items: [{ ...item, lineKind: 'STANDARD', salesOrderItemId: order.items[0]._id, sourceBalanceId: balance._id }],
+    });
+    const customerReturn = await m.CustomerReturn.create({
+      documentNo: `CR-TEST-${key()}`, workflowStatus: 'OPEN', version: 1, createdBy: fx.sales._id, header,
+      items: [{
+        ...item, lineKind: 'CUSTOMER_RETURN',
+        details: { originalIssueLineId: issue.items[0]._id, reason: 'Khách trả một viên' },
+        sources: [{
+          subjectCollection: 'sales_goods_issues', relationCode: 'RETURN_SOURCE', documentId: issue._id,
+          itemId: issue.items[0]._id, linkedQty: '1',
+        }],
+      }],
+    });
+
+    expectStatus(await api('GET', '/sales-orders', undefined, fx.worker), 403);
+    expectStatus(await getOrder(order, fx.worker), 403);
+    const url = `/customer-returns/${enc(customerReturn._id)}`;
+    const warehouseView = expectStatus(await api('GET', url, undefined, fx.worker));
+    const ownerView = expectStatus(await api('GET', url, undefined, fx.owner));
+
+    assert.equal(warehouseView.documentNo, customerReturn.documentNo);
+    assert.deepEqual(warehouseView.sourceIssues, [{ id: String(issue._id), documentNo: issue.documentNo }]);
+    assert.deepEqual(warehouseView.sourceOrders, []);
+    assert.ok(!JSON.stringify(warehouseView).includes(order.documentNo));
+    assert.deepEqual(ownerView.sourceOrders, [{ id: String(order._id), documentNo: order.documentNo }]);
+  });
+
   test('T1-07 Sửa nháp: đúng version → 200 và version +1; sai version → 409; Sales B → 404; không còn Nháp → 400', async () => {
     const order = await createOrder([lineOf(fx.product)]);
     const res = await update(order, updateBody(order, { customerName: 'Khách đã sửa', customerPhone: '0911111111' }));
@@ -1177,7 +1216,7 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     assert.ok(fieldPaths(tooMany).includes('body.lines'), show(tooMany));
   });
 
-  // Phase 3 — luồng cũ không nhận SO mới (PLAN bản 12: T3-01..05, R22–R25).
+  // Xuất trực tiếp và các điểm vào cũ liên quan đến SO SIMPLE.
   /** SO mới có hàng trên kệ, ở Nháp hoặc Đã xác nhận (giữ đủ `qtyBase`). */
   async function simpleOrder(status = 'DRAFT', quantity = 10) {
     const stock = await stockFixture(quantity);
@@ -1225,7 +1264,7 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     warehouseId: String(fx.warehouse._id), neededOn: today(), lines: [{ productId: String(product._id), source: shortageSource(order) }],
   });
 
-  test('T3-01 direct-options không có SO mới (Nháp, Đã xác nhận); SO cũ vẫn có dù 100 SO mới tạo sau nó (R22)', async () => {
+  test('T3-01 direct-options có SO SIMPLE đã xác nhận và SO cũ, loại đơn SIMPLE nháp trước giới hạn 100', async () => {
     const legacy = await legacyLotOrder();
     const draft = await simpleOrder('DRAFT');
     const confirmed = await simpleOrder('CONFIRMED');
@@ -1240,23 +1279,66 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
       const listed = expectStatus(await directOptions()).orders.map(row => row.id);
       assert.ok(listed.includes(String(legacy.order._id)), 'SO cũ phải còn trong direct-options');
       assert.ok(!listed.includes(String(draft.order._id)), 'SO mới Nháp không được có trong direct-options');
-      assert.ok(!listed.includes(String(confirmed.order._id)), 'SO mới Đã xác nhận không được có trong direct-options');
+      assert.ok(listed.includes(String(confirmed.order._id)), 'SO mới Đã xác nhận phải có trong direct-options');
     } finally {
       await m.SalesOrder.collection.deleteMany({ _id: { $in: Object.values(crowd.insertedIds) } });
     }
   });
 
-  test('T3-02 Tạo phiếu xuất trực tiếp từ SO mới (Nháp, Đã xác nhận) → 400; không có phiếu, SO và giữ không đổi', async () => {
-    for (const status of ['DRAFT', 'CONFIRMED']) {
-      const { order, balance } = await simpleOrder(status);
-      const before = await untouched(order);
-      const res = await directIssue(order, balance);
-      assert.equal(res.status, 400, `${status}: ${show(res)}`);
-      // 400 phải đến từ chốt luồng mới, không phải từ lỗi lưu phiếu (dòng SO mới thiếu `priceRevision`).
-      assert.match(res.body.message, /luồng mới/, `${status}: ${show(res)}`);
-      assert.equal(await m.SalesGoodsIssue.countDocuments({ 'header.salesOrderId': order._id }), 0, status);
-      assert.deepEqual(await untouched(order), before, status);
-    }
+  test('T3-02 Từ chối lập phiếu xuất từ SO SIMPLE nháp', async () => {
+    const { order, balance } = await simpleOrder();
+    const before = await untouched(order);
+    const res = await directIssue(order, balance);
+    expectStatus(res, 400);
+    assert.match(res.body.message, /phải được xác nhận/);
+    assert.equal(await m.SalesGoodsIssue.countDocuments({ 'header.salesOrderId': order._id }), 0);
+    assert.deepEqual(await untouched(order), before);
+  });
+
+  test('T3-02a Kho xuất SO SIMPLE hai đợt, nhả và tiêu thụ giữ đúng dòng khi đổi nguồn', async () => {
+    const { product, lot, balance } = await stockFixture(10);
+    const loose = qty => ({
+      packagingState: 'LOOSE', quantityBase: qty, volumeUpperBoundMm3: String(Number(qty) * 900_000), createdBy: fx.owner._id,
+    });
+    await m.InventoryBalance.updateOne({ _id: balance._id }, { $set: { packagingPortions: [loose('10')] } });
+    let order = await createOrder([lineOf(product)]);
+    expectStatus(await action(order, 'confirm'));
+    order = await load(order._id);
+    const alternative = await seedStock(lot, await newLocation(), 4, { packagingPortions: [loose('4')] });
+    const issueAction = async (issued, name) => {
+      const doc = await m.SalesGoodsIssue.findById(issued.id).orFail();
+      return expectStatus(await post(`/goods-issues/${enc(doc._id)}/${name}`, commandBody(doc, {
+        recipientName: 'Người nhận thử',
+      }), fx.worker));
+    };
+    const first = expectStatus(await directIssue(order, alternative, '4'), 201);
+    const saved = await m.SalesGoodsIssue.findById(first.id).orFail();
+    assert.equal(saved.workflowStatus, 'DRAFT');
+    assert.equal(saved.header.salesOrderId.toString(), String(order._id));
+    assert.equal(saved.items[0].salePriceSnapshot, undefined);
+    const detail = expectStatus(await api('GET', `/goods-issues/${enc(saved._id)}`, undefined, fx.worker));
+    assert.equal(detail.items[0].saleUnit, 'PIECE');
+
+    order = await load(order._id);
+    expectStatus(await action(order, 'reopen'), 400);
+    expectStatus(await action(order, 'cancel', commandBody(order, { reason: 'Đã có phiếu xuất' })), 400);
+    await issueAction(first, 'post');
+    await issueAction(first, 'complete');
+    order = await load(order._id);
+    assert.equal(order.workflowStatus, 'PARTIAL');
+    assert.equal(openQty(await reservations(order)), 6);
+    const choice = expectStatus(await directOptions()).orders.find(row => row.id === String(order._id));
+    assert.equal(choice.lines[0].remainingQtyBase, '6');
+    expectStatus(await directIssue(order, balance, '7'), 400);
+
+    const second = expectStatus(await directIssue(order, balance, '6'), 201);
+    await issueAction(second, 'post');
+    await issueAction(second, 'complete');
+    assert.equal((await load(order._id)).workflowStatus, 'DELIVERED');
+    assert.equal(openQty(await reservations(order)), 0);
+    assert.equal(String((await m.InventoryBalance.findById(balance._id)).quantityBase), '4');
+    assert.equal(String((await m.InventoryBalance.findById(alternative._id)).quantityBase), '0');
+    assert.equal(expectStatus(await directOptions()).orders.some(row => row.id === String(order._id)), false);
   });
 
   test('T3-03 update-remainder, cancel-remainder, issue-requests với SO mới → 400; Đã xác nhận giữ nguyên (R23, R24); Sales B → 404', async () => {
@@ -1313,6 +1395,62 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     });
     assert.equal(created.status, 400, show(created));
     assert.equal(await m.ReplenishmentRequest.countDocuments({ 'items.productId': product._id }), 0);
+  });
+
+  test('Chỉ Sales tạo được đề nghị nhập hàng, Owner vẫn xem và duyệt được', async () => {
+    const product = await newProduct();
+    const form = {
+      warehouseId: String(fx.warehouse._id), neededOn: today(), triggerReason: 'Bổ sung hàng',
+      lines: [{
+        productId: String(product._id), enteredUnit: 'PIECE', enteredQty: '5',
+        independentNeedConfirmed: true, independentNeedReason: 'Kiểm thử hai nhu cầu độc lập',
+      }],
+    };
+    const submitted = expectStatus(await post('/replenishments', {
+      ...form, action: 'SUBMIT', creationKey: key(),
+    }), 201);
+    assert.equal(submitted.workflowStatus, 'SUBMITTED');
+
+    for (const action of ['SAVE_DRAFT', 'SUBMIT']) {
+      expectStatus(await post('/replenishments', { ...form, action, creationKey: key() }, fx.owner), 403);
+    }
+    const ownerProfile = expectStatus(await api('GET', '/auth/me', undefined, fx.owner));
+    assert.ok(!ownerProfile.permissions.includes('replenishment_request:create'));
+
+    const url = `/replenishments/${enc(submitted.id)}`;
+    expectStatus(await api('GET', url, undefined, fx.owner));
+    const request = await m.ReplenishmentRequest.findById(submitted.id).orFail();
+    const approved = expectStatus(await post(`${url}/review`, {
+      expectedVersion: submitted.version, operationKey: key(), decision: 'APPROVE', reason: 'Đồng ý bổ sung hàng',
+      lines: [{ lineId: String(request.items[0]._id), approvedQtyBase: '5' }],
+    }, fx.owner));
+    assert.equal(approved.workflowStatus, 'APPROVED');
+    assert.equal(await m.ReplenishmentRequest.countDocuments({ 'items.productId': product._id }), 1);
+  });
+
+  test('Chủ cửa hàng thiếu quyền sửa RR kể cả phiếu nháp do mình lập', async () => {
+    const product = await newProduct();
+    const form = {
+      warehouseId: String(fx.warehouse._id), neededOn: today(), triggerReason: 'Bổ sung hàng',
+      lines: [{ productId: String(product._id), enteredUnit: 'PIECE', enteredQty: '5' }],
+    };
+    const draft = expectStatus(await post('/replenishments', {
+      ...form, action: 'SAVE_DRAFT', creationKey: key(),
+    }), 201);
+    await m.ReplenishmentRequest.collection.updateOne({ _id: draft.id }, { $set: { createdBy: fx.owner._id } });
+    const url = `/replenishments/${enc(draft.id)}`;
+    const command = () => ({ expectedVersion: draft.version, operationKey: key() });
+
+    const profile = expectStatus(await api('GET', '/auth/me', undefined, fx.owner));
+    assert.ok(!profile.permissions.includes('replenishment_request:update'));
+    expectStatus(await api('GET', url, undefined, fx.owner));
+    expectStatus(await api('PUT', url, { ...form, ...command() }, fx.owner), 403);
+    expectStatus(await post(`${url}/submit`, command(), fx.owner), 403);
+    expectStatus(await post(`${url}/cancel`, { ...command(), reason: 'Rút nháp' }, fx.owner), 403);
+    const saved = await m.ReplenishmentRequest.findById(draft.id).orFail();
+    assert.equal(String(saved.createdBy), String(fx.owner._id));
+    assert.equal(saved.workflowStatus, 'DRAFT');
+    assert.equal(saved.version, draft.version);
   });
 
   // Phase 3b — mọi đường đọc tồn bán được phải ra cùng số trên cùng dữ liệu (R20, R27).

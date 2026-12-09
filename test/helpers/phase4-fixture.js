@@ -77,9 +77,9 @@ async function user(code, warehouse) {
 
 /**
  * Warehouse with users, one product (base unit PIECE), a verified lot of
- * `piecesPerCarton` pieces per BOX and the given RECEIVING locations.
+ * `piecesPerCarton` pieces per BOX and the given intake locations.
  */
-export async function createFixture({ piecesPerCarton = 10, receiving = ['IN-A'], cartonSize = true } = {}) {
+export async function createFixture({ piecesPerCarton = 10, locationCodes = ['IN-A'], locationType = 'STAGING', cartonSize = true } = {}) {
   const { category, box } = await catalogue();
   const code = 'T' + key().slice(-6).toUpperCase();
   const warehouse = await m.Warehouse.create({ code, name: code, lengthMm: '20000', widthMm: '20000', clearHeightMm: '4000' });
@@ -91,9 +91,9 @@ export async function createFixture({ piecesPerCarton = 10, receiving = ['IN-A']
   const supplier = await m.Supplier.create({ code: `SUP${key().slice(-6).toUpperCase()}`, name: 'NCC thử', status: 'ACTIVE' });
   const lot = await createLot({ product, owner, box, piecesPerCarton, cartonSize });
   const locations = [];
-  for (const locationCode of receiving) {
+  for (const locationCode of locationCodes) {
     locations.push(await m.WarehouseLocation.create({
-      warehouseId: warehouse._id, code: locationCode, locationType: 'RECEIVING', usableLengthMm: '10000', usableWidthMm: '10000',
+      warehouseId: warehouse._id, code: locationCode, locationType, usableLengthMm: '10000', usableWidthMm: '10000',
     }));
   }
   return { warehouse, owner, worker, accountant, sales, product, supplier, lot, locations };

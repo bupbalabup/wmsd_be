@@ -1,10 +1,12 @@
 // 09/12/2026 — Integration tests (Report 5.2): Mixed SKU storage, putaway recommendation and partial putaway
 // confirmation (OPEN -> PARTIAL -> CONFIRMED), driven through the HTTP API on an isolated replica-set database.
-// Starting stock comes from a purchase receipt into RECEIVING, which opens an empty PUTAWAY TO.
+// Starting stock comes from a purchase receipt into STAGING, which opens an empty PUTAWAY TO.
 // Run: RUN_NATIVE_API_TESTS=1 MONGODB_TEST_PORT=<rs port> node --test test/putaway-mixed-partial.integration.test.js
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import mongoose from 'mongoose';
 import * as m from '../src/models/runtime.js';
+import { checkDestinationSpace } from '../src/modules/transfers/destination-capacity.js';
 import {
   enabled, key, openDatabase, closeDatabase, createFixture, createPurchaseOrder, createLot, startApi,
   createDraft, receive, line, stockAt, okStatus,
@@ -19,7 +21,7 @@ async function storage(fx, code, [usableLengthMm, usableWidthMm]) {
   return m.WarehouseLocation.create({ warehouseId: fx.warehouse._id, code: `${code}-${key().slice(-4)}`, locationType: 'STORAGE', usableLengthMm, usableWidthMm });
 }
 
-/** Purchase receipt of `boxes` cartons (10 pieces each) into RECEIVING; returns the PUTAWAY TO and the receipt line. */
+/** Purchase receipt of `boxes` cartons (10 pieces each) into STAGING; returns the PUTAWAY TO and the receipt line. */
 async function receiveForPutaway(api, fx, { boxes = 10 } = {}) {
   const po = await createPurchaseOrder(fx, { pieces: [boxes * 10] });
   const draft = await createDraft(api, fx, po, { lines: [line(po, fx, { enteredQty: String(boxes) })] });
@@ -108,15 +110,41 @@ describe('Putaway — Mixed SKU, gợi ý vị trí, cất hàng một phần', 
     assert.equal(closed.status, 400, 'TO đã cất đủ không nhận thêm xác nhận');
   });
 
-  test('client cũ cất toàn bộ trong một lần (không gửi qtyBase) vẫn hoàn tất ngay', async () => {
+  test('phiếu cũ ở RECEIVING vẫn cất được toàn bộ trong một lần khi không gửi qtyBase', async () => {
     const fx = await createFixture();
     const big = await storage(fx, 'BIG', BIN.BIG);
     const { task, lineId } = await receiveForPutaway(api, fx, { boxes: 2 });
+    // Reproduce the source location type saved on older purchase receipts.
+    await m.WarehouseLocation.updateOne({ _id: fx.locations[0]._id }, { $set: { locationType: 'RECEIVING' } });
     const res = await confirm(api, fx, task._id, [{ receiptLineId: lineId, locationId: String(big._id) }]);
     assert.ok(okStatus(res), JSON.stringify(res.body));
     assert.equal(res.body.data.workflowStatus, 'CONFIRMED');
     assert.deepEqual(quantities(res.body.data.putaway), ['0', '20', '0']);
     assert.equal((await stockAt(big, fx.lot)).quantity, 20);
+  });
+
+  test('sức chứa kho đích tính hàng mua chờ cất ở khu tập kết và chỉ tính chỗ đã giữ một lần', async () => {
+    const fx = await createFixture();
+    const bin = await storage(fx, 'SMALL', BIN.SMALL);
+    const { task, lineId } = await receiveForPutaway(api, fx, { boxes: 2 });
+    const session = await mongoose.startSession();
+    const check = qtyBase => session.withTransaction(() =>
+      checkDestinationSpace(fx.warehouse._id, [{ lotId: fx.lot._id, qtyBase }], session));
+    try {
+      await check('10');
+      await assert.rejects(check('11'), /chưa tìm được ô đủ dung lượng/);
+      const destinations = [{ receiptLineId: lineId, locationId: String(bin._id), qtyBase: '10' }];
+      const reservation = await api('POST', `/warehouse-transfers/tasks/${enc(task._id)}/destination-reservations`,
+        { idempotencyKey: key(), expectedVersion: await version(task._id), destinations }, fx.worker);
+      assert.ok(okStatus(reservation), JSON.stringify(reservation.body));
+      await check('10');
+      const partial = await confirm(api, fx, task._id, destinations);
+      assert.ok(okStatus(partial), JSON.stringify(partial.body));
+      await check('10');
+      await assert.rejects(check('11'), /chưa tìm được ô đủ dung lượng/);
+    } finally {
+      await session.endSession();
+    }
   });
 
   test('phát lại cùng idempotencyKey trả đúng kết quả cũ, không ghi thêm', async () => {

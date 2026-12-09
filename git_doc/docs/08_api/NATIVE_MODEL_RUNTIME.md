@@ -53,6 +53,8 @@ Người lập chốt với NCC trước khi ghi PO vào hệ thống. PO có m�
 
 Lệnh ghi kiểm quyền theo loại PO và quyền truy cập kho, kể cả khi gửi lại cùng khóa. Danh sách và chi tiết PO yêu cầu `purchase_order:read`. Owner và Accountant đọc PO ở mọi kho. Khi ghi, Owner có phạm vi mọi kho, các tài khoản khác cần được gán kho của PO. Giá, lịch sử và quyết định trong chi tiết PO, giá trong phản hồi nhận hàng và bằng chứng loại `PURCHASE_PRICE` yêu cầu `purchase_order:update` hoặc `purchase_order:direct`, cùng với quyền đọc của API tương ứng.
 
+Owner đọc được PO từ RR với `canManage: false`. Các lệnh tạo, quản lý, ghi bằng chứng và xem trước hoặc gửi email NCC cho PO từ RR trả HTTP `403` cho Owner. Giá và lịch sử vẫn hiển thị theo quyền `purchase_order:direct`.
+
 Danh sách và chi tiết PO trả `sourceMode` (`RR` hoặc `DIRECT`) và `canManage` (boolean theo quyền ghi và kho). `sourceMode` xét liên kết RR trên đầu phiếu, `sources` hoặc dòng, nên PO từ RR vẫn có dạng `RR` sau khi hủy. `canManage` thể hiện quyền, còn trạng thái hợp lệ tùy lệnh. Chi tiết nháp trả `draftEdit.sourceMode`. Dòng `RR` có `rrLineId` và `approvalId`, dòng `DIRECT` có `productId`. Nháp `DIRECT` trả thêm `draftEdit.products` với thông tin đơn vị và giá cho sản phẩm đã lưu. [Nguồn DTO](../../../src/modules/purchase-orders/purchase-order.service.js)
 
 Các API lựa chọn cho PO độc lập yêu cầu `purchase_order:direct`.
