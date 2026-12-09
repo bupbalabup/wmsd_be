@@ -134,7 +134,7 @@ Lưu nháp tạo đồng thời hồ sơ hàng đến `ARR` và phiếu nhập `
 | BR-KH-04 | Phiếu có từ 1 đến 100 dòng. Mỗi dòng dùng lô thực nhận đã xác minh đúng sản phẩm. Có thể tách cùng dòng PO theo lô hoặc đơn vị. |
 | BR-KH-05 | Phiếu nhập không còn cột Chất lượng, Bao bì, Quyết định, Bãi tiếp nhận (D7). BE ghi mọi dòng `GOOD` và `ACCEPT` và bỏ qua các giá trị đó nếu client cũ gửi lên. Chỉ nhập hàng đạt: từ chối hàng hỏng lúc giao và ghi chú trên dòng nếu cần. Lỗi phát hiện sau khi nhập đi đường biên bản lỗi rồi trả NCC (module khác). Phiếu nhập không sinh phiếu giữ hộ |
 | BR-KH-07, BR-KH-08 | Nguyên hay lẻ xác định theo đơn vị nhập (D26). Đơn vị đóng gói `isCarton` ghi nguyên thùng (`SEALED`), phải là số nguyên và phù hợp quy cách lô. Đơn vị gốc ghi hàng lẻ (`LOOSE`) kể cả khi lượng đủ thùng; muốn có thùng nguyên và phần lẻ thì tách hai dòng. Lỗi chia hết số viên/thùng của lô hoặc thiếu kích thước thùng chỉ báo lúc Nhập kho. |
-| BR-KH-09, BR-KH-13 | BE chọn vị trí `RECEIVING` hoạt động có mã nhỏ nhất trong kho PO lúc Nhập kho. Kho thiếu vị trí nhận thì lệnh bị từ chối. |
+| BR-KH-09, BR-KH-13 | BE chọn vị trí `STAGING` (khu tập kết) hoạt động có mã nhỏ nhất trong kho PO lúc Nhập kho (09/12/2026, quyết định người dùng: hàng tốt chỉ nhập vào khu tập kết; trước đó dùng `RECEIVING`). Kho không có khu tập kết hoạt động thì lệnh bị từ chối. |
 | BR-KH-10 | Sửa khi INS và ARR đều `DRAFT`, giữ nguồn của dòng đã lưu. |
 | BR-KH-11 | Hủy nháp có lý do và hủy luôn ARR nháp. |
 | BR-KH-12, BR-KH-14 | Nhập kho kiểm hai phiên bản INS và PO. Tổng lượng nhận theo dòng PO phải nằm trong hạn mức còn nhận. |
@@ -159,7 +159,7 @@ Trạng thái: `DRAFT` → `POSTED` → `REVERSED`, hoặc `DRAFT` → `CANCELLE
 | BR-GR-04 | Ghi tồn cần quyền `goods_receipt_inspection:post`, GR `DRAFT` có dòng, PO còn `OPEN` hoặc `PARTIAL` |
 | BR-GR-05 | Trước khi ghi tồn kiểm lại hạn mức: không dòng PO nào có `acceptanceHeadroom < 0` |
 | BR-GR-06 | Dòng nhập trực tiếp phải khớp phiếu kiểm nguồn: phiếu `CONFIRMED` đúng hồ sơ hàng đến, dòng kiểm là `GOOD` + `ACCEPT`, cùng lô, cùng sản phẩm, cùng `qtyBase`. Sai một điều kiện thì từ chối cả phiếu |
-| BR-GR-07 | Ghi tồn cộng vào số dư `STORE` (chủ hàng là cửa hàng) theo vị trí, lô và chất lượng, tại bãi `RECEIVING`. Lượng chia theo phần bao gói (`SEALED`, `OPEN`, `LOOSE`) và tổng các phần phải bằng lượng nhập. Sinh một giao dịch tồn `PURCHASE_RECEIPT` |
+| BR-GR-07 | Ghi tồn cộng vào số dư `STORE` (chủ hàng là cửa hàng) theo vị trí, lô và chất lượng, tại khu tập kết `STAGING` (09/12/2026, trước đó bãi `RECEIVING`). Lượng chia theo phần bao gói (`SEALED`, `OPEN`, `LOOSE`) và tổng các phần phải bằng lượng nhập. Sinh một giao dịch tồn `PURCHASE_RECEIPT` |
 | BR-GR-08 | Khóa và kiểm vị trí: kho và vị trí hoạt động, không bị khóa kiểm kê. Kiểm sức chứa thể tích sau khi cộng. Vượt sức chứa hoặc sai quy cách thì cả lệnh ghi tồn bị từ chối |
 | BR-GR-09 | Sau ghi tồn: GR `POSTED` (ghi `stockTransactionId`, `postedBy`, `postedAt`, `receivedAt`). PO được tính lại theo BR-PO-10 và BR-PO-11 trong cùng transaction |
 | BR-GR-10 | Hàng ghi tồn ở bãi tiếp nhận. Hệ thống sinh yêu cầu và nhiệm vụ cất hàng, giao cho người nhập để chọn ô lưu trữ |
@@ -178,7 +178,7 @@ Hàng không `GOOD` (hoặc dòng chọn `CUSTODY`) không thuộc sở hữu c�
 | BR-GH-06 | **Kiểm lại** (`goods_receipt_inspection:update`): bắt buộc có bằng chứng. Sinh phiếu kiểm mới `CONFIRMED` với quyết định `CUSTODY` và chất lượng mới. Không đổi tồn |
 | BR-GH-07 | **Chốt quyết định** (`purchase_custody:decide`, Kế toán): bắt buộc bằng chứng và lý do. Quyết định `ACCEPT` (nhận sở hữu) hoặc `RETURN` (trả nhà cung cấp). `ACCEPT` chỉ cho dòng có kết quả `GOOD` (kết quả kiểm gốc hoặc kiểm lại) và lượng không vượt lượng đã kiểm. Quyết định ghi `ApprovalHistory` và nâng phiên bản phiếu giữ hộ |
 | BR-GH-08 | **Thực hiện** (`purchase_custody:execute`, nhân viên kho): quyết định phải đúng phiếu, đúng hành động và đúng phiên bản (`subjectRevision + 1 = version` hiện tại). Lượng không vượt lượng đã chốt trong quyết định. Tồn nguồn phải là số dư `SUPPLIER` đúng chủ hàng và đúng kho |
-| BR-GH-09 | Thực hiện `ACCEPT` sinh GR `DRAFT` liên kết số dư giữ hộ (`custodyBalanceId`), cần PO còn mở và còn `acceptanceHeadroom`, bãi nhận loại `RECEIVING`. Khi ghi GR này, hàng chuyển chủ hàng từ `SUPPLIER` sang `STORE` tại bãi nhận. Dòng này không cần phiếu kiểm gốc `GOOD + ACCEPT` |
+| BR-GH-09 | Thực hiện `ACCEPT` sinh GR `DRAFT` liên kết số dư giữ hộ (`custodyBalanceId`), cần PO còn mở và còn `acceptanceHeadroom`, bãi nhận loại `STAGING` (09/12/2026, trước đó `RECEIVING`). Khi ghi GR này, hàng chuyển chủ hàng từ `SUPPLIER` sang `STORE` tại bãi nhận. Dòng này không cần phiếu kiểm gốc `GOOD + ACCEPT` |
 | BR-GH-10 | Thực hiện `RETURN` sinh phiếu trả giữ hộ (`CREL`) `DRAFT`. Ghi phiếu trả (`purchase_custody:execute`, có tên người nhận) chuyển hàng ra khỏi tồn giữ hộ, kiểm sức chứa, phiếu `POSTED`. Không cần PO còn mở |
 
 ## 8. Đảo phiếu nhập (DP)

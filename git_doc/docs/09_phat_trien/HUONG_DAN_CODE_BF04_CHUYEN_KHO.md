@@ -314,7 +314,7 @@ Mọi model được export từ [models/runtime.js](../../../src/models/runtime
 | `StockHoldingPoint` | [stock-holding-point.model.js](../../../src/models/stock-holding-point.model.js) | `stock_holding_points` | Điểm giữ hàng: `LOCATION` (một ô) hoặc `IN_TRANSIT` (một dòng phiếu xuất đang trên đường) |
 | `StockTransaction` | [stock-transaction.model.js](../../../src/models/stock-transaction.model.js) | `stock_transactions` | Lịch sử tồn: `TRANSFER_DISPATCH`, `TRANSFER_RECEIPT`, `TRANSFER_PUTAWAY`, `TRANSFER_LOSS` |
 | `Warehouse`, `WarehouseLocation`, `Product`, `ProductBatch`, `Uom`, `Conversion`, `User` | thư mục `src/models/` | `warehouses`, `warehouse_locations`, `products`, `product_batches`, … | Danh mục để đọc và kiểm tra |
-| `OperationRecord`, `AuditLog`, `SystemEvent` | do `command()` ghi | `operation_records`, `audit_logs`, `system_events` | Chống gửi trùng, nhật ký kiểm toán, sự kiện hệ thống |
+| `OperationRecord`, `AuditLog`, `SystemEvent` | do `command()` ghi | `operation_records`, `audit_logs`, `system_events` | Chống gửi trùng, nhật ký kiểm toán, sự kiện hệ thống. Từ 09/12/2026 `command()` ghi thêm `audit_logs` với `result` `REJECTED` (lỗi `ApiError` dưới 500, `reason` là thông báo người dùng thấy) hoặc `FAILED` (lỗi khác, `reason` cố định "Lỗi hệ thống khi xử lý lệnh") cho lần bị từ chối của `RESERVE_PUTAWAY_DESTINATIONS`, `RELEASE_PUTAWAY_RESERVATION`, `CONFIRM_TRANSFER_TASK` (danh sách `REJECTION_AUDITED` trong `document-command.js`); `changes` ghi điều đã định làm. Lệnh khác vẫn chỉ ghi lần thành công |
 
 **Hàng đi qua các điểm giữ nào**
 

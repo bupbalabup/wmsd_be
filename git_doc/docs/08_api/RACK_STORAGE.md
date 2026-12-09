@@ -11,6 +11,8 @@ Cập nhật 08/12/2026 theo yêu cầu bỏ tính và sắp xếp theo pallet. 
 - Còn chứa được = max(0, floor((thể tích ô − đã dùng) / thể tích đơn vị cơ sở)).
 - Hộp nguyên = floor(số viên / piecesPerCarton). Không dùng kích thước ngoài hộp, đế pallet, số lớp, quy cách xếp hay khoảng nâng để tính sức chứa.
 
+Ô tập kết (`STAGING`) không giới hạn thể tích (09/12/2026, quyết định người dùng): lệnh ghi không kiểm sức chứa ở ô này, `GET /api/warehouse-locations/:id` trả `capacity.capacityMm3 = null`, `capacity.unlimited = true` và vẫn trả thể tích đã chiếm. Từ 09/12/2026 (quyết định người dùng) hàng tốt nhập vào được cả ô Tiếp nhận (`RECEIVING`) và ô Tập kết (`STAGING`); ô Tập kết không giới hạn thể tích.
+
 Số lượng này là giới hạn lý thuyết theo thể tích, không bảo đảm xếp vừa theo hình học, hướng xếp hoặc tải trọng. Thiếu kích thước dương thì báo rõ, không coi sức chứa là vô hạn.
 
 ## Nhiều mã hàng, nhiều lô trong một ô (09/12/2026)
@@ -29,7 +31,7 @@ fitsDimensions so sánh ba cạnh đã sắp xếp của một đơn vị cơ s�
 
 ## Gợi ý vị trí cất hàng (09/12/2026)
 
-GET /api/warehouse-transfers/tasks/:id/putaway-suggestions chỉ đọc, không ghi và không giữ chỗ; lệnh xác nhận vẫn kiểm tra lại mọi ô trong giao dịch. Thứ tự ưu tiên (Existing SKU First): 1 ô có cùng mã hàng cùng lô, 2 cùng mã hàng lô khác, 3 ô đang có mã hàng khác, 4 ô trống. Trong mỗi nhóm dùng Best Fit: ô có sức chứa nhỏ nhất mà nhận đủ toàn bộ lượng còn lại; hòa thì theo mã dãy kệ, tầng, khoang, mã ô. Không ô nào nhận đủ thì chia nhiều ô (lấp ô lớn nhất trong nhóm rồi tiếp tục) và báo unplacedQtyBase. Ô một đơn vị không lọt (fitsDimensions = false) bị loại và đếm vào dimensionMismatchCount. Ô thiếu kích thước, ô có tồn mà sản phẩm thiếu kích thước, ô đang khóa kiểm kê không được gợi ý (đếm trong excluded). Hợp đồng chi tiết trong [BF04_API.md](transfers/BF04_API.md). Màn cất hàng: nút "Gợi ý vị trí" điền sẵn các ô; mỗi ô có nhãn P1–P4 theo nhóm ưu tiên, nhãn mất khi người dùng đổi ô; lượng chưa có chỗ báo bằng hộp và tên đơn vị trong danh mục.
+GET /api/warehouse-transfers/tasks/:id/putaway-suggestions chỉ đọc, không ghi và không giữ chỗ; (09/12/2026: kho `ENFORCED` mà sản phẩm chưa có `unitWeightKg` thì mọi ô có giới hạn tải báo `PRODUCT_WEIGHT_MISSING` thay vì `NO_ROOM`, và dòng hàng có `reason: PRODUCT_WEIGHT_MISSING`) lệnh xác nhận vẫn kiểm tra lại mọi ô trong giao dịch. Thứ tự ưu tiên (Existing SKU First): 1 ô có cùng mã hàng cùng lô, 2 cùng mã hàng lô khác, 3 ô đang có mã hàng khác, 4 ô trống. Trong mỗi nhóm dùng Best Fit: ô có sức chứa nhỏ nhất mà nhận đủ toàn bộ lượng còn lại; hòa thì theo mã dãy kệ, tầng, khoang, mã ô. Không ô nào nhận đủ thì chia nhiều ô (lấp ô lớn nhất trong nhóm rồi tiếp tục) và báo unplacedQtyBase. Ô một đơn vị không lọt (fitsDimensions = false) bị loại và đếm vào dimensionMismatchCount. Ô thiếu kích thước, ô có tồn mà sản phẩm thiếu kích thước, ô đang khóa kiểm kê không được gợi ý (đếm trong excluded). Hợp đồng chi tiết trong [BF04_API.md](transfers/BF04_API.md). Màn cất hàng: nút "Gợi ý vị trí" điền sẵn các ô; mỗi ô có nhãn P1–P4 theo nhóm ưu tiên, nhãn mất khi người dùng đổi ô; lượng chưa có chỗ báo bằng hộp và tên đơn vị trong danh mục.
 
 ## Giao diện và dữ liệu
 
@@ -57,7 +59,11 @@ Giao diện (`RackPanel`, `RackEntries`, `RackMoveDialog`, `rackMoveFit.ts`) li�
 
 ## Tải trọng ô và giữ chỗ ô đích (09/12/2026, Phase 5D/5E)
 
-**Trường mới:** `products.unitWeightKg` (kg cho một đơn vị gốc) và `warehouse_locations.maxLoadKg` (kg), số dương, tối đa 3 chữ số thập phân. Trong schema cả hai tùy chọn để tài liệu cũ vẫn hợp lệ; không có migration, tài liệu cũ không bị gán giá trị đoán. **Chính sách triển khai theo giai đoạn (chỉ thị người dùng 09/12/2026, thay quyết định "bắt buộc khai báo ngay" cùng ngày):** không bắt mọi ô hiện có khai báo `maxLoadKg` ngay; hệ thống không tự điền hay đoán số liệu tải. Nhập qua `PUT /api/products/:id` (không gửi `unitWeightKg` thì giữ nguyên, `null` thì xóa) và form vị trí `POST /api/warehouse-locations` và `PATCH /api/warehouse-locations/:id`: `maxLoadKg` tùy chọn, trừ khi kho đang ở chế độ ENFORCED thì ô STORAGE đang hoạt động thiếu trường bị từ chối 400 "Kho X đang bắt buộc kiểm tải trọng: vị trí lưu trữ phải khai báo tải trọng tối đa (kg)". Giao diện: ô "Khối lượng một đơn vị cơ bản (kg)" khi sửa sản phẩm, ô "Tải trọng tối đa (kg)" (tùy chọn, "Để trống nếu chưa có số liệu được duyệt") trong form vị trí STORAGE.
+**Trường mới:** `products.unitWeightKg` (kg cho một đơn vị gốc) và `warehouse_locations.maxLoadKg` (kg), số dương, tối đa 3 chữ số thập phân. Trong schema cả hai tùy chọn để tài liệu cũ vẫn hợp lệ; không có migration, tài liệu cũ không bị gán giá trị đoán. **Chính sách triển khai theo giai đoạn (chỉ thị người dùng 09/12/2026, thay quyết định "bắt buộc khai báo ngay" cùng ngày):** không bắt mọi ô hiện có khai báo `maxLoadKg` ngay; hệ thống không tự điền hay đoán số liệu tải. Nhập qua `PUT /api/products/:id` (không gửi `unitWeightKg` thì giữ nguyên, `null` thì xóa) và form vị trí `POST /api/warehouse-locations` và `PATCH /api/warehouse-locations/:id`: `maxLoadKg` tùy chọn, trừ khi kho đang ở chế độ ENFORCED thì ô STORAGE đang hoạt động thiếu trường bị từ chối 400 "Kho X đang bắt buộc kiểm tải trọng: vị trí lưu trữ phải khai báo tải trọng tối đa (kg)". Giao diện: ô "Khối lượng một đơn vị cơ bản (kg)" khi sửa sản phẩm, ô "Tải trọng tối đa (kg)" (tùy chọn, "Để trống nếu chưa có số liệu được duyệt") trong form vị trí STORAGE. Nhập `unitWeightKg` ở trang tạo sản phẩm (ô "Khối lượng mỗi viên (kg)", gửi trong `POST /api/products`) hoặc ở form Sửa sản phẩm; trang chi tiết sản phẩm hiện giá trị này hoặc "Chưa khai báo" (09/12/2026). Màn cất hàng tự giảm SL cất về chỗ còn lại của ô được chọn (thể tích, và tải trọng khi kho `ENFORCED`), không vượt lượng chưa chia; nhập theo hộp thì làm tròn xuống hộp nguyên (09/12/2026). Lệnh xác nhận vẫn kiểm lại trên máy chủ.
+
+**Màn cất hàng (FE, 09/12/2026):** chọn ô, kể cả đổi sang ô khác, thì SL cất của dòng bằng chỗ còn lại của ô (thể tích, và tải trọng khi kho `ENFORCED`), không quá lượng chưa chia, làm tròn xuống hộp nguyên; người dùng vẫn giảm được. Dưới ô hiện "Sức chứa tối đa:", "Hộp: …" và "Trọng tải: còn/tối đa kg". Danh sách không ghi mã P1–P4 (đã xếp theo ưu tiên); ô đã chọn ở dòng khác và ô không phù hợp nằm cuối. Bản đồ 3D mở ra zoom vào kệ của ô đang chọn. Máy chủ vẫn kiểm tra lại thể tích và tải trọng khi xác nhận.
+
+**Nguồn cất hàng (09/12/2026, quyết định người dùng):** hàng tốt chỉ nhập vào ô Tập kết và dòng cất chỉ lấy tồn nhận hàng tốt (chủ STORE) đang ở ô Tập kết (`INBOUND_LOCATION_TYPES = ['STAGING']`). Ô Tiếp nhận không còn nhận hàng tốt; tồn cũ đang nằm ở ô Tiếp nhận phải chuyển vị trí (BF03) sang ô Tập kết trước khi cất. Dòng "Trọng tải" trên màn cất hiện tải đã dùng sau lần cất / tải tối đa.
 
 **Chế độ kiểm tải theo kho** (`warehouses.weightEnforcement`, thiếu trường = `MONITOR`):
 
@@ -101,6 +107,11 @@ Giao diện (`RackPanel`, `RackEntries`, `RackMoveDialog`, `rackMoveFit.ts`) li�
   - Chọn ô kệ trong 3D: áp dụng cho các ô đó.
   - Chọn ô trên mặt bằng: một khoang kệ tính là mọi tầng của khoang đó, ô sàn là chính vị trí của nó.
 - Mã: `setLocationsMaxLoad`, `locationsMaxLoadBody`, FE `CellsMaxLoad.tsx`.
+
+**Ô mặt bằng của tầng trên (09/12/2026):** mỗi khoang kệ chỉ có một ô trên mặt bằng, gắn với vị trí tầng 1; các tầng trên dùng chung ô đó.
+- `GET /api/warehouse-locations/:id` trả thêm `bayLocationIds`: id các vị trí khác cùng kệ và cùng khoang (rỗng với ô không thuộc kệ).
+- Trang chi tiết vị trí hiện ô của khoang ở mục "Ô trên bản vẽ kho", kèm câu "Tầng N dùng chung ô mặt bằng với khoang B của kệ K".
+- Thống kê "Vị trí gán ô" và danh sách vị trí trên màn thiết kế cũng tính các tầng này là đã gán ô. Khi bản nháp trùng bản đã áp dụng, trang vị trí chỉ hiện một dòng "Đang dùng"; màn thiết kế ghi "Đã áp dụng" hoặc "Đã lưu nháp, chưa áp dụng".
 
 Giữ chỗ ô đích cho lệnh cất hàng: xem [BF04_API.md](transfers/BF04_API.md#giữ-chỗ-ô-đích-cho-lệnh-cất-hàng--09122026-phase-5e).
 
