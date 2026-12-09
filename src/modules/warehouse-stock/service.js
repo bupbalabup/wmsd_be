@@ -157,16 +157,20 @@ export async function locationDetail(user,id) {
     const batches = await m.ProductBatch.find({_id:{$in:balances.map(b=>b.batchId)}}).session(session).lean();
     const products = await m.Product.find({_id:{$in:batches.map(b=>b.productId)}}).session(session).lean();
     const volume = verifyLocationVolume(row,warehouse,balances,batches,products);
-    return {...dto(row),warehouse:warehouse?dto(warehouse):null,locked:locks.length>0,openTaskCount:tasks,capacity:volume,
+    // 09/12/2026: the other tiers of the same rack bay; the bay has one plan cell, linked to one of them (tier 1).
+    const bayLocationIds = row.rack ? (await m.WarehouseLocation.find({warehouseId:row.warehouseId,'rack.code':row.rack.code,'rack.bay':row.rack.bay,_id:{$ne:row._id}}).select('_id').session(session).lean()).map(r=>String(r._id)) : [];
+    return {...dto(row),bayLocationIds,warehouse:warehouse?dto(warehouse):null,locked:locks.length>0,openTaskCount:tasks,capacity:volume,
       stock:balances.filter(b=>exact(b.quantityBase).gt(0)).map(b=>{const batch=batches.find(l=>same(l._id,b.batchId)),product=products.find(p=>same(p._id,batch?.productId));return {id:String(b._id),cartons:(b.packagingPortions??[]).reduce((sum,part)=>sum+(part.sealedPackCount??0),0),batch:batch?.manufacturerLot??null,product:product?.name??null,sku:product?.sku??null,unit:product?.baseUnit??null,quality:b.qualityStatus,ownerType:b.ownerType,quantityBase:String(b.quantityBase)};})};
   });
 }
 function verifyLocationVolume(location,warehouse,balances,batches,products) {
- let capacity;try {capacity=locationVolume(location,warehouse);}catch{return null;}
+ // 09/12/2026 (user decision): a staging (tập kết) area has no volume limit; only the occupied volume is reported.
+ const unlimited=location.locationType==='STAGING';
+ let capacity;try {capacity=unlimited?null:locationVolume(location,warehouse);}catch{return null;}
  let used=exact(0);
  try {for(const balance of balances){if(!exact(balance.quantityBase).gt(0))continue;const batch=batches.find(row=>same(row._id,balance.batchId));const product=products.find(row=>same(row._id,batch?.productId));used=used.plus(productVolume(product).mul(String(balance.quantityBase)));}}
- catch{return {capacityMm3:capacity.toFixed(),occupiedMm3:null};}
- return {capacityMm3:capacity.toFixed(),occupiedMm3:used.toFixed()};
+ catch{return {capacityMm3:capacity?.toFixed()??null,unlimited,occupiedMm3:null};}
+ return {capacityMm3:capacity?.toFixed()??null,unlimited,occupiedMm3:used.toFixed()};
 }
 async function bindLocationSlots(actor, location, binding, session) {
   requirePermission(actor, 'warehouse_location:update');
