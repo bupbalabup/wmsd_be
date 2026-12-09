@@ -52,6 +52,7 @@ import {
   Conversion,
   StockDiscrepancy,
   User,
+  Role,
   StockReservation,
   DefectReport,
 } from '../../models/runtime.js';
@@ -334,8 +335,11 @@ export async function getPutawayTask(user,id) {
 export async function pickAssignees(user,warehouseId){
   requirePermission(user,'stock_transfer:dispatch');
   requireWarehouseAccess(user,warehouseId);
-  const users=await User.find({isActive:true,warehouseIds:warehouseId}).select('_id fullName roleId').populate('roleId').lean(false);
-  return users.filter(row=>hasPermission(row,'stock_transfer:dispatch')&&currentRole(row)?.code==='WAREHOUSE').map(row=>({id:String(row._id),fullName:row.fullName}));
+  const ownerRole = await Role.findOne({ code: 'OWNER', isActive: true }).select('_id').lean();
+  const scope = [{ warehouseIds: warehouseId }];
+  if (ownerRole) scope.push({ roleId: ownerRole._id });
+  const users=await User.find({isActive:true,$or:scope}).select('_id fullName roleId').populate('roleId').lean(false);
+  return users.filter(row=>hasPermission(row,'stock_transfer:dispatch')).map(row=>({id:String(row._id),fullName:row.fullName}));
 }
 export async function transferOptions(user, warehouseId, mode='stock') {
   requirePermission(user,'stock_transfer:read');
@@ -792,15 +796,8 @@ function confirmTaskCommand(user,id,input) {
     if(!picking){
       const postings=await taskPostings(task._id,session),posted=postedItemIds(postings);
       remaining=new Map(putawayProgress(task,source,postings).map(row=>[row.receiptLineId,exact(row.remainingQtyBase)]));
-      if(input.destinations)moving=await planPutaway(task,requirement,source,input.destinations,session,{remaining,posted});
-      else {
-        // Destinations planned when the TO was opened: they may not exceed what still waits.
-        moving=task.items.filter(item=>!posted.has(String(item._id)));
-        const planned=new Map();
-        for(const item of moving){const line=String(receiptLineOfItem(item,source));planned.set(line,(planned.get(line)??exact('0')).plus(String(item.qtyBase)));}
-        for(const [line,total] of planned)if(total.gt(remaining.get(line)??exact('0')))throw validationError('Lượng cất vượt lượng còn chờ cất');
-      }
-      if(!moving.length)throw validationError('Chọn vị trí đích cho ít nhất một dòng hàng tốt');
+      if(!input.destinations?.length)throw validationError('Chọn vị trí đích cho ít nhất một dòng hàng tốt');
+      moving=await planPutaway(task,requirement,source,input.destinations,session,{remaining,posted});
     }
     if(picking&&input.allocations?.length)await reallocatePick({task,requirement,outbound,source,request,input,actor,session});
     const locations=(picking?task.items:moving).flatMap(item=>[item.details.fromLocationId,item.details.toLocationId]);await guardLocations(locations,session);

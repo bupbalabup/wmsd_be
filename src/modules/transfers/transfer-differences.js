@@ -1,20 +1,18 @@
 import { StockDiscrepancy,TransferDispatch,TransferReceipt,WarehouseTransferRequest,ApprovalHistory,StockHoldingPoint,InventoryBalance } from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
 import { command,same,checkVersion,saveVersion,hash } from '../../shared/utils/document-command.js';
-import { requireWarehouseAccess,isAssignedWarehouse } from '../../shared/utils/access.js';
+import { requireWarehouseAccess } from '../../shared/utils/access.js';
 import { completeTransferIfReady } from './transfer-completion.js';
 import { currentRole } from '../../shared/utils/userRole.js';
 import { sourceLink,copyItem } from '../../shared/utils/document-copy.js';
 import { nextDocumentFields } from '../../shared/utils/document-number.js';
-import { validationError,notFoundError,forbiddenError } from '../../shared/utils/ApiError.js';
+import { validationError,notFoundError } from '../../shared/utils/ApiError.js';
 import { effectiveQuantities } from '../sales-orders/sales-read.service.js';
 import { beginStock,splitPortions } from '../../shared/utils/stock.js';
 
 async function replay(id,user,session){const row=await StockDiscrepancy.findById(id).session(session);if(!row)throw notFoundError();requireWarehouseAccess(user,row.header.warehouseId);return row;}
-async function reportReplay(id,user,session){const row=await replay(id,user,session);if(!isAssignedWarehouse(user,row.header.warehouseId))throw forbiddenError('Chỉ nhân viên được phân công kho đích được báo chênh lệch');return row;}
-export function proposeDifference(user,id,input){return command(user,'REPORT_TRANSFER_DIFFERENCE','stock_transfer:update',id,input,reportReplay,async(session,actor)=>{
+export function proposeDifference(user,id,input){return command(user,'REPORT_TRANSFER_DIFFERENCE','stock_transfer:update',id,input,replay,async(session,actor)=>{
  const dispatch=await TransferDispatch.findById(id).session(session);if(!dispatch)throw notFoundError();checkVersion(dispatch,input.expectedVersion);const request=await WarehouseTransferRequest.findById(dispatch.header.requestId).session(session);requireWarehouseAccess(actor,request.header.destinationWarehouseId);if(dispatch.workflowStatus!=='POSTED'||request.workflowStatus!=='APPROVED')throw validationError('Chỉ báo chênh lệch trên phiếu đã xuất còn mở');
- if(!isAssignedWarehouse(actor,request.header.destinationWarehouseId))throw forbiddenError('Chỉ nhân viên được phân công kho đích được báo chênh lệch');
  await saveVersion(request,request.version,session);
  const fields=await nextDocumentFields(StockDiscrepancy,'DISC',request.header.destinationWarehouseId,session);
  const row=new StockDiscrepancy({...fields,workflowStatus:'OPEN',version:1,createdBy:actor._id,occurredAt:new Date(),note:input.reason,header:{warehouseId:request.header.destinationWarehouseId,reportedBy:actor._id,reportedAt:new Date(),sourceRef:{documentType:'transfer_dispatches',documentId:dispatch._id,revision:dispatch.version}},sources:[sourceLink(dispatch)],items:[]});

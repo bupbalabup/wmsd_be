@@ -285,8 +285,8 @@ Confirm an automatically created PUTAWAY TO with
 `{idempotencyKey,expectedVersion,destinations:[{receiptLineId,locationId}]}`.
 Exactly one destination STORAGE location in the same warehouse is required for
 every GOOD receipt line (superseded 09/12/2026: only the lines put away in this confirmation; see the top section); duplicate, missing/foreign lines and destinations on PICK
-are rejected. Existing planned tasks can still confirm without destinations, or
-select updated destinations through the separate page. Versions, quantities,
+are rejected. Every PUTAWAY confirmation requires the operator's explicit destinations,
+including confirmations for previously planned tasks. Versions, quantities,
 packaging, freeze and capacity checks are revalidated on confirmation.
 
 For historical posted GOOD receipts without a task, **Mở cất hàng** opens
