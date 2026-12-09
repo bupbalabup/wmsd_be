@@ -30,6 +30,7 @@ async function deliver(event) {
           (warehouseId && !canAccessWarehouse(user, warehouseId))) continue;
       const item = {
         sourceType: source.sourceType, sourceId: source.sourceId, sourceVersion: source.sourceVersion,
+        ...notice.source, targetAction: notice.targetAction, type: event.eventType,
         warehouseIds: warehouseId ? [warehouseId] : [],
       };
       if (!await canReadSource(user, item)) continue;
@@ -37,7 +38,7 @@ async function deliver(event) {
       const message = String(notice.message || source.doc.documentNo || notice.title).slice(0, 2000);
       try {
         await Notification.updateOne({ dedupKey }, { $setOnInsert: {
-          ...item, dedupKey, recipientId: user._id, eventKey: event.eventKey, type: event.eventType,
+          ...item, dedupKey, recipientId: user._id, eventKey: event.eventKey,
           title: notice.title, message, occurredAt: event.occurredAt,
           emailDelivery: initialEmailDelivery(user), createdAt: new Date(), updatedAt: new Date(),
         } }, { upsert: true, timestamps: false, runValidators: true });

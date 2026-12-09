@@ -1,5 +1,6 @@
 import * as m from '../../models/runtime.js';
 import { canAccessWarehouse, hasPermission } from '../../shared/utils/access.js';
+import { getReceiptByKind } from '../goods-receipts/goods-receipt.service.js';
 import { getIssue } from '../goods-issues/goods-issue.service.js';
 import { getPurchaseOrder } from '../purchase-orders/purchase-order.service.js';
 import { readRequest } from '../replenishments/replenishment.commands.js';
@@ -32,11 +33,35 @@ export const sources = {
   products: ['/products', async (user, id) => hasPermission(user, 'inventory:read') && Boolean(await m.Product.exists({ _id: id }))],
 };
 
+const isReturnReceipt = item => item.sourceType === 'goods_receipts' && ['INSPECT_CR', 'REASSESS_CR'].includes(item.type);
+const inspectionPermissions = { inspect: 'customer_return:inspect', supplier: 'supplier_return:dispatch' };
+
+export function notificationHref(item) {
+  const path = sources[item.sourceType]?.[0];
+  if (!path) return null;
+  const href = path + '/' + encodeURIComponent(String(item.sourceId));
+  if (isReturnReceipt(item)) return href + '?kind=CUSTOMER_RETURN';
+  if (item.targetAction) return href + '?inspection=' + encodeURIComponent(item.targetAction);
+  return href;
+}
+
+export function isOperationalNotification(item, showTransfers = false) {
+  const href = notificationHref(item);
+  if (!href || (!showTransfers && item.sourceType === 'warehouse_transfer_requests')) return false;
+  const id = href.split(/[/?#]/)[2] ?? '';
+  if (item.sourceType === 'sales_goods_issues') return /^(PXK|PXB|PXNCC|PXGH)-/i.test(id);
+  if (item.sourceType === 'goods_receipts' && !isReturnReceipt(item)) return /^(PNM|PNK|PNKT|PNGHTB|PN%C4%90C|PNĐC)-/i.test(id);
+  return true;
+}
+
 export async function canReadSource(user, item) {
   const source = sources[item.sourceType];
   if (!source || (item.warehouseIds?.length &&
       !item.warehouseIds.some(id => canAccessWarehouse(user, id)))) return false;
+  if (item.targetAction && !hasPermission(user, inspectionPermissions[item.targetAction])) return false;
   try {
+    if (isReturnReceipt(item)) return hasPermission(user, 'customer_return:post') &&
+      Boolean(await getReceiptByKind(user, 'customer-return', String(item.sourceId)));
     return Boolean(await source[1](user, String(item.sourceId)));
   } catch (error) {
     if ([403, 404].includes(error.statusCode)) return false;

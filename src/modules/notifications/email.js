@@ -1,6 +1,6 @@
 import { Notification, User } from "../../models/runtime.js";
 import { sendMail } from "../../shared/utils/mailer.js";
-import { sources } from "./sources.js";
+import { notificationHref } from "./sources.js";
 
 // Email copies of in-app notifications (user decision 23/11/2026).
 // Enabled when mail is configured (SMTP_HOST or MAIL_TRANSPORT=console) unless NOTIFICATION_EMAIL=off.
@@ -21,8 +21,8 @@ export const initialEmailDelivery = (user) => ({
 
 const linkFor = (notification) => {
   const base = process.env.APP_URL?.replace(/\/$/, "");
-  const path = sources[notification.sourceType]?.[0];
-  return base && path ? `${base}${path}/${encodeURIComponent(String(notification.sourceId))}` : null;
+  const path = notificationHref(notification);
+  return base && path ? `${base}${path}` : null;
 };
 
 export const notificationMail = (notification, user) => ({
