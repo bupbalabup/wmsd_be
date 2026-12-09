@@ -27,7 +27,7 @@ const send = (fn) => catchAsync(async (req, res) => formatApiResponse(res, { dat
 
 router.get("/dashboard/owner", authenticate, send((req) => ownerDashboard(req.user)));
 
-// Administrator-configured numbers (default low-stock minimum, near level, dashboard rows) — 25/11/2026.
+// Owner-configured numbers (default low-stock minimum, near level, dashboard rows) — 25/11/2026.
 router.get("/settings/system", authenticate, send((req) => getSystemSettings(req.user)));
 router.put("/settings/system", authenticate, send((req) => updateSystemSettings(req.user, parse(systemSettingsBody, req.body))));
 

@@ -345,6 +345,9 @@ async function enriched(user, document) {
       writeWarehouse &&
       hasPermission(user, "supplier_return:create"),
     writeWarehouse,
+    putaway: kind === 'PURCHASE' && posted && !value.reversed && writeWarehouse &&
+      hasPermission(user, 'stock_transfer:read') && hasPermission(user, 'stock_transfer:receive') &&
+      Boolean(value.putawayTaskId || value.items.some(item => item.receivingBalanceId)),
     edit: draft && canUpdate,
     receive: kind === "INSPECTION" && draft && canUpdate && canPost,
     post:

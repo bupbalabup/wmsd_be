@@ -626,17 +626,23 @@ export function createDispatch(user,id,input) {
 export function createRequirement(user,id,input) {
   return command(user,'CREATE_TRANSFER_REQUIREMENT','stock_transfer:read',id,input,taskReplay,async(session,actor)=>{
     let source=await TransferDispatch.findById(id).session(session),picking=Boolean(source);
-    if(!source)source=await find(TransferReceipt,id,session);
-    const outbound=picking?source:await find(TransferDispatch,source.header.dispatchId,session);
-    const request=await find(WarehouseTransferRequest,outbound.header.requestId,session);
+    if(!source)source=await find(GoodsReceipt,id,session);
+    const purchase=!picking&&source.documentKind==='PURCHASE';
+    if(!picking&&!purchase&&source.documentKind!=='TRANSFER')throw notFoundError();
+    const outbound=picking?source:purchase?null:await find(TransferDispatch,source.header.dispatchId,session);
+    const request=outbound&&await find(WarehouseTransferRequest,outbound.header.requestId,session);
     requirePermission(actor,picking?'stock_transfer:dispatch':'stock_transfer:receive');
-    const warehouseId=picking?request.header.sourceWarehouseId:request.header.destinationWarehouseId;requireWarehouseAccess(actor,warehouseId);
+    const warehouseId=picking?request.header.sourceWarehouseId:source.header.warehouseId;requireWarehouseAccess(actor,warehouseId);
+    if(!picking&&request&&!same(request.header.destinationWarehouseId,warehouseId))throw notFoundError();
+    if(purchase&&(input.destinations||source.workflowStatus!=='POSTED'||!source.stockTransactionId||
+      await StockTransaction.exists({reversedTransactionId:source.stockTransactionId}).session(session)))throw validationError('Phiếu nhập mua chưa đủ điều kiện lập phiếu cất');
     if(!picking&&!input.destinations){
       const existing=await InternalTransferRequirement.findOne({'header.sourceDocumentId':source._id}).session(session);
       if(existing){const task=await TransferOrder.findOne({'header.requirementId':existing._id}).session(session);if(!task)throw validationError('Yêu cầu nội bộ thiếu TO');return {document:task,versionBefore:task.version};}
       checkVersion(source,input.expectedVersion);
-      if(source.workflowStatus!=='POSTED'||request.workflowStatus!=='APPROVED')throw validationError('Nguồn chưa đủ điều kiện');
-      await saveVersion(request,request.version,session);await saveVersion(source,source.version,session);
+      if(source.workflowStatus!=='POSTED'||(request&&request.workflowStatus!=='APPROVED'))throw validationError('Nguồn chưa đủ điều kiện');
+      if(request)await saveVersion(request,request.version,session);
+      await saveVersion(source,source.version,session);
       const created=await automaticPutaway(source,actor,session);
       if(!created)throw validationError('Phiếu nhận toàn hàng lỗi không cần lệnh xếp hàng');
       return {document:created.task,resultRefs:[{documentType:'internal_transfer_requirements',documentId:created.requirement._id,revision:created.requirement.version}]};

@@ -36,6 +36,9 @@ export function createStocktakeSnapshotSchema() {
       discoveredAt: date(false),
       discoveredBy: ref("User", false),
       evidenceIds: refs("Attachment"),
+      conditionNote: { type: String, trim: true, maxlength: 2000 },
+      correctsEmptyCountId: ref("StocktakeCount", false),
+      correctionReason: { type: String, trim: true, maxlength: 2000 },
     },
     options("stocktake_snapshots"),
   );

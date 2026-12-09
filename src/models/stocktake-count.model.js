@@ -86,8 +86,6 @@ export function createStocktakeCountSchema() {
       );
     if (this.correctsEmptyCountId && (!this.correctionReason || this.targetType !== "STOCK"))
       this.invalidate("correctionReason", "Empty-location corrections need a reason");
-    if (this.correctsEmptyCountId && !this.evidenceIds?.length)
-      this.invalidate("evidenceIds", "Empty-location corrections need evidence");
 
   });
   appendOnly(counts);

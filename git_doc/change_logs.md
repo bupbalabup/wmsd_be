@@ -15,6 +15,29 @@ Nguồn: yêu cầu người dùng mở chọn SO `SIMPLE` trên màn Phiếu xu
 
 ## 10/12/2026 - Bảng gọn cho cất hàng và chuyển vị trí, tìm theo mã sản phẩm, lịch sử di chuyển trên trang sản phẩm
 
+## 2026-12-09 — Tên kế hoạch trên danh sách phiếu kiểm kho
+
+API danh sách lấy tiêu đề của kế hoạch liên kết theo từng trang. Giao diện thêm cột Tên kế hoạch.
+
+## 2026-12-09 — Nhập lượng hàng phát hiện tại bảng đếm
+Form thêm lô gọi POST /:id/discoveries để tạo mốc chưa đếm. Số lượng được ghi ở bảng đếm. Dữ liệu ghi chú, bằng chứng và sửa xác nhận trống được giữ đến lần đếm đầu. Trường mới trên mốc là tùy chọn và tương thích dữ liệu cũ.
+
+## 2026-12-09 — Xóa dòng phát hiện nhập nhầm
+
+Bảng đếm hỗ trợ xóa dòng phát hiện bằng lần đếm mới bằng 0, giữ lịch sử và cho ghi nhận lại trong phạm vi được phép đếm.
+
+## 2026-12-09 — Hiển thị kết quả kiểm kê
+
+Ẩn kết quả đếm đang nhập với Chủ cửa hàng trên API chi tiết và giao diện trong trạng thái COUNTING. Kết quả hiển thị sau khi gửi đối chiếu.
+
+## 2026-12-09 — Hàng phát hiện ngoài sổ
+
+Danh sách lô tải đủ các trang và hỗ trợ tìm theo mã hàng, tên hàng, mã lô. Số lượng hỗ trợ nhiều đơn vị theo quy đổi của lô. Bằng chứng tùy chọn khi ghi nhận hàng phát hiện hoặc sửa xác nhận trống.
+
+## 2026-12-09 — Kiểm kê kho
+
+Thủ kho lưu số đếm khi nhấn Enter hoặc rời ô nhập. API đối chiếu chấp nhận kết quả có chênh lệch khi chưa ghi lý do. Dữ liệu lý do đã lưu vẫn dùng được khi duyệt.
+
 Nguồn: yêu cầu người dùng ngày 10/12/2026. Chỉ đổi giao diện FE, không đổi API, model hay dữ liệu. Chưa commit.
 
 - Cất hàng (`PutawayDialog`, `PutawayLocationField`): mỗi ô cất là một dòng bảng; sản phẩm, lô, vị trí nhận gộp một cột; "Còn cất" hiện lượng chờ và lượng còn để lại; ô chọn vị trí và nút bản đồ 3D cùng hàng, bên dưới một dòng "Còn chứa … · Tải …". Câu cảnh báo thể tích và tải trọng rút gọn. Bảng vừa 1440px không cuộn ngang; ở 390px chỉ cuộn trong bảng.
@@ -4032,3 +4055,18 @@ The queue displays the linked requirement number and the purchase or transfer pu
 ## Xác nhận ô đích trên yêu cầu cất hàng
 
 Khi mở yêu cầu, người dùng chọn ô cho từng lần cất rồi kiểm tra ô và số lượng trước khi xác nhận. Máy chủ yêu cầu danh sách đích cả với lệnh đã có kế hoạch. Đã kiểm tra luồng bằng giao diện và bộ kiểm thử nhập mua, cất một phần, chuyển kho trên cơ sở dữ liệu thử.
+
+
+- 09/12/2026 — Theo yêu cầu Owner, bổ sung quản lý phân loại và thuộc tính, tách menu Hàng hoá, đổi đơn vị nhập kích thước và mặc định Viên trong form tạo sản phẩm. Chi tiết trong `docs/08_api/ITERATION1_NATIVE_2026-11-06.md`.
+
+- 09/12/2026 — Đồng bộ ba kích thước theo cm trên màn hình tạo, sửa và chi tiết, cho phép chọn lại thương hiệu và thuộc tính, hiển thị các lô theo ID sản phẩm.
+
+- 09/12/2026 — Chỉ ghi thuộc tính mới từ dropdown khi giao dịch lưu sản phẩm thành công.
+
+- 09/12/2026 — Cho phép Owner tạo phân loại tạm từ tìm kiếm trên form sản phẩm và ghi cùng giao dịch. Bỏ dòng Thêm mặc định ở các dropdown của hai form.
+
+- 09/12/2026 — Đổi nhãn thuộc tính thành Công dụng, thêm danh sách sản phẩm liên quan cho từng giá trị ở Hàng hoá → Phân loại.
+
+- 09/12/2026 — Chọn nhóm phân loại bằng nút, hiển thị `productCount` của từng giá trị và mở danh sách khi bấm số lượng.
+
+- 09/12/2026 — Tìm theo mã hàng hoặc tên không dấu trong danh sách sản phẩm liên quan của cả năm nhóm phân loại.
