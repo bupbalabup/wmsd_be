@@ -268,21 +268,25 @@ async function discoverSnapshot(session, document, actor, input) {
         throw validationError('Hàng đã có trong sổ; hãy đếm theo mốc tồn');
     if (existing && input.correctsEmptyCountId)
         throw validationError('Nhóm hàng đã có mốc; hãy đếm theo mốc tồn');
+    if (existing && !input.previousCountId)
+        throw validationError('Lô này đã có trong bảng đếm tại vị trí này. Hãy cập nhật tổng số lượng thực tế ở dòng đã có.');
     if (existing) return existing;
-    if (!exact(input.countedQtyBase).gt(0))
+    if (input.countedQtyBase != null && !exact(input.countedQtyBase).gt(0))
         throw validationError('Hàng phát hiện ngoài sổ phải có số lượng lớn hơn 0');
-    if (!input.evidenceIds?.length)
-        throw validationError('Hàng phát hiện ngoài sổ cần bằng chứng');
-    const evidenceCount = await m.Attachment.countDocuments({ _id: { $in: input.evidenceIds }, status: 'ATTACHED', ownerDocumentType: 'stocktakes', ownerDocumentId: document._id, uploadedBy: actor._id }).session(session);
-    if (evidenceCount !== input.evidenceIds.length)
-        throw validationError('Bằng chứng không thuộc đợt kiểm kê hoặc không phải do bạn tải');
+    const evidenceIds = input.evidenceIds ?? [];
+    if (evidenceIds.length) {
+        const evidenceCount = await m.Attachment.countDocuments({ _id: { $in: evidenceIds }, status: 'ATTACHED', ownerDocumentType: 'stocktakes', ownerDocumentId: document._id, uploadedBy: actor._id }).session(session);
+        if (evidenceCount !== evidenceIds.length)
+            throw validationError('Bằng chứng không thuộc đợt kiểm kê hoặc không phải do bạn tải');
+    }
     const scope = { stocktakeId: document._id, scopeVersion: header.scopeVersion, locationId: location._id };
     const emptyCount = await m.StocktakeCount.findOne({ ...scope, targetType: 'EMPTY_LOCATION' }).sort({ attemptNo: -1 }).session(session);
     if (input.correctsEmptyCountId && (!same(emptyCount?._id, input.correctsEmptyCountId) || !exact(emptyCount.countedQtyBase).isZero()))
         throw validationError('Chỉ sửa được lần xác nhận trống mới nhất của vị trí');
     if (emptyCount) {
         if (input.correctsEmptyCountId) {
-            if (await m.StocktakeCount.exists({ ...scope, correctsEmptyCountId: emptyCount._id }).session(session))
+            if (await m.StocktakeCount.exists({ ...scope, correctsEmptyCountId: emptyCount._id }).session(session)
+                || await m.StocktakeSnapshot.exists({ ...scope, correctsEmptyCountId: emptyCount._id }).session(session))
                 throw validationError('Lần xác nhận trống này đã được sửa');
             if (!(await m.StocktakeLocationLock.exists({ ...scope, status: 'LOCKED' }).session(session)))
                 throw validationError('Vị trí không còn khóa kiểm kê của đợt');
@@ -300,7 +304,7 @@ async function discoverSnapshot(session, document, actor, input) {
         throw validationError('Lô nằm ngoài bộ lọc của đợt');
     if (header.scope.productIds.length && !header.scope.productIds.some(row => same(row, product._id)))
         throw validationError('Sản phẩm nằm ngoài bộ lọc của đợt');
-    if (product.wholeBaseUnits && !exact(input.countedQtyBase).isInteger())
+    if (input.countedQtyBase != null && product.wholeBaseUnits && !exact(input.countedQtyBase).isInteger())
         throw validationError('Sản phẩm nguyên hộp/viên phải đếm nguyên theo đơn vị gốc');
     // Serialize with physical-stock writers like activation does, then make sure no
     // positive balance exists for this identity (it would belong in the book snapshot).
@@ -324,8 +328,28 @@ async function discoverSnapshot(session, document, actor, input) {
         origin: 'DISCOVERED',
         discoveredAt: new Date(),
         discoveredBy: actor._id,
-        evidenceIds: input.evidenceIds,
+        evidenceIds,
+        ...(input.countedQtyBase == null && {
+            conditionNote: input.conditionNote,
+            correctsEmptyCountId: input.correctsEmptyCountId,
+            correctionReason: input.correctionReason,
+        }),
     }).save({ session });
+}
+
+export function registerDiscovery(user, id, input) {
+    return command(user, 'REGISTER_STOCKTAKE_DISCOVERY', 'stocktake:update', id, input, (sid, actor, session) => scoped(actor, sid, session), async (session, actor) => {
+        const document = await scoped(actor, id, session);
+        checkVersion(document, input.expectedVersion);
+        if (document.workflowStatus !== 'COUNTING')
+            throw validationError('Đợt không còn ở bước đếm; không nhận thêm hàng phát hiện');
+        assigned(document, actor);
+        const snapshot = await discoverSnapshot(session, document, actor, {
+            ...input, correctsEmptyCountId: input.emptyCountId,
+        });
+        return { document: await saveVersion(document, input.expectedVersion, session), versionBefore: input.expectedVersion,
+            resultRefs: [{ documentType: 'stocktakes', documentId: document._id, itemId: snapshot._id }], reason: input.correctionReason ?? 'Thêm hàng phát hiện ngoài sổ' };
+    });
 }
 
 export function recordCount(user, id, input) {
@@ -424,6 +448,10 @@ function recordCountCommand(user, id, input, operationCode) {
         const sum = quantityEntries.reduce((total, row) => total.plus(row.quantityBase), exact('0'));
         if (!sum.eq(countedQtyBase))
             throw validationError('Các lượng nhập phải cộng đúng kết quả đếm');
+        const discovery = attemptNo === 1 ? snapshot : null;
+        const correctsEmptyCountId = input.correctsEmptyCountId ?? discovery?.correctsEmptyCountId;
+        const correctionReason = input.correctionReason ?? discovery?.correctionReason;
+        const conditionNote = input.conditionNote ?? discovery?.conditionNote;
         const count = await new m.StocktakeCount({
             stocktakeId: document._id,
             scopeVersion: header.scopeVersion,
@@ -431,13 +459,14 @@ function recordCountCommand(user, id, input, operationCode) {
             targetType: input.targetType,
             snapshotId: snapshot?._id ?? null,
             attemptNo,
-            ...(attemptNo > 1 && { previousCountId: input.previousCountId, recountReason: input.recountReason }),
+            ...(attemptNo > 1 && { previousCountId: input.previousCountId }),
+            ...(input.recountReason && { recountReason: input.recountReason }),
             quantityEntries,
             countedQtyBase,
             ...(snapshot && { baseUnitSnapshot: snapshot.baseUnitSnapshot }),
-            ...(input.correctsEmptyCountId && { correctsEmptyCountId: input.correctsEmptyCountId, correctionReason: input.correctionReason.trim() }),
-            ...(input.conditionNote != null && { conditionNote: input.conditionNote }),
-            evidenceIds: input.evidenceIds ?? [],
+            ...(correctsEmptyCountId && { correctsEmptyCountId, correctionReason: correctionReason.trim() }),
+            ...(conditionNote != null && { conditionNote }),
+            evidenceIds: input.evidenceIds ?? discovery?.evidenceIds ?? [],
             countedBy: actor._id,
             countedAt: new Date(),
             recordedAt: new Date(),
@@ -479,16 +508,6 @@ export function reconcileStocktake(user, id, input) {
             if (!newest || newest.attemptNo <= row.afterAttemptNo)
                 throw validationError('Còn dòng được yêu cầu đếm lại chưa có kết quả mới');
         }
-        // Every unsettled differing line needs the counter's reason for its newest attempt (user decision 23 Nov 2026).
-        // Settled lines are skipped: they were posted already and setCountReason refuses them.
-        const unexplained = snapshots.filter(snapshot => {
-            const newest = latest.get(String(snapshot._id));
-            return !header.settledLines.some(row => same(row.snapshotId, snapshot._id))
-                && !exact(String(newest.countedQtyBase)).eq(String(snapshot.bookQtyBase))
-                && !header.countReasons.some(row => same(row.snapshotId, snapshot._id) && same(row.countId, newest._id));
-        }).length;
-        if (unexplained)
-            throw validationError(`Còn ${unexplained} dòng chênh lệch chưa chọn lý do`);
         header.recountLines = [];
         const selectedCounts = snapshots.map(snapshot => ({ snapshotId: snapshot._id, countId: latest.get(String(snapshot._id))._id }));
         // Differences are derived by readers from snapshots, selected counts and book quantities.

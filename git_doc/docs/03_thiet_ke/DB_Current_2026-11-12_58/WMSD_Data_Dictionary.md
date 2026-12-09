@@ -1,5 +1,7 @@
 # Từ điển dữ liệu hiện hành — 12/11/2026
 
+stocktake_snapshots lưu tùy chọn conditionNote (chuỗi tối đa 2000 ký tự), correctsEmptyCountId (tham chiếu stocktake_counts) và correctionReason (chuỗi tối đa 2000 ký tự) cho lô phát hiện được thêm trước khi đếm.
+
 62 collection. Dòng nhúng có ID ổn định; không phải collection độc lập. Mongoose ref là liên kết ứng dụng, không phải foreign key do MongoDB kiểm. Native return workflow additions and compatibility are documented in [RETURN_WORKFLOWS_NATIVE](../../08_api/RETURN_WORKFLOWS_NATIVE.md). DocumentIdentity = String mã phiếu mới hoặc ObjectId lịch sử; xem [quy tắc ID](../../08_api/DOCUMENT_IDENTITIES.md).
 
 ## uoms

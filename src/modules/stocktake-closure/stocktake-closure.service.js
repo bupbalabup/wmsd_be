@@ -1,7 +1,7 @@
 import * as m from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
 import { dto, page, serialize } from '../../shared/utils/persistence.js';
-import { requirePermission, requireWarehouseAccess } from '../../shared/utils/access.js';
+import { isOwner, requirePermission, requireWarehouseAccess } from '../../shared/utils/access.js';
 import { notFoundError } from '../../shared/utils/ApiError.js';
 import { buildStocktakeListFilter } from './stocktake-list.query.js';
 import { listLots } from '../lots/lot.service.js';
@@ -17,14 +17,58 @@ export async function listStocktakeLots(user, id, query) {
     const scopeFilter = { productId: { $nin: await m.Product.find({ isActive: false }).distinct('_id') } };
     if (header.scope?.batchIds?.length) scopeFilter._id = { $in: header.scope.batchIds };
     if (header.scope?.productIds?.length) scopeFilter.productId.$in = header.scope.productIds;
-    return listLots(user, { ...query, identificationStatus: 'VERIFIED' }, scopeFilter);
+    const result = await listLots(user, { ...query, identificationStatus: 'VERIFIED' }, scopeFilter);
+    const productIds = [...new Set(result.items.map(row => row.productId))];
+    const [products, conversions] = await Promise.all([
+        m.Product.find({ _id: { $in: productIds } }).select('wholeBaseUnits').lean(),
+        m.Conversion.find({
+            productId: { $in: productIds },
+            $or: [{ productBatchId: null }, { productBatchId: { $in: result.items.map(row => row.id) } }],
+            validFrom: { $lte: new Date() },
+        }).sort({ validFrom: -1, _id: -1 }).lean(),
+    ]);
+    const units = await m.Uom.find({ _id: { $in: conversions.map(row => row.uomId) } }).select('code name areaMm2').lean();
+    const unitById = new Map(units.map(unit => [String(unit._id), unit]));
+    const wholeBaseByProduct = new Map(products.map(product => [String(product._id), product.wholeBaseUnits !== false]));
+    return {
+        ...result,
+        items: result.items.map(lot => ({
+            ...lot,
+            wholeBaseUnits: wholeBaseByProduct.get(lot.productId),
+            conversions: conversions.flatMap(row => {
+                const unit = unitById.get(String(row.uomId));
+                const productBatchId = row.productBatchId ? String(row.productBatchId) : null;
+                if (!unit || String(row.productId) !== lot.productId || (productBatchId && productBatchId !== lot.id)) return [];
+                return [{
+                    productId: lot.productId,
+                    productBatchId,
+                    unit: { code: unit.code, name: unit.name, areaMm2: unit.areaMm2 == null ? null : String(unit.areaMm2) },
+                    basePerUnit: String(row.basePerUnit),
+                }];
+            }),
+        })),
+    };
 }
 
 // Blind count was removed on 22 Nov 2026 (user decision following lecturer feedback): every authorized reader
 // receives the frozen book quantity as soon as the session is COUNTING. Slips and their lines are returned as stored.
 export async function listStocktakes(user, query) {
     requirePermission(user, 'stocktake:read');
-    return page(m.Stocktake, buildStocktakeListFilter(user, query), query);
+    const result = await page(m.Stocktake, buildStocktakeListFilter(user, query), query);
+    const planIds = [...new Set(result.items.map(slip => slip.header?.planId).filter(Boolean))];
+    if (!planIds.length) return result;
+
+    const plans = await m.StocktakePlan.find({ _id: { $in: planIds } }).select('header.title header.warehouseId').lean();
+    const byId = new Map(plans.map(plan => [String(plan._id), plan.header]));
+    return {
+        ...result,
+        items: result.items.map(slip => {
+            const plan = byId.get(slip.header?.planId);
+            return plan && String(plan.warehouseId) === slip.header?.warehouseId
+                ? { ...slip, planTitle: plan.title }
+                : slip;
+        }),
+    };
 }
 
 const unitOf = (units, code) => ({ uomCode: code ?? null, uomName: (code && units.get(code)?.name) ?? null });
@@ -69,9 +113,10 @@ export async function getStocktake(user, id) {
     requirePermission(user, 'stocktake:read');
     const document = await scoped(user, id);
     const scope = { stocktakeId: document._id, scopeVersion: document.header.scopeVersion };
+    const hideDraftCounts = isOwner(user) && document.workflowStatus === 'COUNTING';
     const [snapshots, counts, locks] = await Promise.all([
-        m.StocktakeSnapshot.find(scope),
-        m.StocktakeCount.find(scope).sort({ attemptNo: -1 }),
+        m.StocktakeSnapshot.find(hideDraftCounts ? { ...scope, origin: { $ne: 'DISCOVERED' } } : scope),
+        hideDraftCounts ? [] : m.StocktakeCount.find(scope).sort({ attemptNo: -1 }),
         m.StocktakeLocationLock.find(scope),
     ]);
     // Catalogue labels are current metadata, never a replacement for frozen quantities/units.
@@ -83,7 +128,7 @@ export async function getStocktake(user, id) {
     ]);
     const productIds = [...new Set(batches.map(row => String(row.productId)))];
     const [products, conversionRows] = await Promise.all([
-        m.Product.find({ _id: { $in: productIds } }).select('_id sku name baseUnit').lean(),
+        m.Product.find({ _id: { $in: productIds } }).select('_id sku name baseUnit wholeBaseUnits').lean(),
         m.Conversion.find({ productId: { $in: productIds }, validFrom: { $lte: new Date() } }).select('productId productBatchId uomId basePerUnit validFrom').sort({ validFrom: -1 }).lean(),
     ]);
     // Current factors only (latest validFrom per product/batch/unit): counters convert what they count now.
@@ -95,7 +140,7 @@ export async function getStocktake(user, id) {
         seen.add(key);
         return true;
     });
-    const units = await m.Uom.find({ _id: { $in: [...new Set(conversions.map(row => String(row.uomId)))] } }).select('_id code name').lean();
+    const units = await m.Uom.find({ _id: { $in: [...new Set(conversions.map(row => String(row.uomId)))] } }).select('_id code name areaMm2').lean();
     const unitById = new Map(units.map(unit => [String(unit._id), unit]));
     // Base units are Uom codes (snapshot, count and product); resolve their names once for every payload below.
     const baseCodes = [...new Set([...snapshots.map(row => row.baseUnitSnapshot), ...counts.map(row => row.baseUnitSnapshot), ...products.map(row => row.baseUnit)].filter(Boolean))];
@@ -107,6 +152,7 @@ export async function getStocktake(user, id) {
     const context = { units: baseUnits, batches: new Map(batches.map(row => [String(row._id), row])), products: new Map(products.map(row => [String(row._id), row])) };
     return {
         ...dto(document),
+        ...(hideDraftCounts && { header: { ...dto(document).header, countReasons: [], selectedCounts: [] } }),
         snapshots: snapshots.map(row => ({ ...dto(row), ...unitOf(baseUnits, row.baseUnitSnapshot) })),
         counts: counts.map(row => ({ ...dto(row), ...unitOf(baseUnits, row.baseUnitSnapshot) })),
         locks: locks.map(dto),
@@ -115,14 +161,17 @@ export async function getStocktake(user, id) {
             warehouses: warehouses.map(row => ({ id: String(row._id), code: row.code, name: row.name })),
             locations: locations.map(row => ({ id: String(row._id), warehouseId: String(row.warehouseId), code: row.code, name: row.name })),
             batches: batches.map(row => ({ id: String(row._id), productId: String(row.productId), manufacturerLot: row.manufacturerLot })),
-            products: products.map(row => ({ id: String(row._id), sku: row.sku, name: row.name, ...unitOf(baseUnits, row.baseUnit) })),
+            products: products.map(row => ({ id: String(row._id), sku: row.sku, name: row.name, wholeBaseUnits: row.wholeBaseUnits !== false, ...unitOf(baseUnits, row.baseUnit) })),
             units: [...baseUnits.values()].map(unit => ({ id: String(unit._id), code: unit.code, name: unit.name })),
-            conversions: conversions.filter(row => unitById.has(String(row.uomId))).map(row => ({
-                productId: String(row.productId),
-                productBatchId: row.productBatchId ? String(row.productBatchId) : null,
-                unit: { code: unitById.get(String(row.uomId)).code, name: unitById.get(String(row.uomId)).name },
-                basePerUnit: String(row.basePerUnit),
-            })),
+            conversions: conversions.filter(row => unitById.has(String(row.uomId))).map(row => {
+                const unit = unitById.get(String(row.uomId));
+                return {
+                    productId: String(row.productId),
+                    productBatchId: row.productBatchId ? String(row.productBatchId) : null,
+                    unit: { code: unit.code, name: unit.name, areaMm2: unit.areaMm2 != null ? String(unit.areaMm2) : null },
+                    basePerUnit: String(row.basePerUnit),
+                };
+            }),
         },
     };
 }
