@@ -60,6 +60,40 @@ function receipt(operation, replayed) {
   };
 }
 
+/**
+ * 09/12/2026 (user request, putaway activity history): a refused attempt of these commands is audited too, on the
+ * command's target, outside the aborted transaction: result REJECTED for an ApiError below 500, FAILED otherwise,
+ * reason = the message the user saw (a fixed text for unexpected errors), changes = what was attempted. Other commands
+ * still audit successes only, because several audit_logs readers (document histories, dashboard) do not filter by result.
+ */
+const REJECTION_AUDITED = new Map([
+  ["RESERVE_PUTAWAY_DESTINATIONS", "transfer_orders"],
+  ["RELEASE_PUTAWAY_RESERVATION", "transfer_orders"],
+  ["CONFIRM_TRANSFER_TASK", "transfer_orders"],
+]);
+async function auditRejection(user, code, targetId, input, error) {
+  const subjectType = REJECTION_AUDITED.get(code);
+  if (!subjectType || !targetId || !user?._id) return;
+  try {
+    const expected = Number.isInteger(error?.statusCode) && error.statusCode < 500;
+    const attempted = ["destinations", "reservationId", "reasonCode", "note", "acceptedRackFit", "expectedVersion"]
+      .filter((field) => input?.[field] !== undefined)
+      .map((field) => ({ field, after: serialize(input[field]) }));
+    await appendAudit({
+      actorId: user._id,
+      action: code,
+      entityType: subjectType,
+      entityId: targetId,
+      result: expected ? "REJECTED" : "FAILED",
+      details: { reason: (expected ? String(error.message || "Lệnh bị từ chối") : "Lỗi hệ thống khi xử lý lệnh").slice(0, 2000) },
+      changes: attempted,
+    });
+  } catch (auditError) {
+    // The user's error is what matters; a failed audit write must not replace it.
+    console.warn("rejection audit failed:", auditError?.message);
+  }
+}
+
 // The same operation key and payload returns the committed receipt. Authorization
 // and record scope are checked again on replay, never copied from an old token.
 export async function command(
@@ -173,6 +207,7 @@ export async function command(
         const prior = await OperationRecord.findOne({ operationKey });
         if (prior) return replay(prior, actor);
       }
+      await auditRejection(user, code, targetId, input, error);
       throw error;
     }
 }

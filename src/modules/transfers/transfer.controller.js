@@ -5,6 +5,7 @@ import * as validation from './transfer.validation.js';
 import * as service from './transfer.service.js';
 import * as suggestions from './putaway-suggestions.js';
 import * as reservations from './destination-reservations.js';
+import { putawayActivity } from './putaway-activity.js';
 
 export const listTransfers = catchAsync(async (req, res) => {
   const parsed = validation.listQuery.safeParse(req.query);
@@ -46,6 +47,13 @@ export const getPutawayTask = catchAsync(async(req,res)=>{
   const parsed=validation.detailParams.safeParse(req.params);
   if(!parsed.success)throw new ApiError(400,'Mã nhiệm vụ điều chuyển không hợp lệ');
   formatApiResponse(res,{data:await service.getPutawayTask(req.user,parsed.data.id)});
+});
+
+// 09/12/2026: activity history of one PUTAWAY task (who created it, who held, released or confirmed what, and when).
+export const getPutawayActivity = catchAsync(async(req,res)=>{
+  const parsed=validation.detailParams.safeParse(req.params);
+  if(!parsed.success)throw new ApiError(400,'Mã nhiệm vụ điều chuyển không hợp lệ');
+  formatApiResponse(res,{data:await putawayActivity(req.user,parsed.data.id)});
 });
 
 export const putawaySuggestions = catchAsync(async(req,res)=>{

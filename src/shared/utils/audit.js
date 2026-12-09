@@ -48,6 +48,7 @@ export function auditEvent({
   versionAfter,
   operationId,
   transactionId,
+  result = "SUCCESS",
 } = {}) {
   const subjectId = entityId ?? documentId;
   if (!subjectId) throw new Error("Audit requires a subject");
@@ -59,7 +60,8 @@ export function auditEvent({
     actorId,
     actorSnapshot,
     action,
-    result: "SUCCESS",
+    // 09/12/2026: REJECTED / FAILED for the command attempts audited by document-command.js.
+    result,
     subjectType: entityType ?? "document",
     subjectId,
     changes: changes.map((change) => ({
