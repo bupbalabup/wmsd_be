@@ -26,6 +26,7 @@ import {
   balanceAt,
   receiveStock,
   verifyCapacity,
+  INBOUND_LOCATION_TYPES,
 } from "../../shared/utils/stock.js";
 import { transferCustodyStock } from "../custody/custody-stock.js";
 import { eligible } from "../stock-reversals/stock-reversal.service.js";
@@ -47,7 +48,7 @@ async function buildLines(receipt, lines, session) {
   const existing = [...receipt.items];
   for (const [index, line] of lines.entries()) {
     await locationAt(line.destinationLocationId, receipt.header.warehouseId,
-      line.qualityCode === 'GOOD' ? ['RECEIVING', 'STORAGE'] : ['QUARANTINE'], session);
+      line.qualityCode === 'GOOD' ? [...INBOUND_LOCATION_TYPES, 'STORAGE'] : ['QUARANTINE'], session);
     const previousIndex = existing.findIndex(row => same(row.productId, line.productId) && same(row.lotId, line.lotId));
     const previous = previousIndex < 0 ? undefined : existing.splice(previousIndex, 1)[0];
     const item = await makeItem(line, index + 1, session, { previous });
@@ -214,7 +215,7 @@ export function postOtherReceipt(user, id, input) {
           item.destinationLocationId,
           doc.header.warehouseId,
           item.qualityCode === "GOOD"
-            ? ["RECEIVING", "STORAGE"]
+            ? [...INBOUND_LOCATION_TYPES, "STORAGE"]
             : ["QUARANTINE"],
           session,
         );

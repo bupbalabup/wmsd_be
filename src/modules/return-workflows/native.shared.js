@@ -7,7 +7,7 @@ import { requirePermission, requireWarehouseAccess, canAccessWarehouse, hasPermi
 import { command, newId, same, saveVersion, checkVersion, hash } from '../../shared/utils/document-command.js';
 import { cartonUnitCode, findUom } from '../../shared/utils/conversions.js';
 import { transaction, serialize } from '../../shared/utils/persistence.js';
-import { balanceAt, sourceContext, guardLocations, locationAt, beginStock, splitPortions, retainPortions, remainingReservation, pendingTaskQuantity, heldQuantity, verifyCapacity, receiveStock } from '../../shared/utils/stock.js';
+import { balanceAt, sourceContext, guardLocations, locationAt, beginStock, splitPortions, retainPortions, remainingReservation, pendingTaskQuantity, heldQuantity, verifyCapacity, receiveStock, INBOUND_LOCATION_TYPES } from '../../shared/utils/stock.js';
 export { m, exact, ApiError, validationError, notFoundError, versionConflict, requirePermission, requireWarehouseAccess, canAccessWarehouse, hasPermission, isOwner, command, newId, same, saveVersion, checkVersion, hash, transaction, serialize, balanceAt, sourceContext, guardLocations, locationAt, beginStock, splitPortions, remainingReservation, pendingTaskQuantity, heldQuantity, verifyCapacity, receiveStock };
 export const resources = {
  'defects': [m.DefectReport,'defect:read'], 'customer-returns': [m.CustomerReturn,'customer_return:read'],
@@ -236,7 +236,7 @@ export async function takeStock(balanceId,quantity,itemId,posting,user,session,{
  return {ctx,portions:taken};
 }
 export async function postIn(doc,item,user,session,posting,{locationId,qualityCode,ownerType='STORE',ownerId=null,portions}={},{restoreBalanceId}={}) {
- const loc=await locationAt(locationId,doc.header.warehouseId,qualityCode==='GOOD'?['RECEIVING','STORAGE','CUSTODY']:['QUARANTINE','CUSTODY'],session);
+ const loc=await locationAt(locationId,doc.header.warehouseId,qualityCode==='GOOD'?[...INBOUND_LOCATION_TYPES,'STORAGE','CUSTODY']:['QUARANTINE','CUSTODY'],session);
  if(ownerType==='STORE'&&loc.locationType==='CUSTODY')throw validationError('Hàng sở hữu không nhập vào ô giữ hộ');
  await guardLocations([loc._id],session);
  const balance=await balanceAt({type:'LOCATION',locationId:loc._id},{batchId:item.lotId,ownerType,ownerId},qualityCode,session);

@@ -1,6 +1,6 @@
 import { customerPostingDraft, supplierPostingDrafts, prepareCustomerPosting, prepareSupplierPostings, cancelPostingDrafts, validateCheckedDispatch, requireSelectedSupplierDraft, supplierDispatchParts } from './posting-drafts.js';
 import { reverseCustomerReceiptStock, eligibleCustomerReceipt, reverseSupplierDispatchStock, eligibleSupplierDispatch } from './return-reversal.js';
-import { freeQuantity, guardWarehouses } from '../../shared/utils/stock.js';
+import { freeQuantity, guardWarehouses, INBOUND_LOCATION_TYPES } from '../../shared/utils/stock.js';
 import { directInspectionPortions, directReceiptPortions, receiveDirect } from './direct-customer-return.js';
 import { nextDocumentFields } from '../../shared/utils/document-number.js';
 import { vnDay } from '../../shared/utils/vn-date.js';
@@ -735,7 +735,7 @@ export const saveCustomerPostingDraft=(user,id,input)=>operation(m.CustomerRetur
   if(multiArrival(doc)&&exact(row.qtyBase).plus(s.receivedClaim(claim)).gt(approved.approvedQtyBase))
    throw validationError('Phần này chưa được chấp nhận cho phiếu nhập');
   if(row.locationId)await s.locationAt(row.locationId,doc.header.warehouseId,
-   row.qualityCode==='GOOD'?['RECEIVING','STORAGE']:['QUARANTINE'],session);
+   row.qualityCode==='GOOD'?[...INBOUND_LOCATION_TYPES,'STORAGE']:['QUARANTINE'],session);
   if(row.qualityCode==='GOOD'&&inspection.portions.some(portion=>portion.damageCause!=='NONE'))throw validationError('Hàng lỗi phải nhập khu lỗi');
  }
  const draft=await prepareCustomerPosting(doc,actor,session,input.lines,{...input,replaceDraft:true});

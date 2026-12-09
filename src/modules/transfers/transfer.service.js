@@ -18,6 +18,7 @@ import {
   moveStock,
   verifyCapacity,
   remainingReservation,
+  INBOUND_LOCATION_TYPES,
 } from '../../shared/utils/stock.js';
 import mongoose from 'mongoose';
 import { escapeRegex, movementList } from '../../shared/utils/movement-list.js';
@@ -462,10 +463,11 @@ async function planPutaway(task,requirement,receipt,destinations,session,{remain
   }
   let lineNo=Math.max(0,...task.items.map(row=>row.lineNo),...requirement.items.map(row=>row.lineNo));
   for(const {row,parts} of fresh){
+    // 09/12/2026 (user decision): putaway takes good stock only from the staging (tập kết) area.
     const balanceId = posting?.movements.find(move => same(move.sourceLineId, row._id))?.toBalanceId ?? row.details?.destinationBalanceId;
     if (!balanceId) throw validationError('Thiếu giao dịch nhập của dòng hàng');
     const ctx=await sourceContext(balanceId,session);
-    if(ctx.balance.qualityStatus!=='GOOD'||ctx.balance.ownerType!=='STORE'||!same(ctx.batch._id,row.lotId)||!same(ctx.product._id,row.productId)||ctx.location?.locationType!=='RECEIVING')throw validationError('Tồn cất hàng không khớp phiếu nhận hàng tốt');
+    if(ctx.balance.qualityStatus!=='GOOD'||ctx.balance.ownerType!=='STORE'||!same(ctx.batch._id,row.lotId)||!same(ctx.product._id,row.productId)||!INBOUND_LOCATION_TYPES.includes(ctx.location?.locationType))throw validationError('Tồn cất hàng không khớp phiếu nhận hàng tốt');
     for(const part of parts){
       const target=await locationAt(part.locationId,task.header.warehouseId,['STORAGE'],session);
       if(!ctx.location||!same(ctx.location.warehouseId,task.header.warehouseId)||same(ctx.location._id,target._id))throw validationError('Vị trí nguồn hoặc đích không hợp lệ');
@@ -948,7 +950,7 @@ export function receiveTransfer(user,id,input) {
     const posting=beginStock(receipt,actor,'TRANSFER_RECEIPT',input);
     for(const [i,row]of input.lines.entries()){
       const origin=outbound.items.id(row.dispatchLineId);if(!origin)throw validationError('Dòng không thuộc phiếu xuất');
-      await locationAt(row.locationId,request.header.destinationWarehouseId,[row.qualityCode==='DAMAGED'?'QUARANTINE':'RECEIVING'],session);
+      await locationAt(row.locationId,request.header.destinationWarehouseId,row.qualityCode==='DAMAGED'?['QUARANTINE']:INBOUND_LOCATION_TYPES,session);
       const point=await StockHoldingPoint.findOne({type:'IN_TRANSIT',dispatchLineId:origin._id}).session(session);
       const transit=point&&await InventoryBalance.findOne({holdingPointId:point._id,batchId:origin.lotId,ownerType:'STORE',qualityStatus:'GOOD'}).session(session);
       if(!transit)throw validationError('Không có hàng đang chuyển');

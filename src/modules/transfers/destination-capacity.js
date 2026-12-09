@@ -1,7 +1,7 @@
 import { Warehouse, WarehouseLocation, StockHoldingPoint, InventoryBalance, ProductBatch, Product, WarehouseTransferRequest, TransferDispatch } from '../../models/runtime.js';
 import { allocateBins, binRoom, locationVolume, productVolume } from '../../models/capacity.js';
 import { exact } from '../../models/model-utils.js';
-import { guardWarehouses, stocktakeLockedLocations } from '../../shared/utils/stock.js';
+import { guardWarehouses, INBOUND_LOCATION_TYPES, stocktakeLockedLocations } from '../../shared/utils/stock.js';
 import { locationLoads } from '../../shared/utils/location-space.js';
 import { validationError } from '../../shared/utils/ApiError.js';
 
@@ -68,7 +68,9 @@ export async function checkDestinationSpace(warehouseId, lines, session) {
   const transitLines = await TransferDispatch.distinct('items._id', {
     'header.requestId': { $in: requests }, workflowStatus: 'POSTED'
   }).session(session);
-  const receivingIds = await WarehouseLocation.distinct('_id', { warehouseId, locationType: 'RECEIVING' }).session(session);
+  // 09/12/2026 (user decision): good stock is received into staging only, so staged stock counts as waiting for putaway.
+  // That also counts picked outbound stock there, which only makes the check stricter.
+  const receivingIds = await WarehouseLocation.distinct('_id', { warehouseId, locationType: { $in: INBOUND_LOCATION_TYPES } }).session(session);
   const incomingPoints = await StockHoldingPoint.distinct('_id', { $or: [
     { type: 'IN_TRANSIT', dispatchLineId: { $in: transitLines } },
     { type: 'LOCATION', locationId: { $in: receivingIds } }

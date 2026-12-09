@@ -19,6 +19,7 @@ import {
   balanceAt,
   receiveStock,
   verifyCapacity,
+  INBOUND_LOCATION_TYPES,
 } from '../../shared/utils/stock.js';
 import { findPurchase, newDocument, evidenceFor, replayPurchase, activePo } from '../../shared/utils/purchase-core.js';
 import { intakePortions, checkPackagingLines } from '../../shared/utils/intake-packaging.js';
@@ -282,7 +283,7 @@ export function createCustodyResolution(user, id, input, action) {
         if (!q || exact(line.qtyBase).plus(committed).gt(q.acceptanceHeadroomQtyBase)) {
           throw validationError('PO hết hạn mức');
         }
-        await locationAt(line.destinationLocationId, d.header.warehouseId, ['RECEIVING'], session);
+        await locationAt(line.destinationLocationId, d.header.warehouseId, INBOUND_LOCATION_TYPES, session);
         doc.header.purchaseOrderId = po._id;
         doc.header.arrivalId = o.arrival._id;
         overrides = {

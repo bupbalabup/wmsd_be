@@ -24,6 +24,7 @@ import {
   balanceAt,
   receiveStock,
   verifyCapacity,
+  INBOUND_LOCATION_TYPES,
 } from "../../shared/utils/stock.js";
 import { postOwnedCustody } from "../custody/custody-stock.js";
 
@@ -91,7 +92,7 @@ export async function postReceiptInSession(actor, receipt, po, input, session) {
     await locationAt(
       item.destinationLocationId,
       po.header.warehouseId,
-      [source.details.qualityCode === "GOOD" ? "RECEIVING" : "QUARANTINE"],
+      source.details.qualityCode === "GOOD" ? INBOUND_LOCATION_TYPES : ["QUARANTINE"],
       session,
     );
     const target = await balanceAt(

@@ -1,3 +1,7 @@
+## 09/12/2026 — Ô tập kết không giới hạn thể tích
+
+Quyết định người dùng: `checkBinCapacity` (`src/models/capacity.js`) bỏ qua ô `warehouse_locations.locationType = STAGING`. Không đổi schema, không migration. Ô tập kết cũng nhận được hàng nhập (xem [RACK_STORAGE.md](../../git_doc/docs/08_api/RACK_STORAGE.md) và [change_logs.md](../../git_doc/change_logs.md)).
+
 ## 09/12/2026 — Kiểm tải trọng theo kho và bỏ từng giữ chỗ ô đích
 
 ## 2026-12-09

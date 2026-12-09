@@ -82,11 +82,13 @@ export async function putawaySuggestions(user, id, { receiptLineId } = {}) {
     const unavailable = [
       ...scored.filter(({ bin }) => !fitsUnit(row, bin)).map(({ bin }) => ({ bin, reason: 'DIMENSION_MISMATCH' })),
       ...bins.filter(bin => !scored.some(item => item.bin === bin)).map(bin => ({ bin,
-        reason: enforced && bin.freeLoadKg != null && !bin.freeLoadKg.gt(0) ? (bin.load?.reason ?? 'LOAD_EXCEEDED') : 'NO_ROOM' })),
+        // 09/12/2026: an enforced load limit with a product of unknown weight blocks the bin; say so instead of "no room".
+        reason: enforced && bin.freeLoadKg != null && !bin.freeLoadKg.gt(0) ? (bin.load?.reason ?? 'LOAD_EXCEEDED')
+          : enforced && bin.freeLoadKg != null && weightOf(row) == null ? 'PRODUCT_WEIGHT_MISSING' : 'NO_ROOM' })),
       ...unknown.map(slot => ({ bin: { id: String(slot._id), code: slot.code }, reason: 'SIZE_UNKNOWN' })),
       ...locked.map(slot => ({ bin: { id: String(slot._id), code: slot.code }, reason: 'STOCKTAKE_LOCKED' })),
     ].filter(({ bin }) => !listed.has(bin.id)).map(({ bin, reason }) => ({ locationId: bin.id, locationCode: bin.code, reason, load: loadOf(bin) }));
-    return { ...base,
+    return { ...base, ...(enforced && weightOf(row) == null && { reason: 'PRODUCT_WEIGHT_MISSING' }),
       plan: plan.parts.map(part => ({ locationId: part.binId, locationCode: binById.get(part.binId)?.code, qtyBase: part.qtyBase,
         priority: part.priority, priorityCode: PRIORITY_CODES[part.priority] })),
       unplacedQtyBase: plan.unplacedQtyBase, candidates, unavailable, dimensionMismatchCount: mismatched.length };

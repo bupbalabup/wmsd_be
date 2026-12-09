@@ -29,6 +29,7 @@ import {
   splitPortions,
   freeQuantity,
   verifyCapacity,
+  INBOUND_LOCATION_TYPES,
 } from "../../shared/utils/stock.js";
 import { findPurchase } from "../../shared/utils/purchase-core.js";
 
@@ -296,7 +297,7 @@ export async function postOwnedCustody(
   await locationAt(
     item.destinationLocationId,
     po.header.warehouseId,
-    ["RECEIVING"],
+    INBOUND_LOCATION_TYPES,
     session,
   );
   await guardLocations([ctx.location._id, item.destinationLocationId], session);

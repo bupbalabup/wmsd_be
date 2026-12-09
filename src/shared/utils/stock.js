@@ -88,6 +88,9 @@ export async function stocktakeLockedLocations(locationIds, session) {
     .lean();
   return new Set(locks.map((lock) => String(lock.locationId)));
 }
+// 09/12/2026 (user decision, replaces "RECEIVING or STAGING" of the same day): good inbound stock lands only in a
+// staging (tập kết) area, and putaway takes stock only from there. RECEIVING locations no longer receive good stock.
+export const INBOUND_LOCATION_TYPES = Object.freeze(["STAGING"]);
 export async function locationAt(id, warehouseId, kinds, session) {
   const location = await WarehouseLocation.findOne({
     _id: id,

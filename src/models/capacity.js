@@ -109,6 +109,8 @@ export function checkBinCapacity(data,destinations=new Set(),onCapacityWarning) 
  }
  for(const [key,group] of groups) {
   const {location,warehouse,balance,balances,products,batchIds}=group;
+  // 09/12/2026 (user decision): a staging (tập kết) area has no volume limit.
+  if(location.locationType==='STAGING') continue;
   const reserved=data.reserved_volumes?.get(key)??exact(0);
   const capacityVolume=locationVolume(location,warehouse),occupied=used.get(key).plus(reserved);
   if(occupied.lte(capacityVolume)) continue;
