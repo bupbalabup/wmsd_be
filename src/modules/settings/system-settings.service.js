@@ -5,7 +5,7 @@ import { ApiError, ERROR_CODES } from "../../shared/utils/ApiError.js";
 import { requirePermission } from "../../shared/utils/access.js";
 import { appendAudit, changedFields } from "../../shared/utils/audit.js";
 
-// Numbers the Administrator configures instead of fixed values in code (user decision 25/11/2026): the default
+// Numbers the Owner configures instead of fixed values in code (user decision 25/11/2026): the default
 // low-stock threshold, the "near threshold" warning level and the number of rows on the owner dashboard.
 // Stored in app_settings, versioned and audited. The defaults keep the behaviour from before this change.
 

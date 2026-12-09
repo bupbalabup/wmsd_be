@@ -194,9 +194,9 @@ const permissions = [
   // System administration and owner overview (user decision 23/11/2026).
   { code: 'dashboard:read', description: 'Xem bảng điều hành của Chủ cửa hàng (việc chờ duyệt, cảnh báo tồn, biến động nhập xuất)', uc: [], roles: [OWNER] },
   { code: 'audit_log:read', description: 'Xem nhật ký hệ thống (mọi thao tác đã ghi audit)', uc: [], roles: [ADMIN, OWNER] },
-  // Administrator-configured numbers: default low-stock minimum, near level, dashboard rows (user decision 25/11/2026).
+  // Owner-configured numbers: default low-stock minimum, near level, dashboard rows (user decision 25/11/2026).
   { code: 'system_setting:read', description: 'Xem cấu hình hệ thống (ngưỡng tồn mặc định, mức sắp hết, số dòng bảng điều hành)', uc: [], roles: [ADMIN, OWNER] },
-  { code: 'system_setting:update', description: 'Sửa cấu hình hệ thống', uc: [], roles: [ADMIN] },
+  { code: 'system_setting:update', description: 'Sửa cấu hình hệ thống', uc: [], roles: [OWNER] },
   { code: 'system_monitor:read', description: 'Xem tình trạng server và nhật ký lỗi; đánh dấu lỗi đã xử lý', uc: [], roles: [ADMIN] },
 ];
 
