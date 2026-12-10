@@ -161,6 +161,24 @@ Theo yêu cầu người dùng ("đây phải hiển thị là hộp không ph�
 - File: BE `src/modules/warehouse-stock/service.js`; FE `src/features/warehouse-stock/pages.tsx`, `api.ts`; tài liệu `git_doc/docs/08_api/HIEUDT_WAREHOUSE_SCOPE.md`.
 - Kiểm tra: FE tsc và eslint sạch; vitest toàn bộ 166/167 (1 lỗi ở `test/app/salesRouteAccess.test.tsx` khi chạy cả bộ, chạy riêng 9/9 đạt; tệp này không liên quan thay đổi). Chưa chạy test BE và chưa kiểm trên trình duyệt vì MongoDB local của phiên đã dừng.
 
+## 10/12/2026 - Mục "Gợi ý" trống khi cất hàng
+
+Theo yêu cầu người dùng, khi không có ô nào thuộc "Cùng lô" hoặc "Cùng sản phẩm", ô chọn vị trí cất hàng đưa tiêu đề "Gợi ý" xuống cuối danh sách, kèm một dòng không chọn được "Hiện không còn ở các mục". Không đổi API hay dữ liệu. File FE: `PutawayLocationField.tsx`. Kiểm thử: `tsc`, eslint, `test/features/transfers` 12/12; trên 3334 lệnh LCV-KHO-ANH-01-261209-000001 hiện mục này ở cuối danh sách. [Hợp đồng](docs/08_api/transfers/BF04_API.md)
+
+## 10/12/2026 - Gộp cảnh báo vượt sức chứa khi cất hàng
+
+Theo yêu cầu người dùng, màn cất hàng bỏ khối cảnh báo vàng "Ô …: Vượt dung lượng vị trí" (kèm nút "Chọn ô khác") dưới bảng. Dưới ô chọn vị trí, hai dòng "Vượt thể tích" và "Vượt tải" gộp thành một dòng đỏ "Vượt sức chứa tối đa"; chi tiết hiện khi rê chuột hoặc focus, và trình đọc màn hình đọc được. Cảnh báo thiếu dữ liệu tải trọng giữ nguyên. Hộp xác nhận vẫn liệt kê phần vượt trước khi bỏ qua cảnh báo; máy chủ vẫn kiểm như cũ. [Hợp đồng](docs/08_api/transfers/BF04_API.md)
+
+File FE: `PutawayFit.tsx`, `PutawayLocationField.tsx`, `putawayAllocation.ts` (`PickerNote.over`). Không đổi API hay dữ liệu. Kiểm thử: `tsc`, eslint, `test/features/transfers` 12/12. Trên 3334, chọn K06-T01-O02 với 767 hộp chỉ hiện một dòng đỏ, không còn khối vàng; chưa bấm xác nhận.
+
+## 10/12/2026 - Thứ tự gợi ý vị trí cất hàng: cùng lô, cùng sản phẩm, ô trống, ô ghép
+
+Theo yêu cầu người dùng, ô chọn vị trí cất chia thành **Gợi ý** (cùng lô, rồi cùng sản phẩm) và **Khác** (ô trống, rồi ô ghép), sau đó là "Đã chọn ở dòng khác" và "Không phù hợp". Bỏ giới hạn 5 ô của nhóm Gợi ý và nhóm "Vị trí khác". Máy chủ đổi thứ tự ưu tiên cho thống nhất: `putawayPriority` trả 3 cho ô trống và 4 cho ô đang có mã hàng khác, nên phần tự điền cũng chọn ô trống trước ô ghép. Mã `priorityCode` giữ nguyên. [Hợp đồng gợi ý](docs/08_api/transfers/BF04_API.md) · [Quy tắc kệ](docs/08_api/RACK_STORAGE.md)
+
+File: `src/models/capacity.js`, `src/modules/transfers/putaway-suggestions.js`, FE `PutawayLocationField.tsx` (bỏ `PRIORITY_LABELS` không còn dùng). Không đổi schema, index hay dữ liệu.
+
+Kiểm thử: `putaway-capacity.test.js` 30/30 (đã sửa các ca kỳ vọng thứ tự cũ). Sửa ca Mixed SKU trong `putaway-mixed-partial.integration.test.js` theo thứ tự mới nhưng chưa chạy vì cần DB riêng. FE: `tsc`, eslint và `test/features/transfers` 12/12 đạt. Trên 3334, lệnh LCV-KHO-ANH-01-261209-000001 hiện nhóm "Khác / Ô trống"; dữ liệu hiện tại không có ô cùng lô, cùng sản phẩm hoặc ô ghép nên chưa thấy các nhóm đó trên giao diện.
+
 ## 09/12/2026 - Tồn khả dụng để bán và gap analysis Phase 6
 
 Theo yêu cầu Phase 6 của người dùng, thêm màn và API chỉ đọc cho tồn khả dụng. Tồn hiện có được chia thành bốn phần không trùng nhau: đang giữ cho đơn bán, cam kết khác, hàng bị khóa (kèm lý do) và khả dụng để bán. Màn chi tiết SKU cho biết đơn bán nào đang giữ hàng, gồm lượng đã giữ, đã xuất, đã nhả, đã chuyển và còn giữ. Cách tính dùng lại `stockQuantities()` và điều kiện của `sellableBalances()`, không thêm cách tính giữ hàng thứ hai. Giữ chỗ ô đích khi cất hàng không làm giảm tồn khả dụng. [Hợp đồng và gap analysis](docs/08_api/INVENTORY_AVAILABILITY.md)

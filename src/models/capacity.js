@@ -145,7 +145,8 @@ const binOrder=(a,b)=>String(a.rackCode??'').localeCompare(String(b.rackCode??''
 export function putawayPriority(bin,demand) {
   if(bin.batchIds?.has(String(demand.batchId))) return 1;
   if(bin.productIds?.has(String(demand.productId))) return 2;
-  return bin.batchIds?.size||bin.productIds?.size ? 3 : 4;
+  // 10/12/2026 (user request): an empty bin (3) comes before a bin holding other products (4).
+  return bin.batchIds?.size||bin.productIds?.size ? 4 : 3;
 }
 
 /**
