@@ -19,11 +19,10 @@ export const listLotsSchema = request(empty, z.object({ ...paging, productId: oi
   tone: z.string().max(20).optional(), calibre: z.string().max(20).optional(),
   identificationStatus: fields.identificationStatus.optional(), warehouseId: oid.optional() }).strict().refine(q => Number.isSafeInteger((q.page - 1) * q.limit)), empty);
 export const lotIdSchema = request(empty);
-// QĐ-01: a verified lot is identified from the carton label, so tone and calibre are mandatory.
+// QĐ-01: a verified lot is identified from the carton label, so tone is mandatory.
+// 10/12/2026 (C7, user decision): calibre became optional, matching lots created by the catalogue import.
 export const createLotSchema = request(z.object({ productId: oid, ...fields }).strict().superRefine((lot, context) => {
-  if (lot.identificationStatus !== 'VERIFIED') return;
-  for (const [field, label] of [['tone', 'tông màu'], ['calibre', 'cỡ gạch']])
-    if (!lot[field]) context.addIssue({ code: 'custom', path: [field], message: `Lô đã xác minh phải có ${label}` });
+  if (lot.identificationStatus === 'VERIFIED' && !lot.tone) context.addIssue({ code: 'custom', path: ['tone'], message: 'Lô đã xác minh phải có tông màu' });
 }), empty, empty);
 export const updateLotSchema = request(z.object(fields).partial().extend({ expectedUpdatedAt: z.string().datetime({ offset: true }) }).strict());
 export const lotMovementsSchema = request(empty, z.object(paging).strict().refine(q => Number.isSafeInteger((q.page - 1) * q.limit)));

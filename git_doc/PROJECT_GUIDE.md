@@ -109,7 +109,7 @@ Không tạo general policy editor. Danh mục quyền được định nghĩa b
 
 Opening stock exception — explicit user decision, 16 November 2026: only Owner may import and confirm opening stock, including their own draft, once per warehouse. This supersedes the older H36 preparer/verifier split for opening stock only. Other workflows retain their separation-of-duties rules. See [current contract](docs/08_api/EXCEL_AND_OPENING_STOCK.md).
 
-Tồn đầu từ file ghi hàng tốt của cửa hàng vào `TONDAU-NHAN`, khu tiếp nhận được tạo khi lưu nháp có hàng. Sau khi ghi tồn, kho cất hàng vào khu lưu trữ bằng BF03. Xem [hợp đồng nhập tồn đầu](docs/08_api/EXCEL_AND_OPENING_STOCK.md#opening-stock-receiving).
+Tồn đầu (từ 27/11/2026, mẫu 5 cột từ 10/12/2026) chỉ tham chiếu sản phẩm, lô và ô lưu trữ đã có của kho. Không còn khu `TONDAU-NHAN`. Sản phẩm và lô tạo trước bằng import danh mục. Xem [hợp đồng nhập tồn đầu](docs/08_api/EXCEL_AND_OPENING_STOCK.md#cập-nhật-10122026-mẫu-5-cột-và-thuộc-tính-sản-phẩm).
 
 ## 5. Quy tắc dữ liệu dùng chung
 
