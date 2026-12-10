@@ -1,3 +1,10 @@
+## 10/12/2026 - Phase 9: Kiểm tra tổng thể Báo cáo nhập xuất tồn và Tra cứu hàng tồn
+
+- Rà lại quy tắc chọn kho trong [hợp đồng Báo cáo](docs/08_api/OPERATIONAL_REPORTS.md) và làm rõ phần mô tả màn Tồn khả dụng cũ trong [hợp đồng Tra cứu](docs/08_api/INVENTORY_AVAILABILITY.md#stock-lookup). Đối chiếu hợp đồng chốt thiếu PO với payload `{ poLineId, qty, unit }` của FE.
+- MongoDB local `rs0` và Node test đạt 185/185 ca BE. Vitest đạt 55/55 ca FE. TypeScript, ESLint trên file liên quan và `npm run docs:check` đều đạt. ESLint toàn FE ghi nhận 4 lỗi và 2 cảnh báo ngoài các file của Phase 9.
+- Chrome kiểm tra bốn vai trò. Chủ cửa hàng, Thủ kho và Kế toán đọc được hai loại báo cáo. Sales bị từ chối ở cả giao diện và API báo cáo. Cả bốn vai trò kiểm tra được Tra cứu và Chi tiết. Sau khi ngừng kho thứ hai trong cơ sở dữ liệu thử và tải lại trang, ô Kho bị khóa và số liệu chỉ tính kho đang hoạt động. Cả hai tệp Excel tải từ giao diện đạt đối chiếu.
+- Thay đổi Phase 9 nằm trong tài liệu. Cơ sở dữ liệu thử local được dọn sau lượt kiểm tra.
+
 ## 10/12/2026 - Kiểm sức chứa kho đích không tính trùng hàng chờ cất
 
 Lỗi: `checkDestinationSpace` tính hàng mua chờ cất ở khu tập kết hai lần (một lần theo tồn khu tập kết, một lần theo phiếu nhập mua), do hai thay đổi ngày 09/12 ở hai nhánh được gộp lại. Lệnh xuất điều chuyển có thể bị chặn dù kho đích còn chỗ.

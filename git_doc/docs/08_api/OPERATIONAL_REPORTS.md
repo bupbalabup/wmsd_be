@@ -16,6 +16,8 @@ Chủ cửa hàng, Thủ kho và Kế toán dùng hai báo cáo đọc tồn v�
 
 Chủ cửa hàng dùng mọi kho đang hoạt động. Thủ kho và Kế toán dùng các kho đang hoạt động được gán cho tài khoản. Khi phạm vi rỗng, `warehouses` và `rows` tương ứng là `[]`.
 
+Hộp thoại **Chọn tham số** lấy danh sách kho từ `/api/reports/options`. Khi có từ hai kho hợp lệ, ô **Kho** cho chọn nhiều và mặc định **Tất cả**. Khi còn một kho hợp lệ, hộp thoại hiện tên kho đó và khóa ô **Kho**.
+
 ## Bộ lọc kho và kỳ báo cáo
 
 | Query | Bắt buộc | Định dạng và giá trị mặc định |

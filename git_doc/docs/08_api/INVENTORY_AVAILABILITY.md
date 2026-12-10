@@ -24,6 +24,8 @@ The two `/api/inventory/availability` endpoints and the "Tồn khả dụng" scr
 
 ## Gap analysis
 
+The table records the 09/12/2026 review and later decisions on 10/12/2026. Use [Stock lookup](#stock-lookup) for the current lookup scope and calculation.
+
 | Requirement | Status | Current implementation or blocker |
 | --- | --- | --- |
 | ATP per sales order line | EXISTS | `checkSalesAvailability` combines sellable stock, commitments and [incoming purchase quantities](#incoming-purchase-quantities-for-sales-orders). The order keeps the full requested quantity. |
@@ -40,9 +42,9 @@ The two `/api/inventory/availability` endpoints and the "Tồn khả dụng" scr
 | Inventory availability dashboard and sales reservation detail | REMOVED 10/12/2026 (Phase 6, Q15) | Replaced by `/inventory/lookup` (`GET /api/inventory/lookup`) and the Sales Orders list. |
 | Link received replenishment to the sales order that caused it | PARTIALLY EXISTS | The chain SO line → RR line → PO line exists through document references. No automatic reservation of newly received stock for that order. Sales schedules reserve stock when the delivery is planned. |
 
-## Calculation
+## Legacy availability calculation
 
-The view reuses the existing calculations and adds no reservation engine.
+This calculation describes the removed **Tồn khả dụng** view and its legacy API.
 
 - **On hand:** `quantityBase` of every positive balance at a location in the user's warehouses. Stock in transit between warehouses is excluded.
 - **Sellable balance:** the `sellableBalances()` rules. Owner `STORE`, quality `GOOD`, lot `VERIFIED`, active warehouse, location and product, a pickable `STORAGE` location, and no stocktake lock.
@@ -106,9 +108,9 @@ Shared filters: `q` (SKU or product name), `warehouseId`, `locationId`, `batchId
 
 Former implementation (deleted 10/12/2026): `src/modules/warehouse-stock/availability.js`, routes in `src/modules/warehouse-stock/routes.js`, query schema `availabilityQuery` in `validation.js`. Frontend: `/inventory/availability` and `/inventory/availability/:productId`.
 
-## Known limitations
+## Legacy limitations and retained decisions
 
-- The summary loads every balance in scope and pages after grouping by SKU. This is acceptable for the current data size (about 170 SKUs); a larger catalogue needs aggregation in MongoDB.
+- The legacy summary loaded every balance in scope and paged after grouping by SKU.
 - No database, index or migration change. No write path changed.
 - On 10/12/2026 the user kept the earlier decisions: no PO delivery schedules or supplier confirmation, and one current RR per sales order. Phase 6B delivery schedules, the split engine and PR consolidation are therefore out of scope. The Phase 6 request does not supersede the 11/11/2026 decision.
 
