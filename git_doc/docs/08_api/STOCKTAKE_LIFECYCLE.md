@@ -36,7 +36,7 @@ Decision source: **User decision 22 Nov 2026 following lecturer feedback (separa
 |---|---|---|
 | `GET /` | `stocktake:read` | New optional query `planId`. No redaction of any field. |
 | `GET /:id` | `stocktake:read` | Same document as before, **no field is redacted while `COUNTING`**, plus `lines[]` (reconciliation view), `uomCode/uomName` on `snapshots[]` and `counts[]`, `lookups.units`, `uomCode/uomName` on `lookups.products[]`. `header` additionally exposes `planId?`, `planPeriodNo?`, `planPeriodDueAt?`, `settledLines[]`, `recountLines[]`. |
-| `GET /:id/lots` | `stocktake:read` + `product_lot:read`, warehouse access | **New 26 Nov 2026.** Verified lots of active products that may be recorded as found stock in this session: limited to `header.scope.batchIds` / `header.scope.productIds` when set (all such lots when neither is set), matching the lot/product checks `POST /:id/counts` enforces for discovered stock. Query `productId?` (catalogue ObjectId, 10 Dec 2026), `manufacturerLot?`, `page`, `limit` (≤ 100). The product filter only narrows the slip’s scope and does not require existing stock at the location. The response adds `wholeBaseUnits` and effective unit `conversions` to each lot. Read-only. |
+| `GET /:id/lots` | `stocktake:read` + `product_lot:read`, warehouse access | **New 26 Nov 2026.** Verified lots of active products that may be recorded as found stock in this session: limited to `header.scope.batchIds` / `header.scope.productIds` when set (all such lots when neither is set), matching the lot/product checks `POST /:id/counts` enforces for discovered stock. Query `manufacturerLot?`, `page`, `limit` (≤ 100); response adds `wholeBaseUnits` and effective unit `conversions` to each lot. Read-only. |
 | `GET /:id/count-sheet` | `stocktake:export` | Each row now also has `uomCode`, `uomName` and `bookQtyBase` (`baseUnit` kept). Still read-only and no counts, locks or balances are read. |
 | `POST /:id/count-reason` | `stocktake:update` (assigned counter) | **New 23 Nov 2026.** Counter's reason for a differing line; see below. |
 | `POST /:id/recount` | `stocktake:create` (Owner) | **New.** Replaces `reopen-counting`. |
@@ -45,10 +45,6 @@ Decision source: **User decision 22 Nov 2026 following lecturer feedback (separa
 | `POST /:id/counts`, `reconcile` | `stocktake:update` / `stocktake:reconcile` | Behaviour extended for recount, below. |
 
 **Removed (404):** `POST /:id/close`, `POST /:id/reopen-counting`, `POST /:id/resolution-plans`, `POST /:id/resolution-plans/:planId/review`, `POST /:id/resolution-plans/:planId/executions`. **Kept read-only for history:** `GET /resolution-plans`, `GET /resolution-plans/:planId` (permission `stock_adjustment:read`), `GET /:id/evidence/:evidenceId` (also for plan evidence). Evidence upload `POST /:id/evidence` is accepted only while `COUNTING` (`stocktake:update`).
-
-### Activation blockers — 10 December 2026
-
-`POST /:id/activate` uses the same validation for plan-generated and ad-hoc slips. The validation message identifies the first blocked location and distinguishes another stocktake lock, a remaining reservation, an unfinished transfer task, or an active defect hold. It names the conflicting slip only for a reader with `stocktake:read` when that slip belongs to the same warehouse. Resolve the blocker and retry the same `PLANNED` slip. Failed activation leaves the scope, snapshots, and locks unchanged; it does not skip blocked locations or create a replacement slip.
 
 ### `lines[]` — reconciliation view in `GET /:id`
 
