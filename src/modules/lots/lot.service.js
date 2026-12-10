@@ -232,6 +232,9 @@ export async function updateLot(user, id, input) {
     const changed = (field) => field in changes && (field === 'stacking'
       ? Object.entries(changes.stacking).some(([key,value])=>!same(value,before.stacking?.[key]))
       : !same(changes[field], before[field]));
+    // 10/12/2026 (user decision): pieces per carton is fixed once the lot exists, references or not.
+    if (changed("piecesPerCarton"))
+      throw validationError("Lô đã tạo không đổi được số đơn vị gốc mỗi thùng");
     if (immutable.some(changed) && (await lotHasReferences(id, session))) {
       // Let clients resubmit a legacy code while editing notes on a locked lot.
       if (changes.manufacturerLot === normalizeCode(before.manufacturerLot).replace(/\s+/g, " "))

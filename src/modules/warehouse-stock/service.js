@@ -605,7 +605,7 @@ export function setLocationsMaxLoad(user, input) {
 
 const inventoryFields = { _id:1, holdingPointId:1, batchId:1, quantityBase:1, qualityStatus:1, ownerType:1, version:1 };
 const inventoryJoins = () => [
-  {$lookup:{from:m.ProductBatch.collection.name,localField:'batchId',foreignField:'_id',pipeline:[{$project:{_id:1,productId:1,manufacturerLot:1,identificationStatus:1}}],as:'batch'}},
+  {$lookup:{from:m.ProductBatch.collection.name,localField:'batchId',foreignField:'_id',pipeline:[{$project:{_id:1,productId:1,manufacturerLot:1,identificationStatus:1,piecesPerCarton:1}}],as:'batch'}},
   {$unwind:'$batch'},
   {$lookup:{from:m.Product.collection.name,localField:'batch.productId',foreignField:'_id',pipeline:[{$project:{_id:1,name:1,sku:1,baseUnit:1,isActive:1}}],as:'product'}},
   {$unwind:'$product'},
@@ -627,7 +627,9 @@ async function inventoryRows(user, rows, view, session) {
     const amounts=quantities.get(String(row._id));
     const available=eligible(row)&&location.isPickable?ExactDecimal.max(0,amounts.free).toFixed():'0';
     const base={id:String(row._id),warehouse:warehouse?.name??null,location:location?.code??(transit?'Đang chuyển':null),
-      product:product.name,sku:product.sku,batch:batch.manufacturerLot,unit:product.baseUnit,availableQtyBase:available};
+      product:product.name,sku:product.sku,batch:batch.manufacturerLot,unit:product.baseUnit,availableQtyBase:available,
+      // 10/12/2026: base units per carton of the lot, so the stock list can show quantities in cartons (null when unknown).
+      piecesPerCarton:batch.piecesPerCarton==null?null:String(batch.piecesPerCarton)};
     if(!summary)Object.assign(base,{warehouseId:warehouse?String(warehouse._id):null,locationId:location?String(location._id):null,
       productId:String(product._id),batchId:String(batch._id)});
     if(sales)return base;

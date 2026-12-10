@@ -14,10 +14,12 @@ import {
 import { same } from "../../shared/utils/document-command.js";
 import {
   findUom,
+  loadCartonCodes,
   resolveConversion,
   toBaseQuantity,
 } from "../../shared/utils/conversions.js";
 import { sellableBalances } from "../../shared/utils/sellable-stock.js";
+import { orderSideBase, orderSideCount, receivedCount } from "../../shared/utils/po-line-count.js";
 import {
   canReadRelated,
   canAccessWarehouse,
@@ -241,24 +243,26 @@ async function incomingPurchaseOrders(
     for (const item of receipt.items) {
       const key =
         String(receipt.header.purchaseOrderId) + ":" + item.purchaseOrderItemId;
-      receivedByLine.set(
-        key,
-        number(receivedByLine.get(key)).plus(number(item.qtyBase)),
-      );
+      receivedByLine.set(key, [...(receivedByLine.get(key) ?? []), item]);
     }
   }
+  // A carton line is counted in cartons (user decision 10/12/2026); the cartons still due are
+  // estimated in base units at the PO factor, since their lot is not known yet.
+  const cartonCodes = orders.length ? await loadCartonCodes(session) : new Set();
   const incoming = [];
   for (const po of orders) {
     const outstanding = sum(
       po.items
         .filter((item) => same(item.productId, productId))
         .map((item) =>
-          positive(
-            number(item.qtyBase)
-              .minus(number(item.cancelledRemainderQtyBase))
-              .minus(
-                number(receivedByLine.get(String(po._id) + ":" + item._id)),
-              ),
+          orderSideBase(
+            item,
+            positive(
+              orderSideCount(item, item.qtyBase, cartonCodes)
+                .minus(orderSideCount(item, item.cancelledRemainderQtyBase, cartonCodes))
+                .minus(receivedCount(item, receivedByLine.get(String(po._id) + ":" + item._id) ?? [], cartonCodes)),
+            ),
+            cartonCodes,
           ),
         ),
     );

@@ -8,7 +8,6 @@ import { storageBins } from './destination-capacity.js';
 import { putawayProgress, putawayRows, taskPostings } from './putaway-progress.js';
 
 export const PRIORITY_CODES = { 1: 'SAME_PRODUCT_SAME_LOT', 2: 'SAME_PRODUCT_OTHER_LOT', 3: 'OTHER_PRODUCTS', 4: 'EMPTY' };
-const CANDIDATE_LIMIT = 20;
 const binOrder = (a, b) => String(a.rackCode ?? '').localeCompare(String(b.rackCode ?? '')) || (a.level ?? 0) - (b.level ?? 0) ||
   (a.bay ?? 0) - (b.bay ?? 0) || String(a.code ?? '').localeCompare(String(b.code ?? '')) || a.id.localeCompare(b.id);
 
@@ -73,7 +72,8 @@ export async function putawaySuggestions(user, id, { receiptLineId } = {}) {
     const candidates = scored.filter(({ bin }) => fitsUnit(row, bin)).map(({ bin, capacity }) => ({ bin, capacity, priority: putawayPriority(bin, demand), whole: capacity.gte(remaining) }))
       .sort((a, b) => a.priority - b.priority || (a.whole === b.whole ? 0 : a.whole ? -1 : 1) ||
         (a.whole ? a.capacity.cmp(b.capacity) : b.capacity.cmp(a.capacity)) || binOrder(a.bin, b.bin))
-      .slice(0, CANDIDATE_LIMIT)
+      // 09/12/2026 (user feedback): every location with room is returned (no top-20 cut), so the picker shows the room
+      // of each one instead of bare codes for the locations past the cut.
       .map(({ bin, capacity, priority, whole }) => ({ locationId: bin.id, locationCode: bin.code, priority, priorityCode: PRIORITY_CODES[priority],
         remainingQuantityBase: capacity.toFixed(), fitsWholeRemaining: whole, loadStatus: bin.load?.status ?? null,
         load: loadOf(bin), maxByLoadBase: byLoad(bin, weightOf(row)) }));

@@ -29,6 +29,7 @@ import {
   allReceiptsReversed,
 } from "../../shared/utils/purchase-core.js";
 import { purchaseOrderQuantities } from "../purchase-orders/purchase-order.service.js";
+import { receivedCount } from "../../shared/utils/po-line-count.js";
 import { postReceiptInSession } from "../goods-receipts/purchase-receipt.service.js";
 import {
   addFallbackPiecesPerCarton,
@@ -284,6 +285,9 @@ export function updateInspection(user, id, input) {
 async function confirmInSession(actor, inspection, arrival, po, locationId, expectedVersion, session) {
   const quantities = await purchaseOrderQuantities(po, session);
   const free = new Map(quantities.map((row) => [row.lineId, exact(row.acceptanceHeadroomQtyBase)]));
+  // Headroom is in the PO line's counting unit (cartons for a carton line); rows are counted the same way.
+  const cartonCodes = await loadCartonCodes(session);
+  const counted = new Map();
   const receipt = await newDocument(PurchaseReceipt, "GR", actor, {
     purchaseOrderId: po._id,
     arrivalId: arrival._id,
@@ -296,9 +300,10 @@ async function confirmInSession(actor, inspection, arrival, po, locationId, expe
     if (!poItem || !same(item.productId, source.productId) || !same(item.lotId, source.lotId)) {
       throw validationError("Nguồn kiểm nhận không hợp lệ");
     }
-    const left = free.get(String(poItem._id)).minus(String(item.qtyBase));
-    if (left.lt(0)) throw validationError("Tổng nhận vượt phần PO còn được nhận");
-    free.set(String(poItem._id), left);
+    const rows = [...(counted.get(String(poItem._id)) ?? []), item];
+    counted.set(String(poItem._id), rows);
+    if (receivedCount(poItem, rows, cartonCodes).gt(free.get(String(poItem._id))))
+      throw validationError("Tổng nhận vượt phần PO còn được nhận");
     item.details.receivingLocationId = locationId;
     receipt.items.push(
       copyItem(item, item.qtyBase, {

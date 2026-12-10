@@ -423,4 +423,41 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
     const kept = await api('POST', `/goods-receipts/purchase/${id}/post`, {}, fx.worker);
     assert.notEqual(kept.status, 404, 'route ghi tồn GR giữ cho module tạm giữ');
   });
+  // User decision 10/12/2026: a PO ordered in cartons is counted in cartons. The PO factor (4/carton, product default)
+  // differs from the received lot (6/carton); 10 cartons ordered and 10 received must match, an 11th must not fit.
+  test('PO đặt theo hộp so theo hộp: 10 hộp lô 6 viên khớp PO 10 hộp quy đổi 4 viên; hộp thứ 11 bị chặn', async () => {
+    const fx = await createFixture({ piecesPerCarton: 6 });
+    const cartonPo = async () => {
+      const po = await createPurchaseOrder(fx, { pieces: [40] });
+      await m.PurchaseOrder.collection.updateOne({ _id: po._id }, { $set: {
+        'items.0.enteredUnit': 'BOX', 'items.0.enteredQty': mongoose.Types.Decimal128.fromString('10'),
+        'items.0.baseUnitsPerUnit': mongoose.Types.Decimal128.fromString('4'),
+        'items.0.packagingSnapshot': { packageUnit: 'BOX', baseUnitsPerPackage: mongoose.Types.Decimal128.fromString('4') },
+      } });
+      return m.PurchaseOrder.findById(po._id).orFail();
+    };
+    const quantities = async (po) =>
+      (await api('GET', '/purchase-orders/' + enc(po._id), undefined, fx.accountant)).body.data.quantities[0];
+
+    const po = await cartonPo();
+    const before1 = await quantities(po);
+    assert.equal(before1.countsCartons, true);
+    assert.equal(before1.quantityUnit, 'BOX');
+    assert.equal(before1.orderedQtyBase, '10');
+    const draft = await createDraft(api, fx, po, { lines: [line(po, fx, { enteredQty: '10' })] });
+    assert.equal(String(draft.items[0].qtyBase), '60');
+    const res = await receive(api, draft, fx.worker);
+    assert.ok(okStatus(res), JSON.stringify(res.body));
+    const after1 = await quantities(po);
+    assert.equal(after1.receivedQtyBase, '10');
+    assert.equal(after1.outstandingQtyBase, '0');
+    assert.equal((await m.PurchaseOrder.findById(po._id)).workflowStatus, 'COMPLETED');
+
+    const over = await cartonPo();
+    const tooMany = await createDraft(api, fx, over, { lines: [line(over, fx, { enteredQty: '11' })] });
+    const rejected = await receive(api, tooMany, fx.worker);
+    assert.equal(rejected.status, 400, JSON.stringify(rejected.body));
+    assert.match(rejected.body.message, /vượt/);
+    assert.equal((await quantities(over)).receivedQtyBase, '0');
+  });
 });
