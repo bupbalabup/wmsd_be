@@ -1,3 +1,31 @@
+## 10/12/2026 - Sửa lỗi và chuẩn hóa phiếu xuất kho
+
+Theo `PLAN_sua_phieu_xuat_kho_2026-12-10.md` (chốt C1 ẩn cột đơn giá/thành tiền và dòng cộng trên bản in phiếu xuất không phải hóa đơn, C2 giữ nguyên quy tắc Y7 nguyên hộp theo đơn bán, C3 làm trọn mục 2–4):
+
+- **BE**:
+  - `src/modules/goods-issues/direct-sales.service.js`: `draftIssue` lưu snapshot `header.customerName` / `header.customerPhone` từ đơn bán nguồn (không đổi schema); `post` gán `issue.occurredAt = issue.postedAt` và tách câu thông báo lỗi dùng thuật ngữ `"đơn bán"` cho luồng `SIMPLE`.
+  - `src/modules/goods-issues/goods-issue.service.js`: `present` bổ sung `salesOrder.{customerName, customerPhone, deliveryAddress}` (fallback `Customer` theo `customerId` cho đơn cũ), fallback `header.{customerName, customerPhone}` và `occurredAt: occurredAt ?? postedAt`; `listIssues` fallback lọc khoảng ngày `from`/`to` theo `postedAt` cho `SalesGoodsIssue` cũ chưa có `occurredAt`; `warehouseIssueAvailability` chặn `SALES` (403); `updateIssue`, `cancelIssue`, `getIssue` chặn `SALES` sửa/hủy nhánh `DeliveryOrder` cũ; `getIssue` đồng bộ `canCancel` chấp nhận task `CANCELLED` và trả thêm `baseUnitName` trên item của task soạn.
+  - `src/modules/goods-issues/transfer-issue.read.js`: bỏ `Promise.all` trên cùng MongoDB `session` ở `presentTransferIssue` thành `await` tuần tự; `transferIssueQueries` nhận và truyền `.session(session)`.
+  - `permissions.json`: bỏ `"SALES"` khỏi `goods_issue:create` và đồng bộ mô tả với `src/seeds/data/permissions.data.js`.
+- **FE**:
+  - `src/shared/components/VoucherExport.tsx` (C1): ẩn 2 cột `Đơn giá`, `Thành tiền` và dòng `Cộng` khi `invoice !== true` (giữ nguyên cho `SalesInvoice`).
+  - `src/features/goods-issues/IssueVoucher.tsx` & `api.ts`: sửa lấy tên Bên mua / Bên nhận theo loại phiếu (`SALE` lấy từ `header.customerName || salesOrder.customerName || issuedToName || handovers[-1]`; `OTHER`/khác lấy `supplierName || header.recipientName || handovers[-1] || issuedToName`), truyền `address` giao hàng và hiển thị số lượng/đơn vị bán (`SIMPLE`, phiếu nhập tay còn nguyên hệ số).
+  - `src/features/goods-issues/DirectSales.tsx` & `SimpleDirectDraftEditor.tsx`: bổ sung khối `Thông tin phiếu xuất` (`Descriptions`), thay nhãn `"Vị trí / Lô lấy hàng"` và đơn vị đóng gói từ `usePackagingUnit`, đồng bộ trạng thái chưa lưu `onDirtyChange` / `savedBaseline` để khóa nút **Xuất kho** khi còn thay đổi chưa lưu, và thay `<Input type="datetime-local">` ở luồng cũ bằng `DatePicker showTime={{ format: 'HH:mm:ss' }} disableFuture`.
+  - `src/features/goods-issues/presentation.ts` & `GoodsIssueListPage.tsx`: đổi nhãn `PENDING_APPROVAL` thành `"Chờ Chủ cửa hàng duyệt"`, thêm `issueStatusColors`, gộp nút `Xuất Excel` vào toolbar, mở rộng cột Tham chiếu & Ngày xuất (`occurredAt || postedAt`), và thay 2 ô ngày trong `AdvancedSearchDrawer` bằng `DatePicker.RangePicker`.
+  - `src/features/goods-issues/ManualPickingForm.tsx`, `GoodsIssueDetailPage.tsx`, `GoodsIssueCreatePage.tsx`: reset `sourceBalanceId` khi đổi dòng phiếu, dùng `baseUnitName` và `subDecimal`, đổi `"Store Owner"` → `"Chủ cửa hàng"`, tránh lặp `"10 Viên = 10 Viên"`, xử lý an toàn `reasonText` trống, và tự chọn kho khi chỉ có 1 kho ở `ManualIssueForm`.
+- **Tài liệu & Kiểm thử**:
+  - Cập nhật [GOODS_ISSUES.md](docs/08_api/GOODS_ISSUES.md) và thêm ca kiểm thử trong `test/sales-goods-issue-simple.integration.test.js`.
+  - BE: `node --check` 3 file sửa đạt; `permissions.json` hợp lệ; `npm run docs:check` đạt; chạy trên MongoDB replica set local (`rs0`, cổng 27017): `test/sales-goods-issue-simple.integration.test.js` đạt 18/18, `test/sales-order-simple.integration.test.js` đạt 61/61.
+  - FE: `pnpm typecheck` và `eslint` cho các file sửa đạt; `test/features/sales-execution/SalesOrderPages.test.tsx` đạt 28/28; `impeccable detect --json` trả `[]` (0 lỗi); `test/app/salesRouteAccess.test.tsx` có 2 ca hỏng sẵn không liên quan (`T7-01`, `T7-02` ở `/orders` và `/returns/cr-1`). Chưa kiểm tra trực quan trên trình duyệt.
+
+## 10/12/2026 - Bỏ calibre khỏi lô
+
+Người dùng duyệt triển khai plan bỏ `calibre` khỏi lô. Model, API danh mục lô, các phản hồi lô trong kiểm hàng, bán hàng, trả hàng, truy vết, kiểm kê và các DTO chứng từ hiện trả Tone cùng quy cách. GET/POST/PUT lô báo 400 khi client gửi khóa cũ. FE đã gỡ Cỡ gạch khỏi form, bộ lọc, Excel xuất lô và các màn nghiệp vụ dùng dữ liệu lô. Mẫu `Lo` và `TonDau` dùng hợp đồng C7. Cảnh báo trộn lô vẫn đếm `lotId` và `requiredCalibre` vẫn thuộc cấp dòng chứng từ.
+
+- Seed rebuild làm sạch khóa ở dữ liệu sinh trước khi dựng model. Script `scripts/migrate-lot-calibre.mjs` sao lưu EJSON và chỉ cập nhật đường dẫn `product_batches.calibre`. Rollback bảo toàn các giá trị có sau backup. [Hướng dẫn vận hành và mốc C7](docs/09_phat_trien/LOT_CALIBRE_MIGRATION.md).
+- Đã cập nhật MODEL_MAP, Data Dictionary, ERD, PROJECT_GUIDE và các hợp đồng API nhập hàng, truy vết, trả hàng và Excel.
+- Bộ test API/seed, 3 ca Excel, 20 ca FE kiểm hàng/phiếu nhập, ca FE cảnh báo ghép lô và diễn tập migration CLI local đều đạt. Chromium local kiểm danh sách và xuất Excel theo Tone, tạo lô VERIFIED, sửa ghi chú lô khóa ở màn hình 390 px, chọn hoặc tạo lô trong kiểm hàng, import file mới/cũ và chặn Sales truy cập form tạo lô. Hồi quy BE còn lỗi có sẵn ở ca trả NCC kiểm chiều cao ô sau đảo phiếu xuất. Đợt kiểm này chỉ ghi trên các DB thử local. Mốc kiểm triển khai lại C7 và apply trên DB đích thuộc đợt phát hành.
+
 ## 10/12/2026 - Import sản phẩm theo danh mục thuộc tính và tồn đầu 5 cột
 
 Theo `PLAN_import_san_pham_ton_dau_2026-12-10.md` (người dùng duyệt C1–C7). Tồn đầu chỉ còn 5 cột SKU, Số lô, Vị trí, Số lượng, ĐVT. Sản phẩm được tra theo SKU + số lô (C1). SKU + lô khớp nhiều sản phẩm thì báo lỗi ở `sku`, cần sửa danh mục. Màn tồn đầu tự chọn kho khi chỉ có một kho đang hoạt động. Đổi kho khi bảng đã có dòng thì phải xác nhận, rồi bảng bị xóa. Xem trước và lưu nháp kiểm cả thể tích đã giữ chỗ và tải trọng ở kho `ENFORCED` như bước ghi tồn (C-13). Phần tải trọng tính trong bộ nhớ từ dữ liệu đã đọc, không sửa `stock.js`.

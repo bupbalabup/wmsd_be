@@ -369,7 +369,7 @@ All business creations use a stable `idempotencyKey`; commands also require `exp
 
 ## Selection and review interface
 
-The frontend requests `GET /return-workflows/options?compact=true` for warehouses and permissions only. Growing catalogs are not bundled into that response. Existing callers without `compact=true` retain the older options response for compatibility.
+The frontend requests `GET /return-workflows/options?compact=true` for warehouses and permissions only. Growing catalogs are not bundled into that response. Full options include the verified lot records in `lots[]`. Both these records and `lot` in `GET /lots/:id/trace` include the lot code, Tone and carton specifications. The API omits legacy `calibre` keys before the stored field is removed.
 
 `GET /return-workflows/lookup` accepts `kind`, `search` (literal text, maximum 100 characters), `page`, and `limit` (default 10, maximum 25). Kinds are customers, suppliers, parties, lots, locations, balances, sources, documents, document-lines, evidence, stocktakes and holds. Optional identity filters are warehouseId, customerId, supplierId, lotId, balanceId and documentId; locationKinds is a bounded comma-separated set. `sources` uses a workflow `purpose` and optional defect sourceKind. Responses use array `data` plus `meta.total/page/limit`. Queries recheck permissions and warehouse assignments, preserve Sales source ownership, and project only selection metadata. Source rows show advisory remaining claim quantity; balances show advisory free quantity. Actual commands still lock and revalidate all limits transactionally.
 

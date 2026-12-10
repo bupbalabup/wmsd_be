@@ -62,7 +62,7 @@ Preview body: `{ warehouseId, openingAt, rows[1..1000] }`. Create adds `sourceDe
 
 Opening stock uses an exact lot code match first. If none exists, it accepts a single case-insensitive match within the product. If multiple lots match, the row needs the exact stored code.
 
-Preview response: `{ valid, cutoffAt, fileErrors, rows: [{ index, rowNo, status: OK|WARNING|ERROR, errors, warnings, product, sku, batch, tone, calibre, location, quantityBase, unit }] }`. Request-level problems (missing warehouse, no access, closed warehouse, cut-off after the first stock move) return 400. Capacity is checked per location together with the stock already there, lots outside the file included, and reported on `locationCode`. Create repeats every check except warnings and refuses any row error. The header keeps `coveredLocationIds` = locations used by the rows and `openingAt` = `occurredAt` = warehouse cut-off.
+Preview response: `{ valid, cutoffAt, fileErrors, rows: [{ index, rowNo, status: OK|WARNING|ERROR, errors, warnings, product, sku, batch, tone, location, quantityBase, unit }] }`. Request-level problems (missing warehouse, no access, closed warehouse, cut-off after the first stock move) return 400. Capacity is checked per location together with the stock already there, lots outside the file included, and reported on `locationCode`. Create repeats every check except warnings and refuses any row error. The header keeps `coveredLocationIds` = locations used by the rows and `openingAt` = `occurredAt` = warehouse cut-off.
 
 Create, post and close all take the same `guardWarehouses` lock first, so a closed warehouse never gets a new draft. Post revalidates identities with `makeItem`, checks that every covered location is still an active, unfrozen STORAGE location of the warehouse, adds to balances with `receiveStock` and runs `verifyCapacity` on the covered locations. Uploaded data and drafts never change stock.
 
@@ -91,9 +91,9 @@ Nguồn: `PLAN_import_san_pham_ton_dau_2026-12-10.md`, người dùng duyệt C1
 - Lô đã có: so Tone, số viên/thùng, kích thước thùng; không so Calibre. Lô mới không có Calibre. Lô của sản phẩm đã ngừng bị từ chối, kể cả file chỉ có sheet `Lo`.
 - Lỗi lúc lưu trả HTTP 400 với `fieldErrors: [{ sheet: 'products' | 'lots', index, field, message }]`. Trùng khóa Công dụng hoặc `AppSetting` do thao tác đồng thời trả HTTP 409 "Danh mục vừa được tạo bởi thao tác khác. Hãy bấm Lưu lại".
 
-**Form Lô.** Lô đã xác minh chỉ bắt buộc Tone. Calibre thành tùy chọn, thay một phần quy tắc QĐ-01 (Tone và Calibre bắt buộc).
+**Form Lô.** Khi tạo lô đã xác minh, nhập Tone và các thông số quy cách bắt buộc. Form, bộ lọc và file xuất danh sách lô đã bỏ Cỡ gạch. Phiếu tồn đầu hiển thị mã lô và Tone. File cũ có cột Calibre báo tải lại mẫu, sau đó chép dữ liệu theo tiêu đề sang mẫu mới.
 
-**Phát hành.** BE và FE phải phát hành cùng lúc: schema `strict` của BE từ chối payload cũ (`manufacturerCode`, `color`, `warehouseCode` ở tồn đầu; `categoryCode`, `baseUnit`, `calibre` ở import).
+**Phát hành.** BE và FE phải phát hành cùng lúc: schema `strict` của BE từ chối payload cũ (`manufacturerCode`, `color`, `warehouseCode` ở tồn đầu; `categoryCode`, `baseUnit`, `calibre` ở import). Sau khi kiểm cả hai bản phát hành, thực hiện [migration dữ liệu lô](../09_phat_trien/LOT_CALIBRE_MIGRATION.md).
 
 ## History: 16/11 opening-stock contract (superseded 27/11/2026)
 

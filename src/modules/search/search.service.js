@@ -52,9 +52,9 @@ export async function quickSearch(user, { q, limit }) {
     (await m.Product.find({ $or: [{ sku: pattern }, { name: pattern }, { manufacturerCode: pattern }] }).limit(limit).select("sku name baseUnit").lean())
       .map((p) => item(p._id, `${p.sku} · ${p.name}`, `Đơn vị gốc: ${p.baseUnit}`, `/products/${p._id}`)));
   add("lots", "Lô hàng", "product_lot:read", async () => {
-    const lots = await m.ProductBatch.find({ manufacturerLot: pattern }).limit(limit).select("manufacturerLot productId tone calibre").lean();
+    const lots = await m.ProductBatch.find({ manufacturerLot: pattern }).limit(limit).select("manufacturerLot productId tone").lean();
     const products = await m.Product.find({ _id: { $in: lots.map((l) => l.productId) } }).select("sku").lean();
-    return lots.map((l) => item(l._id, `Lô ${l.manufacturerLot}`, [products.find((p) => String(p._id) === String(l.productId))?.sku, l.tone && `tông ${l.tone}`, l.calibre && `cỡ ${l.calibre}`].filter(Boolean).join(" · "), `/lots/${l._id}`));
+    return lots.map((l) => item(l._id, `Lô ${l.manufacturerLot}`, [products.find((p) => String(p._id) === String(l.productId))?.sku, l.tone && `tông ${l.tone}`].filter(Boolean).join(" · "), `/lots/${l._id}`));
   });
   add("suppliers", "Nhà cung cấp", "supplier:read", async () =>
     (await m.Supplier.find({ $or: [{ code: pattern }, { name: pattern }, { taxCode: pattern }] }).limit(limit).select("code name").lean())

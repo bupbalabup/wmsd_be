@@ -28,6 +28,7 @@ export function simplifyData(data) {
   }
   for (const rows of Object.values(data)) rows.forEach(visit);
   for (const name of catalogueWithoutVersion) for (const row of data[name]) delete row.version;
+  for (const batch of data.product_batches) delete batch.calibre;
   for (const product of data.products) for (const row of product.stockThresholds || []) { delete row.version; delete row.productId; }
   for (const source of data.external_references) for (const row of source.items || []) delete row.referenceId;
   for (const balance of data.inventory_balances) for (const row of balance.packagingPortions || []) { delete row.version; delete row.balanceId; }

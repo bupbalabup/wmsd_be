@@ -663,13 +663,12 @@
   },
   {
     "code": "goods_issue:create",
-    "description": "Tạo phiếu xuất; Sales gửi xuất bán chờ duyệt",
+    "description": "Tạo phiếu xuất (Sales không lập phiếu xuất từ 26/11/2026)",
     "uc": [
       "UC-71"
     ],
     "roles": [
-      "WAREHOUSE",
-      "SALES"
+      "WAREHOUSE"
     ]
   },
   {

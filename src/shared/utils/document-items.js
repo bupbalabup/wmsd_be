@@ -173,7 +173,7 @@ export async function enrichLineItems(items = []) {
       : [],
     lotIds.length
       ? ProductBatch.find({ _id: { $in: lotIds } })
-          .select("manufacturerLot tone calibre piecesPerCarton")
+          .select("manufacturerLot tone piecesPerCarton")
           .lean()
       : [],
     locationIds.length
@@ -220,7 +220,6 @@ export async function enrichLineItems(items = []) {
         item.lotSpec ??= {
           manufacturerLot: lot.manufacturerLot,
           tone: lot.tone ?? null,
-          calibre: lot.calibre ?? null,
           piecesPerCarton: lot.piecesPerCarton ?? null,
         };
       }

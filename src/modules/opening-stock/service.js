@@ -64,7 +64,7 @@ export async function get(user, id) {
   const document = dto(await replay(id, user));
   const [products, batches, locations, warehouse] = await Promise.all([
     m.Product.find({ _id: { $in: document.items.map(i => i.productId) } }).select('_id sku').lean(),
-    m.ProductBatch.find({ _id: { $in: document.items.map(i => i.lotId) } }).select('_id manufacturerLot tone calibre').lean(),
+    m.ProductBatch.find({ _id: { $in: document.items.map(i => i.lotId) } }).select('_id manufacturerLot tone').lean(),
     m.WarehouseLocation.find({ warehouseId: document.header.warehouseId }).select('_id code name').lean(),
     m.Warehouse.findById(document.header.warehouseId).select('code name').lean(),
   ]);
@@ -72,7 +72,6 @@ export async function get(user, id) {
     sku: products.find(p => same(p._id, item.productId))?.sku,
     manufacturerLot: batches.find(b => same(b._id, item.lotId))?.manufacturerLot,
     tone: batches.find(b => same(b._id, item.lotId))?.tone,
-    calibre: batches.find(b => same(b._id, item.lotId))?.calibre,
     locationCode: locations.find(l => same(l._id, item.locationId))?.code,
   })) };
 }
@@ -299,7 +298,7 @@ async function resolveRows(input, warehouse, session, { warnings = false } = {})
     catch (err) { error('enteredUnit', err.message); continue; }
     result.items = openingItems(product, batch, uom, qty, location, result.errors, packageUnit);
     if (measured) for (const item of result.items) item.measuredLoad = size;
-    Object.assign(result, { product: product.name, sku: product.sku, batch: batch.manufacturerLot, tone: batch.tone ?? null, calibre: batch.calibre ?? null,
+    Object.assign(result, { product: product.name, sku: product.sku, batch: batch.manufacturerLot, tone: batch.tone ?? null,
       location: location.code, quantityBase: qty.toFixed(), unit: product.baseUnit, pair: `${batch._id}|${location._id}` });
   }
 

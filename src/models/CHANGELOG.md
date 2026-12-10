@@ -1,3 +1,7 @@
+## 10/12/2026 - Bỏ calibre khỏi product_batches
+
+Model chỉ còn Tone cho mã nhận diện bổ sung của lô. API tạo lô VERIFIED yêu cầu Tone. Khóa duy nhất `productId + manufacturerLot`, quy cách, thông tin xác minh và tham chiếu giữ nguyên. Seed gỡ khóa cũ trước khi dựng qua schema. Các trường `requiredCalibre` trên dòng chứng từ thuộc hợp đồng riêng. [Migration và rollback](../../git_doc/docs/09_phat_trien/LOT_CALIBRE_MIGRATION.md).
+
 ## 09/12/2026 - Chốt thiếu đơn bán SIMPLE
 
 `sales_orders` có thêm ba trường tùy chọn ở gốc: `shortClosedAt`, `shortClosedBy` (User) và `shortCloseReason`. Dòng đơn lưu `closedShortQtyBase` dưới dạng Decimal128 không âm. Tiến độ dùng 0 với dòng cũ chưa có trường. Giữ cấu trúc collection và chỉ mục hiện hành. [Hợp đồng đơn bán](../../git_doc/docs/08_api/sales-orders/README.md#warehouse-issue-orders-and-short-closure)

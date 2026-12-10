@@ -164,6 +164,7 @@ export function updateIssue(user, id, input) {
       await direct.updateDraft(issue, order, actor, input, session);
       return { document: await saveVersion(issue, input.expectedVersion, session), versionBefore: input.expectedVersion };
     }
+    if (!manual(issue) && sales(actor)) throw forbiddenError('Sales không sửa phiếu xuất từ lệnh giao');
     if (!(manual(issue) && sales(actor) ? issue.workflowStatus === 'PENDING_APPROVAL' : issue.workflowStatus === 'DRAFT') || (await tasksFor(id, session)).length) throw validationError('Chỉ sửa phiếu trước khi lập lệnh soạn và đúng trạng thái');
     if (input.lines.length !== issue.items.length) throw validationError('Cập nhật đủ các dòng đã lập');
     const reservations = await reservationsFor(id, session);
@@ -276,6 +277,9 @@ export function cancelIssue(user, id, input) {
   return command(user, 'CANCEL_GOODS_ISSUE', 'goods_issue:update', id, input, replay, async (session, actor) => {
     const { issue, delivery } = await issueSource(actor, id, session, true);
     checkVersion(issue, input.expectedVersion);
+    if (!manual(issue) && issue.header.fulfillmentMode !== 'DIRECT' && sales(actor)) {
+      throw forbiddenError('Sales không hủy phiếu xuất từ lệnh giao');
+    }
     const tasks = await tasksFor(id, session);
     const cancellable = manual(issue) && sales(actor) ? issue.workflowStatus === 'PENDING_APPROVAL' : issue.workflowStatus === 'DRAFT';
     if (!cancellable || tasks.some(t => !['OPEN', 'CANCELLED'].includes(t.workflowStatus))
@@ -368,10 +372,31 @@ async function readableDeliveries(user, query = {}, session) {
 }
 async function present(issue, context, session) {
   const warehouse = await m.Warehouse.findById(issue.header.warehouseId).select('code name').session(session);
-  return { ...redactPrices(dto(issue)), warehouse: warehouse && dto(warehouse), manualReference: manual(issue),
+  let customerName = context.order?.header?.customerName || context.order?.header?.recipientName || undefined;
+  let customerPhone = context.order?.header?.customerPhone || context.order?.header?.recipientPhone || undefined;
+  if (context.order && (!customerName || !customerPhone) && context.order.header?.customerId) {
+    const customer = await m.Customer.findById(context.order.header.customerId).select('name phone').session(session).lean();
+    customerName ||= customer?.name || undefined;
+    customerPhone ||= customer?.phone || undefined;
+  }
+  const deliveryAddress = context.order?.header?.deliveryAddressSnapshot || undefined;
+  const presented = redactPrices(dto(issue));
+  if (context.order && presented.header) {
+    if (!presented.header.customerName && customerName) presented.header.customerName = customerName;
+    if (!presented.header.customerPhone && customerPhone) presented.header.customerPhone = customerPhone;
+  }
+  const occurredAt = presented.occurredAt ?? presented.postedAt;
+  return { ...presented, ...(occurredAt !== undefined && { occurredAt }), warehouse: warehouse && dto(warehouse), manualReference: manual(issue),
     deliveryOrder: context.delivery ? { id: String(context.delivery._id), documentNo: context.delivery.documentNo } : null,
     issueRequest: context.request ? { id: String(context.request._id), documentNo: context.request.documentNo } : null,
-    salesOrder: context.order ? { id: String(context.order._id), documentNo: context.order.documentNo, flow: context.order.header.flow } : null };
+    salesOrder: context.order ? {
+      id: String(context.order._id),
+      documentNo: context.order.documentNo,
+      flow: context.order.header.flow,
+      ...(customerName && { customerName }),
+      ...(customerPhone && { customerPhone }),
+      ...(deliveryAddress && { deliveryAddress }),
+    } : null };
 }
 export async function listIssues(user, query) {
   requirePermission(user, 'goods_issue:read');
@@ -393,12 +418,23 @@ export async function listIssues(user, query) {
       ...(query.warehouseId && { 'header.warehouseId': query.warehouseId }) };
     if (query.status) common.workflowStatus = query.status;
     if (query.q) common.documentNo = new RegExp(escapeRegex(query.q), 'i');
-    if (query.from || query.to) common.occurredAt = { ...(query.from && { $gte: new Date(query.from) }), ...(query.to && { $lte: new Date(query.to) }) };
-    const filter = { ...common, $or: [directFilter, { 'header.deliveryOrderId': { $in: deliveries.map(d => d._id) } },
-      { 'header.deliveryOrderId': { $exists: false }, 'header.referenceNo': { $exists: false }, 'items.details.outboundDeliveryLineId': { $in: deliveries.flatMap(d => d.items.map(i => i._id)) } }, manualFilter] };
+    const dateRange = query.from || query.to ? { ...(query.from && { $gte: new Date(query.from) }), ...(query.to && { $lte: new Date(query.to) }) } : null;
+    if (dateRange) common.occurredAt = dateRange;
+    const { occurredAt: _date, ...salesCommon } = common;
+    const scopeOr = [directFilter, { 'header.deliveryOrderId': { $in: deliveries.map(d => d._id) } },
+      { 'header.deliveryOrderId': { $exists: false }, 'header.referenceNo': { $exists: false }, 'items.details.outboundDeliveryLineId': { $in: deliveries.flatMap(d => d.items.map(i => i._id)) } }, manualFilter];
+    const filter = dateRange
+      ? {
+        ...salesCommon,
+        $and: [
+          { $or: scopeOr },
+          { $or: [{ occurredAt: dateRange }, { occurredAt: { $exists: false }, postedAt: dateRange }, { occurredAt: null, postedAt: dateRange }] },
+        ],
+      }
+      : { ...salesCommon, $or: scopeOr };
     const start = (query.page - 1) * query.limit;
     const stores = await supplierIssueQueries(user, query, common, session);
-    const transfers = !query.issueKind || query.issueKind === 'TRANSFER' ? await transferIssueQueries(user, query, common) : [];
+    const transfers = !query.issueKind || query.issueKind === 'TRANSFER' ? await transferIssueQueries(user, query, common, session) : [];
     const kind = query.issueKind;
     const sources = !kind ? [[m.SalesGoodsIssue, filter], ...stores, ...transfers]
       : kind === 'TRANSFER' ? transfers
@@ -504,9 +540,11 @@ export async function getIssue(user, id) {
           canReceiveUndelivered: awaitingCustomer && operate && !sales(user) && hasPermission(user, 'failed_delivery:post') } };
     }
     const operate = isOwner(user) || (user.warehouseIds || []).some(w => same(w, issue.header.warehouseId));
-    const mayEdit = manual(issue) && sales(user) ? same(issue.createdBy, user._id) && issue.workflowStatus === 'PENDING_APPROVAL' : operate && issue.workflowStatus === 'DRAFT';
+    const mayEdit = sales(user)
+      ? manual(issue) && same(issue.createdBy, user._id) && issue.workflowStatus === 'PENDING_APPROVAL'
+      : operate && issue.workflowStatus === 'DRAFT';
     const canEdit = mayEdit && hasPermission(user, 'goods_issue:update') && !tasks.length;
-    const canCancel = mayEdit && hasPermission(user, 'goods_issue:update') && tasks.every(t => t.workflowStatus === 'OPEN') && !postings.length;
+    const canCancel = mayEdit && hasPermission(user, 'goods_issue:update') && tasks.every(t => ['OPEN', 'CANCELLED'].includes(t.workflowStatus)) && !postings.length;
     const stagingLocations = operate && hasPermission(user, 'picking_task:create') ? await m.WarehouseLocation.find({ warehouseId: issue.header.warehouseId, isActive: true, locationType: 'STAGING' }).select('code').session(session) : [];
     const stockSources = [];
     if (manual(issue) && operate && !sales(user) && hasPermission(user, 'picking_task:create') && issue.workflowStatus === 'DRAFT') {
@@ -526,7 +564,8 @@ export async function getIssue(user, id) {
     }
     return { ...await present(issue, context, session), items: rows, stockSources, stagingLocations: stagingLocations.map(dto), tasks: tasks.map(t => ({ id: String(t._id), documentNo: t.documentNo, workflowStatus: t.workflowStatus, version: t.version, assignedTo: String(t.header.assignedTo),
       canConfirm: operate && hasPermission(user, 'picking_task:confirm') && same(t.header.assignedTo, user._id) && ['OPEN', 'PARTIAL'].includes(t.workflowStatus),
-      items: t.items.map(i => ({ ...redactPrices(dto(i)), lotLabel: lots.find(l => same(l._id, i.lotId))?.manufacturerLot ?? '—',
+      items: t.items.map(i => ({ ...redactPrices(dto(i)), baseUnitName: units.find(unit => unit.code === i.baseUnitSnapshot)?.name ?? i.baseUnitSnapshot,
+        lotLabel: lots.find(l => same(l._id, i.lotId))?.manufacturerLot ?? '—',
         sourceLocation: locations.find(l => same(l._id, i.details.fromLocationId))?.code ?? '—', stagingLocation: locations.find(l => same(l._id, i.details.toLocationId))?.code ?? '—',
         actualQtyBase: confirmedWithoutLedger.some(c => same(c._id, i._id)) ? String(i.qtyBase) : postings.filter(p => same(p.sourceId, t._id)).flatMap(p => p.movements).filter(v => same(v.sourceLineId, i._id)).reduce((n, v) => n.plus(String(v.quantityBase)), exact('0')).toFixed() })) })),
       capabilities: { canEdit, canCancel, canApprove: isOwner(user) && hasPermission(user, 'goods_issue:approve') && issue.workflowStatus === 'PENDING_APPROVAL' && !same(issue.createdBy, user._id), canCreatePicking: operate && !sales(user) && hasPermission(user, 'picking_task:create') && issue.workflowStatus === 'DRAFT' && !tasks.length,
@@ -534,6 +573,7 @@ export async function getIssue(user, id) {
   });
 }
 async function warehouseIssueAvailability(user, warehouseId, session) {
+  if (sales(user)) throw forbiddenError('Sales không có quyền tra cứu tồn khả dụng xuất kho');
   requireWarehouseAccess(user, warehouseId);
   if (!await m.Warehouse.exists({ _id: warehouseId, isActive: true }).session(session)) throw validationError('Kho không còn hoạt động');
   const storage = await m.WarehouseLocation.find({ warehouseId, isActive: true, locationType: 'STORAGE', isPickable: true }).select('_id').session(session).lean();
