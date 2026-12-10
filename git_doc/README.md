@@ -66,6 +66,7 @@ Tables use native draw.io ER table shapes with the name and PK/FK markers only (
 | [RR](docs/08_api/replenishments/README.md) | Bổ sung hàng |
 | [Notification inbox](docs/08_api/NOTIFICATIONS.md) | Notification bell and bulk read API |
 | [SO / giao hàng](docs/08_api/sales-orders/README.md) | Hợp đồng API bán hàng hiện có |
+| [Tồn khả dụng](docs/08_api/INVENTORY_AVAILABILITY.md) | Tồn khả dụng để bán, đơn bán đang giữ hàng và gap analysis Phase 6 |
 | [Goods Issue UC-69–72](docs/08_api/GOODS_ISSUES.md) | Phiếu bán theo lịch đơn bán hoặc mã ngoài độc lập; picking/PGI, điều chuyển và các lệnh xuất native |
 | [Gói test FE06](docs/08_api/test_packs/fe06-iteration1/README.md) | Cách gọi API và nguồn test lịch sử |
 | [Return workflows native](docs/08_api/RETURN_WORKFLOWS_NATIVE.md) / [kết quả kiểm chứng](docs/08_api/RETURN_WORKFLOWS_VERIFICATION.md) | Khách trả theo phiếu xuất/lô nguồn, trả NCC theo thỏa thuận, ACK và đối chiếu riêng |
