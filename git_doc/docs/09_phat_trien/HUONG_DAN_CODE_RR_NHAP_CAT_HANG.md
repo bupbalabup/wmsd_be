@@ -2256,41 +2256,27 @@ Các lệnh quản lý dùng `purchase_order:update` cho PO từ RR và `purchas
 
 ### 2B.3.3. Chốt thiếu phần còn lại: `closeRemainder(user, id, input)` và `validateClose(po, lines, session)`
 
-[purchase-order.commands.js:492](../../../src/modules/purchase-orders/purchase-order.commands.js#L492), [:457](../../../src/modules/purchase-orders/purchase-order.commands.js#L462). Route `POST /api/purchase-orders/:id/close-remainder`.
+Route `POST /api/purchase-orders/:id/close-remainder`. [Hợp đồng API](../08_api/NATIVE_MODEL_RUNTIME.md#đơn-vị-khi-chốt-thiếu-po).
 
 - **Vai trò nghiệp vụ:** NCC không giao đủ; Kế toán chốt "không nhận nữa" phần còn thiếu của từng dòng. Một bước, không cần Owner duyệt, bằng chứng tùy chọn (quyết định 16/11/2026).
 - **Từ điển biến:**
 
 | Tên biến | Kiểu | Vai trò |
 |---|---|---|
-| `input.lines[]` | `{ poLineId, qtyBase }` 1–100 | Lượng chốt thiếu theo đơn vị gốc từng dòng. |
+| `input.lines[]` | `{ poLineId, qty, unit }`, 1 đến 100 dòng | Lượng chốt và mã đơn vị đếm của từng dòng PO. |
 | `input.reason` | string | Lý do; ghi vào `header.closureReason`. |
 | `input.evidenceIds` | ObjectId[]? | Bằng chứng tùy chọn, phải đã gắn vào PO. |
 | `quantities` | `purchaseOrderQuantities` | `outstandingQtyBase`, `openDraftCommitmentQtyBase` từng dòng. |
-| `item.cancelledRemainderQtyBase` | Decimal | Lượng đã chốt thiếu, cộng dồn. |
+| `item.cancelledRemainderQtyBase` | Decimal | Lượng đã chốt thiếu cộng dồn theo đơn vị gốc. |
 
 - **Tương tác DB:** `GoodsArrival.distinct('_id')` tìm các lượt hàng đến của PO, `GoodsInspection.exists` tìm bản `DRAFT` của các lượt đó. Sau đó service kiểm `Attachment`, `PurchaseReceipt` và `Product` trước khi lưu phiên bản PO.
 - **Logic:**
 
   1. Kiểm `expectedVersion` và trạng thái `OPEN/PARTIAL`. Nếu `hasDraftInspection(po, session)` trả `true`, lệnh trả HTTP 400. Kho phải xác nhận hoặc hủy phiếu kiểm nhận nháp trước. Điều kiện áp dụng trên toàn PO, kể cả phiếu kiểm thay thế còn nháp.
 
-  2. Kiểm bằng chứng nếu có, rồi kiểm từng dòng chốt:
+  2. Kiểm bằng chứng nếu có và đối chiếu `unit` với `quantityUnit`. Kiểm dòng trùng, giới hạn chốt và yêu cầu số nguyên khi sản phẩm đếm theo đơn vị gốc nguyên.
 
-  ```js
-  if (product?.wholeBaseUnits && !exact(row.qtyBase).isInteger()) throw validationError("Lượng chốt thiếu phải đúng đơn vị gốc của sản phẩm");
-  if (!available || seen.has(row.poLineId) ||
-      exact(row.qtyBase).gt(exact(available.outstandingQtyBase).minus(available.openDraftCommitmentQtyBase)))
-    throw validationError("Lượng chốt thiếu vượt phần chưa cam kết");
-  ```
-
-  3. Cộng dồn và đóng PO khi hết lượng phải giao:
-
-  ```js
-  item.cancelledRemainderQtyBase = exact(item.cancelledRemainderQtyBase ?? "0").plus(row.qtyBase).toFixed();
-  ...
-  if (quantities.every((row) => exact(row.outstandingQtyBase).isZero())) { po.workflowStatus = "CLOSED"; po.header.closedAt = new Date(); }
-  po.header.closureReason = input.reason;
-  ```
+  3. Dùng `orderSideBase(item, row.qty, cartonCodes)` để đổi lượng chốt về đơn vị gốc trước khi cộng dồn. Khi hết lượng phải giao, đặt PO thành `CLOSED` và lưu `header.closedAt`. Lưu lý do vào `header.closureReason`.
 
   Phiếu kiểm nhận nháp có thể đã ghi số đếm nhưng chưa giữ hạn mức PO. Điều kiện ở bước 1 ngăn đóng PO khi kho còn phải xác nhận kết quả kiểm. Sau xác nhận, phiếu nhập nháp giữ đúng lượng theo dòng qua `openDraftCommitmentQtyBase`. Lệnh chốt thiếu chỉ được dùng phần còn phải giao sau khi trừ lượng đó. Nếu vẫn còn lượng phải giao, PO giữ trạng thái `OPEN/PARTIAL`. Khi xử lý hết, PO vào `CLOSED` và giữ lượng đã chốt. `auditChanges` lưu các dòng, số lượng chốt và bằng chứng.
 
@@ -2979,7 +2965,9 @@ Phần thập phân trong JSON dùng dấu chấm. `makeItem` yêu cầu lượn
 
 **Ví dụ trần diện tích.** RR duyệt **278 viên** gạch 600 × 600 mm. Đặt **100,08 m²** quy đổi ra 278 viên và nằm trong hạn mức. Đặt **100,09 m²** quy đổi ra 279 viên và bị từ chối. Khi giá tính theo m², lượng dùng tính tiền là lượng gốc nhân hệ số `priceUnitsPerBase`. [Lập dòng PO](../../../src/modules/purchase-orders/purchase-order.commands.js#L104).
 
-### Ví dụ xuyên suốt từ RR theo m² đến nhập theo lô
+### Ví dụ lịch sử từ RR theo m² đến nhập theo lô
+
+Ví dụ này dùng cách tính phần còn nhận theo viên trước quyết định ngày 10/12/2026. Theo quy tắc hiện hành, PO đặt 4 thùng và đã nhận 4 thùng thì hết phần còn phải nhận. [Đơn vị đếm hiện hành của PO](../08_api/NATIVE_MODEL_RUNTIME.md#mua-và-nhập) · [Payload chốt thiếu hiện hành](../08_api/NATIVE_MODEL_RUNTIME.md#đơn-vị-khi-chốt-thiếu-po).
 
 Gạch 600 × 600 mm có đơn vị gốc là viên và `wholeBaseUnits = true`. Hệ số diện tích là **2,777777777778 viên/m²**. Quy đổi thùng cấp sản phẩm là **8 viên/thùng**. Lô thực nhận đã xác minh có **6 viên/thùng**. PO có một dòng và chưa chốt thiếu.
 
@@ -3018,10 +3006,8 @@ Kế toán chốt đủ **8 viên** trên dòng PO đang `PARTIAL`. Lệnh yêu 
 | Bước | Thao tác và trạng thái | Lượng PO sau thao tác, tính theo viên |
 |---|---|---|
 | 7B. Kiểm trước khi chốt | Đọc phiên bản hiện tại của PO `PARTIAL` và xác nhận 8 viên chưa được cam kết. | Đã đặt **32**, đã ghi nhập **24**, cam kết nháp **0**, chốt thiếu **0**, còn phải giao **8**. |
-| 8B. Chốt thiếu | Gọi `POST /api/purchase-orders/:id/close-remainder` với `expectedVersion`, `operationKey`, lý do và `lines: [{ poLineId, qtyBase: "8" }]`. Bằng chứng là tùy chọn. | BE lưu `items[].cancelledRemainderQtyBase = "8"`. Đã đặt **32**, đã ghi nhập **24**, chốt thiếu **8**, còn phải giao **0** theo phép tính `32 − 24 − 8`. |
+| 8B. Chốt thiếu | Kế toán gửi yêu cầu chốt thiếu 8 viên bằng hợp đồng API tại thời điểm của ví dụ. | BE lưu `items[].cancelledRemainderQtyBase = "8"`. Đã đặt **32**, đã ghi nhập **24**, chốt thiếu **8**, còn phải giao **0** theo phép tính `32 − 24 − 8`. |
 | 9B. Kết quả | PO sang `CLOSED` và lưu thời điểm đóng, lý do cùng audit. Phiếu nhập đợt đầu vẫn ở `POSTED`. | Tồn ghi từ PO vẫn là **24 viên**. |
-
-[Kiểm điều kiện chốt thiếu](../../../src/modules/purchase-orders/purchase-order.commands.js#L462), [lệnh chốt thiếu](../../../src/modules/purchase-orders/purchase-order.commands.js#L492), [tính số lượng theo dòng PO](../../../src/modules/purchase-orders/purchase-order.service.js#L11).
 
 ---
 

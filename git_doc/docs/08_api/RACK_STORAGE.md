@@ -11,7 +11,9 @@ Cập nhật 08/12/2026 theo yêu cầu bỏ tính và sắp xếp theo pallet. 
 - Còn chứa được = max(0, floor((thể tích ô − đã dùng) / thể tích đơn vị cơ sở)).
 - Hộp nguyên = floor(số viên / piecesPerCarton). Không dùng kích thước ngoài hộp, đế pallet, số lớp, quy cách xếp hay khoảng nâng để tính sức chứa.
 
-Ô tập kết (`STAGING`) không giới hạn thể tích (09/12/2026, quyết định người dùng): lệnh ghi không kiểm sức chứa ở ô này, `GET /api/warehouse-locations/:id` trả `capacity.capacityMm3 = null`, `capacity.unlimited = true` và vẫn trả thể tích đã chiếm. Từ 09/12/2026 (quyết định người dùng) hàng tốt nhập vào được cả ô Tiếp nhận (`RECEIVING`) và ô Tập kết (`STAGING`); ô Tập kết không giới hạn thể tích.
+Ô tập kết (`STAGING`) không giới hạn thể tích (09/12/2026, quyết định người dùng): lệnh ghi không kiểm sức chứa ở ô này, `GET /api/warehouse-locations/:id` trả `capacity.capacityMm3 = null`, `capacity.unlimited = true` và vẫn trả thể tích đã chiếm. Từ 09/12/2026 (quyết định người dùng, thay quy tắc "Tiếp nhận hoặc Tập kết" cùng ngày) hàng tốt chỉ nhập và cất từ ô Tập kết.
+
+Kiểm sức chứa kho đích trước khi xuất điều chuyển tính hàng đang đi đường, hàng tốt đang ở ô Tập kết và lượng sắp xuất. Mỗi lượng tính một lần; phần đã giữ ô đích chỉ trừ vào chỗ trống của ô, không tính lại là hàng chờ cất (sửa 10/12/2026).
 
 Số lượng này là giới hạn lý thuyết theo thể tích, không bảo đảm xếp vừa theo hình học, hướng xếp hoặc tải trọng. Thiếu kích thước dương thì báo rõ, không coi sức chứa là vô hạn.
 

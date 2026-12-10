@@ -77,6 +77,39 @@ export async function cartonUnitCode(
 export const loadCartonCodes = async (session = null) =>
   new Set(await Uom.distinct("code", { isCarton: true }).session(session));
 
+export async function productCartonFactors(productIds, session = null) {
+  const factors = new Map();
+  if (!productIds.length) return factors;
+
+  const cartons = await Uom.find({ isCarton: true })
+    .select("_id code")
+    .session(session)
+    .lean();
+  if (!cartons.length) return factors;
+  const codeById = new Map(cartons.map(({ _id, code }) => [String(_id), code]));
+
+  const conversions = await Conversion.find({
+    productId: { $in: productIds },
+    productBatchId: null,
+    uomId: { $in: cartons.map(({ _id }) => _id) },
+    validFrom: { $lte: new Date() },
+  })
+    .select("productId uomId basePerUnit")
+    .sort({ validFrom: -1, _id: -1 })
+    .session(session)
+    .lean();
+
+  for (const { productId, uomId, basePerUnit } of conversions) {
+    const id = String(productId);
+    if (factors.has(id)) continue;
+    factors.set(id, {
+      displayUnit: codeById.get(String(uomId)),
+      displayFactor: exact(basePerUnit).toFixed(),
+    });
+  }
+  return factors;
+}
+
 export function isCartonLine(item, cartonCodes) {
   const { enteredUnit, baseUnitSnapshot, packagingSnapshot, baseUnitsPerUnit } = item;
   if (!enteredUnit?.trim()) return false;

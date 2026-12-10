@@ -4,7 +4,15 @@
 
 Thủ kho lưu nháp từ PO đang mở rồi dùng Nhập kho để xác nhận phiếu và ghi tồn tại bãi tiếp nhận trong một giao dịch. Sau khi đảo GR, kho lập phiếu mới từ PO. Xem [quy tắc BF-01](docs/02_nghiep_vu/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md#5-phiếu-nhập-kho-theo-po-kh) và [trình tự dọn dữ liệu](docs/09_phat_trien/PURCHASE_FLOW_PERMISSIONS.md#dọn-dữ-liệu-trước-khi-chuyển-luồng-nhập).
 
+## Tra cứu hàng tồn
+
+10/12/2026. Chủ cửa hàng, Thủ kho, Kế toán và Sales tra cứu theo sản phẩm trên mọi kho đang hoạt động, cùng phạm vi với form Đơn bán. Số Tồn thực tế là tồn đủ điều kiện bán. Số Đang giữ gồm cam kết đơn bán và các khoản giữ khác trên nguồn tồn này. Các dòng chi tiết theo kho, ô và lô cộng đúng bằng Tồn thực tế. [Hợp đồng Tra cứu hàng tồn](docs/08_api/INVENTORY_AVAILABILITY.md#stock-lookup)
+
 18/11/2026 — BF03 theo yêu cầu người dùng: tùy chọn chuyển thùng nguyên + viên rời, ô viên rời xuống dòng 2. Lưu từng phần SEALED/LOOSE trên hai item để xác nhận từng chuyến đúng loại; không tự mở thùng, không dùng OPEN thay hàng rời. Chỉ explicit LOOSE được tách phần có thể tích biết trước bằng giới hạn bảo thủ. Schema thêm optional details.packagingState, không collection/index/migration. [Hợp đồng](docs/08_api/location-movements/README.md#mixed-sealed-cartons-and-loose-pieces--18-november-2026).
+
+## Báo cáo nhập xuất tồn
+
+Chủ cửa hàng, Thủ kho và Kế toán xem tổng hợp tồn kho và sổ nhập xuất tồn theo kỳ. Chủ cửa hàng xem mọi kho đang hoạt động. Thủ kho và Kế toán xem các kho đang hoạt động được giao. Tồn cuối kỳ lấy từ tồn vật lý tại vị trí kho sau khi lùi các giao dịch phát sinh sau cuối kỳ. [Hợp đồng báo cáo](docs/08_api/OPERATIONAL_REPORTS.md)
 
 ## Receiving corrections — 20 November 2026
 

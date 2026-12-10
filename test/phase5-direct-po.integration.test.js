@@ -159,7 +159,7 @@ describe('Phase 5 — PO độc lập', { skip: !enabled && 'set RUN_NATIVE_API_
     assert.ok(okStatus(reopened), JSON.stringify(reopened.body));
     po = await load(po);
     const closed = await api('POST', `${poPath(po)}/close-remainder`, cmd(po, {
-      reason, lines: [{ poLineId: String(po.items[0]._id), qtyBase: '8' }],
+      reason, lines: [{ poLineId: String(po.items[0]._id), qty: '8', unit: 'PIECE' }],
     }), fx.accountant);
     assert.ok(okStatus(closed), JSON.stringify(closed.body));
     assert.equal((await load(po)).workflowStatus, 'CLOSED');
@@ -236,7 +236,7 @@ describe('Phase 5 — PO độc lập', { skip: !enabled && 'set RUN_NATIVE_API_
       ['hủy', 'POST', `${poPath(draft)}/cancel`, cmd(draft, { reason })],
       ['đổi ngày', 'POST', `${poPath(open)}/expected-on`, cmd(open, { expectedOn: expectedOn(), reason })],
       ['thu hồi đơn', 'POST', `${poPath(open)}/return-to-draft`, cmd(open, { reason })],
-      ['chốt thiếu', 'POST', `${poPath(open)}/close-remainder`, cmd(open, { reason, lines: [{ poLineId: String(open.items[0]._id), qtyBase: '8' }] })],
+      ['chốt thiếu', 'POST', `${poPath(open)}/close-remainder`, cmd(open, { reason, lines: [{ poLineId: String(open.items[0]._id), qty: '8', unit: 'PIECE' }] })],
       ['mở lại', 'POST', `${poPath(closed)}/reopen`, cmd(closed, { reason })],
     ]) {
       await t.test(label, async () => {

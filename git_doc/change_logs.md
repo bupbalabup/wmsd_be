@@ -1,3 +1,61 @@
+## 10/12/2026 - Kiểm sức chứa kho đích không tính trùng hàng chờ cất
+
+Lỗi: `checkDestinationSpace` tính hàng mua chờ cất ở khu tập kết hai lần (một lần theo tồn khu tập kết, một lần theo phiếu nhập mua), do hai thay đổi ngày 09/12 ở hai nhánh được gộp lại. Lệnh xuất điều chuyển có thể bị chặn dù kho đích còn chỗ.
+
+- `src/modules/transfers/destination-capacity.js`: bỏ `stagedPurchases`; hàng tốt ở khu tập kết tính một lần, trừ phần đã giữ ô đích theo lô (áp dụng cho mọi lệnh cất, gồm cả hàng nhận điều chuyển). Quy tắc tính mọi hàng ở khu tập kết giữ nguyên.
+- `test/putaway-mixed-partial.integration.test.js`: theo quy tắc chỉ cất từ khu tập kết (09/12), ca phiếu cũ ở ô Tiếp nhận nay kiểm việc bị từ chối, ca BF04 nhận vào ô Tập kết. FE `test/app/salesRouteAccess.test.tsx`: mọi lần chờ màn hình trong file tối đa 5 giây (T7-01, T7-02 đỏ khi tải màn quá 1 giây).
+- Không đổi API hay dữ liệu.
+
+## 10/12/2026 - Phase 8: Giao diện Báo cáo nhập xuất tồn và xuất Excel (FE)
+
+Theo mục 3.2, 5.6, 5.10 và 6.10 của kế hoạch Báo cáo nhập xuất tồn và Tra cứu hàng tồn:
+- Màn `/reports/stock-balance` dùng hộp thoại Chọn tham số, kỳ theo giờ Việt Nam và bộ chọn kho. Bảng tổng hợp có đủ 7 cột ở 1440 px. Bấm mã hàng mở sổ chi tiết cùng kỳ và kho. Sổ dựa trên `documentNo` để nhận diện hai dòng số dư. Phiếu nhập tồn đầu trong kỳ giữ mã chứng từ, kho, lô và lượng nhập trên bảng và Excel.
+- Hai file Excel dùng ô số kiểu `Number`. Chỉ các dòng quy đổi sang Hộp áp định dạng `#,##0.0000`. Dòng theo đơn vị gốc giữ định dạng số mặc định và giá trị gốc. Sheet `Thong tin` ghi kỳ, kho, thời điểm xuất và lưu ý làm tròn khi có Hộp.
+- **Route & Menu**: giữ duy nhất `/reports/stock-balance` cho `owner`, `warehouse`, `accountant` (`routes.config.ts`), gỡ 4 route báo cáo cũ trong `routes.config.ts` và `MainLayout.tsx`, cập nhật lối tắt trang chủ Kế toán (`RoleLandingPage.tsx`).
+- TypeScript, ESLint trên các file sửa, hai ca kiểm thử route và kiểm tra hàm đổi số đạt. Chrome với MongoDB local đã kiểm tra kỳ Tháng trước, chuyển sang sổ theo SKU, tải và đối chiếu cả hai tệp Excel, hộp thoại ở 390 px và từ chối Sales. Lint toàn FE báo 4 lỗi và 2 cảnh báo ở các file ngoài Phase 8.
+
+## 10/12/2026 - Phase 7: API báo cáo nhập xuất tồn theo kỳ
+
+Theo Q2, Q3, Q4 và mục 6.9 của kế hoạch Báo cáo nhập xuất tồn và Tra cứu hàng tồn, `operational-reports.routes.js` và `operational-reports.service.js` chuyển sang hai nhóm `stockBalance`, `stockLedger`, dùng `warehouseIds` và chỉ đọc kho đang hoạt động trong phạm vi của Chủ cửa hàng, Thủ kho hoặc Kế toán. 11 mã nhóm cũ và bộ lọc `warehouseId` bị từ chối với HTTP 400. [Hợp đồng báo cáo](docs/08_api/OPERATIONAL_REPORTS.md)
+
+- `period-stock-balance.js` dùng chung số dư đã lùi từ giao dịch sau kỳ. Sổ chi tiết trả số dư đầu kỳ, phát sinh theo giao dịch, kho, lô và số dư cuối kỳ. Giới hạn 20.000 dòng tính cả các dòng số dư. Hai báo cáo trả số lượng gốc và hệ số hiển thị Hộp cấp sản phẩm.
+- Kiểm tra trên MongoDB local `rs0` với cơ sở dữ liệu thử nghiệm riêng. `test/stock-lookup-reports.integration.test.js` đạt 23/23, gồm 5 ca báo cáo. `test/sales-order-simple.integration.test.js` đạt 61/61.
+- API chỉ đọc, không cần migration. Màn báo cáo được chuyển sang hợp đồng này ở Phase 8.
+
+## 10/12/2026 - Phase 6: Tra cứu hàng tồn FE và xóa màn Tồn khả dụng
+
+Theo Phase 6 và Q15 của `PLAN_bao_cao_va_tra_cuu_ton_2026-12-10.md`:
+- **FE**: thêm màn `/inventory/lookup` (`StockLookupPage.tsx`, endpoint `stockLookup` trong `warehouse-stock/api.ts`, `toDisplayQty` trong `shared/lib/displayQty.ts`, mục menu trong `roleNavigation.tsx`, icon trong `MainLayout.tsx`); xóa `/inventory/availability`, `/inventory/availability/:productId`, `AvailabilityPage.tsx`, `ProductAvailabilityPage.tsx`, `availabilityLabels.ts` và 2 endpoint cũ.
+- **BE**: gỡ 2 route `GET /inventory/availability`, `GET /inventory/availability/products/:productId`, `availabilityQuery` trong `warehouse-stock/validation.js` và xóa `warehouse-stock/availability.js`. [Hợp đồng Tra cứu](docs/08_api/INVENTORY_AVAILABILITY.md#stock-lookup)
+
+## 10/12/2026 - Tra cứu hàng tồn theo sản phẩm
+
+Phase 5 của `PLAN_bao_cao_va_tra_cuu_ton_2026-12-10.md` thêm `GET /api/inventory/lookup` trong `src/modules/warehouse-stock`. Endpoint dùng quyền `inventory:read`, đọc cùng nguồn tồn và cam kết với Đơn bán trên mọi kho đang hoạt động. `src/shared/utils/product-availability.js` cung cấp thêm chi tiết lô và vị trí khi Tra cứu yêu cầu. Tồn, đang giữ, sắp nhập, thông tin sản phẩm và hệ số Hộp cấp sản phẩm được đọc trong cùng một transaction snapshot. API chỉ đọc các collection hiện có. [Hợp đồng Tra cứu](docs/08_api/INVENTORY_AVAILABILITY.md#stock-lookup)
+
+- MongoDB replica set local `rs0`: 13/13 ca HTTP Phase 5 và 5/5 ca hồi quy Phase 1–2 đạt. Hai bộ tích hợp `product-availability.integration.test.js` và `sales-order-simple.integration.test.js` đạt 78/78. `npm run docs:check` đạt.
+- Phase 6 phụ trách giao diện Tra cứu và gỡ các endpoint Tồn khả dụng cũ.
+
+## 10/12/2026 - Nền dùng chung BE cho Báo cáo và Tra cứu tồn
+
+Theo Phase 4 của `PLAN_bao_cao_va_tra_cuu_ton_2026-12-10.md`, module `operational-reports` bổ sung hàm lọc kho đang hoạt động theo phạm vi người dùng và schema nhận danh sách ObjectId kho cách nhau bằng dấu phẩy. `src/shared/utils/conversions.js` bổ sung hàm lấy hệ số Hộp cấp sản phẩm mới nhất đã có hiệu lực. Hai hàm dùng được với session của bên gọi và chỉ đọc dữ liệu hiện có. [Bộ lọc kho](docs/08_api/OPERATIONAL_REPORTS.md#bộ-lọc-kho-và-kỳ-báo-cáo) · [Hệ số hiển thị Hộp](docs/08_api/CONVERSIONS.md#hệ-số-hiển-thị-hộp-cho-báo-cáo-và-tra-cứu-tồn)
+
+- Kiểm tra trực tiếp schema và hai hàm trên MongoDB replica set local `rs0`. Năm ca HTTP hồi quy Phase 1–2 về Sắp nhập và chốt thiếu PO đều qua. Ba bộ hồi quy `sales-order-simple.integration.test.js`, `product-availability.integration.test.js` và `phase5-direct-po.integration.test.js` đều qua. `npm run docs:check` đạt.
+- Tra cứu sẽ dùng hệ số Hộp ở Phase 5. Route báo cáo sẽ dùng bộ lọc kho và hệ số Hộp ở Phase 7, cùng các ca HTTP tương ứng.
+
+## 10/12/2026 - Yêu cầu chốt thiếu PO ghi rõ đơn vị
+
+Theo Q17 và mục 5.7 của `PLAN_bao_cao_va_tra_cuu_ton_2026-12-10.md`, API chốt thiếu PO nhận `lines: [{ poLineId, qty, unit }]`. Payload có `qtyBase` trả HTTP 400. Mã `unit` khác `quantityUnit` của dòng trả HTTP 409. Với dòng đặt theo hộp, BE dùng hệ số đã lưu trên PO để đổi lượng chốt về đơn vị gốc trước khi cộng vào `cancelledRemainderQtyBase`. Thay đổi nằm trong schema và lệnh của module `purchase-orders`. Dữ liệu hiện có dùng được với hợp đồng mới. [Hợp đồng API](docs/08_api/NATIVE_MODEL_RUNTIME.md#đơn-vị-khi-chốt-thiếu-po).
+
+- Kiểm thử trên MongoDB replica set local `rs0`. Nhóm ca Phase 1–2 trong `stock-lookup-reports.integration.test.js` qua 5/5. Ba file hồi quy về PO độc lập, khả dụng và đơn bán SIMPLE qua 120/120.
+- Hộp thoại FE cần gửi mã `quantityUnit` cùng `qty` khi cập nhật sang hợp đồng này.
+
+## 10/12/2026 - Tính Sắp nhập theo số hộp còn nhận
+
+Theo mục 5.1 và 6.3 của `PLAN_bao_cao_va_tra_cuu_ton_2026-12-10.md`, `incomingByProduct` trong `src/modules/purchase-orders/purchase-order.service.js` tính số hộp đã nhận từ quy cách từng dòng phiếu nhập, rồi đổi số hộp còn nhận về đơn vị gốc theo hệ số lưu trên PO. Trước đây phép trừ dùng số viên thực nhận, làm sai lượng Sắp nhập khi quy cách lô khác hệ số PO. Dòng đặt theo viên tiếp tục tính theo số viên. [Hợp đồng Sắp nhập](docs/08_api/INVENTORY_AVAILABILITY.md#incoming-purchase-quantities-for-sales-orders)
+
+- Kiểm thử trên MongoDB replica set local `rs0`. Bốn ca trong `test/stock-lookup-reports.integration.test.js` và 78 ca hồi quy trong `test/sales-order-simple.integration.test.js` và `test/product-availability.integration.test.js` đều qua.
+- Bản sửa chỉ đọc dữ liệu PO và phiếu nhập hiện có, không cần migration.
+
 ## 10/12/2026 - Sửa lỗi và chuẩn hóa phiếu xuất kho
 
 Theo `PLAN_sua_phieu_xuat_kho_2026-12-10.md` (chốt C1 ẩn cột đơn giá/thành tiền và dòng cộng trên bản in phiếu xuất không phải hóa đơn, C2 giữ nguyên quy tắc Y7 nguyên hộp theo đơn bán, C3 làm trọn mục 2–4):

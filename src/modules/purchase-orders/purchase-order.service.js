@@ -23,7 +23,7 @@ import { escapeRegex, calendarDateRange } from "../../shared/utils/domain.js";
 import { same } from "../../shared/utils/document-command.js";
 import { addFallbackPiecesPerCarton, enrichLineItems } from "../../shared/utils/document-items.js";
 import { isCartonLine, loadCartonCodes } from "../../shared/utils/conversions.js";
-import { countUnitOf, countsInCartons, orderSideCount, receivedCount } from "../../shared/utils/po-line-count.js";
+import { countUnitOf, countsInCartons, orderSideBase, orderSideCount, receivedCount } from "../../shared/utils/po-line-count.js";
 import { findPurchase } from "../../shared/utils/purchase-core.js";
 import { canSeePrices, PO_DIRECT_PERMISSION } from "../../shared/utils/purchase-permissions.js";
 import { getProductOptionsByIds } from "../../shared/utils/product-options.js";
@@ -104,22 +104,26 @@ export async function incomingByProduct(productIds, warehouseIds, session) {
     workflowStatus: { $in: ["OPEN", "PARTIAL"] },
     "header.warehouseId": { $in: warehouseIds },
     "items.productId": { $in: productIds },
-  }).select("documentNo header.expectedOn items._id items.productId items.qtyBase items.cancelledRemainderQtyBase")
-    .session(session).lean();
+  }).select(
+    "documentNo header.expectedOn items._id items.productId items.qtyBase items.cancelledRemainderQtyBase " +
+    "items.enteredUnit items.baseUnitSnapshot items.baseUnitsPerUnit items.packagingSnapshot"
+  ).session(session).lean();
   if (!orders.length) return new Map();
   const receipts = await PurchaseReceipt.find({
     "header.purchaseOrderId": { $in: orders.map(po => po._id) },
     workflowStatus: "POSTED",
-  }).select("header.purchaseOrderId workflowStatus items.purchaseOrderItemId items.qtyBase").session(session).lean();
+  }).select("header.purchaseOrderId workflowStatus items.purchaseOrderItemId items.qtyBase items.packagingSnapshot")
+    .session(session).lean();
 
+  const cartonCodes = await loadCartonCodes(session);
   const receiptsByOrder = Map.groupBy(receipts, receipt => String(receipt.header.purchaseOrderId));
   const requested = new Set(productIds.map(String));
   const result = new Map();
   for (const po of orders) {
-    const quantities = quantitiesFromReceipts(po, receiptsByOrder.get(String(po._id)) ?? []);
+    const quantities = quantitiesFromReceipts(po, receiptsByOrder.get(String(po._id)) ?? [], cartonCodes);
     for (const [index, item] of po.items.entries()) {
       const productId = String(item.productId);
-      const quantity = exact(quantities[index].outstandingQtyBase);
+      const quantity = orderSideBase(item, quantities[index].outstandingQtyBase, cartonCodes);
       if (!requested.has(productId) || !quantity.gt(0)) continue;
       const byOrder = result.get(productId) ?? new Map();
       const id = String(po._id);
