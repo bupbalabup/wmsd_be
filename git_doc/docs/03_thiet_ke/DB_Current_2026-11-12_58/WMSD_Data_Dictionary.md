@@ -300,6 +300,8 @@ Indexes:
 
 ## products
 
+`stockLockSeq` (integer ≥ 0, mặc định 0) là bộ đếm nội bộ của giao dịch kiểm nguồn hàng cho đơn bán, soạn phiếu xuất độc lập và chuyển kho. MongoDB tạo trường ở lần ghi đầu trên sản phẩm cũ.
+
 Model: [product.model.js](../../../../src/models/product.model.js).
 
 | Trường | Kiểu | Bắt buộc | Liên kết |
@@ -2951,6 +2953,9 @@ Model: [sales-order.model.js](../../../../src/models/sales-order.model.js).
 | `evidenceIds` | Array | false |  |
 | `confirmedAt` | Date | false | Để trống khi lưu nháp. |
 | `confirmedBy` | ObjectId | false | User, để trống khi lưu nháp. |
+| `shortClosedAt` | Date | false | Thời điểm Sales chốt thiếu đơn SIMPLE. |
+| `shortClosedBy` | ObjectId | false | User thực hiện chốt thiếu. |
+| `shortCloseReason` | String | false | Lý do chốt thiếu, tối đa 2000 ký tự. |
 | `cancelledBy` | ObjectId | false | User |
 | `cancelledAt` | Date | false |  |
 | `cancelReason` | String | false |  |
@@ -2991,6 +2996,7 @@ Model: [sales-order.model.js](../../../../src/models/sales-order.model.js).
 | `items[].note` | String | false |  |
 | `items[].evidenceIds` | Array | false |  |
 | `items[].priceRevision` | Number | false |  |
+| `items[].closedShortQtyBase` | Decimal128 | false | Lượng chốt thiếu theo đơn vị gốc, không âm. Khi chưa có giá trị, số liệu tiến độ dùng 0. |
 | `items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
 | `items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
 | `items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |

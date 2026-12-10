@@ -1,3 +1,4 @@
+import { addProductQuantity, assertNetDecrease } from '../../shared/utils/product-availability.js';
 import { registerWarehouseWork } from '../../shared/utils/warehouse-work.js';
 import { checkDestinationSpace } from './destination-capacity.js';
 import { consumeDestinationReservations, reservationDto } from './destination-reservations.js';
@@ -481,7 +482,7 @@ async function planPutaway(task,requirement,receipt,destinations,session,{remain
   return current;
 }
 function isTransferSource(ctx, item, warehouseId) {
-  return ctx.product.isActive && ctx.batch.identificationStatus === 'VERIFIED' &&
+  return item && ctx.product.isActive && ctx.batch.identificationStatus === 'VERIFIED' &&
     same(ctx.product._id, item.productId) && (!item.lotId || same(ctx.batch._id, item.lotId)) &&
     ctx.balance.ownerType === 'STORE' && ctx.balance.qualityStatus === 'GOOD' &&
     ctx.location?.isActive && ctx.location.locationType === 'STORAGE' && same(ctx.location.warehouseId, warehouseId);
@@ -586,12 +587,24 @@ export function createDispatch(user,id,input) {
     for (const item of existing.flatMap(row => row.items)) {
       addTotal(totals, String(item.details.requestLineId), item.qtyBase);
     }
+    const sources = [];
+    const decrease = new Map();
+    for (const row of input.lines) {
+      const origin = request.items.id(row.requestLineId);
+      if (!origin) throw validationError('Dòng không thuộc TR');
+      const ctx = await sourceContext(row.sourceBalanceId, session);
+      if (!isTransferSource(ctx, origin, request.header.sourceWarehouseId)) throw validationError('Tồn không đủ điều kiện xuất');
+      sources.push(ctx);
+      if (ctx.location.isPickable) addProductQuantity(decrease, origin.productId, row.qtyBase);
+    }
+    await assertNetDecrease(decrease, session);
     await registerWarehouseWork([actor._id], session);
     const outbound=await document(TransferDispatch,'TD',actor,{requestId:request._id,dispatchedBy:actor._id,dispatchedAt:new Date(),approvedRevision:request.header.approvedRevision,sourceWarehouseId:request.header.sourceWarehouseId,destinationWarehouseId:request.header.destinationWarehouseId},session,[],'DRAFT');
     for(const [i,row]of input.lines.entries()){
-      const origin=request.items.id(row.requestLineId);if(!origin)throw validationError('Dòng không thuộc TR');
-      const ctx=await sourceContext(row.sourceBalanceId,session);
-      if (!isTransferSource(ctx, origin, request.header.sourceWarehouseId)) throw validationError('Tồn không đủ điều kiện xuất');
+      const origin=request.items.id(row.requestLineId);
+      const ctx=sources[i];
+      // Different lines may reserve from the same balance during this command.
+      ctx.balance=await InventoryBalance.findById(ctx.balance._id).session(session);
       const total = addTotal(totals, String(origin._id), row.qtyBase);
       const approved = exact(origin.approvedQtyBase);
       if (total.gt(approved)) throw validationError('Tổng các đợt vượt lượng duyệt');
@@ -674,9 +687,26 @@ export function createRequirement(user,id,input) {
     if(!picking&&(destinations.length!==rows.length||new Set(destinations.map(row=>row.receiptLineId)).size!==rows.length))throw validationError('Chọn đích cho tất cả dòng hàng tốt');
     if(!rows.length)throw validationError('Phiếu nhận toàn hàng lỗi không cần lệnh xếp hàng');
     const ownedReservations=picking?await StockReservation.find({'executionRef.documentType':'transfer_dispatches','executionRef.documentId':source._id}).session(session):[];
+    const decrease = new Map();
+    const pickingSources = new Map();
+    if (picking) {
+      const held = new Map();
+      for (const reservation of ownedReservations) addProductQuantity(held, reservation.balanceId, remainingReservation(reservation));
+      for (const row of rows) {
+        const ctx = await sourceContext(row.details.sourceBalanceId, session);
+        pickingSources.set(String(row._id), ctx);
+        const key = String(ctx.balance._id);
+        const quantity = exact(row.qtyBase);
+        const existing = held.get(key) ?? exact(0);
+        const uncovered = quantity.minus(existing);
+        held.set(key, uncovered.lt(0) ? uncovered.negated() : exact(0));
+        if (ctx.location?.isPickable && uncovered.gt(0)) addProductQuantity(decrease, row.productId, uncovered);
+      }
+      await assertNetDecrease(decrease, session);
+    }
     const totals=new Map();
     for(const [i,row]of rows.entries()){
-      const ctx=await sourceContext(picking?row.details.sourceBalanceId:row.details.destinationBalanceId,session);
+      const ctx=picking ? pickingSources.get(String(row._id)) : await sourceContext(row.details.destinationBalanceId,session);
       const destinationId=picking?row.details.stagingLocationId:destinations.find(value=>same(value.receiptLineId,row._id))?.locationId;
       const to=await locationAt(destinationId,warehouseId,[picking?'STAGING':'STORAGE'],session);
       if(!ctx.location||!same(ctx.location.warehouseId,warehouseId)||same(ctx.location._id,to._id))throw validationError('Vị trí nguồn hoặc đích không hợp lệ');
@@ -697,14 +727,34 @@ export function createRequirement(user,id,input) {
 // stock reservations follow the real split. Each bin must stay within its free stock; a lower total than planned is a short pick.
 async function reallocatePick({task,requirement,outbound,source,request,input,actor,session}){
   const originOf=item=>outbound.items.id(item.sources.find(link=>same(link.documentId,source._id))?.itemId);
-  const groups=new Map();
+  const groups=new Map(), templates=new Map();
   for(const item of task.items){
     const origin=originOf(item);if(!origin)throw validationError('Dòng lấy hàng không khớp phiếu xuất');
     const key=String(origin.details.requestLineId),group=groups.get(key)??{planned:exact('0'),rows:[]};
+    if(!templates.has(key))templates.set(key,{sample:item,sampleOrigin:origin});
     group.planned=group.planned.plus(String(item.qtyBase));group.rows.push({balanceId:String(item.details.sourceBalanceId),qty:String(item.qtyBase)});groups.set(key,group);
   }
   const {changes,short}=planPickAllocations(groups,input.allocations.map(row=>({...row,requestLineId:String(row.requestLineId),sourceBalanceId:String(row.sourceBalanceId)})));
   if(short&&!input.shortReason)throw validationError('Nhập lý do lấy thiếu');
+  const decrease = new Map();
+  const sources = new Map();
+  for (const change of changes) {
+    const demand = request.items.id(change.requestLineId);
+    if (!demand) throw validationError('Dòng không thuộc TR');
+    const ctx = await sourceContext(change.balanceId, session);
+    if (change.next.gt(change.current) && !isTransferSource(ctx, demand, request.header.sourceWarehouseId)) {
+      throw validationError('Tồn không đủ điều kiện xuất');
+    }
+    sources.set(change.balanceId, ctx);
+  }
+  const locked = await stocktakeLockedLocations([...sources.values()].map(ctx => ctx.location?._id), session);
+  for (const change of changes) {
+    const ctx = sources.get(change.balanceId);
+    if (ctx.location?.isPickable && !locked.has(String(ctx.location._id))) {
+      addProductQuantity(decrease, ctx.product._id, change.next.minus(change.current));
+    }
+  }
+  await assertNetDecrease(decrease, session);
   const setQty=(row,qty)=>{if(!row)return;row.qtyBase=qty.toFixed();const entered=qty.div(String(row.baseUnitsPerUnit));row.enteredQty=(entered.decimalPlaces()>6?entered.toDecimalPlaces(6):entered).toFixed();};
   const mirrorOf=item=>requirement.items.find(row=>row.lineNo===item.lineNo&&same(row.details.sourceBalanceId,item.details.sourceBalanceId));
   const itemFor=change=>task.items.find(row=>String(row.details.sourceBalanceId)===change.balanceId&&String(originOf(row).details.requestLineId)===change.requestLineId);
@@ -713,7 +763,7 @@ async function reallocatePick({task,requirement,outbound,source,request,input,ac
     const item=itemFor(change);
     if(change.next.lt(change.current)){
       let release=change.current.minus(change.next);
-      const held=await StockReservation.find({'executionRef.documentType':'transfer_orders','executionRef.documentId':task._id,balanceId:change.balanceId}).session(session);
+      const held=await StockReservation.find({'executionRef.documentType':'transfer_orders','executionRef.documentId':task._id,'demandRef.itemId':change.requestLineId,balanceId:change.balanceId}).session(session);
       for(const reservation of held){
         const room=remainingReservation(reservation),part=room.lt(release)?room:release;
         if(part.lte(0))continue;
@@ -726,16 +776,15 @@ async function reallocatePick({task,requirement,outbound,source,request,input,ac
     }
     // Increase or new bin: the bin must be a valid storage source for this request line and have enough free stock.
     const delta=change.next.minus(change.current),demand=request.items.id(change.requestLineId);
-    if(!demand)throw validationError('Dòng không thuộc TR');
-    const ctx=await sourceContext(change.balanceId,session);
-    if(!isTransferSource(ctx,demand,request.header.sourceWarehouseId))throw validationError('Tồn không đủ điều kiện xuất');
+    const ctx=sources.get(change.balanceId);
+    ctx.balance=await InventoryBalance.findById(ctx.balance._id).session(session);
     if(ctx.product.wholeBaseUnits&&!change.next.isInteger())throw validationError(`Vị trí ${ctx.location.code} yêu cầu số lượng nguyên theo đơn vị gốc`);
     await guardLocations([ctx.location._id],session);
     if(delta.gt(await freeQuantity(ctx.balance,session,task._id)))throw validationError(`Ô ${ctx.location.code} không đủ tồn khả dụng`);
     const lock=await InventoryBalance.updateOne({_id:ctx.balance._id,version:ctx.balance.version},{$inc:{version:1}},{session});if(lock.matchedCount!==1)throw validationError('Tồn đã thay đổi');
     await new StockReservation({demandRef:{documentType:'warehouse_transfer_requests',documentId:request._id,itemId:demand._id},executionRef:{documentType:'transfer_orders',documentId:task._id},balanceId:ctx.balance._id,reservedQty:delta.toFixed(),creationKey:hash({task:String(task._id),balance:change.balanceId,line:change.requestLineId,key:input.idempotencyKey}),createdBy:actor._id}).save({session});
     if(item){setQty(originOf(item),change.next);setQty(mirrorOf(item),change.next);setQty(item,change.next);continue;}
-    const sample=task.items.find(row=>String(originOf(row).details.requestLineId)===change.requestLineId),sampleOrigin=originOf(sample);
+    const {sample,sampleOrigin}=templates.get(change.requestLineId);
     const lineNo=Math.max(0,...outbound.items.map(row=>row.lineNo))+1;
     outbound.items.push(copyItem(sampleOrigin,change.next.toFixed(),{lineNo,lineKind:'TRANSFER_OUTBOUND',lotId:ctx.batch._id,
       sources:[sourceLink(request,demand,change.next.toFixed())],details:{requestLineId:demand._id,sourceBalanceId:ctx.balance._id,stagingLocationId:sampleOrigin.details.stagingLocationId}}));
@@ -1099,23 +1148,49 @@ export function updateDraftDispatch(user,id,input){
   // Release what this dispatch (or its pick task) holds, then reserve the new amounts against free stock.
   const holders=[{'executionRef.documentType':'transfer_dispatches','executionRef.documentId':id},{'executionRef.documentType':'transfer_orders','executionRef.documentId':{$in:tasks.map(t=>t._id)}}];
   const reservations=await StockReservation.find({$or:holders}).session(session);
+  const sources = new Map();
+  const oldByBalance = new Map();
+  const pendingByBalance = new Map();
+  const nextByBalance = new Map();
+  for (const reservation of reservations) addProductQuantity(oldByBalance, reservation.balanceId, remainingReservation(reservation));
+  for (const row of tasks.flatMap(task => task.items)) addProductQuantity(pendingByBalance, row.details.sourceBalanceId, row.qtyBase);
+  for (const item of dispatch.items) {
+    const balanceId = String(item.details.sourceBalanceId);
+    addProductQuantity(nextByBalance, balanceId, wanted.get(String(item._id)));
+  }
+  for (const id of new Set([...nextByBalance.keys(), ...oldByBalance.keys(), ...pendingByBalance.keys()])) {
+    sources.set(id, await sourceContext(id, session));
+  }
+  const locked = await stocktakeLockedLocations([...sources.values()].map(ctx => ctx.location?._id), session);
+  const decrease = new Map();
+  for (const [balanceId, ctx] of sources) {
+    if (!ctx.location?.isPickable || !ctx.location.isActive || locked.has(String(ctx.location._id))) continue;
+    const pending = pendingByBalance.get(balanceId) ?? exact(0);
+    const old = oldByBalance.get(balanceId) ?? exact(0);
+    const next = nextByBalance.get(balanceId) ?? exact(0);
+    addProductQuantity(decrease, ctx.product._id, next.minus(pending.gt(old) ? pending : old));
+  }
+  await assertNetDecrease(decrease, session);
+  await guardLocations([...nextByBalance].filter(([, quantity]) => quantity.gt(0))
+    .map(([balanceId]) => sources.get(balanceId).location?._id), session);
   for(const reservation of reservations){reservation.releasedQty=exact(reservation.releasedQty).plus(remainingReservation(reservation)).toFixed();reservation.updatedBy=actor._id;await saveVersion(reservation,reservation.version,session);}
   const task=tasks[0],requirement=requirements[0];
   const setQty=(row,qty)=>{row.qtyBase=qty.toFixed();const entered=qty.div(String(row.baseUnitsPerUnit||'1'));row.enteredQty=(entered.decimalPlaces()>6?entered.toDecimalPlaces(6):entered).toFixed();};
   const mirrors=(doc,item)=>doc?doc.items.filter(row=>row.sources?.some(link=>same(link.documentId,dispatch._id)&&same(link.itemId,item._id))):[];
-  const perBalance=new Map();
   for(const [i,item] of dispatch.items.entries()){
    const qty=wanted.get(String(item._id));
    if(qty.isZero())continue;
-   const ctx=await sourceContext(item.details.sourceBalanceId,session);
+   const ctx=sources.get(String(item.details.sourceBalanceId));
+   if (!isTransferSource(ctx, request.items.id(item.details.requestLineId), request.header.sourceWarehouseId)) {
+     throw validationError('Tồn không đủ điều kiện xuất');
+   }
    if(ctx.product.wholeBaseUnits&&!qty.isInteger())throw validationError(`Vị trí ${ctx.location.code} yêu cầu số lượng nguyên theo đơn vị gốc`);
-   const total=(perBalance.get(String(ctx.balance._id))??exact('0')).plus(qty);perBalance.set(String(ctx.balance._id),total);
-   if(total.gt(await freeQuantity(ctx.balance,session,task?._id)))throw validationError(`Ô ${ctx.location.code} không đủ tồn khả dụng cho số lượng mới`);
+   if(qty.gt(await freeQuantity(ctx.balance,session,task?._id)))throw validationError(`Ô ${ctx.location.code} không đủ tồn khả dụng cho số lượng mới`);
    await new StockReservation({demandRef:{documentType:'warehouse_transfer_requests',documentId:request._id,itemId:item.details.requestLineId},
      executionRef:task?{documentType:'transfer_orders',documentId:task._id}:{documentType:'transfer_dispatches',documentId:dispatch._id},
      balanceId:ctx.balance._id,reservedQty:qty.toFixed(),creationKey:hash({dispatch:String(dispatch._id),line:i,edit:input.idempotencyKey}),createdBy:actor._id}).save({session});
   }
-  for(const balanceId of new Set([...reservations.map(r=>String(r.balanceId)),...perBalance.keys()]))await InventoryBalance.updateOne({_id:balanceId},{$inc:{version:1}},{session});
+  for(const balanceId of new Set([...reservations.map(r=>String(r.balanceId)),...nextByBalance.keys()]))await InventoryBalance.updateOne({_id:balanceId},{$inc:{version:1}},{session});
   // Apply the quantities to the dispatch and its open pick task / requirement; a line set to 0 leaves all three.
   for(const item of [...dispatch.items]){
    const qty=wanted.get(String(item._id));

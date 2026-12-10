@@ -68,6 +68,54 @@ API mới: `GET /inventory/availability` và `GET /inventory/availability/produc
 
 Kiểm thử: gọi thật hai API trên BE cổng 3333 (chỉ đọc). Tổng bốn phần khớp tồn hiện có ở cấp toàn hệ thống và từng SKU. Đơn ĐBH-KD-261127-000001 giữ 88 viên, đã xuất 80, còn giữ 8. Chưa có test tự động mới vì người dùng chưa yêu cầu tạo file test. FE: `tsc` và eslint sạch, kiểm trên trình duyệt ở 1440 px và 390 px.
 
+## 10/12/2026 - Found stock lots filtered by product
+
+`GET /api/stocktakes/:id/lots` now accepts an optional `productId` to support selecting a product before its lot. The filter intersects the verified lot and product scope already enforced by the slip. Permissions, pagination, response, and stock balances are unchanged. See the [stocktake API](docs/08_api/STOCKTAKE_LIFECYCLE.md). Route syntax and `git diff --check` passed; HTTP verification remains pending.
+
+## 10/12/2026 - Stocktake activation blocker messages
+
+Following demo feedback, `activateStocktake` identifies the blocked location and distinguishes a competing stocktake, an outstanding reservation, an unfinished transfer task, and an active defect hold. The message tells the counter to resolve the blocker and retry the same slip. Scope, authorization, validation predicates, lock behavior, and the error envelope are unchanged. No schema change or database rollout. See the [activation contract](docs/08_api/STOCKTAKE_LIFECYCLE.md#activation-blockers--10-december-2026).
+
+`node --check` and `git diff --check` passed. MongoDB integration and the reported demo slip were not verified in this pass.
+
+## 10/12/2026 - Bỏ chữ FIFO trong thông báo và tài liệu đơn bán
+
+Theo yêu cầu người dùng, bỏ chữ `FIFO` khỏi thông báo lỗi chọn nguồn trong `src/modules/sales-orders/sales-execution.service.js` (`chọn nguồn FIFO` đổi thành `chọn nguồn nhận trước`) và trong [tài liệu API đơn bán](docs/08_api/sales-orders/README.md#warehouse-issue-orders-and-short-closure). Trên FE cũng cập nhật chú thích ở hộp thoại lập lệnh xuất kho (`src/features/sales-execution/components/SalesOrderCreateIssueDialog.tsx`) thành `(hoặc ghép nhiều lô)`. Các tên hàm nội bộ, trường API (`fifoExceptionReason`, `fifoPriority`) và chú thích mã nguồn cũ được giữ nguyên để không đổi hợp đồng.
+
+Kiểm tra: `node --check src/modules/sales-orders/sales-execution.service.js` và `npm run docs:check` tại BE; `pnpm typecheck`, `eslint` trên file sửa và 28 ca trong `test/features/sales-execution/SalesOrderPages.test.tsx` tại FE đạt. Các test tích hợp BE liên quan `sales-execution.service.js` và kiểm tra trực quan trình duyệt chưa chạy.
+
+## 10/12/2026 - Phân công Kho gạch cho tài khoản Sales mẫu
+
+Cập nhật riêng `sales@ceratile.vn` trong `wmsd_database` qua dịch vụ quản lý tài khoản theo yêu cầu người dùng. Đọc lại phân công xác nhận tài khoản chỉ còn `KHO-ANH-01` (Kho gạch). Kiểm tra qua dịch vụ tính tồn của đơn bán xác nhận kho xuất hợp lệ và trả số lượng có thể lấy. [Thiết lập tài khoản Sales](docs/09_phat_trien/SIMPLIFIED_SALES_SETUP.md#simple-order-warehouse-assignment)
+
+## 10/12/2026 - Phân công kho khi lập lệnh xuất từ đơn bán
+
+Hệ thống vận hành với một kho. Đọc chi tiết SO và lập lệnh xuất cùng xác định kho hoạt động trong phân công Sales. Tham chiếu kho đã ngừng hoạt động hoặc đã xóa được bỏ qua. Khi thiếu kho hoạt động hoặc còn nhiều kho hoạt động trong phân công, hộp thoại báo vấn đề phân công và khóa tạo lệnh. Khi tồn lấy được bằng 0, hộp thoại báo chưa có nguồn đủ điều kiện và cho tải lại đơn. [Hợp đồng API đơn bán](docs/08_api/sales-orders/README.md#warehouse-issue-orders-and-short-closure)
+
+Kiểm thử đạt 95 ca tích hợp BE trên replica set cục bộ và 28 ca FE của màn đơn bán. Các ca BE dùng database kiểm thử riêng.
+
+## 09/12/2026 - Lệnh xuất kho và chốt thiếu đơn bán SIMPLE
+
+Theo plan xuất kho bán hàng bản 6, Sales lập lệnh trên đơn đã xác nhận hoặc giao một phần trong kho được gán. Phiếu Nháp chọn lô và khóa ô theo từng dòng, dùng số thùng nguyên theo hệ số lưu trên đơn. Sửa phiếu chuyển khóa sang nguồn mới và gộp các dòng của cùng dòng SO trên cùng số dư tồn. Ghi sổ đủ chuyển SO sang Hoàn tất. Sau khi giao một phần, Sales có thể ghi lý do chốt thiếu và hoàn tất phần còn lại.
+
+BF03 kiểm lượng khóa phiếu xuất ngay khi lập lệnh. `takeStock` chỉ trừ phần đang chờ thực hiện chưa có reservation bao phủ. Chủ module cần xem lại phép tính lượng chờ tại dòng 349 của `return-workflows/native.service.js` khi lập xuất trả NCC. Biên nhận khách được ghi theo lượng đã xuất để tính hạn mức trả và hiện trên báo cáo từ thời điểm ghi sổ. [API đơn bán](docs/08_api/sales-orders/README.md#warehouse-issue-orders-and-short-closure) · [API phiếu xuất](docs/08_api/GOODS_ISSUES.md#issue-drafts-from-simple-orders) · [Điều kiện triển khai](docs/09_phat_trien/SIMPLIFIED_SALES_SETUP.md#simple-order-warehouse-assignment)
+
+Trên MongoDB replica set cục bộ, 94 ca SO, khả dụng và xuất kho đạt, gồm 16 ca của plan. Hồi quy BF03 đạt 2/2. Hồi quy module trả hàng và giữ hộ đạt 1/3. Hai lỗi vị trí nhận hàng khách trả và kiểm sức chứa khi đảo xuất trả NCC cũng xuất hiện khi chạy lại với phép tính `takeStock` cũ. Dữ liệu chỉ nằm trong các database kiểm thử cục bộ.
+
+## 09/12/2026 — Khả dụng đơn bán và khóa tồn khi lập phiếu xuất
+
+BE tính tồn tại kệ và khu tập kết, nhu cầu SO đã xác nhận hoặc giao một phần, sử dụng khác và lượng PO đang mở còn phải nhận. Xác nhận SO giữ số lượng. Kho lập phiếu xuất khóa đúng ô theo dòng, sửa theo chênh lệch, hủy nhả khóa và ghi sổ tiêu thụ khóa. Xuất độc lập và chuyển kho kiểm phần tăng ròng. Giảm nguồn PO thông báo cho người tạo SO còn thiếu.
+
+Xem [API đơn bán](docs/08_api/sales-orders/README.md#availability-and-commitments), [vòng đời khóa và script localhost](docs/08_api/GOODS_ISSUES.md) và [kiểm chuyển kho](docs/08_api/transfers/BF04_API.md#sales-availability-during-allocation). Script có chế độ xem trước. Đợt này triển khai BE trên mã nguồn và kiểm DB thử nghiệm cục bộ.
+
+Bộ kiểm khả dụng và SO đạt 78/78 ca trên replica set cục bộ. Hồi quy mua, cất và trả hàng đạt 81 ca, bỏ qua 3 ca và gặp 3 lỗi cất hàng đã tái hiện trên BE `HEAD` trước thay đổi.
+
+## 09/12/2026 - Bắt buộc khối lượng khi tạo sản phẩm
+
+Theo yêu cầu người dùng, `POST /api/products` yêu cầu `unitWeightKg` trong cả JSON và multipart. Thiếu trường hoặc gửi giá trị không hợp lệ trả HTTP 400. Quy tắc nằm trong schema của API tạo. Dữ liệu sản phẩm hiện có, API sửa và nhập Excel giữ quy tắc hiện hành. [Hợp đồng tạo sản phẩm](docs/08_api/NATIVE_MODEL_RUNTIME.md#tạo-sản-phẩm)
+
+Đạt 13 ca HTTP trên MongoDB thử nghiệm cục bộ và 30 ca trong `test/putaway-capacity.test.js`.
+
 ## 09/12/2026 - Quyền ghi trong luồng mua và nhập hàng
 
 Theo D2, D3 và D16, danh mục loại bảy quyền khỏi phần kế thừa của Chủ cửa hàng. Sales sửa, gửi và rút RR của mình theo trạng thái. Kế toán quản lý PO từ RR. Chủ cửa hàng vẫn duyệt RR, xem giá trên PO từ RR và quản lý PO độc lập. Nhân viên kho lập, sửa, hủy nháp, nhập và đảo phiếu mua trong kho được giao. Màn tạo phiếu nhập yêu cầu quyền tạo. [Ma trận quyền](docs/09_phat_trien/PURCHASE_FLOW_PERMISSIONS.md#quyền-có-hiệu-lực)

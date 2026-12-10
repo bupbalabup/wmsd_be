@@ -1,3 +1,5 @@
+import { lockProducts } from "../../shared/utils/product-availability.js";
+import { notifyCommitmentShortage } from "../sales-orders/sales-commitment-notifications.js";
 import {
   PurchaseOrder,
   ReplenishmentRequest,
@@ -624,6 +626,8 @@ export function closeRemainder(user, id, input) {
       await evidenceFor(actor, po, input.evidenceIds, session);
       await validateClose(po, input.lines, session);
       const cartonCodes = await loadCartonCodes(session);
+      const affectedProducts = input.lines.map(row => po.items.id(row.poLineId).productId);
+      await lockProducts(affectedProducts, session);
       for (const row of input.lines) {
         const item = po.items.id(row.poLineId);
         // Stored at the PO factor, the form the line's qtyBase uses.
@@ -639,8 +643,10 @@ export function closeRemainder(user, id, input) {
         po.header.closedAt = new Date();
       }
       po.header.closureReason = input.reason;
+      const saved = await saveVersion(po, input.expectedVersion, session);
+      await notifyCommitmentShortage(affectedProducts, session);
       return {
-        document: await saveVersion(po, input.expectedVersion, session),
+        document: saved,
         versionBefore: input.expectedVersion,
         reason: input.reason,
         auditChanges: [
@@ -707,10 +713,14 @@ export function returnPurchaseOrderToDraft(user, id, input) {
         const rr = await ReplenishmentRequest.findById(po.replenishmentRequestId).session(session);
         await touchReplenishment(rr, session);
       }
+      const affectedProducts = po.items.map(item => item.productId);
+      await lockProducts(affectedProducts, session);
       po.workflowStatus = "DRAFT";
       po.header.issuedAt = undefined;
+      const saved = await saveVersion(po, input.expectedVersion, session);
+      await notifyCommitmentShortage(affectedProducts, session);
       return {
-        document: await saveVersion(po, input.expectedVersion, session),
+        document: saved,
         versionBefore: input.expectedVersion,
         reason: input.reason,
       };
@@ -737,6 +747,8 @@ export function cancelPurchaseOrder(user, id, input) {
         const rr = await ReplenishmentRequest.findById(rrId).session(session);
         if (rr) await touchReplenishment(rr, session);
       }
+      const affectedProducts = po.workflowStatus === "OPEN" ? po.items.map(item => item.productId) : [];
+      await lockProducts(affectedProducts, session);
       po.workflowStatus = "CANCELLED";
       po.cancelReason = input.reason;
       po.cancelledBy = actor._id;
@@ -750,6 +762,7 @@ export function cancelPurchaseOrder(user, id, input) {
           { session },
         );
       }
+      if (affectedProducts.length) await notifyCommitmentShortage(affectedProducts, session);
       return {
         document: saved,
         versionBefore: input.expectedVersion,

@@ -1,3 +1,11 @@
+## 09/12/2026 - Chốt thiếu đơn bán SIMPLE
+
+`sales_orders` có thêm ba trường tùy chọn ở gốc: `shortClosedAt`, `shortClosedBy` (User) và `shortCloseReason`. Dòng đơn lưu `closedShortQtyBase` dưới dạng Decimal128 không âm. Tiến độ dùng 0 với dòng cũ chưa có trường. Giữ cấu trúc collection và chỉ mục hiện hành. [Hợp đồng đơn bán](../../git_doc/docs/08_api/sales-orders/README.md#warehouse-issue-orders-and-short-closure)
+
+## 09/12/2026 — Bộ đếm kiểm khả dụng theo sản phẩm
+
+`products.stockLockSeq` mặc định 0, tự sinh khi cập nhật sản phẩm cũ. Xác nhận SO SIMPLE giữ số lượng. Khóa tồn vật lý dùng `executionRef` hiện có để trỏ đến từng dòng phiếu xuất trực tiếp. [Hợp đồng](../../git_doc/docs/08_api/sales-orders/README.md#availability-and-commitments).
+
 ## 09/12/2026 — Ô tập kết không giới hạn thể tích
 
 Quyết định người dùng: `checkBinCapacity` (`src/models/capacity.js`) bỏ qua ô `warehouse_locations.locationType = STAGING`. Không đổi schema, không migration. Ô tập kết cũng nhận được hàng nhập (xem [RACK_STORAGE.md](../../git_doc/docs/08_api/RACK_STORAGE.md) và [change_logs.md](../../git_doc/change_logs.md)).

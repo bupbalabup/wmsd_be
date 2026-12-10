@@ -3,17 +3,23 @@ import { SalesOrder, WarehouseIssueRequest, DeliveryOrder, SalesGoodsIssue, Fail
   InventoryBalance, StockHoldingPoint, Product, ProductBatch, ReplenishmentRequest } from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
 import { currentSalesReplenishmentFilter } from '../../models/replenishment-request.model.js';
-import { requirePermission, requireWarehouseAccess } from '../../shared/utils/access.js';
+import { canAccessWarehouse, requirePermission, requireWarehouseAccess } from '../../shared/utils/access.js';
 import { currentRole } from '../../shared/utils/userRole.js';
 import { notFoundError, validationError } from '../../shared/utils/ApiError.js';
 import { dto, transaction, page } from '../../shared/utils/persistence.js';
 import { same } from '../../shared/utils/document-command.js';
 import { escapeRegex } from '../../shared/utils/domain.js';
+import { effectiveQuantities } from '../../shared/utils/stock-ledger-read.js';
 import { remainingReservation } from '../../shared/utils/stock.js';
 import { cloudinary } from '../../config/cloudinary.js';
 import { syncAllocationChain } from './reservation-tree.js';
 import { lineProgress, orderReferences } from './sales-progress.service.js';
+import { productAvailability } from '../../shared/utils/product-availability.js';
+import { SIMPLE_COMMITTED_STATUSES, lineQuantities, salesGoodsIssues } from './sales-commitments.js';
 import { canReadReplenishment } from '../replenishments/replenishment.access.js';
+import { canCancel, salesIssueAvailability } from '../goods-issues/direct-sales.service.js';
+
+export { effectiveQuantities };
 
 export function redactPrices(value) {
   if(Array.isArray(value))return value.map(redactPrices);
@@ -61,22 +67,6 @@ export async function orderSource(user,id,session,{ replay = false } = {}) {
     throw notFoundError();
   }
   return order;
-}
-export async function effectiveQuantities(documents,session) {
-  if(!documents.length)return new Map();
-  const fields='_id reversedTransactionId movements.sourceLineId movements.quantityBase';
-  const roots=await StockTransaction.find({sourceId:{$in:documents.map(row=>row._id)},reversedTransactionId:{$exists:false}}).select(fields).session(session).lean();
-  const all=[...roots];let frontier=roots;
-  while(frontier.length){
-    const next=await StockTransaction.find({reversedTransactionId:{$in:frontier.map(row=>row._id)}}).select(fields).session(session).lean();
-    const seen=new Set(all.map(row=>String(row._id)));
-    if(next.some(row=>seen.has(String(row._id))))throw validationError('Lịch sử đảo giao dịch có vòng lặp');
-    all.push(...next);frontier=next;
-  }
-  const active=row=>{const child=all.find(candidate=>same(candidate.reversedTransactionId,row._id));return child?1-active(child):1;};
-  const result=new Map();
-  for(const root of roots)if(active(root))for(const movement of root.movements){const key=String(movement.sourceLineId);result.set(key,(result.get(key)??exact('0')).plus(String(movement.quantityBase)));}
-  return result;
 }
 async function outbound(user,id,session){
   const document=await DeliveryOrder.findById(id).session(session);if(!document)throw notFoundError();
@@ -165,6 +155,33 @@ async function simpleSalesDetail(user, order, session) {
     productSkuSnapshot: productSkus.get(item.productId),
     holds: holds.get(item._id),
   }));
+  const issues = await salesGoodsIssues(order, session).select('documentNo workflowStatus postedAt version header.warehouseId items').sort({ createdAt: -1, _id: -1 }).lean();
+  result.goodsIssues = issues.filter(issue => ['OWNER', 'ACCOUNTANT'].includes(currentRole(user)?.code) || canAccessWarehouse(user, issue.header.warehouseId))
+    .map(issue => ({
+      id: String(issue._id), documentNo: issue.documentNo, workflowStatus: issue.workflowStatus,
+      postedAt: issue.postedAt ?? null, version: issue.version, canCancel: canCancel(user, issue),
+    }));
+  const committed = SIMPLE_COMMITTED_STATUSES.includes(order.workflowStatus);
+  if (committed || order.workflowStatus === 'COMPLETED') {
+    const quantities = await lineQuantities(order, session, { issues });
+    const stock = committed ? await productAvailability(order.items.map(item => item.productId), session, { excludeOrderId: order._id }) : null;
+    const { pickable, warehouseError } = committed ? await salesIssueAvailability(user, order, session) : {};
+    if (warehouseError) result.goodsIssueWarehouseError = warehouseError;
+    result.lineProgress = order.items.map(item => {
+      const lineId = String(item._id), productId = String(item.productId);
+      const line = quantities.get(lineId);
+      const remaining = line.outstandingQtyBase.gt(0) ? line.outstandingQtyBase : exact(0);
+      const progress = { lineId, productId, remainingQtyBase: remaining.toFixed(),
+        orderedQtyBase: line.orderedQtyBase.toFixed(), issuedQtyBase: line.issuedQtyBase.toFixed(), pickingQtyBase: line.pickingQtyBase.toFixed(),
+        closedShortQtyBase: line.closedShortQtyBase.toFixed(), outstandingQtyBase: line.outstandingQtyBase.toFixed(),
+        orderableQtyBase: line.orderableQtyBase.toFixed(), draftLotCount: line.draftLotCount };
+      if (!committed) return progress;
+      const { available } = stock.get(productId);
+      const shortage = remaining.minus(available);
+      return { ...progress, availableQtyBase: available.toFixed(), shortageQtyBase: remaining.gt(0) && shortage.gt(0) ? shortage.toFixed() : '0',
+        ...(pickable && { pickableQtyBase: pickable.get(lineId).toFixed() }) };
+    });
+  }
   const replenishment = await ReplenishmentRequest.findOne(currentSalesReplenishmentFilter(order._id))
     .select('documentNo workflowStatus header.warehouseId createdBy').session(session).lean();
   result.hasReplenishment = Boolean(replenishment);

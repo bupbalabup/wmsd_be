@@ -146,6 +146,10 @@ User decision 30/11/2026: when the transfer is APPROVED and has an open PICK tas
 
 User decision 30/11/2026: while a transfer dispatch is a draft its quantities can be changed on its detail page (opened from "Phiếu xuất kho"), in cartons. `PUT /warehouse-transfers/dispatches/:id` with `{idempotencyKey, expectedVersion, lines:[{lineId, qtyBase}]}` (strict) lists every current dispatch line once; `qtyBase` is a non-negative base quantity and 0 removes the line, but at least one line must stay above 0 (otherwise cancel the dispatch). Same actor rule as cancel: `stock_transfer:dispatch`, source warehouse access and the dispatch creator; the dispatch must be DRAFT, the request APPROVED and any pick task still OPEN. The server rejects a line total above the approved quantity across all non-cancelled dispatches, a fractional quantity for whole-unit products and a bin without enough free stock. In one transaction it releases the reservations held by the dispatch or its open pick task, reserves the new amounts (held by the pick task when it exists), updates the dispatch, the open pick task and its requirement lines (0 lines leave all three) and bumps the request version. Command code `UPDATE_TRANSFER_DISPATCH`; idempotency, OperationRecord and audit come from `command()`.
 
+## Sales availability during allocation
+
+Creating a dispatch, creating its picking requirement, reallocating the pick and editing a draft dispatch check the net new stock commitment per product. A positive decrease that would make [sales availability](../sales-orders/README.md#availability-and-commitments) negative returns HTTP 409 with the product, requested decrease and availability before and after the change. Moving existing dispatch locks onto a picking task has zero net effect if the locks already cover the quantities. Stock in transit stays outside the sales calculation until a good receipt brings it into destination staging.
+
 ## Main flow
 
 ### Source locations on transfer requests — 22 November 2026

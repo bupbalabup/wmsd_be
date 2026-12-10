@@ -25,7 +25,7 @@ const evidenceIds = z.array(objectId).min(1).max(20);
 export const customerReceiptBody = operation.extend({ recipientName: z.string().trim().min(1).max(160), receivedAt: z.iso.datetime(), evidenceIds, lines: rows(z.object({ lineId: objectId, qtyBase: qty }), 'lineId') }).strict();
 export const undeliveredBody = operation.extend({ reason: note.min(1), evidenceIds, lines: rows(z.object({ lineId: objectId, qtyBase: qty, locationId: objectId, qualityCode: z.enum(['GOOD', 'DAMAGED', 'BLOCKED']), portions }), 'lineId') }).strict();
 export const updateBody = operation.extend({ note: note.optional(),
-  lines: rows(z.object({ lineId: objectId, qtyBase: qty }), 'lineId'),
+  lines: rows(z.object({ lineId: objectId, qtyBase: qty, sourceBalanceId: objectId.optional() }), 'lineId'),
 }).strict();
 export const pickingBody = operation.extend({
   destinations: rows(z.object({ lineId: objectId, locationId: objectId }), 'lineId').optional(),
@@ -34,6 +34,6 @@ export const pickingBody = operation.extend({
 export const cancelBody = operation.extend({ reason: note.min(1) }).strict();
 export const deliveredBody = operation.extend({ lines: rows(z.object({ lineId: objectId, qtyBase: z.string().regex(/^(?:0|[1-9]\d{0,13})(?:\.\d{1,6})?$/) }), 'lineId') }).strict();
 export const completeBody = operation.extend({ recipientName: z.string().trim().min(1).max(160).optional() }).strict();
-export const postBody = operation.extend({ recipientName: z.string().trim().min(1).max(160),
+export const postBody = operation.extend({ recipientName: z.string().trim().min(1).max(160).optional(),
   vehiclePlate: z.string().trim().min(1).max(20).optional(),
 }).strict();

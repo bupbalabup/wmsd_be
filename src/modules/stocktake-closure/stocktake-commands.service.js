@@ -174,8 +174,18 @@ export function activateStocktake(user, id, input) {
         const locations = header.scopeLocationIds;
         if (!locations.length || !header.assignedCounterIds.length)
             throw validationError('Phạm vi hoặc người đếm chưa được phân công');
-        if (await m.StocktakeLocationLock.exists({ locationId: { $in: locations }, status: 'LOCKED' }).session(session))
-            throw validationError('Có vị trí đang bị khóa bởi đợt kiểm kê khác');
+        // Names and the conflicting slip's code come from this warehouse scope only; no order data is exposed.
+        const locationRows = await m.WarehouseLocation.find({ _id: { $in: locations }, warehouseId: header.warehouseId, isActive: true }).select('code name').session(session).lean();
+        const locationLabels = new Map(locationRows.map(row => [String(row._id), row.code ? (row.name ? `${row.code} (${row.name})` : row.code) : String(row._id)]));
+        const locationLabel = id => id == null ? 'vị trí không xác định' : locationLabels.get(String(id)) ?? String(id);
+        const lock = await m.StocktakeLocationLock.findOne({ locationId: { $in: locations }, status: 'LOCKED' }).select('locationId stocktakeId').session(session).lean();
+        if (lock) {
+            const conflict = hasPermission(actor, 'stocktake:read')
+                ? await m.Stocktake.findOne({ _id: lock.stocktakeId, 'header.warehouseId': header.warehouseId }).select('documentNo').session(session).lean()
+                : null;
+            const code = conflict?.documentNo;
+            throw validationError(`Có vị trí đang bị khóa bởi đợt kiểm kê khác: ${locationLabel(lock.locationId)}. Hãy hoàn tất hoặc hủy ${code ? `đợt ${code}` : 'đợt đang khóa'} để mở vị trí, rồi kích hoạt lại phiếu này.`);
+        }
         // Serialize against every physical-stock writer: bump each scoped location
         // before reading balances so frozen snapshots share the guardLocations boundary.
         for (const locationId of locations) {
@@ -197,11 +207,14 @@ export function activateStocktake(user, id, input) {
         }
         const balances = await m.InventoryBalance.find({ holdingPointId: { $in: points.map(point => point._id) }, ...batchFilter }).session(session);
         for (const balance of balances) {
+            const location = locationLabel(pointLocation.get(String(balance.holdingPointId)));
             const reservations = await m.StockReservation.find({ balanceId: balance._id }).session(session);
-            if (reservations.some(row => remainingReservation(row).gt(0))
-                || (await pendingTaskQuantity(balance._id, session)).gt(0)
-                || (await heldQuantity(balance._id, session)).gt(0))
-                throw validationError('Còn lượng giữ hoặc công việc chưa xử lý trong phạm vi');
+            if (reservations.some(row => remainingReservation(row).gt(0)))
+                throw validationError(`Vị trí ${location} còn lượng hàng đã giữ. Hãy nhả giữ hoặc xuất hàng theo đúng luồng rồi kích hoạt lại phiếu này.`);
+            if ((await pendingTaskQuantity(balance._id, session)).gt(0))
+                throw validationError(`Vị trí ${location} còn nhiệm vụ chuyển hàng chưa xử lý. Hãy hoàn tất hoặc hủy nhiệm vụ đó rồi kích hoạt lại phiếu này.`);
+            if ((await heldQuantity(balance._id, session)).gt(0))
+                throw validationError(`Vị trí ${location} còn hàng lỗi đang bị giữ chờ xử lý. Hãy hoàn tất phương án xử lý hàng lỗi để mở giữ rồi kích hoạt lại phiếu này.`);
         }
         const products = new Map();
         for (const balance of balances) {

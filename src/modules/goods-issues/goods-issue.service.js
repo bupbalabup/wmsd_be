@@ -1,3 +1,4 @@
+import { addProductQuantity, assertNetDecrease } from '../../shared/utils/product-availability.js';
 import * as direct from './direct-sales.service.js';
 import * as m from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
@@ -156,7 +157,8 @@ export function updateIssue(user, id, input) {
   return command(user, 'UPDATE_GOODS_ISSUE', 'goods_issue:update', id, input, replay, async (session, actor) => {
     const { issue, delivery, order } = await issueSource(actor, id, session, true);
     checkVersion(issue, input.expectedVersion);
-    // 26/11/2026: a draft direct issue may change its quantities; the source stays (cancel and recreate to change it).
+    const simpleDirect = issue.header.fulfillmentMode === 'DIRECT' && order.header.flow === 'SIMPLE';
+    if (!simpleDirect && input.lines.some(row => row.sourceBalanceId)) throw validationError('Chỉ phiếu của đơn SIMPLE được đổi ô nguồn');
     if (issue.header.fulfillmentMode === 'DIRECT') {
       if (sales(actor)) throw forbiddenError('Kho sửa phiếu xuất');
       await direct.updateDraft(issue, order, actor, input, session);
@@ -237,6 +239,13 @@ export function createIssuePicking(user, id, input) {
 }
 async function allocateManualPicking(issue, actor, input, session) {
   if (!input.allocations?.length) throw validationError('Chọn tồn nguồn và tập kết cho từng dòng');
+  const decrease = new Map();
+  for (const row of input.allocations) {
+    const item = issue.items.id(row.lineId);
+    if (!item) throw validationError('Dòng không thuộc phiếu xuất');
+    addProductQuantity(decrease, item.productId, row.qtyBase);
+  }
+  await assertNetDecrease(decrease, session);
   const task = new m.TransferOrder({ ...await nextDocumentFields(m.TransferOrder, 'PICK', issue.header.warehouseId, session),
     workflowStatus: 'OPEN', version: 1, createdBy: actor._id, header: { warehouseId: issue.header.warehouseId, taskKind: 'PICK', assignedTo: actor._id }, sources: [sourceLink(issue)], items: [] });
   const totals = new Map();
@@ -275,9 +284,12 @@ export function cancelIssue(user, id, input) {
     for (const own of reservations) {
       const amount = remainingReservation(own);
       if (!amount.gt(0)) continue;
-      if (manual(issue)) {
+      if (manual(issue) || issue.header.fulfillmentMode === 'DIRECT') {
         own.releasedQty = exact(own.releasedQty).plus(amount).toFixed();
         await saveVersion(own, own.version, session);
+        if (issue.header.fulfillmentMode === 'DIRECT') {
+          await m.InventoryBalance.updateOne({ _id: own.balanceId }, { $inc: { version: 1 } }, { session });
+        }
         continue;
       }
       let root = own;
@@ -305,6 +317,9 @@ export function postIssue(user, id, input) {
     if (sales(actor)) throw forbiddenError('Sales không xác nhận xuất kho');
     requireWarehouseAccess(actor, issue.header.warehouseId);
     checkVersion(issue, input.expectedVersion);
+    if (!(issue.header.fulfillmentMode === 'DIRECT' && order.header.flow === 'SIMPLE') && !input.recipientName) {
+      throw validationError('Nhập tên người nhận');
+    }
     if (issue.header.fulfillmentMode === 'DIRECT') {
       const posting = await direct.post(issue, order, actor, input, session);
       await saveVersion(issue, input.expectedVersion, session);
@@ -356,7 +371,7 @@ async function present(issue, context, session) {
   return { ...redactPrices(dto(issue)), warehouse: warehouse && dto(warehouse), manualReference: manual(issue),
     deliveryOrder: context.delivery ? { id: String(context.delivery._id), documentNo: context.delivery.documentNo } : null,
     issueRequest: context.request ? { id: String(context.request._id), documentNo: context.request.documentNo } : null,
-    salesOrder: context.order ? { id: String(context.order._id), documentNo: context.order.documentNo } : null };
+    salesOrder: context.order ? { id: String(context.order._id), documentNo: context.order.documentNo, flow: context.order.header.flow } : null };
 }
 export async function listIssues(user, query) {
   requirePermission(user, 'goods_issue:read');
@@ -366,8 +381,14 @@ export async function listIssues(user, query) {
       ...(sales(user) ? { createdBy: user._id, 'header.issueKind': 'SALE', 'header.warehouseId': { $in: user.warehouseIds || [] } } : !['OWNER', 'ACCOUNTANT'].includes(currentRole(user)?.code) ? { 'header.warehouseId': { $in: user.warehouseIds || [] } } : {}),
       ...(query.sourceRequest && { 'header.referenceNo': new RegExp(escapeRegex(query.sourceRequest), 'i') }),
       ...((query.deliveryOrderId || query.salesOrderId || query.issueRequestId) && { _id: { $in: [] } }) };
-    const directOrders = await m.SalesOrder.find({ ...(sales(user) && { createdBy: user._id }), ...(query.salesOrderId && { _id: query.salesOrderId }), ...(query.sourceRequest && { documentNo: new RegExp(escapeRegex(query.sourceRequest), 'i') }) }).session(session).distinct('_id');
-    const directFilter = { 'header.fulfillmentMode': 'DIRECT', 'header.salesOrderId': { $in: directOrders }, ...(!['OWNER', 'ACCOUNTANT', 'SALES'].includes(currentRole(user)?.code) && { 'header.warehouseId': { $in: user.warehouseIds || [] } }), ...((query.deliveryOrderId || query.issueRequestId) && { _id: { $in: [] } }) };
+    const directOrders = await m.SalesOrder.find({ ...(sales(user) && { createdBy: user._id }), ...(query.salesOrderId && { _id: query.salesOrderId }), ...(query.sourceRequest && { documentNo: new RegExp(escapeRegex(query.sourceRequest), 'i') }) }).select('header.flow').session(session).lean();
+    const directFilter = { 'header.fulfillmentMode': 'DIRECT', 'header.salesOrderId': { $in: directOrders.map(order => order._id) },
+      ...(!['OWNER', 'ACCOUNTANT', 'SALES'].includes(currentRole(user)?.code) && { 'header.warehouseId': { $in: user.warehouseIds || [] } }),
+      ...(sales(user) && { $or: [
+        { 'header.warehouseId': { $in: user.warehouseIds || [] } },
+        { 'header.salesOrderId': { $in: directOrders.filter(order => order.header.flow !== 'SIMPLE').map(order => order._id) } },
+      ] }),
+      ...((query.deliveryOrderId || query.issueRequestId) && { _id: { $in: [] } }) };
     const common = {
       ...(query.warehouseId && { 'header.warehouseId': query.warehouseId }) };
     if (query.status) common.workflowStatus = query.status;
@@ -423,6 +444,7 @@ export async function getIssue(user, id) {
       ? await findSupplierIssue(user, id, session) : null;
     if (supplierIssue) return supplierIssue;
     const context = await issueSource(user, id, session), { issue } = context;
+    const simpleDirect = issue.header.fulfillmentMode === 'DIRECT' && context.order.header.flow === 'SIMPLE';
     const tasks = await tasksFor(id, session);
     const postings = await m.StockTransaction.find({ sourceId: { $in: tasks.map(t => t._id) }, operation: 'SALES_PICK' }).session(session);
     const confirmedWithoutLedger = tasks.filter(t => t.workflowStatus === 'CONFIRMED' && !postings.some(p => same(p.sourceId, t._id))).flatMap(t => t.items);
@@ -438,7 +460,8 @@ export async function getIssue(user, id) {
     const rows = issue.items.map(item => {
       const work = tasks.flatMap(t => t.items).filter(i => i.sources.some(s => same(s.documentId, issue._id) && same(s.itemId, item._id)));
       const picked = postings.flatMap(p => p.movements).filter(v => work.some(i => same(i._id, v.sourceLineId)));
-      const sourceBalances = [...(item.sourceBalanceId ? [item.sourceBalanceId] : []), ...reservations.filter(r => same(r.executionRef.itemId, item._id)).map(r => r.balanceId), ...issuePostings.flatMap(p => p.movements.filter(v => same(v.sourceLineId, item._id)).map(v => v.fromBalanceId))];
+      const reservedSources = simpleDirect ? [] : reservations.filter(r => same(r.executionRef.itemId, item._id)).map(r => r.balanceId);
+      const sourceBalances = [...(item.sourceBalanceId ? [item.sourceBalanceId] : []), ...reservedSources, ...issuePostings.flatMap(p => p.movements.filter(v => same(v.sourceLineId, item._id)).map(v => v.fromBalanceId))];
       const sourceLocations = work.length ? work.map(i => i.details.fromLocationId) : sourceBalances.map(balanceId => points.find(p => same(p._id, balances.find(b => same(b._id, balanceId))?.holdingPointId))?.locationId);
       const labels = ids => [...new Set(ids.map(id => locations.find(l => same(l._id, id))?.code).filter(Boolean))];
       // Historical full confirmations may predate SALES_PICK ledger records.
@@ -451,7 +474,7 @@ export async function getIssue(user, id) {
     });
     if (issue.header.fulfillmentMode === 'DIRECT') {
       // 26/11/2026: request line unit (carton) so the issue screen can show and edit quantities in cartons.
-      const requestItems = (await m.SalesOrder.findById(issue.header.salesOrderId).select('items._id items.enteredUnit items.baseUnitsPerUnit').session(session).lean())?.items ?? [];
+      const requestItems = context.order.items;
       const saleUnits = await m.Uom.find({ code: { $in: [...new Set(requestItems.map(item => item.enteredUnit))] } }).select('code name').session(session).lean();
       for (const row of rows) {
         const requestItem = requestItems.find(item => same(item._id, row.salesOrderItemId));
@@ -463,13 +486,22 @@ export async function getIssue(user, id) {
         row.unconfirmedQtyBase = exact(row.issuedQtyBase).minus(row.customerReceivedQtyBase).minus(row.undeliveredReturnedQtyBase).toFixed();
       }
       const operate = isOwner(user) || (user.warehouseIds || []).some(w => same(w, issue.header.warehouseId));
+      const canEdit = operate && !sales(user) && issue.workflowStatus === 'DRAFT' && hasPermission(user, 'goods_issue:update');
+      const deliveryOpen = !simpleDirect && issue.workflowStatus === 'POSTED' && !issue.header.completedAt;
+      const awaitingCustomer = deliveryOpen && rows.some(row => exact(row.unconfirmedQtyBase).gt(0));
+      if (simpleDirect && canEdit) {
+        const options = await direct.draftSourceOptions(issue, context.order, reservations, session);
+        for (const row of rows) row.sourceOptions = options.get(row.id) ?? [];
+      }
       const receipts = await m.FailedDeliveryReceipt.find({ 'items.details.salesIssueLineId': { $in: issue.items.map(i => i._id) }, workflowStatus: 'POSTED' }).session(session);
       return { ...await present(issue, context, session), items: rows, tasks: [], stagingLocations: [], undeliveredReceipts: receipts.map(dto),
-        capabilities: { canEdit: operate && !sales(user) && issue.workflowStatus === 'DRAFT' && hasPermission(user, 'goods_issue:update'),
-          canSetDelivered: operate && !sales(user) && issue.workflowStatus === 'POSTED' && !issue.header.completedAt && hasPermission(user, 'goods_issue:update') && rows.some(row => exact(row.unconfirmedQtyBase).gt(0)),
-          canComplete: operate && !sales(user) && issue.workflowStatus === 'POSTED' && !issue.header.completedAt && hasPermission(user, 'goods_issue:post'),
-          canCancel: operate && issue.workflowStatus === 'DRAFT' && hasPermission(user, 'goods_issue:update'), canCreatePicking: false, canPost: operate && issue.workflowStatus === 'DRAFT' && hasPermission(user, 'goods_issue:post'),
-          canConfirmCustomer: !issue.header.completedAt && rows.some(row => exact(row.unconfirmedQtyBase).gt(0)) && (sales(user) || isOwner(user)) && hasPermission(user, 'delivery_confirmation:confirm') && issue.workflowStatus === 'POSTED', canReceiveUndelivered: !issue.header.completedAt && rows.some(row => exact(row.unconfirmedQtyBase).gt(0)) && operate && !sales(user) && hasPermission(user, 'failed_delivery:post') && issue.workflowStatus === 'POSTED' } };
+        capabilities: { canEdit,
+          canSetDelivered: awaitingCustomer && operate && !sales(user) && hasPermission(user, 'goods_issue:update'),
+          canComplete: deliveryOpen && operate && !sales(user) && hasPermission(user, 'goods_issue:post'),
+          canCancel: direct.canCancel(user, issue), canCreatePicking: false,
+          canPost: operate && !sales(user) && issue.workflowStatus === 'DRAFT' && hasPermission(user, 'goods_issue:post'),
+          canConfirmCustomer: awaitingCustomer && (sales(user) || isOwner(user)) && hasPermission(user, 'delivery_confirmation:confirm'),
+          canReceiveUndelivered: awaitingCustomer && operate && !sales(user) && hasPermission(user, 'failed_delivery:post') } };
     }
     const operate = isOwner(user) || (user.warehouseIds || []).some(w => same(w, issue.header.warehouseId));
     const mayEdit = manual(issue) && sales(user) ? same(issue.createdBy, user._id) && issue.workflowStatus === 'PENDING_APPROVAL' : operate && issue.workflowStatus === 'DRAFT';

@@ -2,6 +2,7 @@ import {
   InventoryBalance,
   StockHoldingPoint,
   StockReservation,
+  SalesGoodsIssue,
   StockTransaction,
   StocktakeLocationLock,
   WarehouseLocation,
@@ -613,6 +614,18 @@ export async function assertStorageDestinationReady(balance, session, posting, s
 /** @deprecated name kept for existing callers; the location no longer has to be empty or single-lot. */
 export const assertEmptyRackDestination = assertStorageDestinationReady;
 
+export async function pinnedDirectIssueHolds(reservations, session) {
+  const candidates = reservations.filter(row => remainingReservation(row).gt(0) &&
+    row.demandRef.documentType === "sales_orders" && row.executionRef?.documentType === "sales_goods_issues");
+  if (!candidates.length) return [];
+  const directIssues = await SalesGoodsIssue.distinct("_id", {
+    _id: { $in: candidates.map(row => row.executionRef.documentId) },
+    "header.fulfillmentMode": "DIRECT",
+  }).session(session);
+  const directIds = new Set(directIssues.map(String));
+  return candidates.filter(row => directIds.has(String(row.executionRef.documentId)));
+}
+
 export async function moveStock(
   sourceId,
   destinationId,
@@ -661,6 +674,11 @@ export async function moveStock(
     (sum, row) => sum.plus(remainingReservation(row)),
     exact("0"),
   );
+  const pinned = preserveReservations ? await pinnedDirectIssueHolds(reservations, session) : [];
+  const pinnedIds = new Set(pinned.map(row => String(row._id)));
+  const reservedAtSource = preserveReservations
+    ? pinned.reduce((sum, row) => sum.plus(remainingReservation(row)), exact(0))
+    : reserved;
   const pending = await unreservedPendingTaskQuantity(
     sourceId,
     session,
@@ -669,7 +687,7 @@ export async function moveStock(
   if (
     amount
       .plus(pending)
-      .plus(preserveReservations ? "0" : reserved)
+      .plus(reservedAtSource)
       .plus(await heldQuantity(sourceId, session))
       .gt(from)
   )
@@ -677,7 +695,7 @@ export async function moveStock(
   if (
     amount
       .plus(pending)
-      .plus(preserveReservations ? "0" : reserved)
+      .plus(reservedAtSource)
       .gt(from)
   )
     throw validationError("Tồn đã được giữ hoặc lập lệnh khác");
@@ -711,6 +729,7 @@ export async function moveStock(
     let toMove = amount.minus(from.minus(reserved));
     for (const reservation of reservations) {
       if (toMove.lte(0)) break;
+      if (pinnedIds.has(String(reservation._id))) continue;
       const available = remainingReservation(reservation),
         portion = available.lt(toMove) ? available : toMove;
       if (!portion.gt(0)) continue;

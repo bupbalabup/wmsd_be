@@ -17,6 +17,7 @@ import {
   InventoryBalance,
   StockHoldingPoint,
   StockTransaction,
+  StockReservation,
   ProductBatch,
   Product,
   Uom,
@@ -50,6 +51,8 @@ import {
   locationAt,
   guardLocations,
   pendingTaskQuantity,
+  pinnedDirectIssueHolds,
+  remainingReservation,
   beginStock,
   balanceAt,
   moveStock,
@@ -209,7 +212,13 @@ export async function relocationItems(
       session,
       excludeTaskId,
     );
-    if (total.plus(pending).gt(String(ctx.balance.quantityBase)))
+    const holds = await StockReservation.find({
+      balanceId: ctx.balance._id,
+      "executionRef.documentType": "sales_goods_issues",
+    }).session(session);
+    const pinned = await pinnedDirectIssueHolds(holds, session);
+    const fixed = pinned.reduce((sum, row) => sum.plus(remainingReservation(row)), exact(0));
+    if (total.plus(pending).plus(fixed).gt(String(ctx.balance.quantityBase)))
       throw validationError("Tồn nguồn đã được lập lệnh khác");
     result.push({
       ...item,
