@@ -1,12 +1,34 @@
 # Inventory availability and Phase 6 gap analysis
 
-Date: 09/12/2026. Source: the user's Phase 6 request (sales, procurement, availability and inbound capacity). This document records the Phase 6 gap analysis against the current code and the contract of the one part implemented so far, the read-only availability view (Phase 6A).
+The Phase 6 gap analysis below records the 09/12/2026 sales, procurement, availability and inbound capacity request. The stock lookup contract follows the 10/12/2026 decisions Q13–Q14 and Phase 5 of `PLAN_bao_cao_va_tra_cuu_ton_2026-12-10.md`.
+
+## Stock lookup
+
+`GET /api/inventory/lookup?productIds=<id>,<id>` requires `inventory:read`, granted to Owner, Warehouse, Accountant and Sales. It accepts one comma-separated parameter with 1–20 distinct ObjectIds. The API trims spaces, normalizes case and removes duplicates. A missing or invalid ID list, repeated query key or additional filter returns HTTP 400. Find products through `GET /api/products?search=`.
+
+The `data` array contains existing products in request order. Valid IDs that no longer exist are skipped. It returns `[]` when the system has no active warehouses. Every role uses the same scope as Sales Order availability, covering all active warehouses, including warehouses outside the user's assignment. Sales Order commitments are counted at system level.
+
+| Field | Meaning |
+| --- | --- |
+| `productId`, `sku`, `name`, `unit` | Product identity, SKU, name and base unit code. |
+| `displayUnit`, `displayFactor` | Carton unit code and the latest effective product-level factor. When only lot conversions exist or there is no applicable carton factor, the API returns the base unit and `"1"`. |
+| `onHandBase` | Eligible stock at active, unlocked pickable storage or staging locations. Stock is store-owned, good quality and from verified lots of active products. |
+| `heldBase` | Sales Order commitments plus other deductions from eligible stock, such as pick holds and defect holds. An issue hold for a SIMPLE order already included in its commitment is counted once. |
+| `incomingBase` | [Outstanding purchase quantities](#incoming-purchase-quantities-for-sales-orders) across active warehouses. |
+| `availableBase` | `onHandBase − heldBase + incomingBase`. It can be negative. |
+| `places` | Rows of `{ warehouseCode, batch, locationCode, quantityBase }`. `batch` is the manufacturer's lot number. The sum of `quantityBase` equals `onHandBase`. |
+
+Quantities and `displayFactor` are decimal strings. The API returns all quantities in the base unit. The client divides by `displayFactor` for display. The service reads stock, holds, purchases, product metadata and carton factors in one read-only transaction with snapshot read concern.
+
+The two `/api/inventory/availability` endpoints and the "Tồn khả dụng" screens (`/inventory/availability`, `/inventory/availability/:productId`) were removed on 10/12/2026 in Phase 6 (Q15: Sales Order commitments are counted system-wide across active warehouses rather than per-location `StockReservation` rows, and the lookup screen replaces them). [HTTP integration tests](../../../test/stock-lookup-reports.integration.test.js)
 
 ## Gap analysis
 
+The table records the 09/12/2026 review and later decisions on 10/12/2026. Use [Stock lookup](#stock-lookup) for the current lookup scope and calculation.
+
 | Requirement | Status | Current implementation or blocker |
 | --- | --- | --- |
-| ATP per sales order line | EXISTS | `checkSalesAvailability` and `availability()` in `sales-orders/sales-availability.js` compute `availableBase` and `shortageBase` from `sellableBalances()`. The order keeps the full requested quantity. |
+| ATP per sales order line | EXISTS | `checkSalesAvailability` combines sellable stock, commitments and [incoming purchase quantities](#incoming-purchase-quantities-for-sales-orders). The order keeps the full requested quantity. |
 | Reserve stock for an order and do not take another customer's reservation | EXISTS | `sales-schedule.service.js` creates `stock_reservations` with `demandRef.documentType = sales_orders`. `stockQuantities()` subtracts every active reservation from free stock. |
 | Release reservations when an order is cancelled or reduced | EXISTS | `sales-status.service.js` calls `releaseReservationTree()`. |
 | Procurement demand from a sales shortage | EXISTS | `replenishment_requests` with trigger `SALES_SHORTAGE` and the SO line in `source`. A unique partial index allows one current RR per sales order. |
@@ -17,12 +39,12 @@ Date: 09/12/2026. Source: the user's Phase 6 request (sales, procurement, availa
 | Partial goods receipt and over-receipt refusal | EXISTS | PO status `PARTIAL`. `goods-inspection.service.js` refuses receipt above the remaining PO quantity. |
 | Good stock received only into STAGING, then putaway | EXISTS | User decision of 09/12/2026, `INBOUND_LOCATION_TYPES = ["STAGING"]`. |
 | Putaway recommendation, destination reservation, partial putaway | EXISTS | Earlier phases: `putaway-suggestions.js`, `destinationReservations`, partial confirmation. |
-| Inventory availability dashboard and sales reservation detail | IMPLEMENTED 09/12/2026 | See the contract below. |
+| Inventory availability dashboard and sales reservation detail | REMOVED 10/12/2026 (Phase 6, Q15) | Replaced by `/inventory/lookup` (`GET /api/inventory/lookup`) and the Sales Orders list. |
 | Link received replenishment to the sales order that caused it | PARTIALLY EXISTS | The chain SO line → RR line → PO line exists through document references. No automatic reservation of newly received stock for that order. Sales schedules reserve stock when the delivery is planned. |
 
-## Calculation
+## Legacy availability calculation
 
-The view reuses the existing calculations and adds no reservation engine.
+This calculation describes the removed **Tồn khả dụng** view and its legacy API.
 
 - **On hand:** `quantityBase` of every positive balance at a location in the user's warehouses. Stock in transit between warehouses is excluded.
 - **Sellable balance:** the `sellableBalances()` rules. Owner `STORE`, quality `GOOD`, lot `VERIFIED`, active warehouse, location and product, a pickable `STORAGE` location, and no stocktake lock.
@@ -53,9 +75,11 @@ Block reason codes:
 | `NOT_PICKABLE` | Storage location does not allow picking |
 | `DEFECT_HOLD` | Defect hold on sellable stock |
 
-## API contract
+## Legacy API contract (removed 10/12/2026)
 
-Both endpoints are read-only. They require `inventory:read` and are limited to the user's warehouses. A `warehouseId` outside the user's scope returns 403.
+> Removed in Phase 6 (10/12/2026, decision Q15). `src/modules/warehouse-stock/availability.js`, the two `/api/inventory/availability*` routes, and the `/inventory/availability*` frontend pages were deleted. Use `GET /api/inventory/lookup` (`/inventory/lookup`) instead.
+
+Both endpoints were read-only, required `inventory:read`, and were limited to the user's warehouses. A `warehouseId` outside the user's scope returned 403.
 
 Sales Staff see only store-owned, `GOOD`, verified stock of active products, as on `/inventory`. Customer ID and name are returned only with `sales_order:read`. Quantities are exact decimal strings in the product base unit.
 
@@ -82,10 +106,19 @@ Shared filters: `q` (SKU or product name), `warehouseId`, `locationId`, `batchId
   - Active reservations only, unless `includeClosed=true`.
 - `capturedAt`
 
-Implementation: `src/modules/warehouse-stock/availability.js`, routes in `src/modules/warehouse-stock/routes.js`, query schema `availabilityQuery` in `validation.js`. Frontend: `/inventory/availability` and `/inventory/availability/:productId`.
+Former implementation (deleted 10/12/2026): `src/modules/warehouse-stock/availability.js`, routes in `src/modules/warehouse-stock/routes.js`, query schema `availabilityQuery` in `validation.js`. Frontend: `/inventory/availability` and `/inventory/availability/:productId`.
 
-## Known limitations
+## Legacy limitations and retained decisions
 
-- The summary loads every balance in scope and pages after grouping by SKU. This is acceptable for the current data size (about 170 SKUs); a larger catalogue needs aggregation in MongoDB.
+- The legacy summary loaded every balance in scope and paged after grouping by SKU.
 - No database, index or migration change. No write path changed.
 - On 10/12/2026 the user kept the earlier decisions: no PO delivery schedules or supplier confirmation, and one current RR per sales order. Phase 6B delivery schedules, the split engine and PR consolidation are therefore out of scope. The Phase 6 request does not supersede the 11/11/2026 decision.
+
+## Incoming purchase quantities for sales orders
+
+`POST /api/sales-orders/availability` includes the positive outstanding quantities of `OPEN` and `PARTIAL` purchase orders at active warehouses. It returns `incomingBase` for the product and `incomingDocs[].quantityBase` for each contributing PO as decimal strings in the product base unit.
+
+- For a PO line ordered in cartons, count each posted receipt using the carton size saved on that receipt line. Use the PO factor when a receipt line has no carton size. Subtract the cartons received and the cartons closed short from the cartons ordered, then multiply the remainder by the factor saved on the PO line.
+- For a PO line ordered in pieces or another non-carton unit, subtract the posted receipt quantity and the quantity closed short directly in the product base unit.
+
+For example, a PO for 10 cartons at 5 pieces per carton receives 4 cartons from a lot of 6 pieces per carton. The 6 outstanding cartons contribute 30 pieces to `incomingBase`. [Availability integration test](../../../test/stock-lookup-reports.integration.test.js)

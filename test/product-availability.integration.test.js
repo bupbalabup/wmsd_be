@@ -352,7 +352,7 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
     await confirmOrder(order);
 
     expectOk(await api('POST', `/purchase-orders/${enc(po._id)}/close-remainder`, poCmd(po, {
-      reason: 'NCC hết hàng', lines: [{ poLineId: String(po.items[0]._id), qtyBase: '10' }],
+      reason: 'NCC hết hàng', lines: [{ poLineId: String(po.items[0]._id), qty: '10', unit: 'PIECE' }],
     }), fx.accountant));
     po = await m.PurchaseOrder.findById(po._id).orFail();
     assert.equal(po.workflowStatus, 'CLOSED');

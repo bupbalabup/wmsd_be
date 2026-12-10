@@ -4,7 +4,15 @@
 
 Thủ kho lưu nháp từ PO đang mở rồi dùng Nhập kho để xác nhận phiếu và ghi tồn tại bãi tiếp nhận trong một giao dịch. Sau khi đảo GR, kho lập phiếu mới từ PO. Xem [quy tắc BF-01](docs/02_nghiep_vu/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md#5-phiếu-nhập-kho-theo-po-kh) và [trình tự dọn dữ liệu](docs/09_phat_trien/PURCHASE_FLOW_PERMISSIONS.md#dọn-dữ-liệu-trước-khi-chuyển-luồng-nhập).
 
+## Tra cứu hàng tồn
+
+10/12/2026. Chủ cửa hàng, Thủ kho, Kế toán và Sales tra cứu theo sản phẩm trên mọi kho đang hoạt động, cùng phạm vi với form Đơn bán. Số Tồn thực tế là tồn đủ điều kiện bán. Số Đang giữ gồm cam kết đơn bán và các khoản giữ khác trên nguồn tồn này. Các dòng chi tiết theo kho, ô và lô cộng đúng bằng Tồn thực tế. [Hợp đồng Tra cứu hàng tồn](docs/08_api/INVENTORY_AVAILABILITY.md#stock-lookup)
+
 18/11/2026 — BF03 theo yêu cầu người dùng: tùy chọn chuyển thùng nguyên + viên rời, ô viên rời xuống dòng 2. Lưu từng phần SEALED/LOOSE trên hai item để xác nhận từng chuyến đúng loại; không tự mở thùng, không dùng OPEN thay hàng rời. Chỉ explicit LOOSE được tách phần có thể tích biết trước bằng giới hạn bảo thủ. Schema thêm optional details.packagingState, không collection/index/migration. [Hợp đồng](docs/08_api/location-movements/README.md#mixed-sealed-cartons-and-loose-pieces--18-november-2026).
+
+## Báo cáo nhập xuất tồn
+
+Chủ cửa hàng, Thủ kho và Kế toán xem tổng hợp tồn kho và sổ nhập xuất tồn theo kỳ. Chủ cửa hàng xem mọi kho đang hoạt động. Thủ kho và Kế toán xem các kho đang hoạt động được giao. Tồn cuối kỳ lấy từ tồn vật lý tại vị trí kho sau khi lùi các giao dịch phát sinh sau cuối kỳ. [Hợp đồng báo cáo](docs/08_api/OPERATIONAL_REPORTS.md)
 
 ## Receiving corrections — 20 November 2026
 
@@ -79,7 +87,7 @@ Code thực tế chứng minh hiện trạng triển khai, không tự thay quy�
 | Chủ đề | Quy tắc đã chốt | Nguồn chi tiết |
 |---|---|---|
 | Tài khoản/quyền | Một user có một role, có thể phụ trách nhiều kho. Tên role kho là Warehouse Staff. Admin được tạo role và tick quyền có sẵn, role mới thực hiện theo quyền. Kiểm thêm kho, người tạo, trạng thái và tách người duyệt khi luồng yêu cầu. | [A01–A03](docs/03_thiet_ke/DB_Rebuild_Review/02_Duyet_tai_khoan_va_phan_quyen.md) |
-| SKU và lô | Nhận diện sản phẩm bằng hãng + SKU hãng + màu; khác màu là productId khác. Sản phẩm có lengthMm/widthMm/heightMm của từng viên. Lô theo productId + manufacturerLot; không có calibre/tone. Mã lô mới lưu dạng chữ hoa. Số viên/thùng cố định theo lô, kích thước ngoài thùng ghi thực tế, không suy từ thể tích viên. | [B04/B05 hiện hành](docs/03_thiet_ke/DB_Rebuild_Review/39_San_pham_va_lo_dang_chot.md) |
+| SKU và lô | Nhận diện sản phẩm bằng hãng + SKU hãng + màu; khác màu là productId khác. Sản phẩm có lengthMm/widthMm/heightMm của từng viên. Lô theo productId + manufacturerLot. Lô đã xác minh cần Tone khi tạo. Mã lô mới lưu dạng chữ hoa. Số viên/thùng cố định theo lô, kích thước ngoài thùng ghi thực tế, không suy từ thể tích viên. | [B04/B05 hiện hành](docs/03_thiet_ke/DB_Rebuild_Review/39_San_pham_va_lo_dang_chot.md) |
 | Đơn vị/thùng | Uom giữ mã, tên, trạng thái và dấu hiệu đơn vị thùng. Conversion giữ hệ số theo sản phẩm, lô tùy chọn và ngày hiệu lực. Chứng từ lưu snapshot hệ số và quy cách. Một thùng vật lý chỉ chứa một sản phẩm, một lô. Gộp thùng cùng sản phẩm, lô và quy cách trên một dòng. | [Quy đổi](docs/08_api/CONVERSIONS.md), [nhận thùng](docs/03_thiet_ke/DB_Rebuild_Review/15_Duyet_hang_den_kiem_nhan_va_phieu_nhap.md) |
 | Kho và sức chứa | Ô giữ chiều dài/rộng; chiều cao dùng chung từ kho. Không quản lý chồng. packagingPortions[] giữ thùng nguyên/hàng lẻ và thể tích thực đo. BE kiểm cạnh thùng vừa ô và tổng thể tích. Chưa có tọa độ xếp kiện nên lượng thùng còn xếp được chỉ là ước tính; 3D triển khai sau. | [B01/B02](docs/03_thiet_ke/DB_Rebuild_Review/05_Duyet_kho_vi_tri_don_vi_tinh.md), [quy cách và kiểm sức chứa](docs/03_thiet_ke/DB_Rebuild_Review/39_San_pham_va_lo_dang_chot.md) |
 | Kho 3D — yêu cầu mới 12/11, chưa triển khai | Thiết kế mặt bằng đa giác, khu chữ nhật xoay, ô thuộc khu; pallet nhiều sản phẩm/lô và lớp hàng; chồng pallet, đồng bộ thao tác 2D/3D; giới hạn chiều cao theo kho/khu và cảnh báo vẫn cho lưu. Đây là mục tiêu phát triển tiếp theo, không mô tả runtime đã có hoặc tự bỏ kiểm sức chứa giao dịch ở dòng trên. | [Đặc tả Kho 3D và điểm tích hợp còn mở](docs/10_Kho3D/README.md) |
@@ -109,7 +117,7 @@ Không tạo general policy editor. Danh mục quyền được định nghĩa b
 
 Opening stock exception — explicit user decision, 16 November 2026: only Owner may import and confirm opening stock, including their own draft, once per warehouse. This supersedes the older H36 preparer/verifier split for opening stock only. Other workflows retain their separation-of-duties rules. See [current contract](docs/08_api/EXCEL_AND_OPENING_STOCK.md).
 
-Tồn đầu từ file ghi hàng tốt của cửa hàng vào `TONDAU-NHAN`, khu tiếp nhận được tạo khi lưu nháp có hàng. Sau khi ghi tồn, kho cất hàng vào khu lưu trữ bằng BF03. Xem [hợp đồng nhập tồn đầu](docs/08_api/EXCEL_AND_OPENING_STOCK.md#opening-stock-receiving).
+Tồn đầu (từ 27/11/2026, mẫu 5 cột từ 10/12/2026) chỉ tham chiếu sản phẩm, lô và ô lưu trữ đã có của kho. Không còn khu `TONDAU-NHAN`. Sản phẩm và lô tạo trước bằng import danh mục. Xem [hợp đồng nhập tồn đầu](docs/08_api/EXCEL_AND_OPENING_STOCK.md#cập-nhật-10122026-mẫu-5-cột-và-thuộc-tính-sản-phẩm).
 
 ## 5. Quy tắc dữ liệu dùng chung
 

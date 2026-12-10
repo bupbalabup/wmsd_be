@@ -1,3 +1,104 @@
+## 10/12/2026 - Phase 9: Kiểm tra tổng thể Báo cáo nhập xuất tồn và Tra cứu hàng tồn
+
+- Rà lại quy tắc chọn kho trong [hợp đồng Báo cáo](docs/08_api/OPERATIONAL_REPORTS.md) và làm rõ phần mô tả màn Tồn khả dụng cũ trong [hợp đồng Tra cứu](docs/08_api/INVENTORY_AVAILABILITY.md#stock-lookup). Đối chiếu hợp đồng chốt thiếu PO với payload `{ poLineId, qty, unit }` của FE.
+- MongoDB local `rs0` và Node test đạt 185/185 ca BE. Vitest đạt 55/55 ca FE. TypeScript, ESLint trên file liên quan và `npm run docs:check` đều đạt. ESLint toàn FE ghi nhận 4 lỗi và 2 cảnh báo ngoài các file của Phase 9.
+- Chrome kiểm tra bốn vai trò. Chủ cửa hàng, Thủ kho và Kế toán đọc được hai loại báo cáo. Sales bị từ chối ở cả giao diện và API báo cáo. Cả bốn vai trò kiểm tra được Tra cứu và Chi tiết. Sau khi ngừng kho thứ hai trong cơ sở dữ liệu thử và tải lại trang, ô Kho bị khóa và số liệu chỉ tính kho đang hoạt động. Cả hai tệp Excel tải từ giao diện đạt đối chiếu.
+- Thay đổi Phase 9 nằm trong tài liệu. Cơ sở dữ liệu thử local được dọn sau lượt kiểm tra.
+
+## 10/12/2026 - Kiểm sức chứa kho đích không tính trùng hàng chờ cất
+
+Lỗi: `checkDestinationSpace` tính hàng mua chờ cất ở khu tập kết hai lần (một lần theo tồn khu tập kết, một lần theo phiếu nhập mua), do hai thay đổi ngày 09/12 ở hai nhánh được gộp lại. Lệnh xuất điều chuyển có thể bị chặn dù kho đích còn chỗ.
+
+- `src/modules/transfers/destination-capacity.js`: bỏ `stagedPurchases`; hàng tốt ở khu tập kết tính một lần, trừ phần đã giữ ô đích theo lô (áp dụng cho mọi lệnh cất, gồm cả hàng nhận điều chuyển). Quy tắc tính mọi hàng ở khu tập kết giữ nguyên.
+- `test/putaway-mixed-partial.integration.test.js`: theo quy tắc chỉ cất từ khu tập kết (09/12), ca phiếu cũ ở ô Tiếp nhận nay kiểm việc bị từ chối, ca BF04 nhận vào ô Tập kết. FE `test/app/salesRouteAccess.test.tsx`: mọi lần chờ màn hình trong file tối đa 5 giây (T7-01, T7-02 đỏ khi tải màn quá 1 giây).
+- Không đổi API hay dữ liệu.
+
+## 10/12/2026 - Phase 8: Giao diện Báo cáo nhập xuất tồn và xuất Excel (FE)
+
+Theo mục 3.2, 5.6, 5.10 và 6.10 của kế hoạch Báo cáo nhập xuất tồn và Tra cứu hàng tồn:
+- Màn `/reports/stock-balance` dùng hộp thoại Chọn tham số, kỳ theo giờ Việt Nam và bộ chọn kho. Bảng tổng hợp có đủ 7 cột ở 1440 px. Bấm mã hàng mở sổ chi tiết cùng kỳ và kho. Sổ dựa trên `documentNo` để nhận diện hai dòng số dư. Phiếu nhập tồn đầu trong kỳ giữ mã chứng từ, kho, lô và lượng nhập trên bảng và Excel.
+- Hai file Excel dùng ô số kiểu `Number`. Chỉ các dòng quy đổi sang Hộp áp định dạng `#,##0.0000`. Dòng theo đơn vị gốc giữ định dạng số mặc định và giá trị gốc. Sheet `Thong tin` ghi kỳ, kho, thời điểm xuất và lưu ý làm tròn khi có Hộp.
+- **Route & Menu**: giữ duy nhất `/reports/stock-balance` cho `owner`, `warehouse`, `accountant` (`routes.config.ts`), gỡ 4 route báo cáo cũ trong `routes.config.ts` và `MainLayout.tsx`, cập nhật lối tắt trang chủ Kế toán (`RoleLandingPage.tsx`).
+- TypeScript, ESLint trên các file sửa, hai ca kiểm thử route và kiểm tra hàm đổi số đạt. Chrome với MongoDB local đã kiểm tra kỳ Tháng trước, chuyển sang sổ theo SKU, tải và đối chiếu cả hai tệp Excel, hộp thoại ở 390 px và từ chối Sales. Lint toàn FE báo 4 lỗi và 2 cảnh báo ở các file ngoài Phase 8.
+
+## 10/12/2026 - Phase 7: API báo cáo nhập xuất tồn theo kỳ
+
+Theo Q2, Q3, Q4 và mục 6.9 của kế hoạch Báo cáo nhập xuất tồn và Tra cứu hàng tồn, `operational-reports.routes.js` và `operational-reports.service.js` chuyển sang hai nhóm `stockBalance`, `stockLedger`, dùng `warehouseIds` và chỉ đọc kho đang hoạt động trong phạm vi của Chủ cửa hàng, Thủ kho hoặc Kế toán. 11 mã nhóm cũ và bộ lọc `warehouseId` bị từ chối với HTTP 400. [Hợp đồng báo cáo](docs/08_api/OPERATIONAL_REPORTS.md)
+
+- `period-stock-balance.js` dùng chung số dư đã lùi từ giao dịch sau kỳ. Sổ chi tiết trả số dư đầu kỳ, phát sinh theo giao dịch, kho, lô và số dư cuối kỳ. Giới hạn 20.000 dòng tính cả các dòng số dư. Hai báo cáo trả số lượng gốc và hệ số hiển thị Hộp cấp sản phẩm.
+- Kiểm tra trên MongoDB local `rs0` với cơ sở dữ liệu thử nghiệm riêng. `test/stock-lookup-reports.integration.test.js` đạt 23/23, gồm 5 ca báo cáo. `test/sales-order-simple.integration.test.js` đạt 61/61.
+- API chỉ đọc, không cần migration. Màn báo cáo được chuyển sang hợp đồng này ở Phase 8.
+
+## 10/12/2026 - Phase 6: Tra cứu hàng tồn FE và xóa màn Tồn khả dụng
+
+Theo Phase 6 và Q15 của `PLAN_bao_cao_va_tra_cuu_ton_2026-12-10.md`:
+- **FE**: thêm màn `/inventory/lookup` (`StockLookupPage.tsx`, endpoint `stockLookup` trong `warehouse-stock/api.ts`, `toDisplayQty` trong `shared/lib/displayQty.ts`, mục menu trong `roleNavigation.tsx`, icon trong `MainLayout.tsx`); xóa `/inventory/availability`, `/inventory/availability/:productId`, `AvailabilityPage.tsx`, `ProductAvailabilityPage.tsx`, `availabilityLabels.ts` và 2 endpoint cũ.
+- **BE**: gỡ 2 route `GET /inventory/availability`, `GET /inventory/availability/products/:productId`, `availabilityQuery` trong `warehouse-stock/validation.js` và xóa `warehouse-stock/availability.js`. [Hợp đồng Tra cứu](docs/08_api/INVENTORY_AVAILABILITY.md#stock-lookup)
+
+## 10/12/2026 - Tra cứu hàng tồn theo sản phẩm
+
+Phase 5 của `PLAN_bao_cao_va_tra_cuu_ton_2026-12-10.md` thêm `GET /api/inventory/lookup` trong `src/modules/warehouse-stock`. Endpoint dùng quyền `inventory:read`, đọc cùng nguồn tồn và cam kết với Đơn bán trên mọi kho đang hoạt động. `src/shared/utils/product-availability.js` cung cấp thêm chi tiết lô và vị trí khi Tra cứu yêu cầu. Tồn, đang giữ, sắp nhập, thông tin sản phẩm và hệ số Hộp cấp sản phẩm được đọc trong cùng một transaction snapshot. API chỉ đọc các collection hiện có. [Hợp đồng Tra cứu](docs/08_api/INVENTORY_AVAILABILITY.md#stock-lookup)
+
+- MongoDB replica set local `rs0`: 13/13 ca HTTP Phase 5 và 5/5 ca hồi quy Phase 1–2 đạt. Hai bộ tích hợp `product-availability.integration.test.js` và `sales-order-simple.integration.test.js` đạt 78/78. `npm run docs:check` đạt.
+- Phase 6 phụ trách giao diện Tra cứu và gỡ các endpoint Tồn khả dụng cũ.
+
+## 10/12/2026 - Nền dùng chung BE cho Báo cáo và Tra cứu tồn
+
+Theo Phase 4 của `PLAN_bao_cao_va_tra_cuu_ton_2026-12-10.md`, module `operational-reports` bổ sung hàm lọc kho đang hoạt động theo phạm vi người dùng và schema nhận danh sách ObjectId kho cách nhau bằng dấu phẩy. `src/shared/utils/conversions.js` bổ sung hàm lấy hệ số Hộp cấp sản phẩm mới nhất đã có hiệu lực. Hai hàm dùng được với session của bên gọi và chỉ đọc dữ liệu hiện có. [Bộ lọc kho](docs/08_api/OPERATIONAL_REPORTS.md#bộ-lọc-kho-và-kỳ-báo-cáo) · [Hệ số hiển thị Hộp](docs/08_api/CONVERSIONS.md#hệ-số-hiển-thị-hộp-cho-báo-cáo-và-tra-cứu-tồn)
+
+- Kiểm tra trực tiếp schema và hai hàm trên MongoDB replica set local `rs0`. Năm ca HTTP hồi quy Phase 1–2 về Sắp nhập và chốt thiếu PO đều qua. Ba bộ hồi quy `sales-order-simple.integration.test.js`, `product-availability.integration.test.js` và `phase5-direct-po.integration.test.js` đều qua. `npm run docs:check` đạt.
+- Tra cứu sẽ dùng hệ số Hộp ở Phase 5. Route báo cáo sẽ dùng bộ lọc kho và hệ số Hộp ở Phase 7, cùng các ca HTTP tương ứng.
+
+## 10/12/2026 - Yêu cầu chốt thiếu PO ghi rõ đơn vị
+
+Theo Q17 và mục 5.7 của `PLAN_bao_cao_va_tra_cuu_ton_2026-12-10.md`, API chốt thiếu PO nhận `lines: [{ poLineId, qty, unit }]`. Payload có `qtyBase` trả HTTP 400. Mã `unit` khác `quantityUnit` của dòng trả HTTP 409. Với dòng đặt theo hộp, BE dùng hệ số đã lưu trên PO để đổi lượng chốt về đơn vị gốc trước khi cộng vào `cancelledRemainderQtyBase`. Thay đổi nằm trong schema và lệnh của module `purchase-orders`. Dữ liệu hiện có dùng được với hợp đồng mới. [Hợp đồng API](docs/08_api/NATIVE_MODEL_RUNTIME.md#đơn-vị-khi-chốt-thiếu-po).
+
+- Kiểm thử trên MongoDB replica set local `rs0`. Nhóm ca Phase 1–2 trong `stock-lookup-reports.integration.test.js` qua 5/5. Ba file hồi quy về PO độc lập, khả dụng và đơn bán SIMPLE qua 120/120.
+- Hộp thoại FE cần gửi mã `quantityUnit` cùng `qty` khi cập nhật sang hợp đồng này.
+
+## 10/12/2026 - Tính Sắp nhập theo số hộp còn nhận
+
+Theo mục 5.1 và 6.3 của `PLAN_bao_cao_va_tra_cuu_ton_2026-12-10.md`, `incomingByProduct` trong `src/modules/purchase-orders/purchase-order.service.js` tính số hộp đã nhận từ quy cách từng dòng phiếu nhập, rồi đổi số hộp còn nhận về đơn vị gốc theo hệ số lưu trên PO. Trước đây phép trừ dùng số viên thực nhận, làm sai lượng Sắp nhập khi quy cách lô khác hệ số PO. Dòng đặt theo viên tiếp tục tính theo số viên. [Hợp đồng Sắp nhập](docs/08_api/INVENTORY_AVAILABILITY.md#incoming-purchase-quantities-for-sales-orders)
+
+- Kiểm thử trên MongoDB replica set local `rs0`. Bốn ca trong `test/stock-lookup-reports.integration.test.js` và 78 ca hồi quy trong `test/sales-order-simple.integration.test.js` và `test/product-availability.integration.test.js` đều qua.
+- Bản sửa chỉ đọc dữ liệu PO và phiếu nhập hiện có, không cần migration.
+
+## 10/12/2026 - Sửa lỗi và chuẩn hóa phiếu xuất kho
+
+Theo `PLAN_sua_phieu_xuat_kho_2026-12-10.md` (chốt C1 ẩn cột đơn giá/thành tiền và dòng cộng trên bản in phiếu xuất không phải hóa đơn, C2 giữ nguyên quy tắc Y7 nguyên hộp theo đơn bán, C3 làm trọn mục 2–4):
+
+- **BE**:
+  - `src/modules/goods-issues/direct-sales.service.js`: `draftIssue` lưu snapshot `header.customerName` / `header.customerPhone` từ đơn bán nguồn (không đổi schema); `post` gán `issue.occurredAt = issue.postedAt` và tách câu thông báo lỗi dùng thuật ngữ `"đơn bán"` cho luồng `SIMPLE`.
+  - `src/modules/goods-issues/goods-issue.service.js`: `present` bổ sung `salesOrder.{customerName, customerPhone, deliveryAddress}` (fallback `Customer` theo `customerId` cho đơn cũ), fallback `header.{customerName, customerPhone}` và `occurredAt: occurredAt ?? postedAt`; `listIssues` fallback lọc khoảng ngày `from`/`to` theo `postedAt` cho `SalesGoodsIssue` cũ chưa có `occurredAt`; `warehouseIssueAvailability` chặn `SALES` (403); `updateIssue`, `cancelIssue`, `getIssue` chặn `SALES` sửa/hủy nhánh `DeliveryOrder` cũ; `getIssue` đồng bộ `canCancel` chấp nhận task `CANCELLED` và trả thêm `baseUnitName` trên item của task soạn.
+  - `src/modules/goods-issues/transfer-issue.read.js`: bỏ `Promise.all` trên cùng MongoDB `session` ở `presentTransferIssue` thành `await` tuần tự; `transferIssueQueries` nhận và truyền `.session(session)`.
+  - `permissions.json`: bỏ `"SALES"` khỏi `goods_issue:create` và đồng bộ mô tả với `src/seeds/data/permissions.data.js`.
+- **FE**:
+  - `src/shared/components/VoucherExport.tsx` (C1): ẩn 2 cột `Đơn giá`, `Thành tiền` và dòng `Cộng` khi `invoice !== true` (giữ nguyên cho `SalesInvoice`).
+  - `src/features/goods-issues/IssueVoucher.tsx` & `api.ts`: sửa lấy tên Bên mua / Bên nhận theo loại phiếu (`SALE` lấy từ `header.customerName || salesOrder.customerName || issuedToName || handovers[-1]`; `OTHER`/khác lấy `supplierName || header.recipientName || handovers[-1] || issuedToName`), truyền `address` giao hàng và hiển thị số lượng/đơn vị bán (`SIMPLE`, phiếu nhập tay còn nguyên hệ số).
+  - `src/features/goods-issues/DirectSales.tsx` & `SimpleDirectDraftEditor.tsx`: bổ sung khối `Thông tin phiếu xuất` (`Descriptions`), thay nhãn `"Vị trí / Lô lấy hàng"` và đơn vị đóng gói từ `usePackagingUnit`, đồng bộ trạng thái chưa lưu `onDirtyChange` / `savedBaseline` để khóa nút **Xuất kho** khi còn thay đổi chưa lưu, và thay `<Input type="datetime-local">` ở luồng cũ bằng `DatePicker showTime={{ format: 'HH:mm:ss' }} disableFuture`.
+  - `src/features/goods-issues/presentation.ts` & `GoodsIssueListPage.tsx`: đổi nhãn `PENDING_APPROVAL` thành `"Chờ Chủ cửa hàng duyệt"`, thêm `issueStatusColors`, gộp nút `Xuất Excel` vào toolbar, mở rộng cột Tham chiếu & Ngày xuất (`occurredAt || postedAt`), và thay 2 ô ngày trong `AdvancedSearchDrawer` bằng `DatePicker.RangePicker`.
+  - `src/features/goods-issues/ManualPickingForm.tsx`, `GoodsIssueDetailPage.tsx`, `GoodsIssueCreatePage.tsx`: reset `sourceBalanceId` khi đổi dòng phiếu, dùng `baseUnitName` và `subDecimal`, đổi `"Store Owner"` → `"Chủ cửa hàng"`, tránh lặp `"10 Viên = 10 Viên"`, xử lý an toàn `reasonText` trống, và tự chọn kho khi chỉ có 1 kho ở `ManualIssueForm`.
+- **Tài liệu & Kiểm thử**:
+  - Cập nhật [GOODS_ISSUES.md](docs/08_api/GOODS_ISSUES.md) và thêm ca kiểm thử trong `test/sales-goods-issue-simple.integration.test.js`.
+  - BE: `node --check` 3 file sửa đạt; `permissions.json` hợp lệ; `npm run docs:check` đạt; chạy trên MongoDB replica set local (`rs0`, cổng 27017): `test/sales-goods-issue-simple.integration.test.js` đạt 18/18, `test/sales-order-simple.integration.test.js` đạt 61/61.
+  - FE: `pnpm typecheck` và `eslint` cho các file sửa đạt; `test/features/sales-execution/SalesOrderPages.test.tsx` đạt 28/28; `impeccable detect --json` trả `[]` (0 lỗi); `test/app/salesRouteAccess.test.tsx` có 2 ca hỏng sẵn không liên quan (`T7-01`, `T7-02` ở `/orders` và `/returns/cr-1`). Chưa kiểm tra trực quan trên trình duyệt.
+
+## 10/12/2026 - Bỏ calibre khỏi lô
+
+Người dùng duyệt triển khai plan bỏ `calibre` khỏi lô. Model, API danh mục lô, các phản hồi lô trong kiểm hàng, bán hàng, trả hàng, truy vết, kiểm kê và các DTO chứng từ hiện trả Tone cùng quy cách. GET/POST/PUT lô báo 400 khi client gửi khóa cũ. FE đã gỡ Cỡ gạch khỏi form, bộ lọc, Excel xuất lô và các màn nghiệp vụ dùng dữ liệu lô. Mẫu `Lo` và `TonDau` dùng hợp đồng C7. Cảnh báo trộn lô vẫn đếm `lotId` và `requiredCalibre` vẫn thuộc cấp dòng chứng từ.
+
+- Seed rebuild làm sạch khóa ở dữ liệu sinh trước khi dựng model. Script `scripts/migrate-lot-calibre.mjs` sao lưu EJSON và chỉ cập nhật đường dẫn `product_batches.calibre`. Rollback bảo toàn các giá trị có sau backup. [Hướng dẫn vận hành và mốc C7](docs/09_phat_trien/LOT_CALIBRE_MIGRATION.md).
+- Đã cập nhật MODEL_MAP, Data Dictionary, ERD, PROJECT_GUIDE và các hợp đồng API nhập hàng, truy vết, trả hàng và Excel.
+- Bộ test API/seed, 3 ca Excel, 20 ca FE kiểm hàng/phiếu nhập, ca FE cảnh báo ghép lô và diễn tập migration CLI local đều đạt. Chromium local kiểm danh sách và xuất Excel theo Tone, tạo lô VERIFIED, sửa ghi chú lô khóa ở màn hình 390 px, chọn hoặc tạo lô trong kiểm hàng, import file mới/cũ và chặn Sales truy cập form tạo lô. Hồi quy BE còn lỗi có sẵn ở ca trả NCC kiểm chiều cao ô sau đảo phiếu xuất. Đợt kiểm này chỉ ghi trên các DB thử local. Mốc kiểm triển khai lại C7 và apply trên DB đích thuộc đợt phát hành.
+
+## 10/12/2026 - Import sản phẩm theo danh mục thuộc tính và tồn đầu 5 cột
+
+Theo `PLAN_import_san_pham_ton_dau_2026-12-10.md` (người dùng duyệt C1–C7). Tồn đầu chỉ còn 5 cột SKU, Số lô, Vị trí, Số lượng, ĐVT. Sản phẩm được tra theo SKU + số lô (C1). SKU + lô khớp nhiều sản phẩm thì báo lỗi ở `sku`, cần sửa danh mục. Màn tồn đầu tự chọn kho khi chỉ có một kho đang hoạt động. Đổi kho khi bảng đã có dòng thì phải xác nhận, rồi bảng bị xóa. Xem trước và lưu nháp kiểm cả thể tích đã giữ chỗ và tải trọng ở kho `ENFORCED` như bước ghi tồn (C-13). Phần tải trọng tính trong bộ nhớ từ dữ liệu đã đọc, không sửa `stock.js`.
+
+Import sản phẩm nhận Công dụng theo tên. Công dụng chưa có thì tạo khi lưu, chỉ OWNER. Thương hiệu, Xuất xứ, Chất liệu, Bề mặt dùng danh mục `PRODUCT_ATTRIBUTE_*`: giá trị đã ngừng dùng bị từ chối, giá trị mới được ghi bằng một `bulkWrite` trong transaction. Sản phẩm mới bắt buộc khối lượng và luôn có ĐVT gốc Viên. Bỏ cột "Mã nhóm", "Đơn vị gốc" và cột Calibre của sheet `Lo`. Số lô được so bằng `lotKey` ở cả hai phía, nên lô cũ lưu với nhiều khoảng trắng vẫn được nhận ra. Lô của sản phẩm đã ngừng bị chặn, kể cả file chỉ có sheet `Lo`. Lỗi lúc lưu trả `fieldErrors` theo dòng; trùng khóa danh mục do thao tác đồng thời trả 409. Form Lô bỏ bắt buộc Calibre (thay một phần QĐ-01). [Hợp đồng import và tồn đầu](docs/08_api/EXCEL_AND_OPENING_STOCK.md#cập-nhật-10122026-mẫu-5-cột-và-thuộc-tính-sản-phẩm)
+
+BE và FE phải phát hành cùng lúc, vì schema mới từ chối payload cũ. BE: `npm test` đạt 32 ca, bỏ qua 3 ca. Kịch bản thử trên database cục bộ tạm (replica set) đạt các ca Công dụng mới, thuộc tính ngừng dùng, gửi lại cùng file, lô nhiều khoảng trắng, lô của sản phẩm đã ngừng, tra C1, tải trọng khi xem trước và lưu nháp ở kho `ENFORCED`. FE: `pnpm typecheck` và `eslint` các file sửa đạt. Vitest đạt 171/172; ca còn lại `salesRouteAccess` không liên quan thay đổi này và đạt khi chạy riêng. Chưa kiểm tra trực quan trên trình duyệt.
+
 ## 10/12/2026 - Chi tiết đề nghị bổ sung so tiến độ PO theo hộp
 
 Theo yêu cầu người dùng ("sửa luôn màn chi tiết đề nghị bổ sung cho khớp hộp"), tiếp theo mục so dòng PO theo hộp cùng ngày. `GET /api/replenishments/:id` → `purchaseLineLinks[]`: với dòng PO đặt theo hộp, `receivedQtyBase` = số hộp đã nhận (mỗi lô theo số viên/hộp của lô, qua `receivedCount` của `po-line-count.js`) × hệ số PO, cùng thang với `linkedQtyBase` và lượng duyệt; thêm `countsCartons` và `receivedCount`. Trước đây trường này là số viên thực nhận, nên PO 10.000 Hộp (hệ số 4) nhận lô 6 viên/hộp bị tính đã nhận 60.000 so với 40.000. Dòng PO theo đơn vị gốc không đổi. FE màn chi tiết RR (`ReplenishmentLinesTab.tsx`) giữ nguyên logic, chỉ thêm trường vào kiểu dữ liệu.

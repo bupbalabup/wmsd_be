@@ -1,11 +1,9 @@
-import { Warehouse, WarehouseLocation, StockHoldingPoint, InventoryBalance, ProductBatch, Product, WarehouseTransferRequest, TransferDispatch,
-  InternalTransferRequirement, TransferOrder, PurchaseReceipt, StockTransaction } from '../../models/runtime.js';
+import { Warehouse, WarehouseLocation, StockHoldingPoint, InventoryBalance, ProductBatch, Product, WarehouseTransferRequest, TransferDispatch } from '../../models/runtime.js';
 import { allocateBins, binRoom, locationVolume, productVolume } from '../../models/capacity.js';
 import { exact } from '../../models/model-utils.js';
 import { guardWarehouses, INBOUND_LOCATION_TYPES, stocktakeLockedLocations } from '../../shared/utils/stock.js';
 import { activeDestinationReservations, locationLoads } from '../../shared/utils/location-space.js';
 import { validationError } from '../../shared/utils/ApiError.js';
-import { putawayProgress, taskPostings } from './putaway-progress.js';
 
 const checked=(work)=>{try{return work();}catch(error){throw validationError(error.message);}};
 
@@ -56,56 +54,6 @@ export async function storageBins(warehouseId, session, { strict = true, exclude
   return { warehouse, bins, unknown, locked: slots.filter(slot => locked.has(String(slot._id))), enforced };
 }
 
-async function stagedPurchases(warehouseId, storageIds, session) {
-  const stagingIds = await WarehouseLocation.distinct('_id', { warehouseId, locationType: 'STAGING' }).session(session);
-  if (!stagingIds.length) return [];
-  const staging = new Set(stagingIds.map(String));
-  const requirements = await InternalTransferRequirement.find({
-    'header.warehouseId': warehouseId, 'header.taskKind': 'PUTAWAY', workflowStatus: 'OPEN',
-  }).select('header.sourceDocumentId').session(session).lean();
-  const requirementByReceipt = new Map(requirements.map(row => [String(row.header.sourceDocumentId), row._id]));
-  const receipts = await PurchaseReceipt.find({
-    _id: { $in: requirements.map(row => row.header.sourceDocumentId) },
-    workflowStatus: 'POSTED', 'items.destinationLocationId': { $in: stagingIds },
-  }).select('items stockTransactionId documentKind').session(session).lean();
-  if (!receipts.length) return [];
-  const reservedByLine = new Map();
-  for (const row of await activeDestinationReservations(storageIds, session)) {
-    const key = `${row.taskId}/${row.receiptLineId}`;
-    reservedByLine.set(key, (reservedByLine.get(key) ?? exact(0)).plus(row.openQty));
-  }
-  const remainingByBalance = new Map();
-  const reservedByBalance = new Map();
-  for (const receipt of receipts) {
-    const requirementId = requirementByReceipt.get(String(receipt._id));
-    const task = await TransferOrder.findOne({ 'header.requirementId': requirementId, workflowStatus: { $in: ['OPEN', 'PARTIAL'] } })
-      .select('items._id items.sources').session(session).lean();
-    if (!task) continue;
-    const posting = await StockTransaction.findById(receipt.stockTransactionId).select('movements.sourceLineId movements.toBalanceId').session(session).lean();
-    const progress = putawayProgress(task, receipt, await taskPostings(task._id, session));
-    for (const [index, item] of receipt.items.entries()) {
-      if (!staging.has(String(item.destinationLocationId))) continue;
-      const balanceId = posting?.movements.find(move => String(move.sourceLineId) === String(item._id))?.toBalanceId;
-      if (!balanceId) continue;
-      const id = String(balanceId);
-      remainingByBalance.set(id, (remainingByBalance.get(id) ?? exact(0)).plus(progress[index].remainingQtyBase));
-      const reserved = reservedByLine.get(`${task._id}/${item._id}`) ?? exact(0);
-      reservedByBalance.set(id, (reservedByBalance.get(id) ?? exact(0)).plus(reserved));
-    }
-  }
-  if (!remainingByBalance.size) return [];
-  const balances = await InventoryBalance.find({
-    _id: { $in: [...remainingByBalance.keys()] }, quantityBase: { $gt: 0 }, ownerType: 'STORE', qualityStatus: 'GOOD',
-  }).select('batchId quantityBase').session(session).lean();
-  return balances.flatMap(balance => {
-    const id = String(balance._id);
-    const remaining = remainingByBalance.get(id);
-    const stock = exact(String(balance.quantityBase));
-    const qtyBase = (remaining.lt(stock) ? remaining : stock).minus(reservedByBalance.get(id));
-    return qtyBase.gt(0) ? [{ lotId: balance.batchId, qtyBase: qtyBase.toFixed() }] : [];
-  });
-}
-
 // Plan against this transaction's snapshot. The receiver selects and rechecks the actual slots.
 export async function checkDestinationSpace(warehouseId, lines, session) {
   await guardWarehouses([warehouseId], session);
@@ -113,7 +61,6 @@ export async function checkDestinationSpace(warehouseId, lines, session) {
   // Same choices as before 09/12/2026: ties between bins of equal room go by location id.
   const plain = bins.map(({ id, freeVolume, freeLoadKg }) => ({ id, freeVolume, freeLoadKg }));
 
-  // Include incoming purchases waiting in staging without counting stock staged for dispatch.
   const requests = await WarehouseTransferRequest.distinct('_id', {
     'header.destinationWarehouseId': warehouseId, workflowStatus: 'APPROVED'
   }).session(session);
@@ -129,8 +76,19 @@ export async function checkDestinationSpace(warehouseId, lines, session) {
   ] }).session(session);
   const incoming = await InventoryBalance.find({ holdingPointId: { $in: incomingPoints }, quantityBase: { $gt: 0 },
     ownerType: 'STORE', qualityStatus: 'GOOD' }).select('quantityBase batchId').session(session).lean();
-  const staged = await stagedPurchases(warehouseId, plain.map(bin => bin.id), session);
-  const loads = [...incoming.map(balance => ({ lotId: balance.batchId, qtyBase: balance.quantityBase })), ...staged, ...lines];
+  // Reserved room is already taken out of the bins, so the reserved part of the waiting stock is not placed again.
+  const reserved = new Map();
+  for (const row of await activeDestinationReservations(plain.map(bin => bin.id), session)) {
+    const lot = String(row.batchId);
+    reserved.set(lot, (reserved.get(lot) ?? exact(0)).plus(row.openQty));
+  }
+  const waiting = incoming.flatMap(balance => {
+    const lot = String(balance.batchId), stock = exact(String(balance.quantityBase)), held = reserved.get(lot) ?? exact(0);
+    const covered = held.lt(stock) ? held : stock;
+    reserved.set(lot, held.minus(covered));
+    return stock.gt(covered) ? [{ lotId: balance.batchId, qtyBase: stock.minus(covered).toFixed() }] : [];
+  });
+  const loads = [...waiting, ...lines];
   const batches = await ProductBatch.find({ _id: { $in: loads.map(line => line.lotId) } }).session(session).lean();
   const products=await Product.find({_id:{$in:batches.map(row=>row.productId)}}).session(session).lean();
   const demands = loads.map((line, index) => {

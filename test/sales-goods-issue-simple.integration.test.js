@@ -569,4 +569,33 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
     assert.equal(String(issue.header.warehouseId), String(fx.warehouse._id));
     assert.equal(String(issue.items[0].sourceBalanceId), String(balance._id));
   });
+
+  test('Phiếu SIMPLE trả thông tin khách/địa chỉ, gán occurredAt khi post, lọc ngày from/to và chặn Sales ở options?warehouseId', async () => {
+    const { product } = await shelfStock(10);
+    const order = await confirmedOrder([lineOf(product, 4)]);
+    const issue = await createdIssue(order, 4);
+
+    assert.equal(issue.header.customerName, 'Khách lệnh xuất');
+    assert.equal(issue.header.customerPhone, '0900000000');
+
+    const draftDetail = expectStatus(await api('GET', `/goods-issues/${enc(issue._id)}`, undefined, fx.worker));
+    assert.equal(draftDetail.header.customerName, 'Khách lệnh xuất');
+    assert.equal(draftDetail.salesOrder.customerName, 'Khách lệnh xuất');
+    assert.equal(draftDetail.salesOrder.customerPhone, '0900000000');
+    assert.equal(draftDetail.salesOrder.deliveryAddress, '1 Lê Lợi, Quận 1');
+
+    expectOk(await postIssue(issue._id));
+    const postedDoc = await issueDoc(issue._id);
+    assert.ok(postedDoc.occurredAt, 'post đơn SIMPLE phải gán occurredAt');
+
+    const postedDetail = expectStatus(await api('GET', `/goods-issues/${enc(issue._id)}`, undefined, fx.worker));
+    assert.ok(postedDetail.occurredAt);
+
+    const from = new Date(Date.now() - 60_000).toISOString();
+    const to = new Date(Date.now() + 60_000).toISOString();
+    const listRes = expectStatus(await api('GET', `/goods-issues?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&q=${encodeURIComponent(issue.documentNo)}`, undefined, fx.worker));
+    assert.ok(listRes.items.some((row) => row.id === String(issue._id)), 'lọc ngày from/to phải thấy phiếu SIMPLE đã post');
+
+    expectStatus(await api('GET', `/goods-issues/options?warehouseId=${enc(fx.warehouse._id)}`, undefined, fx.sales), 403);
+  });
 });

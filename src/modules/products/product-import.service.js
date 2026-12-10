@@ -1,15 +1,21 @@
-import { AuditLog, Category, Conversion, OperationRecord, Product, ProductBatch, Uom } from '../../models/runtime.js';
+import mongoose from 'mongoose';
+import { AppSetting, AuditLog, Conversion, OperationRecord, Product, ProductBatch, Uom } from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
-import { requirePermission } from '../../shared/utils/access.js';
+import { isOwner, requirePermission } from '../../shared/utils/access.js';
 import { duplicateError, validationError } from '../../shared/utils/ApiError.js';
 import { auditEvent } from '../../shared/utils/audit.js';
 import { AREA_REFERENCE, areaFactorFor } from '../../shared/utils/conversions.js';
 import { hash } from '../../shared/utils/document-command.js';
 import { normalizeCode } from '../../shared/utils/domain.js';
-import { lotCodeCollation } from '../../shared/utils/lotIdentity.js';
+import { lotKey } from '../../shared/utils/lotIdentity.js';
 import { transaction } from '../../shared/utils/persistence.js';
 import { fold, pickProduct, preloadProductsBySkus } from '../../shared/utils/product-lookup.js';
+import { attributeUpsert, catalogName, key, loadAttributeCatalog, resolveDraftCategory } from './product-catalog.js';
 import { lotRow, productRow } from './product-import.validation.js';
+
+// Attribute kind -> product field; values live in AppSetting PRODUCT_ATTRIBUTE_* (10/12/2026).
+const ATTRIBUTES = [['brand', 'manufacturerCode'], ['origin', 'origin'], ['material', 'material'], ['surface', 'surface']];
+const CATALOGUE_RACE = 'Danh mục vừa được tạo bởi thao tác khác. Hãy bấm Lưu lại';
 
 // D6 compares stored text exactly (case-sensitive) after trim + NFC.
 const sameText = (stored, value) => String(stored ?? '').trim().normalize('NFC') === String(value ?? '').trim().normalize('NFC');
@@ -29,22 +35,26 @@ function modelErrors(error) {
 }
 const mismatch = (field, current) => ({ field, message: `Khác danh mục (đang là: ${shown(current)})` });
 
-function compareProduct(product, row, category) {
+// categories: every Category with the row's name, inactive included (an EXISTS row assigns nothing new).
+function compareProduct(product, row, categories) {
   const errors = [];
   if (!sameText(product.name, row.name)) errors.push(mismatch('name', product.name));
-  if (!category || String(category._id) !== String(product.categoryId)) errors.push({ field: 'categoryCode', message: 'Khác công dụng trong danh mục' });
-  if (fold(product.baseUnit) !== fold(row.baseUnit)) errors.push(mismatch('baseUnit', product.baseUnit));
+  if (!categories.some(c => String(c._id) === String(product.categoryId))) errors.push({ field: 'categoryName', message: 'Khác công dụng trong danh mục' });
   for (const field of ['lengthMm', 'widthMm', 'heightMm']) {
     if (!sameNumber(product[field], row[field])) errors.push(mismatch(field, product[field]));
   }
-  for (const field of ['material', 'surface', 'origin', 'description']) {
-    if (row[field] && !sameText(product[field], row[field])) errors.push(mismatch(field, product[field]));
+  if (row.unitWeightKg && !sameNumber(product.unitWeightKg, row.unitWeightKg)) errors.push(mismatch('unitWeightKg', product.unitWeightKg));
+  // Attribute values are catalogue entries: compare both sides normalized like the catalogue (spaces, case).
+  for (const field of ['material', 'surface', 'origin']) {
+    if (row[field] && fold(catalogName(field, String(product[field] ?? ''))) !== fold(row[field])) errors.push(mismatch(field, product[field]));
   }
+  if (row.description && !sameText(product.description, row.description)) errors.push(mismatch('description', product.description));
   return errors;
 }
+// Calibre is not compared: the import no longer carries it (C7).
 function compareLot(batch, row) {
   const errors = [];
-  for (const field of ['tone', 'calibre']) if (!sameText(batch[field], row[field])) errors.push(mismatch(field, batch[field]));
+  if (!sameText(batch.tone, row.tone)) errors.push(mismatch('tone', batch.tone));
   for (const field of ['piecesPerCarton', 'cartonLengthMm', 'cartonWidthMm', 'cartonHeightMm']) {
     if (!sameNumber(batch[field], row[field])) errors.push(mismatch(field, batch[field]));
   }
@@ -71,27 +81,29 @@ async function resolveImport(user, input, session, persist) {
   requirePermission(user, 'product:create');
   if (input.lots.length) requirePermission(user, 'product_lot:create');
   // Sequential: a transaction session does not support parallel operations.
-  const categories = await Category.find({ isActive: { $ne: false } }).session(session ?? null);
+  const catalog = await loadAttributeCatalog(session);
   const allUoms = await Uom.find({}).session(session ?? null);
   const uoms = allUoms.filter(u => u.isActive);
+  // C6: new products always use the piece unit, found the way the product create form finds it.
+  const pieceUnit = uoms.find(u => u.code === 'Viên') ?? uoms.find(u => u.name?.toLocaleLowerCase('vi') === 'viên' || u.code === 'PIECE');
+  if (input.products.length && !pieceUnit) throw validationError('Chưa có ĐVT Viên đang hoạt động. Tạo ĐVT Viên trước khi import sản phẩm.');
   const skus = [...input.products, ...input.lots].map(row => (typeof row.sku === 'string' ? row.sku : '')).filter(Boolean);
   const cache = await preloadProductsBySkus(skus, session);
   const known = [...cache.values()].flat();
-  const lotNames = input.lots.flatMap(row => {
-    const code = typeof row.manufacturerLot === 'string' ? row.manufacturerLot.trim() : '';
-    return code ? [code, normalizeCode(code)] : [];
-  });
-  const existingBatches = known.length && lotNames.length
-    ? await ProductBatch.find({ productId: { $in: known.map(p => p._id) }, manufacturerLot: { $in: lotNames } })
-      .collation(lotCodeCollation).session(session ?? null)
+  // Every lot of these products: a stored code with double spaces would be missed by a query on the normalized code.
+  const existingBatches = known.length && input.lots.length
+    ? await ProductBatch.find({ productId: { $in: known.map(p => p._id) } }).session(session ?? null)
     : [];
+  const categoriesNamed = name => catalog.categories.get(key(name)) ?? [];
+  // A new category gets a temporary id so new Product(...).validate() passes and rows share it; the real one is created on save.
+  const draftCategories = new Map();
 
   // Lot lookup candidates by SKU: catalogue products plus file products (new or rejected).
   const candidates = new Map();
   const candidatesFor = sku => {
-    const key = normalizeCode(sku);
-    if (!candidates.has(key)) candidates.set(key, (cache.get(key) ?? []).map(product => ({ product, manufacturerCode: product.manufacturerCode, color: product.color })));
-    return candidates.get(key);
+    const skuKey = normalizeCode(sku);
+    if (!candidates.has(skuKey)) candidates.set(skuKey, (cache.get(skuKey) ?? []).map(product => ({ product, manufacturerCode: product.manufacturerCode, color: product.color })));
+    return candidates.get(skuKey);
   };
   const addCandidate = (sku, candidate) => {
     const list = candidatesFor(sku);
@@ -113,6 +125,11 @@ async function resolveImport(user, input, session, persist) {
       return result;
     }
     const row = { ...parsed.data, sku: normalizeCode(parsed.data.sku) };
+    // Use the catalogue spelling of a known attribute value.
+    for (const [kind, field] of ATTRIBUTES) {
+      const entry = row[field] && catalog.attributes[kind].get(key(row[field]));
+      if (entry) row[field] = entry.name;
+    }
     result.key = productKey(row.manufacturerCode, row.sku, row.color);
     result.row = row;
     return result;
@@ -129,22 +146,37 @@ async function resolveImport(user, input, session, persist) {
 
   for (const result of products.filter(r => r.row)) {
     const { row } = result;
-    const category = categories.find(c => fold(c.code) === fold(row.categoryCode));
+    const categories = categoriesNamed(row.categoryName);
     const existing = (cache.get(row.sku) ?? []).find(p => productKey(p.manufacturerCode, p.sku, p.color) === result.key);
+    // B1: legacy duplicates of one name are a data error for NEW and EXISTS rows alike.
+    if (categories.length > 1) result.errors.push({ field: 'categoryName', message: `Có nhiều Công dụng trùng tên ${row.categoryName}, sửa ở màn Danh mục` });
     if (existing) {
       if (!existing.isActive) result.errors.push({ field: 'sku', message: 'Sản phẩm đã ngừng hoạt động' });
-      else result.errors.push(...compareProduct(existing, row, category));
+      else if (categories.length <= 1) result.errors.push(...compareProduct(existing, row, categories));
       if (!result.errors.length) result.status = 'EXISTS';
       addCandidate(row.sku, { product: existing, manufacturerCode: existing.manufacturerCode, color: existing.color, error: result.errors.length > 0 });
       continue;
     }
-    const unit = uoms.find(u => fold(u.code) === fold(row.baseUnit));
-    if (!category) result.errors.push({ field: 'categoryCode', message: 'Mã nhóm không tồn tại hoặc đã ngừng hoạt động' });
-    if (!unit) result.errors.push({ field: 'baseUnit', message: 'Đơn vị gốc không tồn tại hoặc đã ngừng hoạt động' });
+    let categoryId;
+    if (categories.length === 1 && categories[0].isActive === false) result.errors.push({ field: 'categoryName', message: 'Công dụng đã ngừng dùng' });
+    else if (categories.length === 1) categoryId = categories[0]._id;
+    else if (categories.length > 1) categoryId = undefined; // duplicate names, reported above
+    // C5: like the product form, only the Owner may create a category (resolveDraftCategory checks again on save).
+    else if (!isOwner(user)) result.errors.push({ field: 'categoryName', message: 'Công dụng chưa có; chỉ Chủ cửa hàng được tạo Công dụng mới' });
+    else {
+      const draftKey = key(row.categoryName);
+      if (!draftCategories.has(draftKey)) draftCategories.set(draftKey, { id: new mongoose.Types.ObjectId(), name: row.categoryName });
+      categoryId = draftCategories.get(draftKey).id;
+    }
+    for (const [kind, field] of ATTRIBUTES) {
+      const entry = row[field] && catalog.attributes[kind].get(key(row[field]));
+      if (entry && !entry.isActive) result.errors.push({ field, message: `Giá trị đã ngừng dùng: ${entry.name}` });
+    }
+    if (!row.unitWeightKg) result.errors.push({ field: 'unitWeightKg', message: 'Sản phẩm mới phải có khối lượng' });
     let product;
-    if (category && unit) {
+    if (categoryId) {
       product = new Product({ sku: row.sku, name: row.name, manufacturerCode: row.manufacturerCode, color: row.color,
-        categoryId: category._id, baseUnit: unit.code, lengthMm: row.lengthMm, widthMm: row.widthMm, heightMm: row.heightMm,
+        categoryId, baseUnit: pieceUnit.code, lengthMm: row.lengthMm, widthMm: row.widthMm, heightMm: row.heightMm, unitWeightKg: row.unitWeightKg,
         material: row.material, surface: row.surface, origin: row.origin, description: row.description, wholeBaseUnits: true, isActive: true });
       try { await product.validate(); } catch (error) { result.errors.push(...modelErrors(error)); }
     }
@@ -165,20 +197,22 @@ async function resolveImport(user, input, session, persist) {
     if (found.error) { result.errors.push(found.error); continue; }
     if (found.product.error) { result.errors.push({ field: 'sku', message: 'Sản phẩm ở sheet Sản phẩm đang lỗi' }); continue; }
     const product = found.product.product;
-    const lotCode = fold(row.manufacturerLot);
-    const key = String(product._id) + '|' + lotCode;
-    const first = lotKeys.get(key);
+    // A sheet-Lo-only file never passes the product row checks, so the lot branch checks the product itself.
+    if (product.isActive === false) { result.errors.push({ field: 'sku', message: 'Sản phẩm đã ngừng hoạt động' }); continue; }
+    const lotCode = row.manufacturerLot;
+    const fileKey = String(product._id) + '|' + lotCode;
+    const first = lotKeys.get(fileKey);
     if (first) {
       first.errors.push({ field: 'manufacturerLot', message: `Trùng sản phẩm và mã lô với dòng ${result.rowNo}` });
       first.status = 'ERROR';
       result.errors.push({ field: 'manufacturerLot', message: `Trùng sản phẩm và mã lô với dòng ${first.rowNo}` });
       continue;
     }
-    lotKeys.set(key, result);
+    lotKeys.set(fileKey, result);
     const [existing, otherMatch] = existingBatches.filter(b =>
-      String(b.productId) === String(product._id) && fold(normalizeCode(b.manufacturerLot)) === lotCode);
+      String(b.productId) === String(product._id) && lotKey(b.manufacturerLot) === lotCode);
     if (otherMatch) {
-      result.errors.push({ field: 'manufacturerLot', message: 'Danh mục có nhiều lô cùng mã khi bỏ qua hoa thường' });
+      result.errors.push({ field: 'manufacturerLot', message: 'Danh mục có nhiều lô cùng mã sau khi chuẩn hóa' });
       continue;
     }
     if (existing) {
@@ -188,7 +222,7 @@ async function resolveImport(user, input, session, persist) {
       continue;
     }
     const batch = new ProductBatch({ productId: product._id, manufacturerLot: row.manufacturerLot, identificationStatus: 'VERIFIED',
-      tone: row.tone, calibre: row.calibre, piecesPerCarton: Number(row.piecesPerCarton),
+      tone: row.tone, piecesPerCarton: Number(row.piecesPerCarton),
       cartonLengthMm: row.cartonLengthMm, cartonWidthMm: row.cartonWidthMm, cartonHeightMm: row.cartonHeightMm,
       manufacturedOn: row.manufacturedOn, notes: row.notes, verifiedAt: now, verifiedBy: user._id });
     try { await batch.validate(); } catch (error) { result.errors.push(...modelErrors(error)); }
@@ -207,7 +241,36 @@ async function resolveImport(user, input, session, persist) {
   };
   const output = { valid: summary.errors === 0, summary, products: products.map(strip), lots: lots.map(strip) };
   if (!persist) return output;
-  if (!output.valid) throw validationError(`Dữ liệu import còn ${summary.errors} dòng lỗi; kiểm tra lại trước khi lưu.`);
+  if (!output.valid) {
+    // C-11: data may have changed since the preview; return each row error so the table can show it.
+    const fieldErrors = [['products', products], ['lots', lots]].flatMap(([sheet, rows]) =>
+      rows.flatMap(r => r.errors.map(e => ({ sheet, index: r.index, field: e.field, message: e.message }))));
+    throw validationError(`Dữ liệu import còn ${summary.errors} dòng lỗi; kiểm tra lại trước khi lưu.`, fieldErrors);
+  }
+
+  // New categories, once per name; resolveDraftCategory checks the Owner role, looks the name up again and refuses an inactive one.
+  for (const draft of draftCategories.values()) {
+    const using = newProducts.filter(p => String(p.categoryId) === String(draft.id));
+    if (!using.length) continue;
+    const category = await resolveDraftCategory(user, draft.name, session);
+    for (const product of using) product.categoryId = category._id;
+  }
+  // Attribute values of new products in one bulkWrite (persistProductAttributes writes up to 4 times per product).
+  const attributeOps = new Map();
+  for (const product of newProducts) {
+    for (const [kind, field] of ATTRIBUTES) {
+      if (!product[field]) continue;
+      const op = attributeUpsert(kind, product[field], user);
+      attributeOps.set(op.updateOne.filter.key, op);
+    }
+  }
+  if (attributeOps.size) {
+    // The driver's bulk error does not keep keyPattern, so classify a duplicate key here where the collection is known.
+    try { await AppSetting.bulkWrite([...attributeOps.values()], { session }); }
+    catch (error) { if (error.code === 11000) throw duplicateError(CATALOGUE_RACE); throw error; }
+    const stopped = await AppSetting.findOne({ key: { $in: [...attributeOps.keys()] }, 'value.isActive': false }).session(session).lean();
+    if (stopped) throw validationError('Giá trị đã ngừng dùng: ' + stopped.value.name);
+  }
 
   // Bulk writes keep a 1,000 + 1,000 row import inside the transaction time limit.
   const conversions = [];
@@ -247,7 +310,12 @@ export async function importCatalogue(user, input) {
   try {
     return await transaction(session => resolveImport(user, input, session, true));
   } catch (error) {
-    if (error.code === 11000) throw duplicateError('Sản phẩm hoặc lô vừa được tạo bởi thao tác khác; hãy kiểm tra lại.');
+    if (error.code === 11000) {
+      const pattern = error.keyPattern ?? error.writeErrors?.[0]?.err?.keyPattern ?? {};
+      // Category.code or AppSetting.key: same answer as the product form; no automatic retry.
+      if ('code' in pattern || 'key' in pattern) throw duplicateError(CATALOGUE_RACE);
+      throw duplicateError('Sản phẩm hoặc lô vừa được tạo bởi thao tác khác; hãy kiểm tra lại.');
+    }
     throw error;
   }
 }

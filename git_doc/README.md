@@ -55,6 +55,7 @@ Tables use native draw.io ER table shapes with the name and PK/FK markers only (
 | [Docker](docs/09_phat_trien/DOCKER.md) | Dockerfile backend, compose ở thư mục gốc workspace |
 | [Import đá và gạch cầu thang demo](docs/09_phat_trien/VUADADEP_DEMO_IMPORT.md) | Lịch sử import và dọn dữ liệu demo |
 | [Đổi mã đơn vị cũ](docs/09_phat_trien/UNIT_CODE_RENAME.md) | Migration "Thùng" → "Hộp" trên chứng từ mua và tồn kho, lệnh chạy và kết quả trên Atlas 06/12/2026 |
+| [Bỏ calibre khỏi lô](docs/09_phat_trien/LOT_CALIBRE_MIGRATION.md) | Dry-run, backup EJSON, apply và rollback từng trường trên `product_batches` |
 | [DB rebuild](docs/09_phat_trien/DB_REBUILD.md) | Registry mới, migration lịch sử và giới hạn runtime |
 | [Đọc code RR → nhập → cất hàng](docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md) | Từng hàm, biến, truy vấn MongoDB và rủi ro của luồng mua hàng |
 | [Đọc code Chuyển vị trí BF03](docs/09_phat_trien/HUONG_DAN_CODE_BF03_CHUYEN_VI_TRI.md) | Trang `/location-moves` từ component FE, hook RTK Query tới route, controller, service, model và collection BE |

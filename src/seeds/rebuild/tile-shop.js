@@ -94,7 +94,6 @@ export function buildTileShopScenario(data) {
   for(const batch of data.product_batches) if(batch.identificationStatus==='VERIFIED') {
     const spec=specs.get(String(batch.productId));
     rename(batch,'manufacturerLot',`${spec.sku}-261001-A`);
-    rename(batch,'calibre',spec.nominalSize==='600x600'?'598x598':'298x598');
   }
   const locationNames={RECEIVING:'Khu nhận hàng',STORAGE:'Khu lưu trữ',STAGING:'Khu tập kết xuất',QUARANTINE:'Khu hàng lỗi',CUSTODY:'Khu giữ hộ'};
   data.warehouse_locations.forEach((loc,i)=>{
@@ -108,7 +107,7 @@ export function buildTileShopScenario(data) {
     for(let lotNo=1;lotNo<=2;lotNo++) {
       const w=(i+lotNo)%2,warehouse=data.warehouses[w],worker=staff[w];
       const batch={_id:id(`lot:${i}:${lotNo}`),productId:product._id,manufacturerLot:`${spec.sku}-2609${lotNo===1?'15':'28'}-${lotNo===1?'A':'B'}`,
-        tone:lotNo===1?'A01':'A02',calibre:spec.nominalSize,identificationStatus:'VERIFIED',manufacturedOn:demoDate(0),...stamp};
+        tone:lotNo===1?'A01':'A02',identificationStatus:'VERIFIED',manufacturedOn:demoDate(0),...stamp};
       delete batch.version;data.product_batches.push(batch);
       const loc={_id:id(`bin:${i}:${lotNo}`),warehouseId:warehouse._id,code:`G-${String(i+1).padStart(2,'0')}-${lotNo}`,
         name:`Ô ${spec.sku} · ${batch.tone}`,areaCode:spec.nominalSize.startsWith('300x600')?'OP-TUONG':'LAT-NEN',

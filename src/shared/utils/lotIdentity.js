@@ -5,6 +5,9 @@ import {
 } from "../../models/runtime.js";
 
 export const lotCodeCollation = { locale: "vi", strength: 2 };
+// One comparison key for lot codes on both sides (file/manual row and stored lot): trim, single spaces, upper case, NFC.
+// NFC last: upper-casing can produce a non-composed form, and the key must be stable when applied again.
+export const lotKey = (value) => String(value ?? "").trim().replace(/\s+/g, " ").toUpperCase().normalize("NFC");
 
 export async function lockLotIdentity(batchId, session) {
   const batch = await ProductBatch.findById(batchId).session(session);

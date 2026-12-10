@@ -11,10 +11,13 @@ export function addProductQuantity(totals, productId, quantity) {
   return totals;
 }
 
-export async function productAvailability(productIds, session, { excludeOrderId } = {}) {
+export async function productAvailability(productIds, session, { excludeOrderId, includePlaces = false } = {}) {
   const ids = [...new Set(productIds.map(String))];
   if (!ids.length) return new Map();
-  const warehouseIds = await Warehouse.distinct('_id', { isActive: true }).session(session);
+  const warehouses = await Warehouse.find({ isActive: true }).select(includePlaces ? '_id code' : '_id').session(session).lean();
+  if (includePlaces && !warehouses.length) return new Map();
+  const warehouseIds = warehouses.map(({ _id }) => _id);
+  const warehouseCodes = includePlaces && new Map(warehouses.map(({ _id, code }) => [String(_id), code]));
   const activeIds = await Product.distinct('_id', { _id: { $in: ids }, isActive: true }).session(session);
   const balances = await sellableBalances({ productIds: activeIds, warehouseIds, includeInbound: true }, session);
   const incoming = await incomingByProduct(activeIds, warehouseIds, session);
@@ -28,16 +31,22 @@ export async function productAvailability(productIds, session, { excludeOrderId 
   const result = new Map(ids.map(id => [id, {
     onHand: exact(0), otherUse: exact(0), committed: committed.get(id) ?? exact(0),
     incomingDocs: [...(incoming.get(id)?.values() ?? [])], lotsByWarehouse: new Map(),
+    ...(includePlaces && { places: [] }),
   }]));
 
-  for (const { productId, balance, free, salesHolds, warehouseId } of balances) {
+  for (const { productId, balance, free, salesHolds, warehouseId, batch, locationCode } of balances) {
     const row = result.get(productId);
     let simpleHeld = exact(0);
     for (const [orderId, quantity] of salesHolds ?? []) {
       if (simpleOrders.has(orderId)) simpleHeld = simpleHeld.plus(quantity);
     }
-    row.onHand = row.onHand.plus(String(balance.quantityBase));
-    row.otherUse = row.otherUse.plus(exact(balance.quantityBase).minus(free).minus(simpleHeld));
+    const quantity = exact(balance.quantityBase);
+    row.onHand = row.onHand.plus(quantity);
+    row.otherUse = row.otherUse.plus(quantity.minus(free).minus(simpleHeld));
+    if (includePlaces) row.places.push({
+      warehouseCode: warehouseCodes.get(String(warehouseId)), batch: batch.manufacturerLot,
+      locationCode, quantityBase: quantity.toFixed(),
+    });
 
     const lots = row.lotsByWarehouse.get(String(warehouseId)) ?? new Map();
     addProductQuantity(lots, balance.batchId, free);
