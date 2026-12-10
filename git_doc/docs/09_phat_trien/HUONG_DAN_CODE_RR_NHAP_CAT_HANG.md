@@ -1150,6 +1150,8 @@ return {lineId, orderedQtyBase, receivedQtyBase, cancelledQtyBase, outstandingQt
 | `outstandingQtyBase` | Còn phải giao = đặt − đã nhập − đã chốt thiếu. Quyết định PO `PARTIAL`/`COMPLETED`. |
 | `acceptanceHeadroomQtyBase` | Còn **được phép nhận thêm** = còn phải giao − phiếu nháp. Chặn nhận vượt PO. |
 
+Từ 10/12/2026 (quyết định người dùng), dòng PO đặt theo hộp được đếm theo hộp: các trường trên giữ tên nhưng là số hộp, kèm `quantityUnit` và `countsCartons`. Lượng đặt/chốt thiếu chia hệ số PO; dòng phiếu nhập chia số viên/hộp của lô (`packagingSnapshot`). Xem [po-line-count.js](../../../src/shared/utils/po-line-count.js) và mục "Đơn vị đếm của dòng PO" trong [NATIVE_MODEL_RUNTIME](../08_api/NATIVE_MODEL_RUNTIME.md).
+
 ---
 
 ## 2.7. Bước 6 — Hàng đến & lập phiếu kiểm nhận: `createInspection(user, id, input)`
@@ -2909,7 +2911,7 @@ Các thao tác sản phẩm đi từ route qua controller đến service. Quyề
 
 1. **Tạo sản phẩm.** `createProduct` kiểm ngành hàng và đơn vị gốc đang hoạt động, rồi lưu `Product` với `isActive: true`. Khóa định danh là **hãng + SKU + màu**. Mỗi quy đổi khai tay và định mức gửi kèm được xử lý trong transaction tạo sản phẩm. `syncAreaConversions` bổ sung hệ số diện tích đủ điều kiện. [Tạo sản phẩm](../../../src/modules/products/product.service.js#L220).
 2. **Sửa hoặc ngừng sử dụng.** API giữ cố định SKU, hãng, màu, `baseUnit` và `wholeBaseUnits`. Đổi chiều dài hoặc chiều rộng có thể sinh phiên bản quy đổi diện tích mới nếu bản mới nhất do hệ thống tự sinh và hệ số thay đổi. `updateCatalogue` so `expectedUpdatedAt` với bản hiện tại và trả 409 nếu lệch. Lệnh đổi trạng thái ghi lý do vào audit. PO kiểm sản phẩm đang hoạt động khi lập hoặc sửa nháp và khi phát hành. [Sửa sản phẩm](../../../src/modules/products/product.service.js#L329), [đổi trạng thái](../../../src/modules/products/product.service.js#L387), [kiểm khi phát hành PO](../../../src/modules/purchase-orders/purchase-order.commands.js#L399-L403).
-3. **Tạo và xác minh lô.** `POST /api/lots` cần `product_lot:create`. `PUT /api/lots/:id` cần `product_lot:update` và `expectedUpdatedAt`. Service kiểm khóa duy nhất `productId + manufacturerLot`. Khi lô `VERIFIED`, `syncLotConversions` đồng bộ hệ số cho các UOM đánh dấu `isCarton`. Lô đã có tham chiếu chứng từ hoặc tồn bị khóa các trường nhận diện và quy cách, gồm mã lô, tone, calibre, số viên/thùng và kích thước thùng. Route đọc gồm `GET /api/lots`, `GET /api/lots/:id` và `GET /api/lots/:id/movements`. Route movement cần thêm `stock_movement:read`. [Route lô](../../../src/modules/lots/lot.routes.js), [tạo lô](../../../src/modules/lots/lot.service.js#L178), [sửa lô](../../../src/modules/lots/lot.service.js#L208).
+3. **Tạo và xác minh lô.** `POST /api/lots` cần `product_lot:create`. `PUT /api/lots/:id` cần `product_lot:update` và `expectedUpdatedAt`. Service kiểm khóa duy nhất `productId + manufacturerLot`. Khi lô `VERIFIED`, `syncLotConversions` đồng bộ hệ số cho các UOM đánh dấu `isCarton`. Lô đã có tham chiếu chứng từ hoặc tồn bị khóa các trường nhận diện và quy cách, gồm mã lô, tone, calibre, số viên/thùng và kích thước thùng. Riêng số viên/thùng bị khóa ngay khi lô được tạo, kể cả khi chưa có tham chiếu (quyết định 10/12/2026). Route đọc gồm `GET /api/lots`, `GET /api/lots/:id` và `GET /api/lots/:id/movements`. Route movement cần thêm `stock_movement:read`. [Route lô](../../../src/modules/lots/lot.routes.js), [tạo lô](../../../src/modules/lots/lot.service.js#L178), [sửa lô](../../../src/modules/lots/lot.service.js#L208).
 
 ## 2B.13. Nhà cung cấp
 

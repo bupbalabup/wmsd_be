@@ -18,6 +18,7 @@ import { dto, serialize } from "../../shared/utils/persistence.js";
 import { notFoundError } from "../../shared/utils/ApiError.js";
 import { escapeRegex } from "../../shared/utils/domain.js";
 import { isCartonLine, loadCartonCodes } from "../../shared/utils/conversions.js";
+import { countsInCartons, orderSideBase, receivedCount } from "../../shared/utils/po-line-count.js";
 import { replenishmentScope } from "./replenishment.access.js";
 import { readRequest } from "./replenishment.commands.js";
 import { creationDateRange } from "./replenishment.validation.js";
@@ -317,7 +318,7 @@ export async function getReplenishment(user, id) {
         "header.purchaseOrderId": { $in: activePoIds },
         workflowStatus: "POSTED",
       })
-        .select("header.purchaseOrderId items.purchaseOrderItemId items.qtyBase")
+        .select("header.purchaseOrderId items.purchaseOrderItemId items.qtyBase items.packagingSnapshot")
         .lean()
     : [];
   const receivedByPoLine = new Map();
@@ -326,10 +327,7 @@ export async function getReplenishment(user, id) {
     for (const row of receipt.items || []) {
       if (!row.purchaseOrderItemId) continue;
       const key = `${poKey}:${String(row.purchaseOrderItemId)}`;
-      receivedByPoLine.set(
-        key,
-        (receivedByPoLine.get(key) ?? exact("0")).plus(String(row.qtyBase ?? "0")),
-      );
+      receivedByPoLine.set(key, [...(receivedByPoLine.get(key) ?? []), row]);
     }
   }
   const cartonCodes = await loadCartonCodes();
@@ -343,13 +341,18 @@ export async function getReplenishment(user, id) {
       const rrLineId = rrLineIdOf(row);
       if (!rrLineId) continue;
       const poLineId = String(row._id);
-      const received = receivedByPoLine.get(`${poId}:${poLineId}`) ?? exact("0");
+      // A carton PO line is counted in cartons (user decision 10/12/2026): received cartons (each lot by its own
+      // carton size) are expressed at the PO factor, the same scale as linkedQtyBase and the approved quantity.
+      const counted = receivedCount(row, receivedByPoLine.get(`${poId}:${poLineId}`) ?? [], cartonCodes);
+      const received = orderSideBase(row, counted, cartonCodes);
       purchaseLineLinks.push({
         id: `${poId}:${poLineId}`,
         replenishmentLineId: String(rrLineId),
         purchaseLineId: poLineId,
         linkedQtyBase: exact(String(row.qtyBase ?? "0")).toFixed(),
         receivedQtyBase: received.toFixed(),
+        countsCartons: countsInCartons(row, cartonCodes),
+        receivedCount: counted.toFixed(),
         // BR-08: a whole-carton line lets the RR line total pass its approval by strictly less than one carton.
         roundingAllowanceQtyBase:
           isCartonLine(row, cartonCodes) && exact(String(row.enteredQty ?? "0")).isInteger()

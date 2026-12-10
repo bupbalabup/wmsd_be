@@ -36,6 +36,7 @@ import {
   newId,
 } from "../../shared/utils/document-command.js";
 import { copyItem, sourceLink } from "../../shared/utils/document-copy.js";
+import { orderSideBase } from "../../shared/utils/po-line-count.js";
 import { keepsItemConversion, makeItem } from "../../shared/utils/document-items.js";
 import {
   findPurchase,
@@ -571,6 +572,7 @@ export function rescheduleExpectedOn(user, id, input) {
     },
   );
 }
+// row.qtyBase is in the line's counting unit, like the quantities: cartons for a carton line (user decision 10/12/2026).
 async function validateClose(po, lines, session) {
   const quantities = await purchaseOrderQuantities(po, session),
     seen = new Set();
@@ -578,13 +580,13 @@ async function validateClose(po, lines, session) {
     const item = po.items.id(row.poLineId);
     const product =
       item && (await Product.findById(item.productId).session(session));
-    if (product?.wholeBaseUnits && !exact(row.qtyBase).isInteger())
-      throw validationError(
-        "Lượng chốt thiếu phải đúng đơn vị gốc của sản phẩm",
-      );
     const available = quantities.find(
       (item) => item.lineId === String(row.poLineId),
     );
+    if (!available?.countsCartons && product?.wholeBaseUnits && !exact(row.qtyBase).isInteger())
+      throw validationError(
+        "Lượng chốt thiếu phải đúng đơn vị gốc của sản phẩm",
+      );
     if (
       !available ||
       seen.has(row.poLineId) ||
@@ -621,12 +623,14 @@ export function closeRemainder(user, id, input) {
         );
       await evidenceFor(actor, po, input.evidenceIds, session);
       await validateClose(po, input.lines, session);
+      const cartonCodes = await loadCartonCodes(session);
       for (const row of input.lines) {
         const item = po.items.id(row.poLineId);
+        // Stored at the PO factor, the form the line's qtyBase uses.
         item.cancelledRemainderQtyBase = exact(
           item.cancelledRemainderQtyBase ?? "0",
         )
-          .plus(row.qtyBase)
+          .plus(orderSideBase(item, row.qtyBase, cartonCodes))
           .toFixed();
       }
       const quantities = await purchaseOrderQuantities(po, session);

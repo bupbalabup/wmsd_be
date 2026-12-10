@@ -8,6 +8,8 @@ import { remainingReservation, heldOnBalance } from '../../shared/utils/stock.js
 import { validationError, forbiddenError } from '../../shared/utils/ApiError.js';
 import { currentRole } from '../../shared/utils/userRole.js';
 import { effectiveQuantities } from '../sales-orders/sales-read.service.js';
+import { loadCartonCodes } from '../../shared/utils/conversions.js';
+import { orderSideBase, orderSideCount, receivedCount } from '../../shared/utils/po-line-count.js';
 // Owner-confirmed mapping (15 Nov 2026); any other role holding report:read gets no group.
 const ALL_GROUPS = ['inventory', 'stockBalance', 'purchases', 'receipts', 'issues', 'sales', 'transfers', 'defects', 'returns', 'supplierReturns', 'stocktakes', 'adjustments'];
 const ROLE_GROUPS = { OWNER: ALL_GROUPS, ACCOUNTANT: ['purchases', 'receipts'], WAREHOUSE: ['inventory', 'stockBalance', 'transfers', 'stocktakes', 'adjustments'] };
@@ -116,13 +118,17 @@ export async function operationalReport(user, query) {
         const issues=query.group==='issues'?await m.SalesGoodsIssue.find({'header.deliveryOrderId':{$in:documents.map(d=>d._id)},workflowStatus:'POSTED'}).session(session).lean():[];
         const failed=query.group==='issues'?await m.FailedDeliveryReceipt.find({'items.details.salesIssueLineId':{$in:issues.flatMap(d=>d.items.map(i=>i._id))},workflowStatus:'POSTED'}).session(session).lean():[];
         const postedReceipts = await effectiveQuantities(receipts, session);
+        const cartonCodes = query.group === 'purchases' ? await loadCartonCodes(session) : new Set();
         const postedIssues=await effectiveQuantities(issues,session),postedReturns=await effectiveQuantities(failed,session);
         return { group: query.group, capturedAt: new Date().toISOString(), rows: documents.map(d => ({ id: String(d._id), documentNo: d.documentNo, kind: d.documentKind, status: d.workflowStatus, warehouseId: String(d.header?.warehouseId || d.header?.sourceWarehouseId || ''), createdAt: d.createdAt, ...(query.group === 'adjustments' && { stocktakeId: d.header?.stocktakeId ? String(d.header.stocktakeId) : null }), items: d.items.map(i => {
             const result={product:i.productNameSnapshot,qtyBase:String(i.qtyBase),unit:i.baseUnitSnapshot};
             if(query.group==='adjustments') Object.assign(result,{quantityDeltaBase:i.quantityDeltaBase==null?null:String(i.quantityDeltaBase),beforeQty:i.beforeQty==null?null:String(i.beforeQty),afterQty:i.afterQty==null?null:String(i.afterQty),reason:i.reason??null});
             if(query.group==='purchases'){
-                const received=receipts.flatMap(r=>r.items).filter(x=>same(x.purchaseOrderItemId,i._id)).reduce((n,x)=>n.plus(postedReceipts.get(String(x._id)) || '0'),exact('0'));
-                Object.assign(result,{receivedQtyBase:received.toFixed(),outstandingQtyBase:d.workflowStatus==='CANCELLED'?'0':ExactDecimal.max(0,exact(i.qtyBase).minus(received).minus(String(i.cancelledRemainderQtyBase??'0'))).toFixed()});
+                const rows=receipts.flatMap(r=>r.items).filter(x=>same(x.purchaseOrderItemId,i._id)).map(x=>({qtyBase:postedReceipts.get(String(x._id)) || '0',packagingSnapshot:x.packagingSnapshot}));
+                const received=rows.reduce((n,x)=>n.plus(x.qtyBase),exact('0'));
+                // A carton PO line is counted in cartons (user decision 10/12/2026); its outstanding is estimated in base units at the PO factor.
+                const due=ExactDecimal.max(0,orderSideCount(i,i.qtyBase,cartonCodes).minus(receivedCount(i,rows,cartonCodes)).minus(orderSideCount(i,i.cancelledRemainderQtyBase,cartonCodes)));
+                Object.assign(result,{receivedQtyBase:received.toFixed(),outstandingQtyBase:d.workflowStatus==='CANCELLED'?'0':orderSideBase(i,due,cartonCodes).toFixed()});
             }
             if(query.group==='issues'){
                 const lines=issues.flatMap(d=>d.items).filter(x=>same(x.details.outboundDeliveryLineId,i._id));
