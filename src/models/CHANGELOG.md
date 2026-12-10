@@ -1,3 +1,7 @@
+## 10/12/2026 — Ô trống trước ô ghép khi gợi ý cất hàng
+
+Theo yêu cầu người dùng, `putawayPriority` (`src/models/capacity.js`) trả 3 cho ô trống và 4 cho ô đang có mã hàng khác (trước đó ngược lại). `allocateBins` vì vậy chọn ô trống trước ô ghép. Không đổi schema, index hay dữ liệu. [Quy tắc](../../git_doc/docs/08_api/RACK_STORAGE.md)
+
 ## 09/12/2026 - Chốt thiếu đơn bán SIMPLE
 
 `sales_orders` có thêm ba trường tùy chọn ở gốc: `shortClosedAt`, `shortClosedBy` (User) và `shortCloseReason`. Dòng đơn lưu `closedShortQtyBase` dưới dạng Decimal128 không âm. Tiến độ dùng 0 với dòng cũ chưa có trường. Giữ cấu trúc collection và chỉ mục hiện hành. [Hợp đồng đơn bán](../../git_doc/docs/08_api/sales-orders/README.md#warehouse-issue-orders-and-short-closure)

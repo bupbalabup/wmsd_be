@@ -26,18 +26,19 @@ describe('allocateBins + putawayPriority (Existing SKU First, Best Fit)', () => 
     assert.equal(result.unplacedQtyBase, '0');
   });
 
-  test('thứ tự nhóm: cùng mã khác lô (2) trước ô có mã khác (3) trước ô trống (4)', () => {
+  test('thứ tự nhóm: cùng mã khác lô (2) trước ô trống (3) trước ô có mã khác (4)', () => {
     const bins = [bin('EMPTY', 50), bin('OTHER', 50, { productIds: ['P9'], batchIds: ['B9'] }), bin('LOT2', 50, { productIds: ['P1'], batchIds: ['B2'] })];
     assert.equal(plan(bins, [demand()])[0].parts[0].binId, 'LOT2');
-    assert.equal(plan(bins.slice(0, 2), [demand()])[0].parts[0].binId, 'OTHER');
-    assert.equal(plan(bins.slice(0, 1), [demand()])[0].parts[0].priority, 4);
+    assert.equal(plan(bins.slice(0, 2), [demand()])[0].parts[0].binId, 'EMPTY');
+    assert.equal(plan(bins.slice(0, 1), [demand()])[0].parts[0].priority, 3);
+    assert.equal(plan(bins.slice(1, 2), [demand()])[0].parts[0].priority, 4);
   });
 
   test('best fit trong một nhóm: ô nhỏ nhất chứa đủ toàn bộ; hòa thì theo dãy kệ, tầng, khoang, mã ô', () => {
     const bins = [bin('BIG', 100), bin('FIT-B', 12, { rackCode: 'R1', level: 2, bay: 1, code: 'B' }),
       bin('FIT-A', 12, { rackCode: 'R1', level: 1, bay: 3, code: 'A' }), bin('SMALL', 5)];
     const [result] = plan(bins, [demand()]);
-    assert.deepEqual(result.parts, [{ binId: 'FIT-A', qtyBase: '10', priority: 4 }]);
+    assert.deepEqual(result.parts, [{ binId: 'FIT-A', qtyBase: '10', priority: 3 }]);
   });
 
   test('không ô nào chứa đủ: chia nhiều ô (lấp ô lớn nhất trước) và báo lượng chưa xếp được', () => {
@@ -71,8 +72,8 @@ describe('allocateBins + putawayPriority (Existing SKU First, Best Fit)', () => 
     const d = { productId: 'P1', batchId: 'B1' };
     assert.equal(putawayPriority({ productIds: new Set(['P1']), batchIds: new Set(['B1']) }, d), 1);
     assert.equal(putawayPriority({ productIds: new Set(['P1']), batchIds: new Set(['B2']) }, d), 2);
-    assert.equal(putawayPriority({ productIds: new Set(['P2']), batchIds: new Set(['B3']) }, d), 3);
-    assert.equal(putawayPriority({ productIds: new Set(), batchIds: new Set() }, d), 4);
+    assert.equal(putawayPriority({ productIds: new Set(['P2']), batchIds: new Set(['B3']) }, d), 4);
+    assert.equal(putawayPriority({ productIds: new Set(), batchIds: new Set() }, d), 3);
   });
 });
 

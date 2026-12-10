@@ -243,7 +243,7 @@ describe('Putaway — Mixed SKU, gợi ý vị trí, cất hàng một phần', 
     assert.equal((await stockAt(binB, fx.lot)).quantity, 50);
   });
 
-  test('Mixed SKU: ô đang chứa mã hàng khác được gợi ý trước ô trống và nhận thêm mã/lô khác trong sức chứa', async () => {
+  test('Mixed SKU: ô trống được gợi ý trước ô đang chứa mã hàng khác (10/12/2026); ô ghép vẫn nhận thêm mã/lô khác trong sức chứa', async () => {
     const fx = await createFixture();
     const [shared, empty] = [await storage(fx, 'MIX', BIN.BIG), await storage(fx, 'EMPTY', BIN.BIG)];
     const a = await receiveForPutaway(api, fx, { boxes: 10 });
@@ -252,7 +252,8 @@ describe('Putaway — Mixed SKU, gợi ý vị trí, cất hàng một phần', 
     const fxB = await otherProduct(fx);
     const b = await receiveForPutaway(api, fxB, { boxes: 5 });
     const adviceB = (await suggestions(api, fx, b.task._id)).body.data.lines[0];
-    assert.deepEqual(adviceB.plan.map((part) => [String(part.locationId), part.priorityCode]), [[String(shared._id), 'OTHER_PRODUCTS']]);
+    assert.deepEqual(adviceB.plan.map((part) => [String(part.locationId), part.priorityCode]), [[String(empty._id), 'EMPTY']]);
+    assert.equal(adviceB.candidates.find((row) => row.locationId === String(shared._id))?.priorityCode, 'OTHER_PRODUCTS');
     const putB = await confirm(api, fxB, b.task._id, [{ receiptLineId: b.lineId, locationId: String(shared._id) }]);
     assert.ok(okStatus(putB), JSON.stringify(putB.body));
 

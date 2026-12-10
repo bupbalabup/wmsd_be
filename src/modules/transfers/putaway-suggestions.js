@@ -7,13 +7,14 @@ import { notFoundError, validationError } from '../../shared/utils/ApiError.js';
 import { storageBins } from './destination-capacity.js';
 import { putawayProgress, putawayRows, taskPostings } from './putaway-progress.js';
 
-export const PRIORITY_CODES = { 1: 'SAME_PRODUCT_SAME_LOT', 2: 'SAME_PRODUCT_OTHER_LOT', 3: 'OTHER_PRODUCTS', 4: 'EMPTY' };
+export const PRIORITY_CODES = { 1: 'SAME_PRODUCT_SAME_LOT', 2: 'SAME_PRODUCT_OTHER_LOT', 3: 'EMPTY', 4: 'OTHER_PRODUCTS' };
 const binOrder = (a, b) => String(a.rackCode ?? '').localeCompare(String(b.rackCode ?? '')) || (a.level ?? 0) - (b.level ?? 0) ||
   (a.bay ?? 0) - (b.bay ?? 0) || String(a.code ?? '').localeCompare(String(b.code ?? '')) || a.id.localeCompare(b.id);
 
 /**
  * 09/12/2026: read-only putaway recommendation for an OPEN or PARTIAL BF04/purchase putaway TO.
- * Ranking: same product and lot, same product other lot, other products, empty; best fit inside each group.
+ * Ranking: same product and lot, same product other lot, empty, other products (10/12/2026, user request:
+ * empty before shared bins); best fit inside each group.
  * Nothing is written or reserved here: the receiver reserves the chosen plan (Phase 5E) and the confirmation
  * transaction checks every destination again. Room other tasks reserved and load limits are excluded.
  */
