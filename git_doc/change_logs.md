@@ -1,3 +1,13 @@
+## 10/12/2026 - Found stock lots filtered by product
+
+`GET /api/stocktakes/:id/lots` now accepts an optional `productId` to support selecting a product before its lot. The filter intersects the verified lot and product scope already enforced by the slip. Permissions, pagination, response, and stock balances are unchanged. See the [stocktake API](docs/08_api/STOCKTAKE_LIFECYCLE.md). Route syntax and `git diff --check` passed; HTTP verification remains pending.
+
+## 10/12/2026 - Stocktake activation blocker messages
+
+Following demo feedback, `activateStocktake` identifies the blocked location and distinguishes a competing stocktake, an outstanding reservation, an unfinished transfer task, and an active defect hold. The message tells the counter to resolve the blocker and retry the same slip. Scope, authorization, validation predicates, lock behavior, and the error envelope are unchanged. No schema change or database rollout. See the [activation contract](docs/08_api/STOCKTAKE_LIFECYCLE.md#activation-blockers--10-december-2026).
+
+`node --check` and `git diff --check` passed. MongoDB integration and the reported demo slip were not verified in this pass.
+
 ## 10/12/2026 - Bỏ chữ FIFO trong thông báo và tài liệu đơn bán
 
 Theo yêu cầu người dùng, bỏ chữ `FIFO` khỏi thông báo lỗi chọn nguồn trong `src/modules/sales-orders/sales-execution.service.js` (`chọn nguồn FIFO` đổi thành `chọn nguồn nhận trước`) và trong [tài liệu API đơn bán](docs/08_api/sales-orders/README.md#warehouse-issue-orders-and-short-closure). Trên FE cũng cập nhật chú thích ở hộp thoại lập lệnh xuất kho (`src/features/sales-execution/components/SalesOrderCreateIssueDialog.tsx`) thành `(hoặc ghép nhiều lô)`. Các tên hàm nội bộ, trường API (`fifoExceptionReason`, `fifoPriority`) và chú thích mã nguồn cũ được giữ nguyên để không đổi hợp đồng.
