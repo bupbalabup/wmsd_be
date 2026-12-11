@@ -1,6 +1,6 @@
 # Đổi mã đơn vị cũ trên chứng từ mua và tồn kho
 
-Script này thuộc plan "Đơn vị tính lấy từ danh mục", Phần 4 ([plan](../../../../PLAN_don_vi_thung_tu_danh_muc.md)). Dùng nó khi `code` của một đơn vị trong `uoms` đã bị đổi, nhưng chứng từ cũ vẫn ghi mã cũ. Ví dụ đơn vị thùng trên Atlas đổi `code` từ "Thùng" thành "Hộp" ngày 13/11/2026.
+Script này thuộc Phần 4 của kế hoạch “Đơn vị tính lấy từ danh mục”. Dùng nó khi `code` của một đơn vị trong `uoms` đã bị đổi, nhưng chứng từ cũ vẫn ghi mã cũ. Ví dụ đơn vị thùng trên Atlas đổi `code` từ "Thùng" thành "Hộp" ngày 13/11/2026.
 
 ## Phạm vi
 

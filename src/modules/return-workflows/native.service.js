@@ -91,7 +91,7 @@ async function returnSource(input,user,session){
  const c=await s.issueSource(input.salesIssueLineId,user,session,{allowWarehouseCreatedStandalone:true}),direct=c.doc.header.fulfillmentMode==='DIRECT';
  if(c.standaloneSale)return {...c,customerName:c.doc.header.customerName,warehouseId:c.doc.header.warehouseId,allowance:s.standaloneSaleReturnAllowance(c.issued,await s.undeliveredReturnedQuantity(c.item._id,session),await s.claimTotal(c.item._id,'FD',session)),sourceLots:await s.postedIssueLots(c.doc,c.item._id,session),sourceKind:'GOODS_ISSUE'};
  const contact=c.so.header.customerId&&await m.Customer.findById(c.so.header.customerId).select('name phone address').session(session).lean();
- return {...c,customerId:c.so.header.customerId,customerName:contact?.name||c.so.header.customerName,customerPhone:contact?.phone||c.so.header.customerPhone,
+ return {...c,customerId:c.so.header.customerId,customerName:c.so.header.customerName||contact?.name,customerPhone:c.so.header.customerPhone||contact?.phone,
   customerAddress:c.so.header.deliveryAddressSnapshot||contact?.address,salePrice:s.customerReturnPrice(c.item,c.so),warehouseId:c.doc.header.warehouseId,allowance:c.delivered.lt(c.issued)?c.delivered:c.issued,sourceLots:await s.postedIssueLots(c.doc,c.item._id,session),sourceKind:direct?'GOODS_ISSUE':'DELIVERY_CONFIRMATION'};
 }
 export function createCustomerReturn(user,input){
@@ -139,7 +139,15 @@ async function buildCustomerReturn(input,session,actor,operationId,existing){
   const item=await copyReturnLine(c.item,row.qtyBase,doc.items.length+1,{...(lotId&&{lotId}),
    ...(lotId&&!same(c.item.lotId,lotId)&&{packagingSnapshot:undefined}),lineKind:'CUSTOMER_RETURN',details:{...(row.historicalExternalLineId?{historicalExternalLineId:row.historicalExternalLineId}:{originalIssueLineId:row.salesIssueLineId}),reason:row.reason,plannedDate,
     ...(c.salePrice&&{saleUnitPrice:c.salePrice.amount,saleUnit:c.salePrice.unit,saleBaseUnitsPerUnit:c.salePrice.baseUnitsPerUnit,saleCurrencyCode:c.salePrice.currencyCode})},
-   sources:[source(c.doc,c.item,'RETURN_SOURCE',row.qtyBase)]},session);doc.items.push(item);
+   sources:[source(c.doc,c.item,'RETURN_SOURCE',row.qtyBase)]},session);
+  const cartonQtyBase=row.cartonQtyBase??(sameSource&&exact(before.qtyBase).eq(row.qtyBase)?before.details.cartonQtyBase:undefined);
+  if(cartonQtyBase!=null){
+   const lotSize=item.packagingSnapshot?.baseUnitsPerPackage??(lotId&&exact(cartonQtyBase).gt(0)
+    ?(await m.ProductBatch.findById(lotId).select('piecesPerCarton').session(session))?.piecesPerCarton:undefined);
+   s.validateCartonQuantity(cartonQtyBase,row.qtyBase,lotSize);
+   item.details.cartonQtyBase=String(cartonQtyBase);
+  }
+  doc.items.push(item);
   if(!input.saveDraft)await new m.ReturnQuantityClaim({claimKind:'CR',requestLineId:item._id,sourceKind:c.sourceKind,sourceLineId:c.item._id,claimedQtyBase:row.qtyBase,createdBy:actor._id,operationId,version:1,events:[]}).save({session});
  }
  doc.header.intakeMode='DIRECT';

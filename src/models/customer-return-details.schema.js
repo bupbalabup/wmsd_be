@@ -7,6 +7,7 @@ export function createCustomerReturnDetailsSchema() {
       originalIssueLineId: ref("DocumentLine", false),
       historicalExternalLineId: ref("ExternalReferenceLine", false),
       reason: text(1000),
+      cartonQtyBase: decimal({ required: false }),
       saleUnitPrice: decimal({ required: false }),
       saleUnit: text(60, { required: false }),
       saleBaseUnitsPerUnit: decimal({ required: false, positive: true, precision: 24, scale: 12 }),
