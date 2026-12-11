@@ -2,6 +2,7 @@ import { catchAsync } from '../../shared/utils/catchAsync.js';
 import { formatApiResponse } from '../../shared/utils/ApiResponse.js';
 import * as service from './location-movement.service.js';
 import { locationMovementActivity } from './location-movement-activity.js';
+import { locationMovementSuggestions } from './location-movement-suggestions.js';
 
 export const create = catchAsync(async (req, res) => {
   const result = await service.createLocationMovement(req.user, req.body);
@@ -22,6 +23,11 @@ export const list = catchAsync(async (req, res) => {
 
 export const options = catchAsync(async (req, res) => {
   formatApiResponse(res, { data: await service.locationMovementOptions(req.user, req.query.warehouseId) });
+});
+
+/** 11/12/2026: read-only destination recommendation for the relocation form (same picker as BF04 putaway). */
+export const suggestions = catchAsync(async (req, res) => {
+  formatApiResponse(res, { data: await locationMovementSuggestions(req.user, req.validated.query) });
 });
 
 export const edit = catchAsync(async (req, res) => {
