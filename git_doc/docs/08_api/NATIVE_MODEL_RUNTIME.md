@@ -160,6 +160,21 @@ Preflight đảo nhập đối chiếu phần đóng gói của giao dịch gố
 
 `GET /api/lots` tiếp tục lọc theo sản phẩm, mã lô, Tone, trạng thái xác minh và kho. Bộ lọc danh sách và payload tạo/sửa dùng schema strict. Nếu gửi `calibre` qua GET, POST hoặc PUT, API trả HTTP 400 và nêu trường thừa. Các phản hồi lô, bộ chọn kiểm kê và `GET /api/sales-orders/options` loại khóa cũ khỏi dữ liệu đọc trong thời gian DB còn giữ giá trị. [Migration lô](../09_phat_trien/LOT_CALIBRE_MIGRATION.md).
 
+### Chi tiết và lịch sử lô
+
+`GET /api/lots/:id` yêu cầu `product_lot:read`. `stock[]` gồm các số dư khác 0 tại điểm `LOCATION` trong phạm vi kho. Mỗi dòng có `balanceId`, `warehouse`, `location`, `quality`, `ownerType`, `ownerId` và `quantityBase` dạng chuỗi thập phân. `warehouse` và `location` có `{ id, code, name }`. Các dòng cùng ô được giữ riêng theo chất lượng và chủ sở hữu. `ownerId` là `null` với `STORE`. Phản hồi còn có `product`, `uomCode`, `uomName`, `piecesPerCarton`, ba kích thước thùng theo mm, `tone`, `manufacturedOn`, `identificationStatus`, `verifiedBy`, `verifiedAt`, `verificationReference` và `notes`. Dữ liệu xác minh lịch sử thiếu có thể trống. `identityLocked` phản ánh tham chiếu của lô, kể cả số dư 0 và chứng từ nháp. `PUT /api/lots/:id` yêu cầu `product_lot:update` và `expectedUpdatedAt`. Phiên bản cũ trả 409. Người có quyền vẫn sửa được ghi chú khi lô đã khóa định danh.
+
+`GET /api/lots/:id/movements?page=1&limit=10` yêu cầu cả `product_lot:read` và `stock_movement:read`. Mặc định `page=1`, `limit=10`, tối đa 100 dòng mỗi trang. `data` có `{ items, total, page, limit }`. `total` đếm dòng biến động thấy được trước khi phân trang. Sắp xếp giảm dần theo `occurredAt`, ID biến động rồi ID giao dịch. Lô hợp lệ có thể trả `items: []`, thiếu quyền trả 403, lô không tồn tại trả 404.
+
+| Trường của mỗi dòng | Hợp đồng cho giao diện |
+|---|---|
+| `id`, `occurredAt`, `operation` | ID dòng dùng làm khóa, thời điểm ghi nghiệp vụ và mã thao tác gốc từ giao dịch cha. |
+| `quantityBase` | Lượng đã ghi dạng chuỗi thập phân, theo đơn vị gốc của lô. |
+| `from`, `to` | Mỗi đầu có `balanceId`, `warehouse`, `location`, `quality`, `ownerType`, `ownerId`, `before`, `after`. `before` và `after` lấy từ biến động đã ghi, với `"0"` cho tồn bằng 0 và `null` khi thiếu. Số dư hiện tại bằng 0 vẫn có lịch sử. Đầu không có hoặc ngoài phạm vi điểm `LOCATION` của lô trả `null`, gồm các trường tương thích `fromBalanceId`, `fromBefore`, `fromAfter` hoặc `toBalanceId`, `toBefore`, `toAfter` tương ứng. |
+| `sourceType`, `sourceId`, `document` | Tra theo loại và `_id` hoặc `documentNo` đã lưu, kể cả ObjectId lịch sử. `document` có `{ id, documentNo, documentKind }` khi có liên kết xác định được và người dùng có quyền đọc phiếu trong phạm vi kho. Thiếu phiếu hoặc thiếu quyền trả `document: null` và giữ dòng. Khi đó `sourceId` dạng mã chữ trả `null`, còn ObjectId gốc có thể được trả dưới dạng chuỗi tương thích. Giao diện dùng `document` để hiện mã và mở phiếu. |
+
+Dữ liệu đọc dựa trên các liên kết đã lưu. API theo lô giới hạn ở các vị trí vật lý của lô, còn `/api/stock-movements` có phạm vi gồm hàng đang chuyển. Ca HTTP `LOT-API-01` đến `LOT-API-11` dựng DB thử cô lập trên MongoDB local `rs0`. [Bộ test Chi tiết lô](../../../test/lot-detail.integration.test.js).
+
 ### Đơn vị khi chốt thiếu PO
 
 PO phải ở trạng thái `OPEN` hoặc `PARTIAL` và đã xử lý hết phiếu kiểm nhận nháp. Gửi từ 1 đến 100 dòng, mỗi `poLineId` chỉ xuất hiện một lần. `qty` là chuỗi số thập phân dương trong đơn vị đếm của dòng, tối đa 6 chữ số thập phân. `unit` là mã `quantities[].quantityUnit` từ `GET /api/purchase-orders/:id`. Lượng chốt tối đa bằng lượng còn phải nhận trừ lượng cam kết trên phiếu nhập nháp. Với sản phẩm yêu cầu đơn vị gốc nguyên, lượng chốt theo đơn vị gốc phải là số nguyên.
@@ -167,6 +182,14 @@ PO phải ở trạng thái `OPEN` hoặc `PARTIAL` và đã xử lý hết phi�
 Ví dụ `{ "poLineId": "507f1f77bcf86cd799439011", "qty": "3", "unit": "BOX" }` trên PO có hệ số 4 viên/hộp sẽ cộng 12 viên vào `cancelledRemainderQtyBase`. Với dòng đếm theo đơn vị gốc, BE cộng trực tiếp `qty`.
 
 Payload có trường cũ `qtyBase` trả HTTP 400. Nếu mã `unit` khác đơn vị đếm của dòng PO, API trả HTTP 409 với thông báo “Đơn vị chốt thiếu không khớp, hãy tải lại trang”. Cả hai trường hợp đều giữ nguyên PO. [Schema của yêu cầu](../../../src/modules/purchase-orders/purchase-order.validation.js).
+
+### Tìm chứng từ theo sản phẩm
+
+Từ 11/12/2026, `GET /api/replenishments`, `GET /api/purchase-orders` và `GET /api/goods-receipts` nhận `skuOrName` tùy chọn, dài 1–200 ký tự sau khi cắt khoảng trắng. Từ khóa khớp một phần mã hoặc tên theo danh mục hiện tại, gồm cả sản phẩm đã ngừng hoạt động. Cách so khớp giống danh mục Sản phẩm, bỏ qua hoa thường và dấu tiếng Việt, chấp nhận nhiều khoảng trắng giữa các từ và hiểu ký tự đặc biệt theo nghĩa đen.
+
+BE lọc theo sản phẩm trên toàn bộ dòng chứng từ, đồng thời áp dụng quyền và bộ lọc đang gửi, kể cả `search` của RR/PO hoặc `q` của phiếu nhập. Một dòng khớp là đủ để trả nguyên chứng từ cùng các tổng hiện có. Lọc sản phẩm trước đếm và phân trang, kể cả trước khi tính `outstanding` của PO. Từ khóa không khớp sản phẩm nào trả `items: []` và `total: 0`. Xem [hạn mức RR](REPLENISHMENT_COVERAGE.md#tùy-chọn-nhập-phiếu) và [phạm vi phiếu nhập](GOODS_RECEIPTS.md#tìm-theo-sản-phẩm).
+
+`skuOrName` thuộc hợp đồng API danh sách. Triển khai BE trước FE để các truy vấn mới được schema chấp nhận. API xuất phiếu nhập tiếp tục dùng bộ lọc đã công bố. [Hợp đồng API xuất](GOODS_RECEIPTS.md#api-xuất-phiếu-nhập-kho-11122026)
 
 ## Chuyển kho và bán
 

@@ -3,6 +3,7 @@ import * as service from './goods-receipt.service.js';
 import * as other from './other-receipt.service.js';
 
 export const listUnified = respondWithData(req => service.listGoodsReceipts(req.user, req.validated.query));
+export const exportUnified = respondWithData(req => service.exportGoodsReceipts(req.user, req.validated.query));
 export const getUnified = respondWithData(req => service.getGoodsReceipt(req.user, req.validated.params.id));
 
 export const listTransfer = respondWithData(req => service.listTransferReceipts(req.user, req.validated.query));

@@ -165,11 +165,12 @@ export const line = (po, fx, fields = {}) => ({
 });
 
 /** POST /purchase-orders/:id/inspections → saved draft (re-read from DB). */
-export async function createDraft(api, fx, po, { lines, deliveryReference, actor = fx.worker } = {}) {
+export async function createDraft(api, fx, po, { lines, deliveryReference, deliveredBy, actor = fx.worker } = {}) {
   const fresh = await m.PurchaseOrder.findById(po._id);
   const res = await api('POST', `/purchase-orders/${encodeURIComponent(String(po._id))}/inspections`, {
     creationKey: key(), expectedPoVersion: fresh.version, arrivedAt: arrivedAt(),
     ...(deliveryReference !== undefined && { deliveryReference }),
+    ...(deliveredBy !== undefined && { deliveredBy }),
     lines: lines ?? [line(po, fx)],
   }, actor);
   assert.ok(okStatus(res), `create draft: ${res.status} ${JSON.stringify(res.body)}`);

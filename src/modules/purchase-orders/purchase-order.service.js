@@ -20,6 +20,7 @@ import {
 import { currentRole } from "../../shared/utils/userRole.js";
 import { dto, serialize } from "../../shared/utils/persistence.js";
 import { escapeRegex, calendarDateRange } from "../../shared/utils/domain.js";
+import { findProductIdsBySkuOrName } from "../../shared/utils/product-search.js";
 import { same } from "../../shared/utils/document-command.js";
 import { addFallbackPiecesPerCarton, enrichLineItems } from "../../shared/utils/document-items.js";
 import { isCartonLine, loadCartonCodes } from "../../shared/utils/conversions.js";
@@ -418,6 +419,11 @@ export async function listPurchaseOrders(user, query) {
   if (date) filter.createdAt = date;
   const { page, limit, outstanding } = query;
   if (outstanding === "UNKNOWN") return { items: [], total: 0, page, limit };
+  if (query.skuOrName) {
+    const productIds = await findProductIdsBySkuOrName(query.skuOrName);
+    if (!productIds.length) return { items: [], total: 0, page, limit };
+    filter["items.productId"] = { $in: productIds };
+  }
 
   const offset = (page - 1) * limit;
   const filterByOutstanding = outstanding === "YES" || outstanding === "NO";

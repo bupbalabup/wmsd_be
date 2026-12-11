@@ -91,6 +91,11 @@ router.get(
   controller.listUnified,
 );
 router.get(
+  "/export",
+  validate(validation.exportUnifiedReceiptsSchema),
+  controller.exportUnified,
+);
+router.get(
   "/:id",
   validate(validation.getUnifiedReceiptSchema),
   controller.getUnified,

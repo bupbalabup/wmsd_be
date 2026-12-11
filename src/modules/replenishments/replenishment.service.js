@@ -17,6 +17,7 @@ import { hasPermission, requirePermission } from "../../shared/utils/access.js";
 import { dto, serialize } from "../../shared/utils/persistence.js";
 import { notFoundError } from "../../shared/utils/ApiError.js";
 import { escapeRegex } from "../../shared/utils/domain.js";
+import { findProductIdsBySkuOrName } from "../../shared/utils/product-search.js";
 import { isCartonLine, loadCartonCodes } from "../../shared/utils/conversions.js";
 import { countsInCartons, orderSideBase, receivedCount } from "../../shared/utils/po-line-count.js";
 import { replenishmentScope } from "./replenishment.access.js";
@@ -35,11 +36,10 @@ function rrLineIdOf(item) {
   );
 }
 
-function hasRemainingApprovedQty(rr, purchaseOrders = []) {
-  if (rr.workflowStatus !== "APPROVED") return false;
+function remainingApprovedLines(rr) {
+  if (rr.workflowStatus !== "APPROVED") return [];
   const orderedByLine = new Map();
-  for (const po of purchaseOrders) {
-    if (po.workflowStatus === "CANCELLED") continue;
+  for (const po of rr.purchaseOrders || []) {
     for (const row of po.items || []) {
       const lineId = rrLineIdOf(row);
       if (!lineId) continue;
@@ -50,7 +50,7 @@ function hasRemainingApprovedQty(rr, purchaseOrders = []) {
       );
     }
   }
-  return (rr.items || []).some((item) => {
+  return (rr.items || []).filter((item) => {
     const approved = exact(String(item.approvedQtyBase ?? "0"));
     if (approved.lte(0)) return false;
     const ordered = orderedByLine.get(String(item._id)) ?? exact("0");
@@ -58,14 +58,13 @@ function hasRemainingApprovedQty(rr, purchaseOrders = []) {
   });
 }
 
-function stripPoItems(row) {
-  const hasRemainingForPo = hasRemainingApprovedQty(row, row.purchaseOrders);
+function stripPoItems(row, remainingLines = remainingApprovedLines(row)) {
   const purchaseOrders = (row.purchaseOrders || []).map((po) => ({
     _id: po._id,
     documentNo: po.documentNo,
     workflowStatus: po.workflowStatus,
   }));
-  return { ...dto({ ...row, purchaseOrders }), hasRemainingForPo };
+  return { ...dto({ ...row, purchaseOrders }), remainingLines };
 }
 
 // Live POs are joined through the replenishmentRequestId index (cancelled POs no
@@ -83,6 +82,11 @@ async function pageWithPurchaseOrders(
       localField: "_id",
       foreignField: "replenishmentRequestId",
       pipeline: [
+        // Match the partial index predicate for both current IDs and historical ObjectIds.
+        { $match: {
+          replenishmentRequestId: { $type: ["objectId", "string"] },
+          workflowStatus: { $ne: "CANCELLED" },
+        } },
         {
           $project: {
             documentNo: 1,
@@ -109,12 +113,12 @@ async function pageWithPurchaseOrders(
         : [{ $match: { "purchaseOrders.0": { $exists: hasPo } } }]),
       { $project: { submissions: 0, "header.salesOrderId": 0 } },
     ]);
-    const matched = rows.filter(
-      (row) => hasRemainingApprovedQty(row, row.purchaseOrders) === hasRemainingForPo,
-    );
+    const matched = rows
+      .map((row) => ({ row, remainingLines: remainingApprovedLines(row) }))
+      .filter(({ remainingLines }) => (remainingLines.length > 0) === hasRemainingForPo);
     const pagedRows = matched.slice((page - 1) * limit, page * limit);
     return {
-      items: pagedRows.map(stripPoItems),
+      items: pagedRows.map(({ row, remainingLines }) => stripPoItems(row, remainingLines)),
       total: matched.length,
       page,
       limit,
@@ -141,7 +145,7 @@ async function pageWithPurchaseOrders(
     },
   ]);
   return {
-    items: result.items.map(stripPoItems),
+    items: result.items.map((row) => stripPoItems(row)),
     total: result.total[0]?.count ?? 0,
     page,
     limit,
@@ -177,6 +181,11 @@ export async function listReplenishments(user, query) {
     });
   }
   if (and.length) filter.$and = and;
+  if (query.skuOrName) {
+    const productIds = await findProductIdsBySkuOrName(query.skuOrName);
+    if (!productIds.length) return { items: [], total: 0, page: query.page ?? 1, limit: query.limit ?? 10 };
+    filter["items.productId"] = { $in: productIds };
+  }
   const paged = await pageWithPurchaseOrders(
     filter,
     query,
@@ -222,7 +231,7 @@ export async function listReplenishments(user, query) {
   const warehouseMap = new Map(warehouses.map((w) => [String(w._id), w]));
   const userMap = new Map(users.map((u) => [String(u._id), u]));
   const productMap = new Map(products.map((p) => [String(p._id), p]));
-  paged.items = paged.items.map((item) => {
+  paged.items = paged.items.map(({ remainingLines, ...item }) => {
     const w = warehouseMap.get(String(item.header?.warehouseId));
     const u = userMap.get(String(item.createdBy));
     const cancelledByUser = item.cancelledBy
@@ -231,6 +240,17 @@ export async function listReplenishments(user, query) {
     const closedByUser = item.closedBy
       ? userMap.get(String(item.closedBy))
       : undefined;
+    const blockedRemainingLines = [];
+    for (const line of remainingLines) {
+      const product = productMap.get(String(line.productId));
+      if (product?.isActive === true) continue;
+      blockedRemainingLines.push({
+        lineId: String(line._id),
+        productSku: product?.sku || line.productSkuSnapshot || null,
+        productName: product?.name || line.productNameSnapshot || null,
+        reason: product ? "INACTIVE_PRODUCT" : "MISSING_PRODUCT",
+      });
+    }
     const items = (item.items || []).map((line) => {
       const prod = productMap.get(String(line.productId));
       return {
@@ -244,6 +264,9 @@ export async function listReplenishments(user, query) {
     return {
       ...item,
       items,
+      hasRemainingForPo: remainingLines.length > 0,
+      hasOrderableRemainingForPo: remainingLines.length > blockedRemainingLines.length,
+      blockedRemainingLines,
       ...(w && {
         warehouse: { id: String(w._id), code: w.code, name: w.name },
       }),

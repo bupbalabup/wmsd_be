@@ -20,6 +20,7 @@ import {
   requireWarehouseAccess,
 } from "../../shared/utils/access.js";
 import { escapeRegex } from "../../shared/utils/domain.js";
+import { skuOrNameFilter } from "../../shared/utils/product-search.js";
 import {
   notFoundError,
   validationError,
@@ -120,24 +121,6 @@ async function product(id, session) {
   if (!row) throw notFoundError("Không tìm thấy sản phẩm");
   return row;
 }
-const vietnameseLetters = {
-  a: "aàáảãạăằắẳẵặâầấẩẫậ", e: "eèéẻẽẹêềếểễệ", i: "iìíỉĩị",
-  o: "oòóỏõọôồốổỗộơờớởỡợ", u: "uùúủũụưừứửữự", y: "yỳýỷỹỵ", d: "dđ",
-};
-
-function skuOrNamePattern(value) {
-  const folded = value.toLocaleLowerCase("vi").normalize("NFD")
-    .replace(/\p{M}/gu, "").replace(/đ/g, "d").replace(/\s+/g, " ").trim();
-  const pattern = Array.from(folded, letter => {
-    if (letter === " ") return "\\s+";
-    if (letter === "d") return "[dđ]";
-    // Match precomposed vowels as well as decomposed tone and vowel marks in older names.
-    if (vietnameseLetters[letter]) return "[" + vietnameseLetters[letter] + "][\u0300-\u036f]{0,2}";
-    return escapeRegex(letter);
-  }).join("");
-  return new RegExp(pattern, "i");
-}
-
 export async function listProducts(user, query) {
   requirePermission(user, "product:read");
   const filter = {};
@@ -159,10 +142,7 @@ export async function listProducts(user, query) {
       { manufacturerCode: search },
     ];
   }
-  if (query.skuOrName) {
-    const pattern = skuOrNamePattern(query.skuOrName);
-    filter.$and = [{ $or: [{ sku: pattern }, { name: pattern }] }];
-  }
+  if (query.skuOrName) filter.$and = [skuOrNameFilter(query.skuOrName)];
   const result = await page(Product, filter, query);
   const categoryMap = await loadCategoryMap(result.items);
   return {

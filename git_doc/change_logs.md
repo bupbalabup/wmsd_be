@@ -1,3 +1,70 @@
+## 11/12/2026 - Kiểm lại giao diện Chi tiết lô hàng
+
+- FE đặt lại tab, trang và hộp thoại khi đổi lô. Skeleton hiển thị trong lúc tải chi tiết. Liên kết phiếu xuất chuyển kho dùng màn hình Phiếu xuất kho và kiểm quyền đọc tuyến. Hai chủ cùng loại tại cùng ô được phân biệt bằng mã định danh mà API đã trả.
+- Bảng lịch sử vừa vùng nội dung ở 1440 px, giữ cuộn trong bảng ở 390 px và dùng liên kết gạch chân với độ tương phản thấp nhất đo được 15,78:1. Đã cập nhật plan và bộ ca Chi tiết lô hàng trong workspace.
+- Vitest đạt 16/16 ca, Chrome đạt 5/5 trên MongoDB local cô lập. Áp ba file FE đã kiểm về `minhtd`. Hợp đồng BE và dữ liệu triển khai giữ nguyên.
+
+## 11/12/2026 - API Chi tiết và lịch sử lô hàng
+
+- Theo plan sửa Chi tiết lô hàng, `GET /api/lots/:id/movements` phân trang ở MongoDB và bổ sung `operation`, hai đầu số dư `from` và `to`, cùng `document` sau khi kiểm quyền đọc và kho của phiếu. BE che mã `sourceId` của phiếu chưa xác định được hoặc không được phép xem. `GET /api/lots/:id` trả `balanceId`, `ownerType` và `ownerId` trên từng dòng `stock[]`. Thay đổi ở module `lots` và phần lọc biến động dùng chung với `warehouse-stock`. [Hợp đồng API](docs/08_api/NATIVE_MODEL_RUNTIME.md#chi-tiết-và-lịch-sử-lô).
+- MongoDB local `rs0` đạt 11/11 ca chi tiết lô và 23/23 ca báo cáo, tra cứu tồn. Kiểm tra đọc trên demo local giữ đủ 1.010 dòng của 549 lô, trong đó 482 dòng có phiếu nguồn tra được cho Owner. Các liên kết gốc thiếu tiếp tục trả `document: null`. Bản sửa không cần migration.
+
+## 11/12/2026 - Tìm chứng từ mua và nhập hàng theo sản phẩm
+
+- Giai đoạn 1 của kế hoạch tìm theo mã hoặc tên sản phẩm và tab RR. API danh sách RR, PO và Phiếu nhập kho nhận `skuOrName`, dùng cách tìm của danh mục Sản phẩm. Tìm trên Phiếu nhập kho gồm nháp nhập mua theo quyền. Truy vấn sản phẩm loại phiếu điều chuyển khỏi phạm vi Sales được đọc. [Hợp đồng tìm chứng từ](docs/08_api/NATIVE_MODEL_RUNTIME.md#tìm-chứng-từ-theo-sản-phẩm)
+- Danh sách RR bổ sung `hasOrderableRemainingForPo` và `blockedRemainingLines` để giao diện hiển thị tình trạng đặt hàng. Hạn mức vẫn tính từ lượng duyệt và PO chưa hủy. [Hợp đồng RR](docs/08_api/REPLENISHMENT_COVERAGE.md#tùy-chọn-nhập-phiếu)
+- Giai đoạn 3 bổ sung kiểm tra tìm theo mã và tên ở mỗi bước duyệt RR, tạo PO và nhập kho. Chạy lại bốn bộ test mua và nhập hàng trên MongoDB local `rs0` với cơ sở dữ liệu biệt lập, đạt 115/115 ca HTTP. Các ca đối chứng bao gồm liên kết RR–PO dùng `ObjectId` lịch sử, hợp đồng xuất Phiếu nhập kho và phạm vi đọc tóm tắt của Sales. [Bộ test tìm chứng từ](../test/purchasing-lists.integration.test.js) · [API xuất phiếu nhập](docs/08_api/GOODS_RECEIPTS.md#api-xuất-phiếu-nhập-kho-11122026)
+- Kiểm thử Chrome phát hiện ô tìm Phiếu nhập kho có thể gửi `skuOrName=` trong 300 ms đầu. FE bỏ tham số cho tới khi có giá trị hợp lệ, đồng thời bỏ ngay khi xóa từ khóa hoặc Sales chọn Nhập điều chuyển. FE đạt 37/37 ca liên quan, typecheck và ESLint theo file.
+- T15 phát hiện bước nối PO của danh sách RR dùng chỉ mục trạng thái PO. Bổ sung điều kiện kiểu `string` và `ObjectId` để `$lookup` dùng chỉ mục một phần `replenishmentRequestId_1` hiện có. Trên mẫu 50 RR, `explain` giảm số PO phải đọc từ 200.050 xuống 50. [Hợp đồng RR](docs/08_api/REPLENISHMENT_COVERAGE.md#tùy-chọn-nhập-phiếu)
+- Đo HTTP cục bộ sau sửa với 2.003 sản phẩm, 4.000 RR, 4.000 PO, 4.000 phiếu nhập mua và 1.500 nháp. Mỗi cấu hình chạy 20 lượt sau 4 lượt làm nóng và đối chiếu tổng. Khi tìm `gach lat`, p95 là 777,7 ms với RR còn hạn mức, 459,0 ms với PO lọc tiến độ và 304,3 ms với phiếu nhập gộp nháp. RR còn hạn mức khi không có từ khóa có p95 1.520,2 ms. Số liệu dùng tải tuần tự trên dữ liệu thử, chưa đo môi trường đích.
+
+## 11/12/2026 - Test Chi tiết lô hàng
+
+- Thêm [11 ca HTTP cho chi tiết và lịch sử lô](../test/lot-detail.integration.test.js) và 13 ca FE trong `test/features/lots/detail/LotDetailPage.test.tsx` của repo frontend. Bộ test kiểm tra khóa định danh, quy cách, số dư theo chủ, hai đầu biến động, tra cứu phiếu theo quyền và phân trang. Dùng DB thử cô lập trên MongoDB local `rs0` cho BE và MSW cho FE.
+- Chạy trên phiên bản trước bản sửa, BE đạt 6 ca và FE đạt 5 ca. Với `RUN_LOT_DETAIL_ACCEPTANCE=1`, 5 ca BE và 8 ca FE chưa đạt do hành vi được mô tả trong kế hoạch. Ca `LOT-API-11` phát hiện `sourceId` chứa mã phiếu tồn đầu dù Warehouse thiếu quyền đọc phiếu. Các ca đo giao diện trên trình duyệt chờ bản sửa.
+
+## 11/12/2026 - Phase 5, xuất Excel từ danh sách Phiếu nhập kho
+
+- Theo yêu cầu hoàn tất Phase 5 và dùng dữ liệu mới, bổ sung [API xuất phiếu nhập](docs/08_api/GOODS_RECEIPTS.md) tại `GET /api/goods-receipts/export` trong routes, controller, validation và service của `goods-receipts`. Dùng chung bộ lọc, quyền, kho, tìm kiếm và DTO với danh sách. Cursor đọc snapshot cho toàn bộ tập phiếu, tối đa 100.000 chứng từ, trả lỗi nếu vượt giới hạn hoặc gián đoạn. Lọc sớm phiếu loại khác không khớp mã khi tìm chuyến giao.
+- FE cập nhật `receiptsApi.ts`, `ReceiptsListPage.tsx` và `context.md`. Xuất một lần theo bộ lọc đang xem, giữ một dòng Excel cho mỗi đơn vị gốc. Không thay đổi quyền, model, ghi tồn, seed hoặc liên kết dữ liệu cũ.
+- Local MongoDB 8.3.11 rs0 đạt 81/81 ca [nhập kho](../test/phase4-receiving.integration.test.js) và [PO độc lập](../test/phase5-direct-po.integration.test.js). FE đạt 48/48 ca liên quan, typecheck và ESLint theo file. Chromium đã kiểm tra các vai trò, lưu/sửa/hủy, nhập và đảo phiếu, file Excel thực tế khi ghi sổ giữa các đợt đọc. API trả đủ 100.000 mã, từ chối 100.001 và không trả dữ liệu một phần khi mô phỏng lỗi cursor.
+- Chưa triển khai hoặc kiểm tra MongoDB đích. Xác minh hỗ trợ snapshot ngoài giao dịch, bộ nhớ và thời gian xử lý trước phát hành. Triển khai BE trước FE. Lint toàn FE còn lỗi ở file ngoài phạm vi. Các script kiểm tra và dọn UI không có trong checkout.
+
+## 11/12/2026 - Danh sách Phiếu nhập kho trả thêm bản nháp nhập mua
+
+- Theo plan gộp nhập mua bản 2, `GET /api/goods-receipts` nhận `includePurchaseDrafts` để hiển thị phiếu kiểm nháp hoặc đã hủy theo quyền và kho. Mặc định `false` giữ danh sách và tìm kiếm hiện tại. Khi bật, `q` của nhập mua tìm thêm số chứng từ giao và người giao. Thay đổi nằm ở bộ lọc và truy vấn đọc trong `goods-receipts`. [Hợp đồng API và bàn giao FE](docs/08_api/GOODS_RECEIPTS.md#bản-nháp-nhập-mua-trong-danh-sách-phiếu-nhập-kho)
+- Trên `minhtd`, 35/35 ca HTTP mua và nhập kho đạt trên MongoDB local `rs0` 8.3.11, gồm liên kết ObjectId lịch sử, tìm theo chuyến giao khi bật và tắt cờ, chứng từ thiếu kho, phân trang và đọc đồng thời lúc ghi sổ. Bản phát hành cần xác nhận MongoDB đích từ 5.0 trở lên cho chế độ gộp. [Ca tích hợp](../test/phase4-receiving.integration.test.js)
+- Suite chứng cứ Nhập khác còn hai lỗi ở bước chọn vị trí `RECEIVING`, đã tái hiện trên checkout trước khi tích hợp.
+
+## 11/12/2026 - Hoàn thiện quan hệ và luồng BF-01
+
+- Trang 6 nối INS với ARR theo cặp chứng từ nhập mua. Trang 10 cộng lượng chốt thiếu trước khi tính lại PO. Trang 13 bổ sung nguồn ARR/INS của GR và tham chiếu GR của phiếu đảo. Trang 16 mô tả đảo phiếu nhập mua thường. [Sơ đồ BF-01](docs/04_so_do/WMSD_BF01_Diagrams.drawio)
+- Đồng bộ Mermaid và ghi điều kiện nghiệp vụ trong hướng dẫn đọc. Trang 14 chờ nghiệm thu luồng gộp danh sách Phiếu nhập kho. [Hướng dẫn đọc BF-01](docs/04_so_do/WMSD_BF01_Diagrams_Review.md)
+- Rà bản xuất của bốn trang sửa và render 16 sơ đồ Mermaid. Validator draw.io báo 0 lỗi cấu trúc và 122 cảnh báo bố cục, bằng mức trước khi sửa.
+
+## 11/12/2026 - Gộp luồng tiếp nhận vào sơ đồ nhập mua BF-01
+
+- Bỏ bốn sơ đồ inspection riêng. Sơ đồ tạo và ghi phiếu nhập thể hiện lần lưu tạo ARR/INS nháp và lệnh Nhập kho trên cặp đã lưu. Sơ đồ lớp và điều kiện chốt thiếu, hủy PO vẫn thể hiện phụ thuộc theo mã hiện hành. [Sơ đồ BF-01](docs/04_so_do/WMSD_BF01_Diagrams.drawio)
+- Đồng bộ hướng dẫn và Mermaid với 3 sơ đồ lớp và 13 sơ đồ tuần tự. Giữ giải thích sửa và hủy nháp trong hướng dẫn. Xuất 16 trang và render 16 khối Mermaid. Validator draw.io báo 0 lỗi và 122 cảnh báo bố cục. [Hướng dẫn đọc BF-01](docs/04_so_do/WMSD_BF01_Diagrams_Review.md)
+
+## 11/12/2026 - Chuẩn hóa sơ đồ BF-01 đen trắng
+
+- Thu gọn BF-01 còn 4 sơ đồ lớp và 16 sơ đồ tuần tự. Gộp hai trang cấu trúc phiếu nhập, bỏ các flowchart và luồng custody. Dùng nhãn `<<...>>`, `<<database>>` cho MongoDB và tên hành động `Send request to …` cho các lời gọi từ UI. [Sơ đồ BF-01](docs/04_so_do/WMSD_BF01_Diagrams.drawio)
+- Chuyển ghi chú ra khỏi hình và đưa vào phần giải thích theo từng trang. Đồng bộ thứ tự, tương tác và màu đen trắng từ draw.io sang Mermaid. [Hướng dẫn đọc BF-01](docs/04_so_do/WMSD_BF01_Diagrams_Review.md)
+- Xuất và rà 20 trang draw.io, render 20 khối Mermaid trong Chrome và kiểm 93 liên kết của hướng dẫn. Validator draw.io báo 0 lỗi và 146 cảnh báo bố cục. `docs:check` đạt.
+
+## 11/12/2026 - Sửa UML và Mermaid của BF-01
+
+- [Sơ đồ BF-01](docs/04_so_do/WMSD_BF01_Diagrams.drawio) thể hiện RR từ đơn bán SIMPLE, bội số ARR–INS, transaction Nhập kho từ PO và hai đích khi đảo movement. Trang tạo phiếu kiểm và sửa sai trỏ đến UC chi tiết. Hai trang cấu trúc phiếu nhập trình bày riêng quan hệ chứng từ/tồn và phụ thuộc giữa các thành phần.
+- [Tài liệu giải thích BF-01](docs/04_so_do/WMSD_BF01_Diagrams_Review.md) đồng bộ 26 mục Mermaid với các tab draw.io. Mục Cất hàng dùng luồng xác nhận PUTAWAY sau khi ghi phiếu nhập.
+- Đối chiếu 26 ID trang và tiêu đề, kiểm tra 108 liên kết Markdown, xuất 26 trang draw.io và render 27 khối Mermaid gồm sơ đồ tổng quan. Validator draw.io báo 0 lỗi cấu trúc và 164 cảnh báo bố cục, trong đó số cảnh báo giao đường giảm từ 40 xuống 18. `npm --prefix be run docs:check` đạt.
+
+## 11/12/2026 - Đồng bộ sơ đồ CSDL và BF01
+
+- [DB Design Overview](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_DB_Design_Overview.drawio) lấy 59 collection từ registry. Các trang cập nhật quan hệ RR–PO, nguồn nhập và cất hàng, giữ tồn khi xuất từ SO SIMPLE, thuộc tính lô, mốc tồn đầu và tải trọng. Lệnh `node scripts/generate-db-overview.mjs --diagram-only` chỉ xuất sơ đồ tổng quan.
+- [BF01 Diagrams](docs/04_so_do/WMSD_BF01_Diagrams.drawio) cập nhật quyền và trạng thái RR, PO độc lập, hạn mức duyệt, giao dịch Nhập kho tại STAGING, luồng cất hàng và đảo phiếu. Các trang giữ hộ mô tả cách xử lý chứng từ hiện có.
+- Kiểm tra 11 trang CSDL, 26 trang BF01, ID trang, đầu mút đường nối, 59 tên collection và các route nhận mua trong sơ đồ. Phạm vi thay đổi là tài liệu, không có migration.
+
 ## 11/12/2026 - Lịch sử chuyển vị trí: bỏ dòng "phiên bản" ở mỗi sự kiện
 
 Theo yêu cầu người dùng ("bỏ cái chữ phiên bản này đi"), `MoveActivity.tsx` không còn ghi "· phiên bản 3 → 4" cạnh thời gian và người thao tác. API vẫn trả `versionBefore`/`versionAfter`; bảng dữ liệu trước / sau vẫn có dòng Phiên bản. Kiểm thử: FE `tsc`, eslint.

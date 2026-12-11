@@ -14,6 +14,15 @@ export const movementListFields = {
 export const validDateRange = value => !value.from || !value.to || new Date(value.from) <= new Date(value.to);
 export const escapeRegex = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+export function stockMovementMatch(balanceIds, transactionFilter = {}) {
+  const endpoints = { $or: [
+    { 'movements.fromBalanceId': { $in: balanceIds } },
+    { 'movements.toBalanceId': { $in: balanceIds } },
+  ] };
+  // A matching transaction can also contain movements for other balances.
+  return [{ $match: { ...transactionFilter, ...endpoints } }, { $unwind: '$movements' }, { $match: endpoints }];
+}
+
 export function movementListPipeline(scope, query, warehouseFields, warehouseCollection) {
   const filters = {};
   if(query.searchFilter)Object.assign(filters,query.searchFilter);

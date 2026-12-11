@@ -13,6 +13,7 @@ import {
   Warehouse,
 } from "../../models/runtime.js";
 import {
+  canAccessWarehouse,
   requirePermission,
   requireWarehouseAccess,
   isOwner,
@@ -37,6 +38,8 @@ import {
   lockLotIdentity,
 } from "../../shared/utils/lotIdentity.js";
 import { syncLotConversions } from "../../shared/utils/conversions.js";
+import { stockMovementMatch } from "../../shared/utils/movement-list.js";
+import { lotMovementDocuments } from "./lot-movement-documents.js";
 
 async function batch(id, session) {
   const row = await ProductBatch.findById(id).session(session);
@@ -123,6 +126,42 @@ function lotDto(row) {
   return value;
 }
 
+async function locationBalances(user, balances) {
+  if (!balances.length) return new Map();
+  const points = await StockHoldingPoint.find({
+    type: "LOCATION",
+    _id: { $in: balances.map((b) => b.holdingPointId) },
+  }).select("locationId").lean();
+  const locations = await WarehouseLocation.find({
+    _id: { $in: points.map((p) => p.locationId) },
+  }).select("code name warehouseId").lean();
+  const warehouses = await Warehouse.find({
+    _id: { $in: locations.map((l) => l.warehouseId) },
+  }).select("code name").lean();
+  const byId = (rows) => new Map(rows.map((row) => [String(row._id), row]));
+  const pointsById = byId(points);
+  const locationsById = byId(locations);
+  const warehousesById = byId(warehouses);
+  const ref = (row) => ({ id: String(row._id), code: row.code, name: row.name });
+  const result = new Map();
+  for (const balance of balances) {
+    const point = pointsById.get(String(balance.holdingPointId));
+    const location = locationsById.get(String(point?.locationId));
+    const warehouse = warehousesById.get(String(location?.warehouseId));
+    if (!warehouse || !canAccessWarehouse(user, warehouse._id)) continue;
+    const balanceId = String(balance._id);
+    result.set(balanceId, {
+      balanceId,
+      warehouse: ref(warehouse),
+      location: ref(location),
+      quality: balance.qualityStatus,
+      ownerType: balance.ownerType,
+      ownerId: balance.ownerId == null ? null : String(balance.ownerId),
+    });
+  }
+  return result;
+}
+
 export async function getLot(user, id) {
   requirePermission(user, "product_lot:read");
   const row = await batch(id);
@@ -130,36 +169,17 @@ export async function getLot(user, id) {
     batchId: id,
     holdingPointId: { $in: await scopedPoints(user) },
   }).lean();
-  const points = await StockHoldingPoint.find({
-    _id: { $in: balances.map((b) => b.holdingPointId) },
-  }).lean();
-  const locations = await WarehouseLocation.find({
-    _id: { $in: points.map((p) => p.locationId).filter(Boolean) },
-  })
-    .select("code name warehouseId")
-    .lean();
-  const [warehouses, verifier, product] = await Promise.all([
-    Warehouse.find({ _id: { $in: locations.map((l) => l.warehouseId) } })
-      .select("code name")
-      .lean(),
+  const inStock = balances.filter((balance) => !/^0(\.0+)?$/.test(String(balance.quantityBase)));
+  const [positions, verifier, product] = await Promise.all([
+    locationBalances(user, inStock),
     row.verifiedBy && User.findById(row.verifiedBy).select("fullName").lean(),
     Product.findById(row.productId).select("sku name baseUnit").lean(),
   ]);
   const unitOf = await baseUnits([product]);
-  const byId = (rows, key) => rows.find((r) => String(r._id) === String(key));
-  const ref = (r) => r && { id: String(r._id), code: r.code, name: r.name };
-  const stock = balances
-    .filter((b) => !/^0(\.0+)?$/.test(String(b.quantityBase)))
-    .map((b) => {
-      const location = byId(locations, byId(points, b.holdingPointId)?.locationId);
-      return {
-        warehouse: ref(byId(warehouses, location?.warehouseId)),
-        location: ref(location),
-        quality: b.qualityStatus,
-        quantityBase: String(b.quantityBase),
-      };
-    })
-    .filter((s) => s.warehouse);
+  const stock = inStock.flatMap((balance) => {
+    const position = positions.get(String(balance._id));
+    return position ? [{ ...position, quantityBase: String(balance.quantityBase) }] : [];
+  });
   return {
     ...lotDto(row),
     product: product && {
@@ -301,58 +321,67 @@ export async function getLotMovements(user, id, query) {
   requirePermission(user, "product_lot:read");
   requirePermission(user, "stock_movement:read");
   await batch(id);
-  const balances = await InventoryBalance.find({
+  const balanceIds = await InventoryBalance.find({
     batchId: id,
     holdingPointId: { $in: await scopedPoints(user) },
   }).distinct("_id");
-  const allowed = new Set(balances.map(String));
-  const transactions = await StockTransaction.find({
-    $or: [
-      { "movements.fromBalanceId": { $in: balances } },
-      { "movements.toBalanceId": { $in: balances } },
-    ],
-  })
-    .sort({ occurredAt: -1 })
-    .lean();
-  const movements = transactions.flatMap((row) =>
-    row.movements
-      .filter(
-        (m) =>
-          allowed.has(String(m.fromBalanceId)) ||
-          allowed.has(String(m.toBalanceId)),
-      )
-      .map((m) => ({
-        ...serialize(m),
-        id: String(m._id),
-        sourceId: String(row.sourceId),
-        sourceType: row.sourceType,
-        occurredAt: row.occurredAt,
-        // Hide endpoint quantities outside the user's warehouse scope.
-        fromBalanceId: allowed.has(String(m.fromBalanceId))
-          ? String(m.fromBalanceId)
-          : null,
-        fromBefore: allowed.has(String(m.fromBalanceId))
-          ? String(m.fromBefore)
-          : null,
-        fromAfter: allowed.has(String(m.fromBalanceId))
-          ? String(m.fromAfter)
-          : null,
-        toBalanceId: allowed.has(String(m.toBalanceId))
-          ? String(m.toBalanceId)
-          : null,
-        toBefore: allowed.has(String(m.toBalanceId))
-          ? String(m.toBefore)
-          : null,
-        toAfter: allowed.has(String(m.toBalanceId)) ? String(m.toAfter) : null,
-      })),
+  const { page, limit } = query;
+  if (!balanceIds.length) return { items: [], total: 0, page, limit };
+
+  const [result] = await StockTransaction.aggregate([
+    ...stockMovementMatch(balanceIds),
+    { $project: { occurredAt: 1, operation: 1, sourceId: 1, sourceType: 1, movements: 1 } },
+    { $sort: { occurredAt: -1, "movements._id": -1, _id: -1 } },
+    { $facet: {
+      items: [{ $skip: (page - 1) * limit }, { $limit: limit }],
+      total: [{ $count: "value" }],
+    } },
+  ]);
+  const total = result.total[0]?.value ?? 0;
+  if (!result.items.length) return { items: [], total, page, limit };
+
+  const allowed = new Set(balanceIds.map(String));
+  const pageBalanceIds = result.items.flatMap(({ movements }) =>
+    [movements.fromBalanceId, movements.toBalanceId].filter((balanceId) => allowed.has(String(balanceId))),
   );
-  return {
-    items: movements.slice(
-      (query.page - 1) * query.limit,
-      query.page * query.limit,
-    ),
-    total: movements.length,
-    page: query.page,
-    limit: query.limit,
+  const [positions, documentOf] = await Promise.all([
+    InventoryBalance.find({ _id: { $in: pageBalanceIds } })
+      .select("holdingPointId qualityStatus ownerType ownerId").lean()
+      .then((balances) => locationBalances(user, balances)),
+    lotMovementDocuments(user, result.items),
+  ]);
+  const decimalText = (value) => value == null ? null : String(value);
+  const endpoint = (balanceId, before, after) => {
+    const position = positions.get(balanceId);
+    return position ? { ...position, before: decimalText(before), after: decimalText(after) } : null;
   };
+  const items = result.items.map((row) => {
+    const { dispatchPortions, dispatchReservations, packagingPortionIds, ...move } = serialize(row.movements);
+    const from = endpoint(move.fromBalanceId, move.fromBefore, move.fromAfter);
+    const to = endpoint(move.toBalanceId, move.toBefore, move.toAfter);
+    const document = documentOf(row);
+    // A movement's portion IDs may refer to either end, depending on the posting operation.
+    const allEndpointsVisible = (!move.fromBalanceId || from) && (!move.toBalanceId || to);
+    return {
+      ...move,
+      ...(from && { dispatchPortions, dispatchReservations }),
+      ...(allEndpointsVisible && { packagingPortionIds }),
+      id: move._id,
+      sourceId: (document || row.sourceId?._bsontype === "ObjectId") ? String(row.sourceId) : null,
+      sourceType: row.sourceType,
+      occurredAt: row.occurredAt,
+      operation: row.operation ?? null,
+      quantityBase: decimalText(move.quantityBase),
+      document,
+      from,
+      to,
+      fromBalanceId: from?.balanceId ?? null,
+      fromBefore: from?.before ?? null,
+      fromAfter: from?.after ?? null,
+      toBalanceId: to?.balanceId ?? null,
+      toBefore: to?.before ?? null,
+      toAfter: to?.after ?? null,
+    };
+  });
+  return { items, total, page, limit };
 }

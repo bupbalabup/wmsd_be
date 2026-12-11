@@ -78,6 +78,7 @@ export const listQuerySchema = z
     page: positiveInteger(1),
     limit: positiveInteger(10, 100),
     search: z.string().trim().max(100).optional(),
+    skuOrName: z.string().trim().min(1).max(200).optional(),
     warehouseId: objectIdSchema.optional(),
     createdBy: objectIdSchema.optional(),
     status: z
