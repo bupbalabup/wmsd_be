@@ -7,12 +7,11 @@ import { createDocumentItemSchema } from './document-item.schema.js';
 import { createPurchaseReceiptHeaderSchema } from './purchase-receipt-header.schema.js';
 import { createCustomerReturnReceiptHeaderSchema } from './customer-return-receipt-header.schema.js';
 import { createFailedDeliveryReceiptHeaderSchema } from './failed-delivery-receipt-header.schema.js';
-import { createTransferReceiptHeaderSchema } from './transfer-receipt-header.schema.js';
 import { createDeliveryDemandReopeningSchema } from './delivery-demand-reopening.schema.js';
 import { createDeliveryCommitmentTransferSchema } from './delivery-commitment-transfer.schema.js';
 import { attachDocumentItems, addDocumentIndexesAndRules } from './document-helpers.js';
 
-export const GOODS_RECEIPT_KINDS = Object.freeze(['PURCHASE', 'CUSTOMER_RETURN', 'FAILED_DELIVERY', 'TRANSFER', 'OTHER']);
+export const GOODS_RECEIPT_KINDS = Object.freeze(['PURCHASE', 'CUSTOMER_RETURN', 'FAILED_DELIVERY', 'OTHER']);
 
 // All receipt variants share document and line IDs, quantity precision, source links,
 // packaging snapshots, evidence and posting history in a single collection.
@@ -57,7 +56,7 @@ export function createGoodsReceiptSchema() {
   schema.index({ 'demandReopenings._id': 1 }, { unique: true, sparse: true });
   schema.index({ 'commitmentTransfers._id': 1 }, { unique: true, sparse: true });
   rules(schema, function () {
-    const expected = { PURCHASE: 'STANDARD', CUSTOMER_RETURN: 'STANDARD', FAILED_DELIVERY: 'FAILED_DELIVERY_RECEIPT', TRANSFER: 'TRANSFER_RECEIPT', OTHER: 'STANDARD' }[this.documentKind];
+    const expected = { PURCHASE: 'STANDARD', CUSTOMER_RETURN: 'STANDARD', FAILED_DELIVERY: 'FAILED_DELIVERY_RECEIPT', OTHER: 'STANDARD' }[this.documentKind];
     if (expected && this.items.some(row => row.lineKind !== expected)) this.invalidate('items', 'Line kind does not match receipt kind');
     if (this.documentKind === 'FAILED_DELIVERY' && this.header?.goodsIssueId && (this.header.failedDeliveryId || this.items.some(row => !row.sources?.some(src => String(src.documentId) === String(this.header.goodsIssueId))))) this.invalidate('header.goodsIssueId', 'Direct undelivered receipt must link its original issue');
     const purchaseOnly = ['purchaseOrderItemId', 'arrivalItemId', 'inspectionResultId', 'custodyReceiptRef', 'supplierScheduleId'];
@@ -91,7 +90,6 @@ export function createGoodsReceiptVariants() {
     ['PurchaseReceipt', 'PURCHASE', variant(createPurchaseReceiptHeaderSchema())],
     ['CustomerReturnReceipt', 'CUSTOMER_RETURN', variant(createCustomerReturnReceiptHeaderSchema())],
     ['FailedDeliveryReceipt', 'FAILED_DELIVERY', failed],
-    ['TransferReceipt', 'TRANSFER', variant(createTransferReceiptHeaderSchema())],
     ['OtherGoodsReceipt', 'OTHER', new Schema({
       header: { type: otherHeader, required: true },
       approvedVersion: integer(1, { required: false }),

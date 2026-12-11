@@ -1,3 +1,17 @@
+## 12/12/2026 - Gỡ chuyển kho liên kho (BF04), tách module cất hàng
+
+Theo yêu cầu người dùng (cửa hàng chỉ có một kho): xóa BF04 khỏi code, dữ liệu mẫu, giao diện và tài liệu hiện hành; giữ cất hàng mua và BF03. Toàn bộ mã cũ nằm ở nhánh `backup/warehouse-transfer-bf04` của cả hai kho mã (tạo từ HEAD của HieuDT trước khi gỡ) để mở lại khi cần.
+
+**Gỡ.** Module `src/modules/transfers`; model `WarehouseTransferRequest`, `TransferDispatch`, `StockDiscrepancy` và các schema lồng liên quan (còn 56 collection nghiệp vụ, 59 gồm hệ thống); loại `TRANSFER` của phiếu nhập (`GoodsReceipt`) và phiếu xuất (`issueKind`); nguồn `TRANSFER_REQUEST` ở đề nghị bổ sung và trả hàng; hàng đợi chuyển kho và chênh lệch ở dashboard; thông báo chuyển kho; số tài liệu TR, TD, MWTR, DISC, YCĐC, PXĐC, PNĐC, CLCK; quyền `stock_transfer:create/update/approve/dispatch/approve_variance` (106 xuống 101 mục). Giữ `stock_transfer:read` và `stock_transfer:receive` (nay là đọc và xác nhận cất hàng), cùng tên lệnh `CREATE_TRANSFER_REQUIREMENT` và `CONFIRM_TRANSFER_TASK`.
+
+**Tách.** Module mới `src/modules/putaway` (gắn tại `/api/putaway`) chứa dịch vụ, route, validation, gợi ý vị trí, giữ chỗ ô đích, tiến độ và nhật ký cất hàng, cùng `destination-capacity.js` và `bin-candidates.js` mà chuyển vị trí và khách trả trực tiếp dùng chung. Thêm `GET /api/putaway/locations` cho ô chọn vị trí. `TransferOrder` và `InternalTransferRequirement` giữ lại vì cất hàng mua, BF03 và lấy hàng bán dùng chung. Phía giao diện: `src/features/putaway`, không còn trang `/transfers`.
+
+**Dữ liệu mẫu.** `drop-transfers.js` loại phần chuyển kho khỏi bộ mẫu lịch sử; ví dụ chuyển vị trí thay cho ví dụ chuyển kho.
+
+**Tài liệu.** MODEL_MAP, PROJECT_GUIDE, README, ba file luật, context; hợp đồng mới [PUTAWAY_API](docs/08_api/putaway/PUTAWAY_API.md); tài liệu BF04 cũ chuyển sang `docs/99_lich_su/transfers_BF04`. Các ảnh chụp từ điển dữ liệu theo ngày giữ nguyên làm lịch sử.
+
+**Kiểm tra đã chạy.** `npm test` (36 test, 32 đạt, 4 bỏ qua), kiểm cú pháp, nạp `app.js`, `node src/seeds/rebuild/run.js` (xem trước, kiểm tham chiếu, sổ kho, giữ chỗ), `npm run docs:check`. Frontend: `tsc --noEmit`, các test `putawayAllocation`, `putawayRouteAccess`, `PurchasingLists`, `LotDetailPage`, nhóm receipts và goods-issues. **Chưa chạy**: các test tích hợp cần MongoDB replica set (không có trên máy này); một số test tích hợp đã bỏ ca chuyển kho nên cần chạy lại khi có DB.
+
 ## 12/12/2026 - Số lượng nguyên hộp trên chứng từ trả hàng
 
 Dòng đề nghị khách trả lưu `details.cartonQtyBase`. Dòng phiếu nhập khách trả và dòng phiếu xuất NCC lưu `cartonQtyBase`. Trường Decimal128 tùy chọn đếm lượng nguyên hộp theo đơn vị gốc và nhận 0 cho hàng lẻ. [Hợp đồng trả hàng](../../git_doc/docs/08_api/RETURN_WORKFLOWS_NATIVE.md)

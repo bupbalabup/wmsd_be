@@ -44,13 +44,11 @@ export function createSupplyAllocationSchema() {
     }
     if (
       this.sourceRef &&
-      !["purchase_orders", "warehouse_transfer_requests"].includes(
-        this.sourceRef.documentType,
-      )
+      !["purchase_orders"].includes(this.sourceRef.documentType)
     ) {
       this.invalidate(
         "sourceRef",
-        "Expected supply must reference an eligible PO or TR",
+        "Expected supply must reference an eligible PO",
       );
     }
   });

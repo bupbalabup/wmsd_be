@@ -9,15 +9,12 @@ import { createFailedDeliveryDetailsSchema } from "./failed-delivery-details.sch
 import { createFailedDeliveryReceiptDetailsSchema } from "./failed-delivery-receipt-details.schema.js";
 import { createStocktakeResolutionDetailsSchema } from "./stocktake-resolution-details.schema.js";
 import { createInspectionDetailsSchema } from "./inspection-details.schema.js";
-import { createTransferReceiptDetailsSchema } from "./transfer-receipt-details.schema.js";
-import { createTransferOutboundDetailsSchema } from "./transfer-outbound-details.schema.js";
 import { createIssueRequestDetailsSchema } from "./issue-request-details.schema.js";
 import { createWarehouseTaskDetailsSchema } from "./warehouse-task-details.schema.js";
 import { createDispositionDetailsSchema } from "./disposition-details.schema.js";
 import { createCustomerReturnDetailsSchema } from "./customer-return-details.schema.js";
 import { createSupplierReturnDetailsSchema } from "./supplier-return-details.schema.js";
 import { createSupplierAckDetailsSchema } from "./supplier-ack-details.schema.js";
-import { createDiscrepancyDetailsSchema } from "./discrepancy-details.schema.js";
 import { createAdjustmentDetailsSchema } from "./adjustment-details.schema.js";
 export function attachDocumentItems(parent, item) {
   parent.add({ items: { type: [item], default: [] } });
@@ -87,20 +84,6 @@ export function attachDocumentItems(parent, item) {
   parent
     .path("items")
     .discriminator(
-      "DocumentLine_TRANSFER_RECEIPT",
-      createItemDiscriminatorSchema(createTransferReceiptDetailsSchema()),
-      { value: "TRANSFER_RECEIPT" },
-    );
-  parent
-    .path("items")
-    .discriminator(
-      "DocumentLine_TRANSFER_OUTBOUND",
-      createItemDiscriminatorSchema(createTransferOutboundDetailsSchema()),
-      { value: "TRANSFER_OUTBOUND" },
-    );
-  parent
-    .path("items")
-    .discriminator(
       "DocumentLine_ISSUE_REQUEST",
       createItemDiscriminatorSchema(createIssueRequestDetailsSchema()),
       { value: "ISSUE_REQUEST" },
@@ -139,13 +122,6 @@ export function attachDocumentItems(parent, item) {
       "DocumentLine_SUPPLIER_ACK",
       createItemDiscriminatorSchema(createSupplierAckDetailsSchema()),
       { value: "SUPPLIER_ACK" },
-    );
-  parent
-    .path("items")
-    .discriminator(
-      "DocumentLine_DISCREPANCY",
-      createItemDiscriminatorSchema(createDiscrepancyDetailsSchema()),
-      { value: "DISCREPANCY" },
     );
   parent
     .path("items")

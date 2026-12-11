@@ -364,10 +364,9 @@
   },
   {
     "code": "stock_transfer:read",
-    "description": "Xem điều chuyển liên kho (theo phạm vi)",
+    "description": "Xem lệnh cất hàng (putaway) theo phạm vi",
     "uc": [
-      "UC-38",
-      "UC-39"
+      "UC-38"
     ],
     "roles": [
       "OWNER",
@@ -377,64 +376,13 @@
     ]
   },
   {
-    "code": "stock_transfer:create",
-    "description": "Tạo yêu cầu điều chuyển (TR)",
-    "uc": [
-      "UC-40"
-    ],
-    "roles": [
-      "WAREHOUSE"
-    ]
-  },
-  {
-    "code": "stock_transfer:update",
-    "description": "Sửa TR nháp / đề xuất xử lý chênh lệch",
-    "uc": [
-      "UC-40",
-      "UC-44"
-    ],
-    "roles": [
-      "WAREHOUSE"
-    ]
-  },
-  {
-    "code": "stock_transfer:approve",
-    "description": "Duyệt/từ chối/trả lại TR (không phải người lập)",
-    "uc": [
-      "UC-41"
-    ],
-    "roles": [
-      "OWNER"
-    ]
-  },
-  {
-    "code": "stock_transfer:dispatch",
-    "description": "Ghi xuất điều chuyển tại kho nguồn",
-    "uc": [
-      "UC-43"
-    ],
-    "roles": [
-      "WAREHOUSE"
-    ]
-  },
-  {
     "code": "stock_transfer:receive",
-    "description": "Kiểm nhận và post nhập tại kho đích (khác người xuất)",
+    "description": "Xác nhận cất hàng từ khu tập kết vào ô lưu trữ",
     "uc": [
       "UC-104"
     ],
     "roles": [
       "WAREHOUSE"
-    ]
-  },
-  {
-    "code": "stock_transfer:approve_variance",
-    "description": "Duyệt phương án xử lý chênh lệch điều chuyển",
-    "uc": [
-      "UC-44"
-    ],
-    "roles": [
-      "OWNER"
     ]
   },
   {

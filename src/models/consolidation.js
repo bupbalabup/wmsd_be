@@ -142,8 +142,5 @@ export function consolidateData(data) {
   delete result.storage_stack_items;
   delete result.replenishment_locks;
   for (const order of result.sales_orders || []) delete order.replenishmentPlanningVersion;
-  for (const request of result.warehouse_transfer_requests || []) {
-    if (request.header) delete request.header.executionStatus;
-  }
   return simplifyData(result);
 }

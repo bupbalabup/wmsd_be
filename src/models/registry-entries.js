@@ -32,9 +32,7 @@ import { createGoodsArrivalSchema } from "./goods-arrival.model.js";
 import { createGoodsInspectionSchema } from "./goods-inspection.model.js";
 import { createGoodsReceiptSchema } from './goods-receipt.model.js';
 import { createTransferOrderSchema } from "./transfer-order.model.js";
-import { createWarehouseTransferRequestSchema } from "./warehouse-transfer-request.model.js";
 import { createInternalTransferRequirementSchema } from "./internal-transfer-requirement.model.js";
-import { createTransferDispatchSchema } from "./transfer-dispatch.model.js";
 import { createSalesOrderSchema } from "./sales-order.model.js";
 import { createWarehouseIssueRequestSchema } from "./warehouse-issue-request.model.js";
 import { createDeliveryOrderSchema } from "./delivery-order.model.js";
@@ -50,7 +48,6 @@ import { createStockQualityChangeSchema } from "./stock-quality-change.model.js"
 import { createCustomerReturnSchema } from "./customer-return.model.js";
 import { createSupplierReturnSchema } from "./supplier-return.model.js";
 import { createSupplierReturnIssueSchema } from "./supplier-return-issue.model.js";
-import { createStockDiscrepancySchema } from "./stock-discrepancy.model.js";
 import { createCustodyReceiptSchema } from "./custody-receipt.model.js";
 import { createCustodyReleaseSchema } from "./custody-release.model.js";
 import { createStockReversalSchema } from "./stock-reversal.model.js";
@@ -206,19 +203,9 @@ export function modelSchemaEntries() {
       schema: createTransferOrderSchema(),
     },
     {
-      name: "WarehouseTransferRequest",
-      collection: "warehouse_transfer_requests",
-      schema: createWarehouseTransferRequestSchema(),
-    },
-    {
       name: "InternalTransferRequirement",
       collection: "internal_transfer_requirements",
       schema: createInternalTransferRequirementSchema(),
-    },
-    {
-      name: "TransferDispatch",
-      collection: "transfer_dispatches",
-      schema: createTransferDispatchSchema(),
     },
     {
       name: "SalesOrder",
@@ -289,11 +276,6 @@ export function modelSchemaEntries() {
       name: "SupplierReturnIssue",
       collection: "supplier_return_issues",
       schema: createSupplierReturnIssueSchema(),
-    },
-    {
-      name: "StockDiscrepancy",
-      collection: "stock_discrepancies",
-      schema: createStockDiscrepancySchema(),
     },
     {
       name: "CustodyReceipt",

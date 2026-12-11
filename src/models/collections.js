@@ -1,9 +1,8 @@
 export const documentCollections = Object.freeze({
   REPLENISHMENT: 'replenishment_requests', PO: 'purchase_orders',
   ARRIVAL: 'goods_arrivals', INSPECTION: 'goods_inspections', GR_PURCHASE: 'goods_receipts', PURCHASE: 'goods_receipts',
-  TO: 'transfer_orders', TRANSFER_REQUEST: 'warehouse_transfer_requests',
+  TO: 'transfer_orders',
   INTERNAL_TRANSFER_REQUIREMENT: 'internal_transfer_requirements',
-  TRANSFER_DISPATCH: 'transfer_dispatches', MWTR: 'goods_receipts', TRANSFER: 'goods_receipts',
   SALES_ORDER: 'sales_orders', ISSUE_REQUEST: 'warehouse_issue_requests',
   OUTBOUND_DELIVERY: 'delivery_orders', GI_SALE: 'sales_goods_issues', DELIVERY_SCHEDULE: 'delivery_schedules',
   DELIVERY_CONFIRMATION: 'delivery_confirmations', PAYMENT_CONFIRMATION: 'external_payment_confirmations',
@@ -13,7 +12,7 @@ export const documentCollections = Object.freeze({
   RECLASS: 'stock_quality_changes', CUSTOMER_RETURN: 'customer_returns',
   GR_CUSTOMER_RETURN: 'goods_receipts', SUPPLIER_RETURN: 'supplier_returns', OTHER: 'goods_receipts',
   GI_SUPPLIER_RETURN: 'supplier_return_issues', SUPPLIER_ACK: 'supplier_acknowledgements',
-  DISCREPANCY: 'stock_discrepancies', CUSTODY_RECEIPT: 'custody_receipts',
+  CUSTODY_RECEIPT: 'custody_receipts',
   CUSTODY_RELEASE: 'custody_releases', REVERSAL: 'stock_reversals', OPENING: 'opening_stocks',
 });
 
@@ -48,9 +47,9 @@ export const migrationCollections = [
 // before the clean seed combines them into goods_receipts.
 export const legacyDocumentCollections = Object.freeze({ ...documentCollections,
   GR_PURCHASE: 'purchase_receipts', GR_CUSTOMER_RETURN: 'customer_return_receipts',
-  GR_FAILED_DELIVERY: 'failed_delivery_receipts', MWTR: 'transfer_receipts' });
+  GR_FAILED_DELIVERY: 'failed_delivery_receipts' });
 export const legacyMigrationCollections = [...new Set([...migrationCollections.filter(name => name !== 'goods_receipts'),
-  'purchase_receipts', 'customer_return_receipts', 'failed_delivery_receipts', 'transfer_receipts'])];
+  'purchase_receipts', 'customer_return_receipts', 'failed_delivery_receipts'])];
 
 import { removedCollections } from './consolidation.js';
 // Categories belong to the current design; the historical migration profile
@@ -62,8 +61,8 @@ export const newCollections = [...new Set(migrationCollections.filter(name => !r
 export const workflowModelNames = Object.freeze({
   REPLENISHMENT: 'ReplenishmentRequest', PO: 'PurchaseOrder', ARRIVAL: 'GoodsArrival',
   INSPECTION: 'GoodsInspection', GR_PURCHASE: 'PurchaseReceipt', TO: 'TransferOrder',
-  TRANSFER_REQUEST: 'WarehouseTransferRequest', INTERNAL_TRANSFER_REQUIREMENT: 'InternalTransferRequirement',
-  TRANSFER_DISPATCH: 'TransferDispatch', MWTR: 'TransferReceipt', SALES_ORDER: 'SalesOrder',
+  INTERNAL_TRANSFER_REQUIREMENT: 'InternalTransferRequirement',
+  SALES_ORDER: 'SalesOrder',
   ISSUE_REQUEST: 'WarehouseIssueRequest', OUTBOUND_DELIVERY: 'DeliveryOrder', GI_SALE: 'SalesGoodsIssue', DELIVERY_SCHEDULE: 'DeliverySchedule',
   DELIVERY_CONFIRMATION: 'DeliveryConfirmation', PAYMENT_CONFIRMATION: 'ExternalPaymentConfirmation',
   DEFECT_CASE: 'DefectReport', DISPOSITION: 'DefectResolutionPlan', SCRAP: 'StockScrapRecord',
@@ -71,7 +70,7 @@ export const workflowModelNames = Object.freeze({
   GR_FAILED_DELIVERY: 'FailedDeliveryReceipt', ST_RESOLUTION: 'StocktakeResolutionPlan',
   RECLASS: 'StockQualityChange', CUSTOMER_RETURN: 'CustomerReturn', GR_CUSTOMER_RETURN: 'CustomerReturnReceipt',
   SUPPLIER_RETURN: 'SupplierReturn', GI_SUPPLIER_RETURN: 'SupplierReturnIssue', SUPPLIER_ACK: 'SupplierAcknowledgement',
-  DISCREPANCY: 'StockDiscrepancy', CUSTODY_RECEIPT: 'CustodyReceipt', CUSTODY_RELEASE: 'CustodyRelease',
+  CUSTODY_RECEIPT: 'CustodyReceipt', CUSTODY_RELEASE: 'CustodyRelease',
   REVERSAL: 'StockReversal', OPENING: 'OpeningStock',
 });
 
