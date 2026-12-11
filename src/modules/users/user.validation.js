@@ -54,5 +54,6 @@ export const toggleStatusSchema = z.object({
   }).refine(value => value.isActive || !!value.reason, { message: 'Cần nhập lý do khóa tài khoản', path: ['reason'] }),
 });
 
+export const actorProfileSchema = z.object({ params: z.object({ id: oid }) });
 export const requestUserEmailOtpSchema = z.object({ params: z.object({ id: oid }), body: requestEmailOtpBody });
 export const confirmUserEmailSchema = z.object({ params: z.object({ id: oid }), body: confirmEmailBody });
