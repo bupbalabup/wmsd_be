@@ -162,7 +162,7 @@ const permissions = [
 
   { code: 'supplier_return:read', description: 'Xem yêu cầu trả nhà cung cấp (SR)', uc: ['UC-79', 'UC-80'], roles: [OWNER, ACCOUNTANT, WAREHOUSE] },
   { code: 'supplier_return:review', description: 'Duyệt hoặc trả lại đề nghị trả nhà cung cấp', uc: ['UC-81'], roles: [OWNER] },
-  { code: 'supplier_return:create', description: 'Đề xuất trả NCC / cách ly', uc: ['UC-81'], roles: [WAREHOUSE] },
+  { code: 'supplier_return:create', description: 'Lập và sửa đơn trả nhà cung cấp', uc: ['UC-81'], roles: [ACCOUNTANT, WAREHOUSE] },
   { code: 'supplier_return:update', description: 'Sửa SR nháp', uc: ['UC-81'], roles: [WAREHOUSE] },
   { code: 'supplier_return:dispatch', description: 'Ghi sổ xuất trả nhà cung cấp theo thỏa thuận', uc: ['UC-82'], roles: [WAREHOUSE] },
   { code: 'supplier_return:record_agreement', description: 'Ghi thỏa thuận NCC / biên nhận (ACK)', uc: ['UC-107'], roles: [ACCOUNTANT] },

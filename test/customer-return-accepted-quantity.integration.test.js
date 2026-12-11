@@ -32,7 +32,7 @@ test('an accepted-only return leaves the remainder open and reverses the same ar
       await user.save();
       users[code] = user;
     }
-    const receiving = await m.WarehouseLocation.create({ warehouseId: warehouse._id, code: 'CR-RECEIVING', locationType: 'RECEIVING', usableLengthMm: 5000, usableWidthMm: 5000 });
+    const receiving = await m.WarehouseLocation.create({ warehouseId: warehouse._id, code: 'CR-RECEIVING', locationType: 'STAGING', usableLengthMm: 5000, usableWidthMm: 5000 });
     const purchase = await m.PurchaseReceipt.findOne();
     const lot = await m.ProductBatch.findById(purchase.items[0].lotId);
     const external = new m.ExternalReference({
@@ -98,6 +98,32 @@ test('an accepted-only return leaves the remainder open and reverses the same ar
     assert.equal(doc.workflowStatus, 'COMPLETED');
     assert.deepEqual(doc.shortClosure.lines.map(line => String(line.qtyBase)), ['4']);
     assert.deepEqual(doc.handbacks ?? [], []);
+    const remainingRequest = () => service.createCustomerReturn(users.SALES, { warehouseId: warehouse.id, idempotencyKey: key(),
+      lines: [{ historicalExternalLineId: external.items[0].id, qtyBase: '4', reason: 'Unused stock' }] });
+    const racing = await remainingRequest();
+    doc = await m.CustomerReturn.findById(racing.id).orFail();
+    const attempts = await Promise.allSettled([
+      service.reviewCustomerRequest(users.OWNER, doc.id, cmd({ decision: 'APPROVE' })),
+      service.withdrawReturn(m.CustomerReturn, users.SALES, doc.id, cmd({})),
+    ]);
+    assert.equal(attempts.filter(row => row.status === 'fulfilled').length, 1);
+    assert.equal(attempts.find(row => row.status === 'rejected').reason.statusCode, 409);
+    doc = await m.CustomerReturn.findById(doc.id).orFail();
+    if (doc.workflowStatus === 'OPEN') await service.withdrawReturn(m.CustomerReturn, users.SALES, doc.id, cmd({}));
+
+    const stockReturn = await remainingRequest();
+    doc = await m.CustomerReturn.findById(stockReturn.id).orFail();
+    await service.reviewCustomerRequest(users.OWNER, doc.id, cmd({ decision: 'APPROVE' }));
+    doc = await m.CustomerReturn.findById(doc.id).orFail();
+    const together = await service.inspectCustomerReturn(users.WAREHOUSE, doc.id, { ...inspection('4'), receiveNow: true });
+    const receiptId = together.resultRefs.find(row => row.documentType === 'goods_receipts').documentId;
+    const autoReceipt = await m.CustomerReturnReceipt.findById(receiptId).orFail();
+    const storage = await m.WarehouseLocation.findById(autoReceipt.items[0].destinationLocationId).orFail();
+    assert.equal(storage.locationType, 'STORAGE');
+    assert.equal(autoReceipt.workflowStatus, 'POSTED');
+    assert.equal(String(autoReceipt.items[0].qtyBase), '4');
+    assert.equal(await m.CustomerReturnReceipt.countDocuments({ 'header.returnId': doc._id, workflowStatus: 'DRAFT' }), 0);
+    assert.equal((await m.CustomerReturn.findById(doc.id)).workflowStatus, 'COMPLETED');
   } finally {
     if (mongoose.connection.name === db) await mongoose.connection.dropDatabase();
     await mongoose.disconnect();

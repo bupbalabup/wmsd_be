@@ -1,0 +1,245 @@
+import { currentRole } from '../../shared/utils/userRole.js';
+import { forbiddenError } from '../../shared/utils/ApiError.js';
+import { defaultStagingLocation, freeQuantity, freeQuantities, moveStock, stocktakeLockedLocations } from '../../shared/utils/stock.js';
+import { escapeRegex } from '../../shared/utils/domain.js';
+import * as s from './native.shared.js';
+
+const { m, exact, same, sum, newId, source, ref, envelope, validationError, guardLocations,
+  sourceContext, balanceAt, beginStock, verifyCapacity, takeStock, savePosted, saveVersion } = s;
+
+function requireAccounting(user) {
+  if (currentRole(user)?.code !== 'ACCOUNTANT') throw forbiddenError('Kế toán lập đơn trả hàng tồn kho');
+}
+
+async function purchasedProducts(supplierId, productIds, session) {
+  const receipts = await m.PurchaseReceipt.find({
+    'header.supplierId': supplierId, workflowStatus: 'POSTED',
+    ...(productIds && { 'items.productId': { $in: productIds } }),
+  }).session(session);
+  const totals = new Map();
+  for (const receipt of receipts) for (const item of receipt.items) {
+    if (productIds && !productIds.some(id => same(id, item.productId))) continue;
+    const quantity = await s.effectivePosted(receipt, item._id, session);
+    const id = String(item.productId);
+    if (quantity.gt(0)) totals.set(id, (totals.get(id) ?? exact(0)).plus(quantity));
+  }
+  return totals;
+}
+
+async function returnedAndCommitted(supplierId, productIds, session) {
+  const rows = await m.SupplierReturn.find({
+    'header.supplierId': supplierId,
+    'items.productId': { $in: productIds },
+    workflowStatus: { $nin: ['DRAFT', 'REVISION_REQUIRED', 'REJECTED', 'CANCELLED', 'REFUSED'] },
+  }).session(session);
+  const issues = await m.SupplierReturnIssue.find({
+    'header.supplierReturnId': { $in: rows.map(row => row._id) }, workflowStatus: 'POSTED',
+    'items.productId': { $in: productIds },
+  }).session(session);
+  const result = new Map();
+  function add(productId, quantity) {
+    const key = String(productId);
+    result.set(key, (result.get(key) ?? exact(0)).plus(quantity));
+  }
+  const active = rows.filter(row => row.header.stockOrder && row.workflowStatus !== 'COMPLETED');
+  for (const row of active) for (const line of row.items) add(line.productId, String(line.qtyBase));
+  for (const issue of issues) for (const line of issue.items) add(line.productId, await s.effectivePosted(issue, line._id, session));
+  return result;
+}
+
+async function availableStock(warehouseId, productIds, session) {
+  const slots = await m.WarehouseLocation.find({ warehouseId, locationType: 'STORAGE', isActive: true, isPickable: true })
+    .select('_id').session(session).lean();
+  const blocked = await stocktakeLockedLocations(slots.map(row => row._id), session);
+  const points = await m.StockHoldingPoint.find({ locationId: { $in: slots.filter(row => !blocked.has(String(row._id))).map(row => row._id) } })
+    .select('_id').session(session).lean();
+  const batches = await m.ProductBatch.find({ productId: { $in: productIds }, identificationStatus: 'VERIFIED' })
+    .select('_id productId').session(session).lean();
+  const productByBatch = new Map(batches.map(row => [String(row._id), String(row.productId)]));
+  const balances = await m.InventoryBalance.find({ holdingPointId: { $in: points.map(row => row._id) },
+    batchId: { $in: batches.map(row => row._id) }, ownerType: 'STORE', qualityStatus: 'GOOD', quantityBase: { $gt: 0 } })
+    .session(session);
+  const quantities = await freeQuantities(balances, session);
+  const result = new Map();
+  for (const balance of balances) {
+    const id = productByBatch.get(String(balance.batchId));
+    result.set(id, (result.get(id) ?? exact(0)).plus(quantities.get(String(balance._id)) ?? 0));
+  }
+  return result;
+}
+
+async function limits(supplierId, warehouseId, products, purchased, session) {
+  const ids = products.map(row => row._id);
+  const committed = await returnedAndCommitted(supplierId, ids, session);
+  const stock = await availableStock(warehouseId, ids, session);
+  return new Map(products.map(row => {
+    const id = String(row._id);
+    const origin = exact(purchased.get(id) ?? 0).minus(committed.get(id) ?? 0);
+    const free = stock.get(id) ?? exact(0);
+    return [id, origin.lt(0) ? exact(0) : origin.lt(free) ? origin : free];
+  }));
+}
+
+export async function listSupplierProducts(user, query) {
+  requireAccounting(user);
+  s.requirePermission(user, 'supplier_return:create');
+  if (!query.supplierId || !query.warehouseId) throw validationError('Chọn kho và nhà cung cấp trước');
+  s.requireWarehouseAccess(user, query.warehouseId);
+  const purchased = await purchasedProducts(query.supplierId, undefined, null);
+  const search = query.search && new RegExp(escapeRegex(query.search), 'i');
+  const filter = { _id: { $in: [...purchased.keys()] }, isActive: true, ...(search && { $or: [{ sku: search }, { name: search }] }) };
+  const products = await m.Product.find(filter).select('name sku baseUnit wholeBaseUnits imageUrls')
+    .sort({ sku: 1, _id: 1 }).skip((query.page - 1) * query.limit).limit(query.limit).lean();
+  const available = await limits(query.supplierId, query.warehouseId, products, purchased, null);
+  return { items: products.map(row => ({ _id: row._id, name: row.name, code: row.sku, productCode: row.sku,
+    unit: row.baseUnit, baseUnitSnapshot: row.baseUnit, wholeBaseUnits: row.wholeBaseUnits,
+    productImageUrl: row.imageUrls?.[0], availableQty: available.get(String(row._id)).toFixed() })),
+    total: await m.Product.countDocuments(filter), page: query.page, limit: query.limit };
+}
+
+export async function stockDraftReview(doc, session) {
+  const ids = doc.items.map(item => item.productId);
+  const bought = await purchasedProducts(doc.header.supplierId, ids, session);
+  const available = await limits(doc.header.supplierId, doc.header.warehouseId, ids.map(_id => ({ _id })), bought, session);
+  return doc.items.map(item => ({ lineId: String(item._id), available: available.get(String(item.productId)).toFixed() }));
+}
+
+export async function buildSupplierStockOrder(input, doc, actor, session) {
+  requireAccounting(actor);
+  const { warehouseId, supplierId } = input;
+  s.requireWarehouseAccess(actor, warehouseId);
+  if (!await m.Supplier.exists({ _id: supplierId, status: 'ACTIVE' }).session(session)) throw validationError('Nhà cung cấp không hoạt động');
+  const productIds = input.lines.map(line => line.productId).sort();
+  if (new Set(productIds).size !== productIds.length) throw validationError('Mỗi sản phẩm chỉ nhập một dòng');
+  for (const id of productIds) {
+    const sourceKey = 'supplier-stock:' + supplierId + ':' + id;
+    await m.ReturnSourceLock.updateOne({ sourceKey }, {
+      $setOnInsert: { sourceKey, sourceKind: 'SUPPLIER_STOCK', sourceDocumentId: supplierId, sourceItemId: id },
+      $inc: { version: 1 },
+    }, { session, upsert: true });
+  }
+  const purchased = await purchasedProducts(supplierId, productIds, session);
+  const products = await m.Product.find({ _id: { $in: productIds }, isActive: true }).session(session);
+  const available = await limits(supplierId, warehouseId, products, purchased, session);
+  const order = doc ?? await envelope(m.SupplierReturn, actor, { warehouseId, supplierId, stockOrder: true },
+    [], input.saveDraft ? 'DRAFT' : 'PENDING_APPROVAL', input.note);
+  if (!same(order.header.warehouseId, warehouseId)) throw validationError('Không thể đổi kho của đơn trả hàng');
+  order.header.supplierId = supplierId;
+  order.note = input.note;
+  order.items = [];
+  for (const row of input.lines) {
+    const product = products.find(item => same(item._id, row.productId));
+    if (!product || !purchased.has(row.productId)) throw validationError('Sản phẩm chưa có phiếu nhập hiệu lực của nhà cung cấp');
+    await s.assertWholeQuantity(product._id, row.qtyBase, session);
+    if (exact(row.qtyBase).gt(available.get(row.productId))) throw validationError('Số lượng trả vượt hạn mức mua hoặc tồn khả dụng của ' + product.name);
+    order.items.push({ _id: newId(), lineNo: order.items.length + 1, lineKind: 'SUPPLIER_RETURN',
+      productId: product._id, productNameSnapshot: product.name, enteredUnit: product.baseUnit,
+      baseUnitSnapshot: product.baseUnit, baseUnitsPerUnit: '1', enteredQty: row.qtyBase, qtyBase: row.qtyBase,
+      details: { phase: 'STOCK_ORDER', ownerType: 'STORE', unitReturnPrice: row.unitReturnPrice } });
+  }
+  if (!doc) await order.save({ session });
+  return { document: order };
+}
+
+async function draftIssue(doc, session) {
+  const issue = await m.SupplierReturnIssue.findOne({ 'header.supplierReturnId': doc._id, workflowStatus: 'DRAFT' }).session(session);
+  if (!issue) throw validationError('Chưa có phiếu xuất trả đang mở');
+  return issue;
+}
+
+export async function executeStockOrder(step, doc, actor, session, input) {
+  if (!doc.header.stockOrder) throw validationError('Thao tác này dành cho đơn trả hàng tồn kho');
+  const expectedState = { issue: 'READY', pick: 'ISSUE_DRAFT', pack: 'PICKED', post: 'PACKED' }[step];
+  if (doc.workflowStatus !== expectedState) throw validationError('Trạng thái không cho phép thao tác này');
+  const warehouseId = doc.header.warehouseId;
+
+  if (step === 'issue') {
+    s.requirePermission(actor, 'goods_issue:create');
+    const issue = await envelope(m.SupplierReturnIssue, actor, { warehouseId, supplierReturnId: doc._id }, [], 'DRAFT');
+    issue.sources = [source(doc, null, 'SUPPLIER_RETURN')];
+    await issue.save({ session });
+    doc.workflowStatus = 'ISSUE_DRAFT';
+    return { resultRefs: [ref(issue)] };
+  }
+
+  const issue = await draftIssue(doc, session);
+  if (step === 'pick') {
+    const allocations = new Set();
+    const totals = new Map();
+    const contexts = [];
+    for (const row of input.lines) {
+      const item = doc.items.id(row.lineId);
+      if (!item) throw validationError('Dòng không thuộc đơn trả hàng');
+      const key = row.lineId + ':' + row.balanceId;
+      if (allocations.has(key)) throw validationError('Không lặp sản phẩm tại cùng lô và ô');
+      allocations.add(key);
+      const quantity = (totals.get(row.lineId) ?? exact(0)).plus(row.qtyBase);
+      if (quantity.gt(String(item.qtyBase))) throw validationError('Lượng chọn vượt đơn đã duyệt');
+      totals.set(row.lineId, quantity);
+      const ctx = await sourceContext(row.balanceId, session);
+      if (!same(ctx.product?._id, item.productId) || ctx.batch?.identificationStatus !== 'VERIFIED'
+          || !same(ctx.location?.warehouseId, warehouseId) || ctx.location.locationType !== 'STORAGE'
+          || !ctx.location.isPickable || !ctx.location.isActive || ctx.balance.ownerType !== 'STORE' || ctx.balance.qualityStatus !== 'GOOD')
+        throw validationError('Chọn đúng lô hàng tốt tại ô lưu trữ của kho xuất');
+      contexts.push({ ...ctx, item, qtyBase: row.qtyBase });
+    }
+    await guardLocations(contexts.map(ctx => ctx.location._id), session);
+    for (const { item, balance, qtyBase } of contexts) {
+      if (exact(qtyBase).gt(await freeQuantity(balance, session))) throw validationError('Tồn khả dụng tại ô đã thay đổi');
+      const issueLine = await s.fromBalance(balance, qtyBase, session, {
+        lineNo: issue.items.length + 1, sourceBalanceId: balance._id, sources: [source(doc, item, 'SUPPLIER_DISPATCH', qtyBase)],
+      });
+      issue.items.push(issueLine);
+      await reserve(issue, issueLine, balance._id, actor, session, 'PICK');
+    }
+    doc.workflowStatus = 'PICKED';
+    await saveVersion(issue, issue.version, session);
+    return { resultRefs: [ref(issue)] };
+  }
+
+  if (step === 'pack') {
+    const staging = await defaultStagingLocation(warehouseId, session);
+    const contexts = [];
+    for (const item of issue.items) contexts.push(await sourceContext(item.sourceBalanceId, session));
+    await guardLocations([staging._id, ...contexts.map(ctx => ctx.location?._id)], session);
+    const posting = beginStock(issue, actor, 'PACK_SR', input);
+    for (const item of issue.items) {
+      const picked = await m.StockReservation.findOne({ creationKey: reservationKey(issue, item, 'PICK') }).session(session);
+      if (!picked || !s.remainingReservation(picked).eq(String(item.qtyBase))) throw validationError('Lượng đã giữ để lấy hàng đã thay đổi');
+      const destination = await balanceAt({ type: 'LOCATION', locationId: staging._id }, { batchId: item.lotId, ownerType: 'STORE' }, 'GOOD', session);
+      picked.movedQty = item.qtyBase;
+      await saveVersion(picked, picked.version, session);
+      await moveStock(item.sourceBalanceId, destination._id, item.qtyBase, item._id, posting, actor, session, { allowOpening: true });
+      item.stagedBalanceId = destination._id;
+      await reserve(issue, item, destination._id, actor, session, 'PACK');
+    }
+    await verifyCapacity([staging._id], session, [staging._id]);
+    await posting.save({ session });
+    doc.workflowStatus = 'PACKED';
+    issue.header.stagingLocationId = staging._id;
+    await saveVersion(issue, issue.version, session);
+    return { resultRefs: [ref(issue)], stockTransactionId: posting._id };
+  }
+
+  const posting = beginStock(issue, actor, 'GI_SR', input);
+  for (const item of issue.items) {
+    const staged = await m.StockReservation.findOne({ creationKey: reservationKey(issue, item, 'PACK') }).session(session);
+    if (!staged || !s.remainingReservation(staged).eq(String(item.qtyBase))) throw validationError('Lượng hàng tập kết đã thay đổi');
+    await takeStock(item.stagedBalanceId, item.qtyBase, item._id, posting, actor, session, {
+      reservationDocumentId: issue._id, allowOpening: true, captureReversal: true,
+    });
+  }
+  const now = new Date();
+  issue.header.issuedAt = now;
+  issue.header.issuedBy = actor._id;
+  await savePosted(issue, posting, actor, session);
+  doc.workflowStatus = 'COMPLETED';
+  doc.closure = { closedBy: actor._id, closedAt: now, reason: 'Đã xuất trả nhà cung cấp' };
+  return { resultRefs: [ref(issue)], stockTransactionId: posting._id };
+}
+
+const reservationKey = (issue, line, phase) => 'SR-' + phase + ':' + issue._id + ':' + line._id;
+function reserve(issue, line, balanceId, actor, session, phase) {
+  return new m.StockReservation({ demandRef: ref(issue, line), balanceId, reservedQty: line.qtyBase, version: 1,
+    creationKey: reservationKey(issue, line, phase), createdBy: actor._id }).save({ session });
+}

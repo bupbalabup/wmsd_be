@@ -59,6 +59,12 @@ for(const [resource,permission,schema] of [
  router.get(`/${resource}/:id/draft/review`,authenticate,checkPermission(permission),validate(v.idSchema),controller.reviewReturnDraft(resource));
 }
 
+for (const [step, schema] of [
+ ['issue',v.supplierStockIssueSchema], ['pick',v.supplierStockPickSchema],
+ ['pack',v.supplierStockPackSchema], ['post',v.supplierStockPostSchema],
+]) router.post('/supplier-returns/:id/stock/'+step,authenticate,checkPermission('supplier_return:dispatch'),
+ validate(schema),controller.supplierStockAction(step));
+
 router.post('/supplier-returns/:id/inspection',authenticate,checkPermission('supplier_return:dispatch'),validate(v.supplierInspectionSchema),controller.recordSupplierInspection);
 router.post('/supplier-returns/:id/inspection/undo',authenticate,checkPermission('supplier_return:dispatch'),validate(v.closeSchema),controller.undoSupplierInspection);
 router.post('/supplier-returns/:id/inspection/cancel',authenticate,checkPermission('supplier_return:dispatch'),validate(v.closeSchema),controller.cancelSupplierInspection);

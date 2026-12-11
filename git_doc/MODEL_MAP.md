@@ -1,3 +1,7 @@
+## Danh mục khách và đơn trả hàng tồn kho
+
+Đơn bán SIMPLE dùng customerId tùy chọn trỏ đến Customer và lưu thông tin liên hệ riêng theo chứng từ. CustomerReturn lưu địa chỉ tùy chọn và giá theo đơn vị bán nếu nguồn có giá. SupplierReturn dùng stockOrder để chọn luồng độc lập, với giá trả theo đơn vị gốc. SupplierReturnIssue lưu tồn nguồn lấy hàng, tồn tập kết và ô tập kết. Xem [từ điển dữ liệu](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_Data_Dictionary.md) và [hợp đồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
+
 ## Stocktake plan and simplified reconciliation — 22 November 2026
 
 Mốc hàng phát hiện trong stocktake_snapshots có thể lưu conditionNote, correctsEmptyCountId và correctionReason để chuyển sang lần đếm đầu khi thủ kho nhập lượng sau.
@@ -83,7 +87,7 @@ receipts without an ITR use the explicit legacy open-task command. See [BF04 API
 | `uoms` | Danh mục đơn vị. Mã bất biến và `isCarton` đánh dấu đơn vị thùng. `areaMm2` (mm² của một đơn vị, bất biến, null = không phải đơn vị diện tích; M2 = 1000000) bật quy đổi tự sinh và làm tròn lên tới viên. `Product.baseUnit` tham chiếu mã qua service. | [uom.model.js](../src/models/uom.model.js) |
 | `conversions` | Hệ số Decimal128 có phiên bản theo sản phẩm, lô tùy chọn và UOM. Dòng chứng từ giữ hệ số tại thời điểm lập. | [conversion.model.js](../src/models/conversion.model.js) |
 | `products` | Hãng + SKU + màu; categoryId thuộc một nhóm; dài/rộng/cao từng viên (mm), `unitWeightKg` tùy chọn (kg/đơn vị gốc, 09/12/2026), đơn vị gốc lưu trực tiếp; imageUrls lưu tối đa 5 URL HTTPS theo thứ tự. `stockLockSeq` là bộ đếm kỹ thuật để giao dịch cùng sản phẩm được kiểm tra tuần tự. | [product.model.js](../src/models/product.model.js) |
-| `customers` | Khách hàng gồm mã WMSD, tên và điện thoại; không lưu địa chỉ giao mặc định. | [customer.model.js](../src/models/customer.model.js) |
+| `customers` | Khách hàng gồm mã WMSD, tên, điện thoại và địa chỉ mặc định tùy chọn. | [customer.model.js](../src/models/customer.model.js) |
 | `suppliers` | Nhà cung cấp và thông tin liên hệ; theo dõi trạng thái chờ/kích hoạt/ngừng. | [supplier.model.js](../src/models/supplier.model.js) |
 | `stock_holding_points` | Điểm theo dõi tồn: một ô kho hoặc phần hàng đang chuyển theo dòng xuất. | [stock-holding-point.model.js](../src/models/stock-holding-point.model.js) |
 | `inventory_balances` | Số dư theo điểm tồn, lô, chất lượng và chủ sở hữu; lượng dùng đơn vị gốc. OPEN/LOOSE parts retain measurements or use the existing estimate. Splits of known-volume stock, including partially received direct returns, can use a conservative `volumeUpperBoundMm3` instead of a fabricated measurement. | [inventory-balance.model.js](../src/models/inventory-balance.model.js) |

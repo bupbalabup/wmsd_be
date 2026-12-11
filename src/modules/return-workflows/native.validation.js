@@ -2,6 +2,7 @@ import { documentIdentifier } from '../../shared/utils/document-id.validation.js
 import { z } from 'zod';
 import { exact } from '../../models/model-utils.js';
 import { PACKAGING_CONDITIONS } from '../../models/constants.js';
+import { phoneKey } from '../../shared/utils/customer-phone.js';
 export const id=z.string().regex(/^[a-f\d]{24}$/i);
 export const qty=z.string().regex(/^(?:0|[1-9]\d*)(?:\.\d{1,6})?$/).refine(v=>exact(v).gt(0)&&exact(v).lt('100000000000000'));
 const factor=z.string().regex(/^(?:0|[1-9]\d*)(?:\.\d{1,12})?$/).refine(v=>exact(v).gt(0)&&exact(v).lt('1000000000000'));
@@ -28,15 +29,28 @@ export const returnInspectionListSchema = z.object({ query: z.object({
 }).strict() });
 export const traceRecordsSchema=z.object({params,query:z.object({section:z.enum(['documents','movements','reservations','evidence','history']),page:z.coerce.number().int().min(1).max(10000).default(1),limit:z.coerce.number().int().min(1).max(25).default(10)}).strict()});
 export const lookupSchema=z.object({query:z.object({
- kind:z.enum(['customers','suppliers','parties','lots','locations','balances','sources','documents','document-lines','evidence','stocktakes','holds','return-orders']),
+ kind:z.enum(['customers','suppliers','parties','lots','locations','balances','sources','documents','document-lines','evidence','stocktakes','holds','return-orders','supplier-stock-products']),
  page:z.coerce.number().int().min(1).max(10000).default(1),limit:z.coerce.number().int().min(1).max(25).default(10),
  search:z.string().trim().max(100).optional(),warehouseId:id.optional(),customerId:id.optional(),supplierId:id.optional(),lotId:id.optional(),balanceId:id.optional(),documentId:documentIdentifier.optional(),salesOrderId:documentIdentifier.optional(),
  withoutSalesOrder:z.literal('true').optional(),
+ productId:id.optional(),stockOrderPick:z.literal('true').optional(),
+ customerPhone:z.string().trim().max(30).refine(v=>Boolean(phoneKey(v)),'Số điện thoại không hợp lệ').optional(),
  purpose:z.enum(['customer-returns','failed-deliveries','supplier-returns','defects','external-references']).optional(),
- sourceKind:z.enum(['RECEIPT','ISSUE','TRANSFER','CUSTOMER_RETURN']).optional(),locationKinds:z.string().regex(/^(RECEIVING|STORAGE|QUARANTINE|CUSTODY)(,(RECEIVING|STORAGE|QUARANTINE|CUSTODY))*$/).optional(),
-}).strict().refine(q=>q.kind!=='return-orders'||Boolean(q.warehouseId||q.salesOrderId),'Chọn kho trước').refine(q=>!(q.salesOrderId||q.withoutSalesOrder)||(q.kind==='return-orders'&&q.salesOrderId&&!q.withoutSalesOrder)||(q.kind==='sources'&&q.purpose==='customer-returns'&&!q.sourceKind&&!(q.salesOrderId&&q.withoutSalesOrder)),'Chọn bộ lọc yêu cầu mua phù hợp cho khách trả hàng').refine(query=>query.kind!=='sources'||Boolean(query.purpose&&query.purpose!=='external-references'&&(query.purpose!=='defects'||query.sourceKind)),'Chọn mục đích và loại nguồn hợp lệ')});
+ sourceKind:z.enum(['RECEIPT','ISSUE','TRANSFER','CUSTOMER_RETURN']).optional(),locationKinds:z.string().regex(/^(STAGING|RECEIVING|STORAGE|QUARANTINE|CUSTODY)(,(STAGING|RECEIVING|STORAGE|QUARANTINE|CUSTODY))*$/).optional(),
+}).strict().refine(q=>q.kind!=='return-orders'||Boolean(q.warehouseId||q.salesOrderId||q.customerPhone),'Nhập số điện thoại hoặc chọn chứng từ').refine(q=>!(q.salesOrderId||q.withoutSalesOrder)||(q.kind==='return-orders'&&q.salesOrderId&&!q.withoutSalesOrder)||(q.kind==='sources'&&q.purpose==='customer-returns'&&!q.sourceKind&&!(q.salesOrderId&&q.withoutSalesOrder)),'Chọn bộ lọc yêu cầu mua phù hợp cho khách trả hàng').refine(query=>query.kind!=='sources'||Boolean(query.purpose&&query.purpose!=='external-references'&&(query.purpose!=='defects'||query.sourceKind)),'Chọn mục đích và loại nguồn hợp lệ')});
 const mutation=body=>z.object({params,body:z.object(body).strict()});
-export const supplierCreateSchema=z.object({body:z.object({idempotencyKey:key,inspectionRequired:z.literal(true).optional(),saveDraft:z.literal(true).optional(),plannedDate,warehouseId:id,supplierId:id,relatedStocktakeId:documentIdentifier.optional(),note,lines:unique({originLineId:id,balanceId:id,defectHoldId:id.optional(),qtyBase:qty})}).strict()});
+const legacySupplierBody=z.object({idempotencyKey:key,inspectionRequired:z.literal(true).optional(),saveDraft:z.literal(true).optional(),plannedDate,warehouseId:id,supplierId:id,relatedStocktakeId:documentIdentifier.optional(),note,lines:unique({originLineId:id,balanceId:id,defectHoldId:id.optional(),qtyBase:qty})}).strict();
+const stockSupplierBody=z.object({
+ stockOrder:z.literal(true),idempotencyKey:key,saveDraft:z.literal(true).optional(),warehouseId:id,supplierId:id,note,
+ lines:z.array(z.object({productId:id,qtyBase:qty,unitReturnPrice:zero}).strict()).min(1).max(100),
+}).strict();
+export const supplierCreateSchema=z.object({body:z.union([stockSupplierBody,legacySupplierBody])});
+export const supplierStockIssueSchema=mutation({expectedVersion:base.expectedVersion,idempotencyKey:key});
+export const supplierStockPickSchema=mutation({expectedVersion:base.expectedVersion,idempotencyKey:key,
+ lines:z.array(z.object({lineId:id,balanceId:id,qtyBase:qty}).strict()).min(1).max(100)});
+// Accept the old field for clients retrying a command sent before automatic staging.
+export const supplierStockPackSchema=mutation({expectedVersion:base.expectedVersion,idempotencyKey:key,stagingLocationId:id.optional()});
+export const supplierStockPostSchema=mutation({expectedVersion:base.expectedVersion,idempotencyKey:key});
 export const agreementSchema=mutation({...base,evidenceIds:optionalEvidenceIds,reference:note,lines:unique({lineId:id,qtyBase:zero})});
 export const dispatchSchema=mutation({...base,evidenceIds:optionalEvidenceIds,recipientName:note,postingDraftId:documentIdentifier.optional(),lines:unique({lineId:id,qtyBase:qty})});
 export const ackSchema=mutation({...base,evidenceIds:optionalEvidenceIds,supersedesAcknowledgementId:documentIdentifier.optional(),lines:unique({lineId:id,qtyBase:qty,outcome:z.enum(['ACCEPTED','REJECTED','DAMAGED'])})});
@@ -53,7 +67,7 @@ const customerInspectionLine=z.union([z.object({
  returnLineId:id,qtyReceived:zero,qualityCode:z.enum(['GOOD','DAMAGED']),packagingCondition:z.enum(PACKAGING_CONDITIONS),
  assessmentReason:note.optional(),portions,
 }).strict(),z.object(assessment).strict()]);
-export const inspectionSchema=mutation({...base,saveDraft:z.literal(true).optional(),evidenceIds:optionalEvidenceIds,custodyLocationId:id.optional(),lines:z.array(customerInspectionLine).min(1).max(100)});
+export const inspectionSchema=mutation({...base,saveDraft:z.literal(true).optional(),receiveNow:z.literal(true).optional(),evidenceIds:optionalEvidenceIds,custodyLocationId:id.optional(),lines:z.array(customerInspectionLine).min(1).max(100)});
 export const reassessSchema=mutation({...base,saveDraft:z.literal(true).optional(),evidenceIds:optionalEvidenceIds,lines:z.array(customerInspectionLine).min(1).max(100).refine(rows=>new Set(rows.map(row=>row.returnLineId)).size===rows.length,'Dòng nguồn bị lặp')});
 export const customerCreateSchema=z.object({body:z.object({idempotencyKey:key,saveDraft:z.literal(true).optional(),arrivalMode:z.literal('MULTIPLE').optional(),plannedDate,warehouseId:id,salesOrderId:documentIdentifier.optional(),salesOrderReference:z.string().trim().max(100).optional(),customerName:z.string().trim().min(1).max(160).optional(),customerPhone:z.string().trim().max(30).optional(),note:z.string().trim().max(2000).optional(),lines:z.array(z.object({salesIssueLineId:id.optional(),historicalExternalLineId:id.optional(),lotId:id.optional(),qtyBase:qty,reason:note,plannedDate}).strict()).min(1).max(100).refine(rows=>rows.every(r=>Boolean(r.salesIssueLineId)!==Boolean(r.historicalExternalLineId)),'Chọn đúng một nguồn')}).strict()});
 export const decisionSchema=mutation({expectedVersion:base.expectedVersion,idempotencyKey:key,decision:z.enum(['APPROVE','REJECT']),reason:note,lines:unique({lineId:id,qtyBase:zero}).optional(),approvedQty:qty.optional(),planId:documentIdentifier.optional()});
@@ -63,7 +77,9 @@ export const externalSchema=mutation({...base,documentId:documentIdentifier,sour
 export const historicalSchema=z.object({body:z.object({idempotencyKey:key,sourceSystem:z.string().trim().min(1).max(50),referenceNo:z.string().trim().min(1).max(100),referenceDate:z.iso.datetime(),correlationId:z.string().trim().min(1).max(100),customerName:z.string().trim().min(1).max(160),customerPhone:z.string().trim().max(30).optional(),warehouseId:id,note,lines:z.array(z.object({lineKey:z.string().max(100).optional(),productId:id,lotId:id,qtyBase:qty,enteredUnit:z.string().trim().min(1).max(60),baseUnitsPerUnit:factor,returnedQty:zero.optional()}).strict()).min(1).max(100).refine(rows=>new Set(rows.map(r=>r.lineKey??r.lotId)).size===rows.length)}).strict()});
 export const proposalSchema=mutation({...base,evidenceIds,lines:z.array(z.object({lineId:id,qtyBase:qty,outcome:z.enum(['RELEASE','REGRADE','SCRAP']),targetQuality:z.enum(['GOOD','DAMAGED','BLOCKED']).optional()}).strict()).min(1).max(100)});
 
-export const supplierDraftSchema=mutation({...supplierCreateSchema.shape.body.shape,expectedVersion:base.expectedVersion});
+export const supplierDraftSchema=z.object({params,body:z.union([
+ stockSupplierBody.extend({expectedVersion:base.expectedVersion}),legacySupplierBody.extend({expectedVersion:base.expectedVersion}),
+])});
 export const customerDraftSchema=mutation({...customerCreateSchema.shape.body.shape,expectedVersion:base.expectedVersion});
 
 const supplierInspectionFacts={condition:note,qualityCode:z.enum(['GOOD','DAMAGED']).optional(),packagingCondition:z.enum(PACKAGING_CONDITIONS).optional()};

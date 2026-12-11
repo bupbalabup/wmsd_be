@@ -1,5 +1,7 @@
 # GoodsReceipt API
 
+Customer returns with direct receiving use the [return inspection command](RETURN_WORKFLOWS_NATIVE.md#phone-search-and-direct-receiving). Purchase receiving continues to use its inbound staging and put-away steps.
+
 ## Receiving corrections — 20 November 2026
 
 The typed FAILED_DELIVERY list applies the same Sales-order ownership predicate as the unified list and detail before counting and pagination. Typed and unified TRANSFER receipt lists and details keep destination warehouse scope and also apply the BF04 linked-demand scope for Sales. Sales sees receipt identity and status metadata only, plus the authorized transfer request reference on detail. Operational lines, quantities, location/balance IDs and evidence are not returned; shared evidence and document-line lookups do not grant Sales broader receipt access.

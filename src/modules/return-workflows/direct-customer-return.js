@@ -1,5 +1,6 @@
 import * as s from './native.shared.js';
-import { assertBatchPackaging } from '../../models/capacity.js';
+import { assertBatchPackaging, binRoom, fitsDimensions, productVolume, putawayPriority } from '../../models/capacity.js';
+import { storageBins } from '../transfers/destination-capacity.js';
 import { multiArrival, settleArrival } from './customer-arrivals.js';
 import { cartonUnitCode } from '../../shared/utils/conversions.js';
 const { m, exact, same, sum, validationError } = s;
@@ -100,6 +101,23 @@ export async function directReceiptPortions(item, inspection, quantity, session,
   });
 }
 
+async function returnStorageLocation(warehouseId, item, quantity, session) {
+  const { bins, warehouse } = await storageBins(warehouseId, session, { strict: false });
+  const product = await m.Product.findById(item.productId).session(session).lean();
+  let unitVolume;
+  try {
+    unitVolume = productVolume(product);
+  } catch (error) {
+    throw validationError(error.message);
+  }
+  const demand = { productId: item.productId, batchId: item.lotId };
+  const bin = bins.filter(candidate => fitsDimensions(product, candidate.location, warehouse)
+    && binRoom(candidate, unitVolume, product.unitWeightKg).gte(quantity))
+    .sort((a, b) => putawayPriority(a, demand) - putawayPriority(b, demand) || a.code.localeCompare(b.code) || a.id.localeCompare(b.id))[0];
+  if (!bin) throw validationError('Kho chưa có ô lưu trữ đủ chỗ và tải trọng cho lô hàng trả.');
+  return bin.id;
+}
+
 export async function receiveDirect(doc, actor, input, session, operationId, approval, handback, draft) {
   if (!approval) throw validationError('Thiếu quyết định chấp nhận hoặc từ chối');
   if (handback && !input.recipientName) throw validationError('Cần tên người nhận lại hàng');
@@ -125,8 +143,9 @@ export async function receiveDirect(doc, actor, input, session, operationId, app
     if (exact(row.qtyBase).plus(prior).gt(accepted.approvedQtyBase)) throw validationError('Vượt lượng được chấp nhận còn lại');
     if (inspection.portions.some(p => p.damageCause !== 'NONE') && row.qualityCode === 'GOOD') throw validationError('Hàng lỗi phải nhập khu lỗi');
     const portions = await directReceiptPortions(item, inspection, row.qtyBase, session, { received: prior, supplied: row.portions });
-    receipt.items.push(await s.copyReturnLine(item, row.qtyBase, receipt.items.length + 1, { packagingSnapshot: portions[0].packagingSnapshot, inspectionId: inspection._id, destinationLocationId: row.locationId, qualityCode: row.qualityCode, sources: [s.source(doc, item, 'ACCEPTED_RETURN', row.qtyBase)] }, session));
-    await s.postIn(receipt, receipt.items.at(-1), actor, session, posting, { ...row, portions });
+    const locationId = row.locationId ?? await returnStorageLocation(doc.header.warehouseId, item, row.qtyBase, session);
+    receipt.items.push(await s.copyReturnLine(item, row.qtyBase, receipt.items.length + 1, { packagingSnapshot: portions[0].packagingSnapshot, inspectionId: inspection._id, destinationLocationId: locationId, qualityCode: row.qualityCode, sources: [s.source(doc, item, 'ACCEPTED_RETURN', row.qtyBase)] }, session));
+    await s.postIn(receipt, receipt.items.at(-1), actor, session, posting, { ...row, locationId, portions });
     await s.resolveClaim(item._id, row.qtyBase, 'RECEIVED', receipt, actor, session);
   }
   doc.evidenceIds.addToSet(...(input.evidenceIds ?? []));

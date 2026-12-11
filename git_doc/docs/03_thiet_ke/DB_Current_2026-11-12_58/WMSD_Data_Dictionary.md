@@ -380,6 +380,7 @@ Model: [customer.model.js](../../../../src/models/customer.model.js).
 | `code` | String | true |  |
 | `name` | String | true |  |
 | `phone` | String | true |  |
+| `address` | String | false |  |
 | `_id` | ObjectId | false |  |
 | `createdAt` | Date | false |  |
 | `updatedAt` | Date | false |  |
@@ -5065,6 +5066,8 @@ The optional `header.plannedDate` stores the expected customer arrival as a cale
 
 The optional `pendingInspection` object stores the validated inspection form and the warehouse actor and timestamp until confirmation or cancellation.
 
+When present, header.customerAddress records the address at request creation. Item details may carry saleUnitPrice, saleUnit, saleBaseUnitsPerUnit and saleCurrencyCode from the sale snapshot.
+
 Model: [customer-return.model.js](../../../../src/models/customer-return.model.js).
 
 | Trường | Kiểu | Bắt buộc | Liên kết |
@@ -5260,6 +5263,8 @@ Indexes:
 
 ## supplier_returns
 
+When header.stockOrder is true, item details use phase STOCK_ORDER and unitReturnPrice in VND per base unit. These items omit originLineId. Receipt-linked records use their original phases and source fields.
+
 The optional `header.plannedDate` stores the expected handover as a calendar date (`YYYY-MM-DD`). Supplier inspection `draftDispatchIds` preserve references to the stock drafts generated for that batch.
 
 New requests set `header.inspectionRequired`. Optional `preDispatchInspections` store independent IDs, status, quantities, condition, evidence and linked dispatch IDs. Optional line `details.shortClosedQty` stores the portion closed by Kế toán. Supplier dispatch stock movements retain optional `dispatchPortions` and `dispatchReservations` for exact reversal.
@@ -5406,6 +5411,8 @@ Indexes:
 ```
 
 ## supplier_return_issues
+
+Stock return issue items can store sourceBalanceId and stagedBalanceId pointing to inventory balances. The optional header.stagingLocationId identifies the warehouse location selected at Pack.
 
 Model: [supplier-return-issue.model.js](../../../../src/models/supplier-return-issue.model.js).
 

@@ -115,6 +115,8 @@ export const rules = {
     ? [requester('Đề nghị khách trả đã được duyệt', doc), { ...send('Phiếu khách trả chờ kiểm tra', 'customer_return:inspect'), targetAction: 'inspect' }]
     : [requester('Đề nghị khách trả được trả lại để sửa', doc)],
   INSPECT_CR: customerReceiptNotice,
+  INSPECT_AND_RECEIVE_CR: ({ op, doc }) => op.resultRefs?.some(row => row.documentType === 'goods_receipts')
+    ? [requester('Đã ghi nhận hàng khách trả', doc)] : [],
   REASSESS_CR: customerReceiptNotice,
   RECEIVE_CR: ({ op, doc }) => op.resultCode === 'COMPLETED' ? [requester('Đã ghi nhận hàng khách trả', doc)] : [],
   HANDBACK_CR: ({ doc }) => [requester('Đã bàn giao lại hàng cho khách', doc)],
@@ -130,7 +132,9 @@ export const rules = {
   SUBMIT_DRAFT_SR: () => [send('Đề nghị trả nhà cung cấp chờ chủ cửa hàng duyệt', 'supplier_return:review')],
   REVIEW_SR_REQUEST: ({ op, doc }) => op.resultCode === 'AGREEMENT_PENDING'
     ? [requester('Đề nghị trả nhà cung cấp đã được duyệt', doc), send('Phiếu trả nhà cung cấp chờ thỏa thuận', 'supplier_return:record_agreement')]
-    : [requester('Đề nghị trả nhà cung cấp được trả lại để sửa', doc)],
+    : op.resultCode === 'READY'
+      ? [requester('Đơn trả nhà cung cấp đã được duyệt', doc), send('Đơn trả nhà cung cấp chờ tạo phiếu xuất', 'supplier_return:dispatch')]
+      : [requester('Đề nghị trả nhà cung cấp được trả lại để sửa', doc)],
   AGREEMENT_SR: ({ op, doc }) => op.resultCode === 'READY'
     ? [{ ...send('Phiếu trả nhà cung cấp chờ kiểm hàng', 'supplier_return:dispatch'),
       ...(doc.header.inspectionRequired && { targetAction: 'supplier' }) }] : [],

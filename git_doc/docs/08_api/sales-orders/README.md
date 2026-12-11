@@ -4,7 +4,7 @@ The [HieuDT contract](../HIEUDT_ITERATIONS_NATIVE.md) covers orders using legacy
 
 The web app uses `/orders` for sales orders. It hides and blocks the retired `/sales-delivery`, `/delivery-schedules` and `/delivery-orders` screens and their child URLs. The legacy API contracts continue to apply to their existing callers.
 
-Customer returns can include several goods issues from one purchase request and warehouse. See the [return source contract](../RETURN_WORKFLOWS_NATIVE.md#purchase-request-and-goods-issue-links).
+The SIMPLE order form can link an existing customer or add one inline. See the [customer directory contract](../CUSTOMER_DOCUMENT_SNAPSHOTS.md#customer-directory). Customer returns can include several goods issues from one purchase request and warehouse. See the [return source contract](../RETURN_WORKFLOWS_NATIVE.md#purchase-request-and-goods-issue-links).
 
 Implemented routes (authenticated):
 
