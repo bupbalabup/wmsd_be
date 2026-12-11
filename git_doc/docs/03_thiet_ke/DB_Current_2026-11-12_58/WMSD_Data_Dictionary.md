@@ -1359,7 +1359,7 @@ Indexes:
 
 ## product_batches
 
-Model: [product-batch.model.js](../../../../src/models/product-batch.model.js).
+Model: [product-batch.model.js](../../../../src/models/product-batch.model.js). Khóa duy nhất là `productId + manufacturerLot`. Schema lưu Tone tùy chọn để đọc lô cũ. API yêu cầu Tone khi tạo lô `VERIFIED`.
 
 | Trường | Kiểu | Bắt buộc | Liên kết |
 |---|---|---|---|
@@ -1367,7 +1367,6 @@ Model: [product-batch.model.js](../../../../src/models/product-batch.model.js).
 | `manufacturerLot` | String | true |  |
 | `identificationStatus` | String | true |  |
 | `tone` | String | false |  |
-| `calibre` | String | false |  |
 | `verificationReference` | String | false |  |
 | `notes` | String | false |  |
 | `verifiedAt` | Date | false |  |

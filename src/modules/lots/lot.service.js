@@ -80,16 +80,14 @@ export async function listLots(user, query, scopeFilter) {
       escapeRegex(query.manufacturerLot),
       "i",
     );
-  for (const field of ["tone", "calibre"])
-    if (query[field])
-      filter[field] = new RegExp(escapeRegex(query[field]), "i");
+  if (query.tone) filter.tone = new RegExp(escapeRegex(query.tone), "i");
   if (query.warehouseId)
     filter._id = {
       $in: await InventoryBalance.find({
         holdingPointId: { $in: await scopedPoints(user, query.warehouseId) },
       }).distinct("batchId"),
     };
-  const result = await page(ProductBatch, scopeFilter ? { $and: [scopeFilter, filter] } : filter, query);
+  const result = await page(ProductBatch, scopeFilter ? { $and: [scopeFilter, filter] } : filter, query, "-calibre");
   const ids = result.items.map((row) => row.id);
   const scopedPointIds = await scopedPoints(user);
   const [products, balances] = await Promise.all([
@@ -119,6 +117,12 @@ export async function listLots(user, query, scopeFilter) {
     }),
   };
 }
+function lotDto(row) {
+  const value = dto(row);
+  delete value.calibre;
+  return value;
+}
+
 export async function getLot(user, id) {
   requirePermission(user, "product_lot:read");
   const row = await batch(id);
@@ -157,7 +161,7 @@ export async function getLot(user, id) {
     })
     .filter((s) => s.warehouse);
   return {
-    ...dto(row),
+    ...lotDto(row),
     product: product && {
       id: String(product._id),
       sku: product.sku,
@@ -202,7 +206,7 @@ export async function createLot(user, input) {
         entityId: row._id,
         session,
       });
-      return dto(row);
+      return lotDto(row);
     });
   } catch (error) {
     // Unique index: productId + manufacturerLot.
@@ -220,14 +224,13 @@ export async function updateLot(user, id, input) {
     const immutable = [
       "manufacturerLot",
       "tone",
-      "calibre",
       "stacking",
       "piecesPerCarton",
       "cartonLengthMm",
       "cartonWidthMm",
       "cartonHeightMm",
     ];
-    // null and missing are the same "unset" value for the optional tone/calibre.
+    // null and missing are the same unset value for optional fields.
     const same = (a, b) => String(a ?? "") === String(b ?? "");
     const changed = (field) => field in changes && (field === 'stacking'
       ? Object.entries(changes.stacking).some(([key,value])=>!same(value,before.stacking?.[key]))
@@ -291,7 +294,7 @@ export async function updateLot(user, id, input) {
       changes: changedFields(before, row, Object.keys(changes)),
       session,
     });
-    return dto(row);
+    return lotDto(row);
   });
 }
 export async function getLotMovements(user, id, query) {

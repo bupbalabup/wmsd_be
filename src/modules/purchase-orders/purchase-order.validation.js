@@ -128,7 +128,7 @@ function validateSourceMode(body, ctx) {
 const action = (fields) =>
   z.object({ ...commandBody, evaluations, ...fields }).strict();
 const closeLines = z
-  .array(z.object({ poLineId: objectIdString, qtyBase: qty }).strict())
+  .array(z.object({ poLineId: objectIdString, qty, unit: uomCode }).strict())
   .min(1)
   .max(100);
 

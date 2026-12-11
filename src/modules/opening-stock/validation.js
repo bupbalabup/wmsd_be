@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { documentIdentifier } from '../../shared/utils/document-id.validation.js';
 import { objectIdString, decimalStringSchema } from '../../shared/utils/domain.js';
 import { empty } from '../../shared/utils/command-validation.js';
+import { lotKey } from '../../shared/utils/lotIdentity.js';
 
 const text = max => z.string().trim().min(1, 'Bắt buộc nhập').max(max);
 const optional = max => z.string().trim().max(max).optional().transform(value => value || undefined);
@@ -9,11 +10,11 @@ const quantity = decimalStringSchema({ positive: true, scale: 6 });
 // Allow small client clock skew when checking that the cut-off is not in the future.
 export const CLOCK_SKEW_MS = 2 * 60 * 1000;
 
-// One opening row references catalogue codes only (plan 27/11/2026). The service parses each row itself.
+// One opening row references catalogue codes only: 5 columns since 10/12/2026 (C1). The service parses each row itself.
+// load*Mm stay optional for compatibility only (C3).
 export const openingRow = z.object({
   rowNo: z.union([z.number().int().min(0).max(1_000_000), z.string().trim().max(20)]).optional(),
-  sku: text(60), manufacturerCode: optional(100), color: optional(160),
-  manufacturerLot: optional(100), locationCode: text(60), warehouseCode: optional(60),
+  sku: text(60), manufacturerLot: text(100).transform(lotKey), locationCode: text(60),
   loadLengthMm: optional(24), loadWidthMm: optional(24), loadHeightMm: optional(24),
   enteredQty: quantity, enteredUnit: text(60),
 }).strict();

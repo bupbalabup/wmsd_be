@@ -1,3 +1,7 @@
+## 10/12/2026 - Bỏ calibre khỏi product_batches
+
+Model chỉ còn Tone cho mã nhận diện bổ sung của lô. API tạo lô VERIFIED yêu cầu Tone. Khóa duy nhất `productId + manufacturerLot`, quy cách, thông tin xác minh và tham chiếu giữ nguyên. Seed gỡ khóa cũ trước khi dựng qua schema. Các trường `requiredCalibre` trên dòng chứng từ thuộc hợp đồng riêng. [Migration và rollback](../../git_doc/docs/09_phat_trien/LOT_CALIBRE_MIGRATION.md).
+
 ## 10/12/2026 — Ô trống trước ô ghép khi gợi ý cất hàng
 
 Theo yêu cầu người dùng, `putawayPriority` (`src/models/capacity.js`) trả 3 cho ô trống và 4 cho ô đang có mã hàng khác (trước đó ngược lại). `allocateBins` vì vậy chọn ô trống trước ô ghép. Không đổi schema, index hay dữ liệu. [Quy tắc](../../git_doc/docs/08_api/RACK_STORAGE.md)

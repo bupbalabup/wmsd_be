@@ -16,7 +16,7 @@ Tất cả API có tiền tố /api, yêu cầu xác thực và quyền thật t
 | 41–42 | /warehouses/locations/:id/edit | PATCH /warehouse-locations/:id |
 | 43 | /inventory | GET /inventory/options; GET /inventory |
 | 44 | /inventory/:id | GET /inventory/:id; GET /stock-movements?balanceId= |
-| — | /inventory/availability; /inventory/availability/:productId | GET /inventory/availability; GET /inventory/availability/products/:productId (từ 09/12/2026, [hợp đồng](INVENTORY_AVAILABILITY.md)) |
+| — | /inventory/lookup | GET /inventory/lookup (từ 10/12/2026 thay `/inventory/availability`, [hợp đồng](INVENTORY_AVAILABILITY.md#stock-lookup)) |
 | 47–48 | /location-moves; /location-moves/:id | GET /location-movements; GET /location-movements/:id |
 | 49 | /location-moves/create; /location-moves/:id/edit | POST /location-movements; PATCH /location-movements/:id |
 | 50 | /location-moves/:id | POST /location-movements/:id/confirm |

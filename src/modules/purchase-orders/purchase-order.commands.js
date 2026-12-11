@@ -29,7 +29,7 @@ import {
   PO_DIRECT_PERMISSION,
   PO_MANAGE_PERMISSIONS,
 } from "../../shared/utils/purchase-permissions.js";
-import { validationError } from "../../shared/utils/ApiError.js";
+import { ApiError, validationError } from "../../shared/utils/ApiError.js";
 import {
   command,
   checkVersion,
@@ -574,25 +574,27 @@ export function rescheduleExpectedOn(user, id, input) {
     },
   );
 }
-// row.qtyBase is in the line's counting unit, like the quantities: cartons for a carton line (user decision 10/12/2026).
 async function validateClose(po, lines, session) {
   const quantities = await purchaseOrderQuantities(po, session),
     seen = new Set();
   for (const row of lines) {
-    const item = po.items.id(row.poLineId);
-    const product =
-      item && (await Product.findById(item.productId).session(session));
     const available = quantities.find(
       (item) => item.lineId === String(row.poLineId),
     );
-    if (!available?.countsCartons && product?.wholeBaseUnits && !exact(row.qtyBase).isInteger())
+    if (available && row.unit !== available.quantityUnit)
+      throw new ApiError(409, "Đơn vị chốt thiếu không khớp, hãy tải lại trang");
+    const item = po.items.id(row.poLineId);
+    const product =
+      item && (await Product.findById(item.productId).session(session));
+    const quantity = exact(row.qty);
+    if (!available?.countsCartons && product?.wholeBaseUnits && !quantity.isInteger())
       throw validationError(
         "Lượng chốt thiếu phải đúng đơn vị gốc của sản phẩm",
       );
     if (
       !available ||
       seen.has(row.poLineId) ||
-      exact(row.qtyBase).gt(
+      quantity.gt(
         exact(available.outstandingQtyBase).minus(
           available.openDraftCommitmentQtyBase,
         ),
@@ -634,7 +636,7 @@ export function closeRemainder(user, id, input) {
         item.cancelledRemainderQtyBase = exact(
           item.cancelledRemainderQtyBase ?? "0",
         )
-          .plus(orderSideBase(item, row.qtyBase, cartonCodes))
+          .plus(orderSideBase(item, row.qty, cartonCodes))
           .toFixed();
       }
       const quantities = await purchaseOrderQuantities(po, session);

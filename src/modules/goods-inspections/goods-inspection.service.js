@@ -389,7 +389,7 @@ export async function inspectionContext(user, id) {
   const batches = await ProductBatch.find({
     productId: { $in: po.items.map((row) => row.productId) },
     identificationStatus: "VERIFIED",
-  }).lean();
+  }).select("-calibre").lean();
   const products = await Product.find(
     { _id: { $in: po.items.map((row) => row.productId) } },
     "sku name manufacturerCode material surface color description baseUnit lengthMm widthMm heightMm wholeBaseUnits",

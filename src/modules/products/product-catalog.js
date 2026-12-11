@@ -11,7 +11,7 @@ const defaults = {
   brand: [],
   origin: [],
 };
-const key = name => name.toLocaleLowerCase("vi");
+export const key = name => name.toLocaleLowerCase("vi");
 const hash = name => createHash("sha256").update(key(name)).digest("hex").slice(0, 32);
 
 export function catalogName(kind, value) {
@@ -51,6 +51,36 @@ export async function getCatalog() {
     result[kind] = [...rows.values()].sort((a, b) => a.name.localeCompare(b.name, "vi"));
   }
   return result;
+}
+
+/**
+ * Read-only catalogue for the Excel import (10/12/2026). Attributes: per kind a Map(key(name) -> { name, isActive, stored }),
+ * where stored is false for a default value without an AppSetting row (still active, but must be upserted when used).
+ * Categories: every Category, inactive included, as Map(key(catalogName(name)) -> Category[]); key() after catalogName
+ * matches the vi/strength-2 collation of resolveDraftCategory (strength 2 only ignores case).
+ */
+export async function loadAttributeCatalog(session) {
+  const [categories, overrides] = [await Category.find().session(session ?? null), await AppSetting.find({ key: /^PRODUCT_ATTRIBUTE_/ }).session(session ?? null).lean()];
+  const attributes = {};
+  for (const [kind, initial] of Object.entries(defaults)) {
+    attributes[kind] = new Map(initial.map(name => [key(name), { name, isActive: true, stored: false }]));
+  }
+  for (const { value } of overrides) {
+    if (attributes[value?.kind]) attributes[value.kind].set(key(value.name), { name: value.name, isActive: value.isActive, stored: true });
+  }
+  const categoriesByName = new Map();
+  for (const category of categories) {
+    const normalized = key(catalogName("category", category.name));
+    categoriesByName.set(normalized, [...(categoriesByName.get(normalized) ?? []), category]);
+  }
+  return { attributes, categories: categoriesByName };
+}
+
+/** AppSetting key and upsert of one attribute value, the same document persistProductAttributes writes. */
+export function attributeUpsert(kind, value, user) {
+  const name = catalogName(kind, value);
+  return { updateOne: { filter: { key: "PRODUCT_ATTRIBUTE_" + kind + "_" + hash(name) },
+    update: { $setOnInsert: { value: { kind, name, isActive: true }, updatedBy: user._id, version: 1 } }, upsert: true } };
 }
 
 export async function resolveDraftCategory(user, value, session) {

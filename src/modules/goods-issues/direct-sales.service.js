@@ -75,10 +75,16 @@ async function stockSource(user, balanceId, warehouseId, productId, lotId, sessi
 }
 
 async function draftIssue(order, warehouseId, actor, note, session) {
+  const customerName = order.header?.customerName || order.header?.recipientName;
+  const customerPhone = order.header?.customerPhone || order.header?.recipientPhone;
   return new m.SalesGoodsIssue({
     ...await nextDocumentFields(m.SalesGoodsIssue, 'GI', warehouseId, session),
     workflowStatus: 'DRAFT', version: 1, createdBy: actor._id, note,
-    header: { warehouseId, fulfillmentMode: 'DIRECT', salesOrderId: order._id, customerId: order.header.customerId },
+    header: {
+      warehouseId, fulfillmentMode: 'DIRECT', salesOrderId: order._id, customerId: order.header.customerId,
+      ...(customerName && { customerName }),
+      ...(customerPhone && { customerPhone }),
+    },
     sources: [sourceLink(order)], items: [],
   });
 }
@@ -221,16 +227,17 @@ export function createFromSalesOrder(user, id, input) {
   });
 }
 export async function post(issue, order, actor, input, session) {
-  if (issue.workflowStatus !== 'DRAFT' || !canIssue(order)) throw validationError('Phiếu hoặc yêu cầu mua hàng của khách không còn cho phép xuất');
   const isSimple = simple(order);
+  const orderLabel = isSimple ? 'đơn bán' : 'yêu cầu mua hàng của khách';
+  if (issue.workflowStatus !== 'DRAFT' || !canIssue(order)) throw validationError(`Phiếu hoặc ${orderLabel} không còn cho phép xuất`);
   const quantities = isSimple ? await lineQuantities(order, session, { postingIssue: issue }) : null;
   const posting = s.beginStock(issue, actor, 'PGI', input);
   for (const item of issue.items) {
     const soItem = order.items.id(item.salesOrderItemId);
-    if (!soItem) throw validationError('Dòng yêu cầu mua hàng của khách không tồn tại');
+    if (!soItem) throw validationError(`Dòng ${orderLabel} không tồn tại`);
     await s.lockSource(order, soItem, session);
     const remaining = isSimple ? quantities.get(String(soItem._id)).orderableQtyBase : await remainingOrder(order, soItem, session);
-    if (remaining.lt(0)) throw validationError('Số lượng yêu cầu mua hàng của khách đã thay đổi');
+    if (remaining.lt(0)) throw validationError(`Số lượng ${orderLabel} đã thay đổi`);
     await stockSource(actor, item.sourceBalanceId, issue.header.warehouseId, item.productId, item.lotId, session);
     if (isSimple) {
       const holds = await issueLineHolds(issue, item, session);
@@ -246,7 +253,7 @@ export async function post(issue, order, actor, input, session) {
     });
   }
   await posting.save({ session });
-  issue.workflowStatus = 'POSTED'; issue.postedAt = new Date(); issue.postedBy = actor._id; issue.stockTransactionId = posting._id;
+  issue.workflowStatus = 'POSTED'; issue.postedAt = new Date(); issue.occurredAt = issue.postedAt; issue.postedBy = actor._id; issue.stockTransactionId = posting._id;
   issue.header.issuedToName = isSimple ? order.header.customerName : input.recipientName;
   issue.header.issuedAt = issue.postedAt; issue.header.issuedBy = actor._id;
   if (isSimple) {

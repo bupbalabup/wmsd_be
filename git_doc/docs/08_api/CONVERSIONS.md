@@ -33,6 +33,10 @@ Khi tạo dòng hoặc đổi sản phẩm, lô hay mã, BE tra danh mục và l
 
 Từ 06/12/2026 (plan "Đơn vị tính lấy từ danh mục", Phần 2), `packageUnit` của snapshot do backend tạo là **mã** đơn vị thùng trong danh mục `uoms`, không còn chữ "Thùng" gõ cứng. Hàm `cartonUnitCode` (`src/shared/utils/conversions.js`) chọn mã theo thứ tự: đơn vị nhập là đơn vị thùng thì lấy chính nó; không thì đơn vị `isCarton` trong quy đổi của lô (`productBatchId` của lô); không có thì quy đổi `isCarton` cấp sản phẩm; không có thì đơn vị `isCarton` đang hoạt động đầu tiên; không có nữa thì báo "Chưa cấu hình đơn vị thùng". Quy tắc này dùng cho RR, PO, kiểm hàng, nhận hàng (`receiveStock`), tồn đầu kỳ và trả hàng trực tiếp. FE hiện `name` của mã đó. API tiếp tục đọc giá trị được lưu trên snapshot cũ (ví dụ "Thùng"). Danh mục từ `GET /api/products/options` cung cấp `isCarton` để frontend kiểm hệ số nguyên cho sản phẩm tính theo đơn vị nguyên.
 
+## Hệ số hiển thị Hộp cho Báo cáo và Tra cứu tồn
+
+`productCartonFactors(productIds, session)` trong `src/shared/utils/conversions.js` trả `Map` theo ID chuỗi của sản phẩm. Mỗi giá trị có `displayUnit` là mã UOM được đánh dấu `isCarton` và `displayFactor` là số đơn vị gốc trên mỗi hộp dưới dạng chuỗi thập phân. Hàm đọc bản quy đổi cấp sản phẩm (`productBatchId: null`) với `validFrom` đã có hiệu lực mới nhất, dùng `_id` giảm dần nếu trùng mốc hiệu lực. Sản phẩm thiếu bản quy đổi phù hợp vắng mặt trong `Map` và hiển thị theo đơn vị gốc khi các route dùng hàm này ở Phase 5 và 7.
+
 ## Đơn vị diện tích (M2) — cập nhật 14/11/2026
 
 Quyết định ngày 14/11/2026 (yêu cầu của người dùng, không có cấu hình hệ thống mới).

@@ -11,6 +11,8 @@ import { locationLoads, weightReadiness } from '../../shared/utils/location-spac
 import { locationVolume, productVolume } from '../../models/capacity.js';
 import { remainingReservation, verifyCapacity, guardWarehouses } from '../../shared/utils/stock.js';
 import { stockQuantities } from '../../shared/utils/stock-availability-read.js';
+import { productAvailability } from '../../shared/utils/product-availability.js';
+import { productCartonFactors } from '../../shared/utils/conversions.js';
 import { ApiError, ERROR_CODES, notFoundError, validationError } from '../../shared/utils/ApiError.js';
 import { appendAudit } from '../../shared/utils/audit.js';
 const escape = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -639,6 +641,29 @@ async function inventoryRows(user, rows, view, session) {
       transitQtyBase:transit?String(row.quantityBase):'0',custodyQtyBase:row.ownerType==='STORE'?'0':String(row.quantityBase),
       reservedQtyBase:amounts.reserved.toFixed(),heldQtyBase:amounts.held.toFixed(),pendingQtyBase:amounts.pending.toFixed(),
       frozen:frozenLocations.has(String(location?._id)),version:row.version};
+  });
+}
+
+export async function stockLookup(user, productIds) {
+  requirePermission(user, 'inventory:read');
+  return transaction(async session => {
+    const stock = await productAvailability(productIds, session, { includePlaces: true });
+    if (!stock.size) return [];
+
+    const products = await m.Product.find({ _id: { $in: productIds } }).select('_id sku name baseUnit').session(session).lean();
+    const byId = new Map(products.map(product => [String(product._id), product]));
+    const display = await productCartonFactors([...byId.keys()], session);
+    return productIds.flatMap(productId => {
+      const product = byId.get(productId);
+      if (!product) return [];
+      const { onHand, otherUse, committed, incoming, available, places } = stock.get(productId);
+      const { sku, name, baseUnit: unit } = product;
+      return [{
+        productId, sku, name, unit, ...(display.get(productId) ?? { displayUnit: unit, displayFactor: '1' }),
+        onHandBase: onHand.toFixed(), heldBase: otherUse.plus(committed).toFixed(),
+        incomingBase: incoming.toFixed(), availableBase: available.toFixed(), places,
+      }];
+    });
   });
 }
 

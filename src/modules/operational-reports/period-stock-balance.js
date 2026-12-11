@@ -1,88 +1,181 @@
 import * as m from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
+import { ApiError } from '../../shared/utils/ApiError.js';
+import { productCartonFactors } from '../../shared/utils/conversions.js';
 
-async function resolveDocumentNumbers(rows, session) {
+const LEDGER_LIMIT = 20_000;
+
+function checkLedgerLimit(count) {
+  if (count > LEDGER_LIMIT) throw new ApiError(422, 'Hãy chọn sản phẩm hoặc thu hẹp kỳ');
+}
+
+async function resolveDocumentNumbers(totals, session) {
   const sources = new Map();
-  for (const row of rows) {
-    if (!sources.has(row.sourceType)) sources.set(row.sourceType, new Map());
-    sources.get(row.sourceType).set(String(row.sourceId), row.sourceId);
+  for (const row of totals) {
+    for (const { sourceType, sourceId } of row.entries.values()) {
+      if (!sources.has(sourceType)) sources.set(sourceType, new Map());
+      sources.get(sourceType).set(String(sourceId), sourceId);
+    }
   }
   for (const [type, ids] of sources) {
     const model = m.models.get(type);
     if (!model?.schema.path('documentNo')) continue;
     const docs = await model.find({ _id: { $in: [...ids.values()] } }).select('documentNo').session(session).lean();
-    for (const doc of docs) ids.set(String(doc._id), doc.documentNo);
+    for (const doc of docs) {
+      if (doc.documentNo) ids.set(String(doc._id), doc.documentNo);
+    }
   }
-  return rows.map(({ sourceType, sourceId, ...row }) => ({
-    ...row, documentNo: String(sources.get(sourceType).get(String(sourceId))),
-    incomingQtyBase: row.incomingQtyBase.toFixed(), outgoingQtyBase: row.outgoingQtyBase.toFixed(),
-  })).sort((a,b) => b.occurredAt - a.occurredAt || a.id.localeCompare(b.id));
+  return sources;
+}
+
+async function ledgerRows(totals, start, end, session) {
+  const documentNumbers = await resolveDocumentNumbers(totals, session);
+  const rows = [];
+  for (const { product, opening, closing, entries } of totals) {
+    const common = { ...product, productId: product.id };
+    const boundary = (operation, occurredAt, quantity) => ({
+      ...common,
+      id: `${product.id}:${operation}`,
+      operation, occurredAt,
+      documentNo: null, warehouseCode: null, manufacturerLot: null,
+      incomingQtyBase: '0', outgoingQtyBase: '0', balanceQtyBase: quantity.toFixed(),
+    });
+
+    let balance = opening;
+    rows.push(boundary('OPENING', start, balance));
+    const movements = [...entries.values()].sort((a, b) =>
+      a.occurredAt - b.occurredAt || a.id.localeCompare(b.id),
+    );
+    for (const { sourceType, sourceId, incoming, outgoing, ...movement } of movements) {
+      balance = balance.plus(incoming).minus(outgoing);
+      rows.push({
+        ...common,
+        ...movement,
+        documentNo: String(documentNumbers.get(sourceType).get(String(sourceId))),
+        incomingQtyBase: incoming.toFixed(),
+        outgoingQtyBase: outgoing.toFixed(),
+        balanceQtyBase: balance.toFixed(),
+      });
+    }
+    if (!balance.eq(closing)) throw new ApiError(500, 'Số dư sổ chi tiết không khớp tồn cuối kỳ');
+    rows.push(boundary('CLOSING', end, closing));
+  }
+  return rows;
 }
 
 export async function periodStockBalance(warehouses, query, session) {
-  const start = new Date(query.from), end = new Date(query.to);
+  const { group, productId } = query;
+  const report = { group, capturedAt: new Date().toISOString(), rows: [] };
+  if (!warehouses.length) return report;
+
+  const start = new Date(query.from);
+  const end = new Date(query.to);
   const warehouseIds = warehouses.map(w => w._id);
-  const warehouseNames = new Map(warehouses.map(w => [String(w._id), w.name]));
-  const details = new Map();
+  const warehouseCodes = new Map(warehouses.map(w => [String(w._id), w.code]));
+  const isLedger = group === 'stockLedger';
+
   const locations = await m.WarehouseLocation.find({ warehouseId: { $in: warehouseIds } })
     .select('warehouseId').session(session).lean();
   const locationWarehouse = new Map(locations.map(l => [String(l._id), String(l.warehouseId)]));
   const points = await m.StockHoldingPoint.find({ type: 'LOCATION', locationId: { $in: locations.map(l => l._id) } })
     .select('locationId').session(session).lean();
   const pointWarehouse = new Map(points.map(p => [String(p._id), locationWarehouse.get(String(p.locationId))]));
-  const productBatchIds = query.productId ? await m.ProductBatch.distinct('_id', { productId: query.productId }).session(session) : null;
-  const balances = await m.InventoryBalance.find({ ...(productBatchIds && { batchId: { $in: productBatchIds } }), holdingPointId: { $in: points.map(p => p._id) } })
-    .select('holdingPointId batchId quantityBase').session(session).lean();
-  const batches = await m.ProductBatch.find({ _id: { $in: balances.map(b => b.batchId) } }).select('productId').session(session).lean();
-  const batchProduct = new Map(batches.map(b => [String(b._id), String(b.productId)]));
-  const products = await m.Product.find({ _id: { $in: [...new Set(batchProduct.values())] } })
+  const productBatchIds = productId ? await m.ProductBatch.distinct('_id', { productId }).session(session) : null;
+  const balances = await m.InventoryBalance.find({
+    holdingPointId: { $in: points.map(p => p._id) },
+    ...(productBatchIds && { batchId: { $in: productBatchIds } }),
+  }).select('holdingPointId batchId quantityBase').session(session).lean();
+  if (!balances.length) return report;
+
+  const batches = await m.ProductBatch.find({ _id: { $in: balances.map(b => b.batchId) } })
+    .select('productId manufacturerLot').session(session).lean();
+  const batchById = new Map(batches.map(b => [String(b._id), b]));
+  const productIds = [...new Set(batches.map(b => String(b.productId)))];
+  const products = await m.Product.find({ _id: { $in: productIds } })
     .select('sku name baseUnit').sort({ sku: 1 }).session(session).lean();
+  const factors = await productCartonFactors(products.map(p => p._id), session);
   const totals = new Map(products.map(p => [String(p._id), {
-    id: String(p._id), sku: p.sku, product: p.name, unit: p.baseUnit,
+    product: {
+      id: String(p._id), sku: p.sku, product: p.name, unit: p.baseUnit,
+      ...(factors.get(String(p._id)) ?? { displayUnit: p.baseUnit, displayFactor: '1' }),
+    },
     closing: exact(0), incoming: exact(0), outgoing: exact(0),
+    entries: isLedger ? new Map() : null,
   }]));
+
   const endpoints = new Map();
   for (const balance of balances) {
-    const row = totals.get(batchProduct.get(String(balance.batchId)));
+    const batch = batchById.get(String(balance.batchId));
+    const row = totals.get(String(batch?.productId));
     if (!row) continue;
     row.closing = row.closing.plus(String(balance.quantityBase));
-    endpoints.set(String(balance._id), { row, warehouse: pointWarehouse.get(String(balance.holdingPointId)) });
+    const warehouseId = pointWarehouse.get(String(balance.holdingPointId));
+    endpoints.set(String(balance._id), { row, batch, warehouseId });
   }
+
   const ids = balances.map(b => b._id);
-  const postings = m.StockTransaction.find({ occurredAt: { $gte: start, ...(query.productId && { $lte: end }) }, $or: [
-    { 'movements.fromBalanceId': { $in: ids } }, { 'movements.toBalanceId': { $in: ids } },
-  ] }).select('sourceId sourceType operation occurredAt movements.fromBalanceId movements.toBalanceId movements.quantityBase').session(session).lean().cursor();
-  // Roll today's physical balance back to period end, including stocks predating the ledger.
-  for await (const tx of postings) {
-    for (const move of tx.movements) {
-      const from = endpoints.get(String(move.fromBalanceId)), to = endpoints.get(String(move.toBalanceId));
-      if (from && to && from.warehouse === to.warehouse && from.row === to.row) continue;
-      const qty = String(move.quantityBase);
-      if (tx.occurredAt > end) {
-        if (from) from.row.closing = from.row.closing.plus(qty);
-        if (to) to.row.closing = to.row.closing.minus(qty);
-      } else if (!(tx.operation === 'OPENING' && +tx.occurredAt === +start)) {
+  const postings = m.StockTransaction.find({
+    occurredAt: { $gte: start },
+    $or: [
+      { 'movements.fromBalanceId': { $in: ids } },
+      { 'movements.toBalanceId': { $in: ids } },
+    ],
+  }).select('sourceId sourceType operation occurredAt movements.fromBalanceId movements.toBalanceId movements.quantityBase')
+    .session(session).lean().cursor();
+  let movementCount = 0;
+  const startTime = start.getTime();
+  try {
+    for await (const tx of postings) {
+      // Opening stock posted at the first instant belongs to the initial balance.
+      if (tx.operation === 'OPENING' && tx.occurredAt.getTime() === startTime) continue;
+      const afterPeriod = tx.occurredAt > end;
+      for (const move of tx.movements) {
+        const from = endpoints.get(String(move.fromBalanceId));
+        const to = endpoints.get(String(move.toBalanceId));
+        if (from && to && from.warehouseId === to.warehouseId && from.row === to.row) continue;
+
+        const qty = String(move.quantityBase);
         for (const [endpoint, direction] of [[from, 'outgoing'], [to, 'incoming']]) {
           if (!endpoint) continue;
-          endpoint.row[direction] = endpoint.row[direction].plus(qty);
-          if (!query.productId) continue;
-          const id = String(tx._id) + ':' + endpoint.warehouse;
-          if (!details.has(id)) details.set(id, {
-            id, sourceType: tx.sourceType, sourceId: tx.sourceId, occurredAt: tx.occurredAt,
-            warehouse: warehouseNames.get(endpoint.warehouse), unit: endpoint.row.unit,
-            incomingQtyBase: exact(0), outgoingQtyBase: exact(0),
-          });
-          const line = details.get(id), column = direction + 'QtyBase';
-          line[column] = line[column].plus(qty);
+          const { row, batch, warehouseId } = endpoint;
+          if (afterPeriod) {
+            row.closing = direction === 'outgoing' ? row.closing.plus(qty) : row.closing.minus(qty);
+            continue;
+          }
+          row[direction] = row[direction].plus(qty);
+          if (!isLedger) continue;
+
+          const id = `${tx._id}:${warehouseId}:${batch._id}`;
+          if (!row.entries.has(id)) {
+            checkLedgerLimit(++movementCount);
+            row.entries.set(id, {
+              id, sourceType: tx.sourceType, sourceId: tx.sourceId, operation: tx.operation,
+              occurredAt: tx.occurredAt, warehouseCode: warehouseCodes.get(warehouseId),
+              manufacturerLot: batch.manufacturerLot,
+              incoming: exact(0), outgoing: exact(0),
+            });
+          }
+          const entry = row.entries.get(id);
+          entry[direction] = entry[direction].plus(qty);
         }
       }
     }
+  } finally {
+    await postings.close();
   }
-  if (query.productId) return { group: query.group, capturedAt: new Date().toISOString(), rows: await resolveDocumentNumbers([...details.values()], session) };
-  const rows = [...totals.values()].filter(r => !r.closing.isZero() || !r.incoming.isZero() || !r.outgoing.isZero())
-    .map(({ closing, incoming, outgoing, ...product }) => ({ ...product,
-      openingQtyBase: closing.minus(incoming).plus(outgoing).toFixed(), incomingQtyBase: incoming.toFixed(),
+
+  const activeTotals = [...totals.values()]
+    .filter(r => !r.closing.isZero() || !r.incoming.isZero() || !r.outgoing.isZero())
+    .map(r => ({ ...r, opening: r.closing.minus(r.incoming).plus(r.outgoing) }));
+  if (isLedger) {
+    checkLedgerLimit(movementCount + activeTotals.length * 2);
+    report.rows = await ledgerRows(activeTotals, start, end, session);
+  } else {
+    report.rows = activeTotals.map(({ product, opening, incoming, outgoing, closing }) => ({
+      ...product,
+      openingQtyBase: opening.toFixed(), incomingQtyBase: incoming.toFixed(),
       outgoingQtyBase: outgoing.toFixed(), closingQtyBase: closing.toFixed(),
     }));
-  return { group: query.group, capturedAt: new Date().toISOString(), rows };
+  }
+  return report;
 }

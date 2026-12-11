@@ -110,17 +110,47 @@ describe('Putaway — Mixed SKU, gợi ý vị trí, cất hàng một phần', 
     assert.equal(closed.status, 400, 'TO đã cất đủ không nhận thêm xác nhận');
   });
 
-  test('phiếu cũ ở RECEIVING vẫn cất được toàn bộ trong một lần khi không gửi qtyBase', async () => {
+  test('lô 4 viên/hộp: API gợi ý và xác nhận cất 1 viên lẻ vào ô còn chỗ đúng 1 viên', async () => {
+    const fx = await createFixture({ piecesPerCarton: 4 });
+    await m.Warehouse.updateOne({ _id: fx.warehouse._id }, { $set: { weightEnforcement: 'ENFORCED' } });
+    await m.Product.updateOne({ _id: fx.product._id }, { $set: { unitWeightKg: '2' } });
+    const bin = await storage(fx, 'ONE-PIECE', BIN.BIG);
+    await m.WarehouseLocation.updateOne({ _id: bin._id }, { $set: { maxLoadKg: '2' } });
+
+    const po = await createPurchaseOrder(fx, { pieces: [1] });
+    const draft = await createDraft(api, fx, po, { lines: [line(po, fx, { enteredUnit: 'PIECE', enteredQty: '1' })] });
+    const received = await receive(api, draft, fx.worker);
+    assert.ok(okStatus(received), JSON.stringify(received.body));
+    const receipt = await m.GoodsReceipt.findById(grOf(received).documentId).orFail();
+    const requirement = await m.InternalTransferRequirement.findOne({ 'header.sourceDocumentId': receipt._id, 'header.taskKind': 'PUTAWAY' }).orFail();
+    const task = await m.TransferOrder.findOne({ 'header.requirementId': requirement._id }).orFail();
+
+    const advice = await suggestions(api, fx, task._id);
+    assert.equal(advice.status, 200, JSON.stringify(advice.body));
+    const [row] = advice.body.data.lines;
+    assert.equal(row.candidates.find(candidate => candidate.locationId === String(bin._id))?.remainingQuantityBase, '1');
+
+    const result = await confirm(api, fx, task._id, [{ receiptLineId: row.receiptLineId, locationId: String(bin._id), qtyBase: '1' }]);
+    assert.ok(okStatus(result), JSON.stringify(result.body));
+    assert.equal(result.body.data.workflowStatus, 'CONFIRMED');
+    assert.deepEqual(quantities(result.body.data.putaway), ['0', '1', '0']);
+    const stored = await stockAt(bin, fx.lot);
+    assert.equal(stored.quantity, 1);
+    assert.deepEqual(stored.portions.map(portion => portion.packagingState), ['LOOSE']);
+    assert.equal((await stockAt(fx.locations[0], fx.lot)).quantity, 0);
+  });
+
+  test('hàng còn ở ô RECEIVING không cất trực tiếp được; tồn không đổi', async () => {
     const fx = await createFixture();
     const big = await storage(fx, 'BIG', BIN.BIG);
     const { task, lineId } = await receiveForPutaway(api, fx, { boxes: 2 });
-    // Reproduce the source location type saved on older purchase receipts.
+    // Older purchase receipts left stock in RECEIVING; since 09/12/2026 putaway takes it from STAGING only.
     await m.WarehouseLocation.updateOne({ _id: fx.locations[0]._id }, { $set: { locationType: 'RECEIVING' } });
     const res = await confirm(api, fx, task._id, [{ receiptLineId: lineId, locationId: String(big._id) }]);
-    assert.ok(okStatus(res), JSON.stringify(res.body));
-    assert.equal(res.body.data.workflowStatus, 'CONFIRMED');
-    assert.deepEqual(quantities(res.body.data.putaway), ['0', '20', '0']);
-    assert.equal((await stockAt(big, fx.lot)).quantity, 20);
+    assert.equal(res.status, 400, JSON.stringify(res.body));
+    assert.match(res.body.message, /Tồn cất hàng không khớp/);
+    assert.deepEqual([(await stockAt(big, fx.lot)).quantity, (await stockAt(fx.locations[0], fx.lot)).quantity], [0, 20]);
+    assert.equal(await postingCount(task._id), 0);
   });
 
   test('sức chứa kho đích tính hàng mua chờ cất ở khu tập kết và chỉ tính chỗ đã giữ một lần', async () => {
@@ -290,12 +320,12 @@ describe('Putaway — Mixed SKU, gợi ý vị trí, cất hàng một phần', 
     const seed = await receiveForPutaway(api, fx, { boxes: 10 });
     assert.ok(okStatus(await confirm(api, fx, seed.task._id, [{ receiptLineId: seed.lineId, locationId: String(sourceBin._id) }])));
 
-    // Destination warehouse with its own receiving area, storage bins and warehouse staff member.
+    // Destination warehouse with its own staging area, storage bins and warehouse staff member.
     const code = 'D' + key().slice(-6).toUpperCase();
     const target = await m.Warehouse.create({ code, name: code, lengthMm: '20000', widthMm: '20000', clearHeightMm: '4000' });
     const dest = { ...fx, warehouse: target };
     const [dockIn, binA, binB] = [
-      await m.WarehouseLocation.create({ warehouseId: target._id, code: 'IN', locationType: 'RECEIVING', usableLengthMm: '10000', usableWidthMm: '10000' }),
+      await m.WarehouseLocation.create({ warehouseId: target._id, code: 'IN', locationType: 'STAGING', usableLengthMm: '10000', usableWidthMm: '10000' }),
       await storage(dest, 'DA', BIN.BIG), await storage(dest, 'DB', BIN.BIG)];
     const receiver = await m.User.create({ username: `recv-${key()}`, fullName: 'Thủ kho đích', passwordHash: 'test-only-unused', roleId: fx.worker.roleId._id, warehouseIds: [target._id] })
       .then((row) => m.User.findById(row._id).populate('roleId'));
