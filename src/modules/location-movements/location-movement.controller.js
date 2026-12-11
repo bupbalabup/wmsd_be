@@ -1,6 +1,7 @@
 import { catchAsync } from '../../shared/utils/catchAsync.js';
 import { formatApiResponse } from '../../shared/utils/ApiResponse.js';
 import * as service from './location-movement.service.js';
+import { locationMovementActivity } from './location-movement-activity.js';
 
 export const create = catchAsync(async (req, res) => {
   const result = await service.createLocationMovement(req.user, req.body);
@@ -33,4 +34,9 @@ export const cancel = catchAsync(async (req, res) => {
 
 export const confirm = catchAsync(async (req, res) => {
   formatApiResponse(res, { data: await service.confirmLocationMovement(req.user, req.params.id, req.body) });
+});
+
+/** 11/12/2026: activity history of one relocation order, newest first. */
+export const activity = catchAsync(async (req, res) => {
+  formatApiResponse(res, { data: await locationMovementActivity(req.user, req.params.id) });
 });

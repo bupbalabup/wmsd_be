@@ -78,14 +78,14 @@ BE trả dữ liệu theo dạng lưu trữ (`header`, `items[].details`, `trans
 
 **Chi tiết (`LiveLocationMoveDetailPage`)**
 - `useGetLiveLocationMoveQuery(id, { refetchOnMountOrArgChange: true })`.
-- Nút "Cập nhật đơn" chỉ hiện khi người xem là người lập và đơn còn `OPEN`. Nút "Xác nhận số lượng chuyển" hiện khi người xem là người lập và đơn ở `OPEN` hoặc `PARTIAL`.
-- `MoveActions` (`FE/src/features/location-moves/live/MoveActions.tsx`) mở hộp thoại nhập lượng thực chuyển cho từng dòng còn lại, hoặc hủy phần còn lại kèm lý do. Hàm `submit(mode)` (khoảng dòng 76) gọi `retry.run('confirm'|'cancel', payload, ...)`.
+- Nút "Cập nhật đơn" chỉ hiện khi người xem là người lập và đơn còn `OPEN`. Nút "Xác nhận chuyển" (người có `stock_relocation:confirm`) và "Hủy phần chưa chuyển" hiện khi người xem là người lập và đơn ở `OPEN` hoặc `PARTIAL`.
+- `MoveActions` (`FE/src/features/location-moves/live/MoveActions.tsx`) nằm trên thanh nút của trang chi tiết. Từ 11/12/2026 (yêu cầu người dùng) không còn hộp thoại nhập lượng: "Xác nhận chuyển" gửi ngay mọi dòng còn lại với `actualQtyBase = remainingQtyBase` qua `confirmAll`. Hộp thoại chỉ mở khi cần xử lý: máy chủ báo vượt sức chứa (nút "Bỏ qua cảnh báo và chuyển hàng" gửi lại kèm `acceptedRackFit`), lỗi, hoặc chưa rõ kết quả ("Kiểm tra / thử lại"). "Hủy phần chưa chuyển" vẫn mở hộp thoại nhập lý do (`cancelRest`). Giao diện không còn chuyển một phần; API vẫn nhận lượng từng dòng.
 - "Lịch sử chuyển hàng" vẽ `data.postings` dạng `Timeline`.
 
 **Tạo / sửa (`LiveLocationMoveEditorPage` → `MoveForm`)**
 - Khi có `id`, trang tải đơn bằng `useGetLiveLocationMoveQuery`. Đơn chỉ sửa được khi còn `OPEN` và người xem là người lập.
 - `MoveForm` (`FE/src/features/location-moves/live/MoveForm.tsx`) gọi options **hai lần**: `useGetLocationMoveOptionsQuery(undefined)` để lấy danh sách kho được phép, và `useGetLocationMoveOptionsQuery(warehouse)` để lấy vị trí và tồn của kho đã chọn.
-- Người dùng chọn kho, vị trí nguồn và vị trí đích, tích các dòng tồn rồi nhập số thùng hoặc viên. Hàng `sealedOnly` phải chuyển đủ bội số của số viên một thùng. Mỗi lệnh có tối đa 100 dòng.
+- Người dùng chọn kho và vị trí nguồn, tích các dòng tồn, rồi chọn vị trí đích, đơn vị và số thùng hoặc viên cho từng dòng. Từ 11/12/2026 (yêu cầu người dùng), bảng hàng có dạng như bảng cất hàng: nút "+" chia một dòng tồn sang nhiều vị trí đích, mỗi phần là một dòng payload với `toLocationId` riêng; không còn ô "Vị trí đích" chung ở bước 1. Hai phần của cùng dòng tồn không được trùng vị trí đích, tổng các phần không vượt tồn tại ô. Cột Tồn tại ô hiện theo Hộp + Viên; đơn vị Viên và "Hộp + rời" chỉ có khi dòng tồn có viên lẻ. Hàng `sealedOnly` phải chuyển đủ bội số của số viên một thùng. Mỗi lệnh có tối đa 100 dòng.
 - `submit` (khoảng dòng 129) dựng payload `{ idempotencyKey: crypto.randomUUID(), reason, lines[{ sourceBalanceId, sourceBalanceVersion, toLocationId, enteredUnit, enteredQty, packagingState? }], warehouseId | expectedVersion }`. Sau đó gọi `create(...)` hoặc `edit(...)` qua `retry.run('relocation', ...)`. Thành công thì chuyển sang `/location-moves/:id`.
 
 ### 2.5 Gửi lại an toàn: `FE/src/shared/hooks/useRetryableCommand.ts`
@@ -224,7 +224,7 @@ Model lấy từ [src/models/runtime.js](../../../src/models/runtime.js). Mỗi 
 3. `editLocationMovement`: phải là người lập, đơn còn `OPEN` và `version` khớp (lệch thì 409). Hàm dựng lại `items` rồi `version + 1`.
 
 ### 4.5 Xác nhận số lượng chuyển (trên trang chi tiết)
-1. `MoveActions` → `POST /api/location-movements/:id/confirm` với `{ expectedVersion, idempotencyKey, lines[{ lineId, actualQtyBase }] }`.
+1. `MoveActions` (nút "Xác nhận chuyển") → `POST /api/location-movements/:id/confirm` với `{ expectedVersion, idempotencyKey, lines[{ lineId, actualQtyBase }] }`; giao diện gửi đủ lượng còn lại của mọi dòng.
 2. `checkPermission('stock_relocation:confirm')` → `confirmLocationMovement`. Hàm **chuyển tồn** từ ô nguồn sang ô đích trong một transaction và ghi `stock_transactions`.
 3. Trạng thái `PARTIAL` (còn thiếu) hoặc `CONFIRMED` (đủ) → `onDone` → `refetch()` chi tiết.
 
