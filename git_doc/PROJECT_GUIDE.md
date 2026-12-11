@@ -20,7 +20,7 @@ Receiving fixes preserve source claims across CR reassessment, inspected packagi
 
 ## Phạm vi chức năng hiện hành
 
-Đơn bán SIMPLE hoàn tất tại phiếu xuất kho. Sales tra cứu khách theo số điện thoại và chọn đơn đã hoàn tất để lập đề nghị trả. Kho chốt kiểm và nhập phần được nhận vào ô lưu trữ. Kế toán lập đơn trả hàng tồn cho NCC, Chủ cửa hàng duyệt, Kho tạo phiếu xuất rồi lấy hàng, đóng gói và xác nhận. Xem [danh mục khách](docs/08_api/CUSTOMER_DOCUMENT_SNAPSHOTS.md#customer-directory) và [hợp đồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
+Đơn bán SIMPLE hoàn tất tại phiếu xuất kho. Sales tra cứu khách theo số điện thoại và chọn đơn đã hoàn tất để lập đề nghị trả. Kho chốt kiểm và nhập phần được nhận vào ô lưu trữ. Kế toán lập đơn trả hàng tồn cho NCC, Chủ cửa hàng duyệt, Kho tạo phiếu xuất rồi lấy hàng, đóng gói và xác nhận. Không có danh mục khách ([quyết định 12/12/2026](docs/08_api/CUSTOMER_DOCUMENT_SNAPSHOTS.md#no-customer-directory-12122026)); xem [hợp đồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
 
 ### Phạm vi ngày 26/11/2026
 

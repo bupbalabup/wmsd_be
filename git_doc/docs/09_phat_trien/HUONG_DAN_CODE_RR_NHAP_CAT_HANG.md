@@ -2917,7 +2917,7 @@ Khi lập hoặc sửa PO nháp, `draftItems` chỉ nhận NCC `ACTIVE`. PO lưu
 
 ## 2B.14. Đơn vị tính
 
-`Uom` định nghĩa mã, tên, trạng thái và loại đơn vị. `Product.baseUnit` lưu **mã** UOM. Bản ghi `Conversion` dùng `uomId` để gắn hệ số cho một sản phẩm hoặc lô. `areaMm2` là số mm² trên một đơn vị diện tích. Ví dụ `1000000` cho m². `isCarton` phân biệt đơn vị thùng. [Schema UOM](../../../src/models/uom.model.js), [schema quy đổi](../../../src/models/conversion.model.js).
+`Uom` định nghĩa mã, tên, trạng thái và loại đơn vị. `Product.baseUnit` lưu **mã** UOM. Bản ghi `Conversion` dùng `uomId` để gắn hệ số cho một sản phẩm hoặc lô. `areaMm2` là số mm² trên một đơn vị diện tích. Ví dụ `1000000` cho m². `isCarton` phân biệt đơn vị thùng. Schema UOM, [schema quy đổi](../../../src/models/conversion.model.js).
 
 | API | Quyền | Xử lý chính |
 |---|---|---|
@@ -2927,7 +2927,7 @@ Khi lập hoặc sửa PO nháp, `draftItems` chỉ nhận NCC `ACTIVE`. PO lưu
 | `PUT /api/uoms/:id` | `uom:update` | Chỉ sửa tên, theo `expectedUpdatedAt`. |
 | `PATCH /api/uoms/:id/status` | `uom:activate` | Cập nhật `isActive` với lý do và `expectedUpdatedAt`. |
 
-Các route UOM kiểm quyền trong handler sau Zod. Quyền tạo, sửa và đổi trạng thái mặc định thuộc Owner. Mã và `areaMm2` cố định sau khi tạo. API CRUD hiện không có trường thiết lập `isCarton`. Đơn vị tạo qua API lấy mặc định `false`. Danh mục seed có đơn vị thùng với cờ này. Thêm UOM diện tích chỉ tạo bản ghi UOM và audit. Sản phẩm cũ lấy hệ số khi được cấu hình riêng hoặc khi chạy cơ chế đồng bộ của sản phẩm. [Route UOM](../../../src/modules/uoms/uom.routes.js), [seed đơn vị](../../../src/seeds/rebuild/data.js), [đồng bộ hệ số](../../../src/shared/utils/conversions.js).
+Các route UOM kiểm quyền trong handler sau Zod. Quyền tạo, sửa và đổi trạng thái mặc định thuộc Owner. Mã và `areaMm2` cố định sau khi tạo. API CRUD hiện không có trường thiết lập `isCarton`. Đơn vị tạo qua API lấy mặc định `false`. Danh mục seed có đơn vị thùng với cờ này. Thêm UOM diện tích chỉ tạo bản ghi UOM và audit. Sản phẩm cũ lấy hệ số khi được cấu hình riêng hoặc khi chạy cơ chế đồng bộ của sản phẩm. Route UOM, [seed đơn vị](../../../src/seeds/rebuild/data.js), [đồng bộ hệ số](../../../src/shared/utils/conversions.js).
 
 ## 2B.15. Quy đổi và làm tròn số lượng
 

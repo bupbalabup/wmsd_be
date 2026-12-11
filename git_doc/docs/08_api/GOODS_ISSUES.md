@@ -112,7 +112,7 @@ Verified 30/11/2026 on isolated local MongoDB: test/WarehouseTransfer.workflow.i
 
 No collection, stored ID rewrite or backfill. Additive optional fields:
 
-- `sales_goods_issues.header`: `fulfillmentMode=DIRECT`, SalesOrder `salesOrderId`, Customer `customerId`, `issuedToName` (max160).
+- `sales_goods_issues.header`: `fulfillmentMode=DIRECT`, SalesOrder `salesOrderId`, `issuedToName` (max160).
 - Issue items: `sourceBalanceId` (InventoryBalance); existing `salesOrderItemId` links the source embedded order line. `customerReceipts[]` has stable ID, `issueLineId`, positive `quantityBase`, `recipientName`, `receivedAt`, `recordedBy/recordedAt`, `evidenceIds`. It is an embedded schema, not a collection.
 - `customer_returns.header.intakeMode=DIRECT`; `handbacks[]` has stable ID, `returnLineId`, positive `quantityBase`, `recipientName`, `recordedBy/recordedAt`, evidence IDs.
 - FAILED_DELIVERY variant in `goods_receipts.header.goodsIssueId` points directly to SalesGoodsIssue. Its item details retain required `salesIssueLineId`; legacy `failedDeliveryLineId/inspectionLineId` are optional for this direct mode. Legacy commands still require their inspected source chain.

@@ -54,7 +54,6 @@ Tables use native draw.io ER table shapes with the name and PK/FK markers only (
 | [Stocktake end-to-end walkthrough](docs/09_phat_trien/STOCKTAKE_E2E_WALKTHROUGH.md) | Luồng kế hoạch → phiếu → đếm → đếm lại → duyệt, có ảnh từng bước (22/11/2026) |
 | [Docker](docs/09_phat_trien/DOCKER.md) | Dockerfile backend, compose ở thư mục gốc workspace |
 | [Import đá và gạch cầu thang demo](docs/09_phat_trien/VUADADEP_DEMO_IMPORT.md) | Lịch sử import và dọn dữ liệu demo |
-| [Đổi mã đơn vị cũ](docs/09_phat_trien/UNIT_CODE_RENAME.md) | Migration "Thùng" → "Hộp" trên chứng từ mua và tồn kho, lệnh chạy và kết quả trên Atlas 06/12/2026 |
 | [Bỏ calibre khỏi lô](docs/09_phat_trien/LOT_CALIBRE_MIGRATION.md) | Dry-run, backup EJSON, apply và rollback từng trường trên `product_batches` |
 | [DB rebuild](docs/09_phat_trien/DB_REBUILD.md) | Registry mới, migration lịch sử và giới hạn runtime |
 | [Đọc code RR → nhập → cất hàng](docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md) | Từng hàm, biến, truy vấn MongoDB và rủi ro của luồng mua hàng |
@@ -88,7 +87,7 @@ Phiếu duyệt, thiết kế, hướng dẫn chuyển DB và API đã tập tru
 - Các file `docs/01_bao_cao` là bản so sánh/nộp bài, sửa trong mục hiện có và bảo toàn format.
 - Khảo sát ở `docs/05_khao_sat`, SAP tham khảo ở `docs/06_tham_khao`, rà soát theo ngày ở `docs/07_ra_soat`.
 
-Model runtime hiện hành dùng 59 file collection `src/models/*.model.js` và 101 schema nhúng `src/models/*.schema.js`, cùng một registry. Ba thư mục model cũ đã được bỏ theo quyết định ngày 06/11/2026. DB Atlas/v8 là bằng chứng có ngày, không phải đích runtime hiện tại. Xem [hợp đồng runtime](docs/08_api/NATIVE_MODEL_RUNTIME.md) và [hướng dẫn local](docs/09_phat_trien/DB_REBUILD.md).
+Model runtime hiện hành dùng 57 file collection `src/models/*.model.js` và 101 schema nhúng `src/models/*.schema.js`, cùng một registry. Ba thư mục model cũ đã được bỏ theo quyết định ngày 06/11/2026. DB Atlas/v8 là bằng chứng có ngày, không phải đích runtime hiện tại. Xem [hợp đồng runtime](docs/08_api/NATIVE_MODEL_RUNTIME.md) và [hướng dẫn local](docs/09_phat_trien/DB_REBUILD.md).
 
 [Category v8: phân loại, dọn model và triển khai](docs/09_phat_trien/CATEGORIES_V8.md). Bản v7 trước là mốc lịch sử.
 

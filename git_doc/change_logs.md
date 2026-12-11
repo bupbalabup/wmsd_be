@@ -1,3 +1,12 @@
+## 12/12/2026 - Gỡ khách hàng và quản lý đơn vị tính, một kho hoạt động
+
+Theo yêu cầu người dùng:
+
+- **Khách hàng.** Gỡ collection `customers`, API `/api/customers`, quyền `customer:*`, trang `/customers`, bộ chọn khách ở đơn bán và mọi trường `customerId`. Đơn bán chỉ nhập tên, điện thoại và địa chỉ giao ngay trên đơn. Hàng khách gửi giữ hộ có chủ sở hữu là yêu cầu trả hàng nhận hàng đó. Còn 57 collection (54 nghiệp vụ, 3 hệ thống).
+- **Đơn vị tính.** Chỉ dùng Hộp, Viên, Mét vuông, là hằng số trong code (`src/shared/utils/units.js`, frontend `fixedUnits.ts`). Gỡ collection `uoms`, mọi API `/api/uoms/*`, quyền `uom:*`, màn hình quản lý và script đổi mã đơn vị cũ.
+- **Kho.** Vẫn tạo và sửa được nhiều kho (vẽ lại sơ đồ, đổi quy mô) nhưng chỉ một kho hoạt động tại một thời điểm; tài khoản chỉ gán một kho.
+- **Kiểm tra đã chạy.** Backend `npm test` (36 ca, 32 đạt, 4 bỏ qua; mã đơn vị trong test tích hợp đổi sang Hộp/Viên/Mét vuông nhưng chưa chạy được), xem trước dữ liệu mẫu (55 collection nghiệp vụ), frontend `tsc --noEmit` và test route/đơn bán/phiếu xuất. Chưa chạy test tích hợp vì máy không có MongoDB replica set.
+
 ## 12/12/2026 - Gỡ chuyển kho liên kho (BF04), tách module cất hàng
 
 Theo yêu cầu người dùng (cửa hàng chỉ có một kho): xóa BF04 khỏi code, dữ liệu mẫu, giao diện và tài liệu hiện hành; giữ cất hàng mua và BF03. Toàn bộ mã cũ nằm ở nhánh `backup/warehouse-transfer-bf04` của cả hai kho mã (tạo từ HEAD của HieuDT trước khi gỡ) để mở lại khi cần.

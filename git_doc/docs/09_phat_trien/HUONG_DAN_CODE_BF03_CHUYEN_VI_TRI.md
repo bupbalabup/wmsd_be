@@ -191,7 +191,7 @@ Model lấy từ [src/models/runtime.js](../../../src/models/runtime.js). Mỗi 
 | `Warehouse` ([warehouse.model.js](../../../src/models/warehouse.model.js)) | `warehouses` | options, hiển thị tên kho | không |
 | `ProductBatch` ([product-batch.model.js](../../../src/models/product-batch.model.js)) | `product_batches` | options, hiển thị lô, tìm kiếm | không |
 | `Product` ([product.model.js](../../../src/models/product.model.js)) | `products` | options, tìm kiếm | không |
-| `Uom`, `Conversion` ([uom.model.js](../../../src/models/uom.model.js), [conversion.model.js](../../../src/models/conversion.model.js)) | `uoms`, `conversions` | options, `makeItem` | không |
+| `Uom`, `Conversion` (uom.model.js, [conversion.model.js](../../../src/models/conversion.model.js)) | `uoms`, `conversions` | options, `makeItem` | không |
 | `User` ([user.model.js](../../../src/models/user.model.js)) | `users` | `authenticate`, `command`, tên người chuyển | không |
 | `StockReservation` | `stock_reservations` | `moveStock` | `moveStock` (dời phần giữ hàng sang tồn đích) |
 | `StocktakeLocationLock` | `stocktake_location_locks` | options, `guardLocations` | không |
