@@ -1,3 +1,31 @@
+## 11/12/2026 - Tự chọn khu tập kết khi đóng gói hàng trả nhà cung cấp
+
+Luồng nhập mua và đóng gói hàng trả dùng chung cách chọn ô tập kết đang hoạt động có mã nhỏ nhất trong kho. Kho chọn lô, ô kệ và số lượng khi lấy hàng. Khi đóng gói, hệ thống tự chuyển lượng đã chọn ra tập kết. Chủ cửa hàng vẫn duyệt trước khi Kho tạo phiếu xuất. Kho bấm **Xuất kho** để ghi xuất và hoàn tất đơn trả.
+
+Kiểm trên Atlas với `ĐTNCC-8C071E31-261211-000002` và `PXNCC-8C071E31-261211-000002`. Hệ thống chặn tạo phiếu xuất trước duyệt, chặn xuất trước đóng gói và giữ đơn ở trạng thái đã lấy hàng khi chưa có khu tập kết. Có hai ô đang hoạt động, hệ thống chọn `TAP-KET`. Một lần bấm **Xuất kho** đưa tồn tập kết từ 2 về 0 và ghi một giao dịch. Kế toán xem kết quả hoàn tất. Build, lint và ba ca kiểm tra giao diện đạt. [Kết quả Atlas](docs/08_api/RETURN_WORKFLOWS_VERIFICATION.md#tự-chọn-khu-tập-kết-khi-đóng-gói)
+
+Bản test local ghi kết quả Atlas tại `ST_SR_02` vòng 2 và bổ sung bằng chứng kiểm xuất lặp. BF-08 tiếng Việt và tiếng Anh ghi rõ bước duyệt, tập kết tự động và một lần bấm **Xuất kho**. [Chỉ mục sơ đồ](docs/04_so_do/README.md#business-flows)
+
+## 11/12/2026 - Rehearse customer and supplier returns on Atlas
+
+The supplier goods issue uses a direct **Xuất kho** button. In the local browser, one click posted four staged pieces and completed the request and goods issue together. Accounting saw the completed return with no follow-up actions. The stock-return detail follows the purchase and receipt layout and omits the handover date and inspection-round count. Atlas rejected a second Warehouse post, an Accounting attempt to post, and a request for nine pieces against a limit of eight.
+
+The customer rehearsal used phone lookup, Owner approval, and **Chốt kiểm và nhập kho**. The first return added three pieces to storage. A second return stayed open after one piece arrived and completed after a second receipt for two. Atlas rejected an attempted return of four when three remained eligible. The frontend build, focused lint and two component tests passed. The documentation checker still reports the existing missing link in `UNIT_CODE_RENAME.md`. [Atlas evidence](docs/08_api/RETURN_WORKFLOWS_VERIFICATION.md#11-december-2026-atlas-rehearsal)
+
+## 10/12/2026 - Post supplier returns in one step
+
+Warehouse clicks **Xuất kho** to post the packed goods issue and complete the supplier return in one transaction. Accounting can read the posted quantity for reconciliation. [Return workflow API](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#store-stock-supplier-returns)
+
+The frontend click test and three supplier-return integration cases passed. The posting case verifies Warehouse authorization, automatic completion and a single stock posting after a retry.
+
+## 10/12/2026 - Customer directory and returns review
+
+Sales manages customer contacts and can link them to SIMPLE sales orders. Customer returns start with a phone search, show received quantity and support one-step inspection and receipt into storage. Accounting can create product-based supplier returns. Warehouse issues, picks, packs and posts the approved return. The BF-08 diagrams use distinct initial and final nodes.
+
+- Reference: [customer contacts](docs/08_api/CUSTOMER_DOCUMENT_SNAPSHOTS.md), [returns](docs/08_api/RETURN_WORKFLOWS_NATIVE.md), [sales orders](docs/08_api/sales-orders/README.md), [receipt API](docs/08_api/GOODS_RECEIPTS.md), [goods issues](docs/08_api/GOODS_ISSUES.md) and [data dictionary](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_Data_Dictionary.md).
+- Verification: 85 backend checks on an isolated MongoDB replica set covered customer editing, phone search, return approval and direct receipt, supplier issue and posting, and the related buying, receiving and sales cases. The frontend sales and return queues passed 29 component tests. Chromium checks used API fixtures at desktop and mobile widths. Repository-wide lint and the documentation checker still report unrelated existing failures.
+- SIMPLE sales have no commercial price. The legacy reversal command rejects new stock-return issues. Existing records stay in their original workflow.
+
 ## 11/12/2026 - Kiểm lại giao diện Chi tiết lô hàng
 
 - FE đặt lại tab, trang và hộp thoại khi đổi lô. Skeleton hiển thị trong lúc tải chi tiết. Liên kết phiếu xuất chuyển kho dùng màn hình Phiếu xuất kho và kiểm quyền đọc tuyến. Hai chủ cùng loại tại cùng ô được phân biệt bằng mã định danh mà API đã trả.

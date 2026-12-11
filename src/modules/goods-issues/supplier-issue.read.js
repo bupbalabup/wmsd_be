@@ -46,7 +46,9 @@ export async function presentSupplierIssue(issue, session, detail = false) {
   const lotIds = issue.items.map(item => item.lotId).filter(Boolean);
   const lots = await m.ProductBatch.find({ _id: { $in: lotIds } }).select('manufacturerLot').session(session);
   const units = await m.Uom.find({ code: { $in: issue.items.map(item => item.baseUnitSnapshot) } }).select('code name').session(session);
-  const balances = await m.InventoryBalance.find({ _id: { $in: parent?.items.map(item => item.details?.sourceBalanceId).filter(Boolean) ?? [] } })
+  const sourceBalanceIds = [...issue.items.map(item => item.sourceBalanceId),
+    ...(parent?.items.map(item => item.details?.sourceBalanceId) ?? [])].filter(Boolean);
+  const balances = await m.InventoryBalance.find({ _id: { $in: sourceBalanceIds } })
     .select('holdingPointId').session(session);
   const points = await m.StockHoldingPoint.find({ _id: { $in: balances.map(balance => balance.holdingPointId) } }).select('locationId').session(session);
   const locations = await m.WarehouseLocation.find({ _id: { $in: points.map(point => point.locationId).filter(Boolean) },
@@ -54,7 +56,7 @@ export async function presentSupplierIssue(issue, session, detail = false) {
   const sourceLocation = item => {
     const link = item.sources?.find(source => source.subjectCollection === supplierCollection && source.itemId);
     const sourceLine = link && parent?.items.id(link.itemId);
-    const balance = balances.find(row => String(row._id) === String(sourceLine?.details?.sourceBalanceId));
+    const balance = balances.find(row => String(row._id) === String(item.sourceBalanceId ?? sourceLine?.details?.sourceBalanceId));
     const point = balance && points.find(row => String(row._id) === String(balance.holdingPointId));
     return point && locations.find(row => String(row._id) === String(point.locationId))?.code;
   };

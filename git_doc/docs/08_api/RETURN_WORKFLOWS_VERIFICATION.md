@@ -1,8 +1,31 @@
 # WHMS Goods Issue, Return and Notification Verification
 
+## 11 December 2026 Atlas rehearsal
+
+### Tự chọn khu tập kết khi đóng gói
+
+Kế toán lập `ĐTNCC-8C071E31-261211-000002`. API chặn Kho tạo phiếu xuất trước khi Chủ cửa hàng duyệt. Sau duyệt, Kho tạo `PXNCC-8C071E31-261211-000002` và chọn 2 viên của lô `L-8c071e39` tại ô `KE-01`. Tồn tại ô kệ vẫn là 12 sau bước lấy hàng. Xuất trước khi đóng gói bị chặn.
+
+Khi kho thử nghiệm thiếu ô tập kết hoạt động, lệnh đóng gói trả 400 và giữ trạng thái PICKED, tồn tại kệ vẫn là 12. Sau khi khôi phục `TAP-KET` và thêm một ô thử có mã đứng sau, lệnh đóng gói chọn `TAP-KET`, chuyển 2 viên ra tập kết và để lại 10 viên ở kệ. Một lần bấm **Xuất kho** đưa tồn tập kết về 0, ghi đúng một giao dịch xuất và hoàn tất đơn trả. Máy chủ từ chối lần xuất lại. Kế toán mở đơn đã hoàn tất và thấy không còn thao tác nghiệp vụ.
+
+### Customer and supplier returns
+
+Both browser workflows ran against Atlas from a locally hosted frontend and API. Synthetic warehouse `REHEARSAL-8C071E31` used its own accounts, product, lot, storage location and staging location. The purchase receipt and original sale were created through the API to supply the return fixtures.
+
+| Case | Observed result |
+|---|---|
+| Supplier stock return | Accounting submitted `ĐTNCC-8C071E31-261211-000001`. The Owner approved it. Warehouse created `PXNCC-8C071E31-261211-000001`, picked and packed four pieces, then clicked **Xuất kho** once. One POST returned 200. The request became COMPLETED, the issue became POSTED, and the staging balance went from four to zero with one stock movement. Accounting had zero follow-up buttons. |
+| Supplier guards | Accounting could not post (403). A second Warehouse post with a new command key was rejected (400) and the stock movement count stayed at one. Atlas rejected nine pieces against a limit of eight (400) and stored no request. |
+| Customer direct intake | Sales found `ĐBH-KD-261211-000001` by phone and created `ĐTK-8C071E31-261211-000001`. The Owner approved it. Warehouse used **Chốt kiểm và nhập kho** and receipt `PNKT-8C071E31-261211-000001` posted three pieces to `KE-01`. The storage balance went from six to nine. |
+| Customer allowance and partial intake | Four pieces were rejected (400) after three of the six sold had already been received. A new request for the remaining three, `ĐTK-8C071E31-261211-000002`, stayed open after a one-piece receipt and completed after a second two-piece receipt. |
+
+The browser workflow ran at 1440 px with the fixture users' normal role permissions. The Accounting completion detail showed the creation date and posted issue count at 390 px without horizontal overflow. The handover date and inspection-round count were removed from this stock-return screen. Cross-warehouse filtering, legacy custody, mixed intake and exceptional recovery cases remain pending for the Atlas rehearsal.
+
+## 25 November 2026 rehearsal
+
 Verification run 25 November 2026; workflow contract and repository status reconciled 26 November 2026. The implementation was developed on the existing `trungph` branches. Existing user data and unrelated changes were left intact.
 
-## Current workflow contract
+## Workflow contract at the November rehearsal
 
 - New Sales Orders use the delivery schedule and FIFO reservations. Warehouse posts the scheduled Goods Issue; Sales records customer receipt on that issue with recipient, actual time, quantity and evidence. SO-linked Customer Returns are limited by confirmed customer-received quantity and outstanding claims.
 - Standalone SALE is also active: Sales enters an external order reference and submits without creating a Sales Order; a Store Owner other than the creator approves the same issue; Warehouse picks the actual lot and posts it. Customer Return allowance for a standalone issue is capped by posted quantity less undelivered returns and outstanding claims.

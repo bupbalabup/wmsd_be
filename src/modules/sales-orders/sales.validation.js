@@ -17,6 +17,7 @@ const draftLine = z.object({
 const draftLines = z.array(draftLine).min(1).max(100);
 const createOrderBody = z.object({
   idempotencyKey: label(70),
+  customerId: objectId.nullable().optional(),
   customerName: label(160),
   customerPhone: z.string().trim().max(30).optional(),
   deliveryAddress: z.string().trim().max(500).optional(),

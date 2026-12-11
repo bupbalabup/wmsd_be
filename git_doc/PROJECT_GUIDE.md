@@ -20,7 +20,11 @@ Receiving fixes preserve source claims across CR reassessment, inspected packagi
 
 ## Phạm vi chức năng hiện hành
 
-Phạm vi hiện hành ngày 26/11/2026 có hai cách lập phiếu xuất bán: đơn bán mới dùng lịch giao và giữ tồn FIFO theo lịch; phiếu bán độc lập dùng mã tham chiếu ngoài, Sales gửi chờ duyệt và Kho vận chỉ soạn sau khi Owner khác duyệt. Cả hai đều cần phiếu xuất đã ghi sổ làm nguồn khách trả. Không có danh mục khách hàng; lưu tên/SĐT theo chứng từ. Với hàng khách trả nhiều đợt, kho chốt kiểm, nhập phần không hỏng và đủ điều kiện, rồi ghi bàn giao phần từ chối. Sales chốt thiếu phần khách xác nhận sẽ không mang đến. Trả nhà cung cấp vẫn theo thỏa thuận nguồn riêng: Kế toán ghi nhận phản hồi NCC, sau đó đối chiếu/đóng; ACK không ghi tồn lần nữa.
+Đơn bán SIMPLE hoàn tất tại phiếu xuất kho. Sales tra cứu khách theo số điện thoại và chọn đơn đã hoàn tất để lập đề nghị trả. Kho chốt kiểm và nhập phần được nhận vào ô lưu trữ. Kế toán lập đơn trả hàng tồn cho NCC, Chủ cửa hàng duyệt, Kho tạo phiếu xuất rồi lấy hàng, đóng gói và xác nhận. Xem [danh mục khách](docs/08_api/CUSTOMER_DOCUMENT_SNAPSHOTS.md#customer-directory) và [hợp đồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
+
+### Phạm vi ngày 26/11/2026
+
+Phạm vi tại thời điểm 26/11/2026 có hai cách lập phiếu xuất bán: đơn bán mới dùng lịch giao và giữ tồn FIFO theo lịch; phiếu bán độc lập dùng mã tham chiếu ngoài, Sales gửi chờ duyệt và Kho vận chỉ soạn sau khi Owner khác duyệt. Cả hai đều cần phiếu xuất đã ghi sổ làm nguồn khách trả. Không có danh mục khách hàng; lưu tên/SĐT theo chứng từ. Với hàng khách trả nhiều đợt, kho chốt kiểm, nhập phần không hỏng và đủ điều kiện, rồi ghi bàn giao phần từ chối. Sales chốt thiếu phần khách xác nhận sẽ không mang đến. Trả nhà cung cấp vẫn theo thỏa thuận nguồn riêng: Kế toán ghi nhận phản hồi NCC, sau đó đối chiếu/đóng; ACK không ghi tồn lần nữa.
 
 Nguồn yêu cầu: [Report 3, phạm vi và BF-06/BF-07](docs/01_bao_cao/WMSD_Report3_Fix.docx.txt). Thiết kế tương ứng: [Report 4](docs/01_bao_cao/WMSD_Report4_Draft.md). Các mô tả WIR/OD/picking bán hàng/danh mục khách phía dưới là lịch sử hoặc tương thích runtime khi trái phạm vi này. Lượt cập nhật tài liệu không thay code, quyền, collection hay dữ liệu.
 

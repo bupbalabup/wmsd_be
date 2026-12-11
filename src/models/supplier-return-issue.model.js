@@ -47,7 +47,8 @@ export function createSupplierReturnIssueSchema() {
     options("supplier_return_issues"),
   );
   const item = createDocumentItemSchema();
-  item.add({ note: opt(2000), evidenceIds: refs("Attachment") });
+  item.add({ note: opt(2000), evidenceIds: refs("Attachment"),
+    sourceBalanceId: ref("InventoryBalance", false), stagedBalanceId: ref("InventoryBalance", false) });
   attachDocumentItems(schema, item);
   addDocumentIndexesAndRules(schema);
 

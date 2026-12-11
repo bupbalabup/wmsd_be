@@ -44,6 +44,58 @@ test('supplier returns respect remaining custody quantity after approval', { ski
  assert.equal((await m.SupplierReturn.findById(result.id)).workflowStatus,'PENDING_APPROVAL');
 });
 
+test('accounting stock return works from product approval through pick, pack and confirm', { skip: !enabled }, async()=>{
+ const actualSupplier = receipt.header.supplierId || supplier._id;
+ const payload = { ...input(), stockOrder:true, warehouseId:warehouse.id, supplierId:sid(actualSupplier),
+  lines:[{ productId:sid(batch.productId), qtyBase:'4', unitReturnPrice:'1500' }] };
+ await assert.rejects(service.createSupplierReturn(users.WAREHOUSE,payload),error=>error.statusCode===403);
+ const created = await service.createSupplierReturn(users.ACCOUNTANT,{...payload,saveDraft:true});
+ let doc = await m.SupplierReturn.findById(created.id).orFail();
+ assert.equal(doc.items[0].lotId,undefined);
+ assert.equal(doc.items[0].details.originLineId,undefined);
+ const sourceBefore = Number((await m.InventoryBalance.findById(balance.id)).quantityBase);
+ const command = (fields={}) => ({idempotencyKey:key(),expectedVersion:doc.version,...fields});
+ const reload = async () => {doc=await m.SupplierReturn.findById(doc.id).orFail();};
+ await service.changeReturnDraft(m.SupplierReturn,users.ACCOUNTANT,doc.id,
+  {...payload,...command()},'submit');
+ await reload();
+ await service.reviewSupplierRequest(users.OWNER,doc.id,command({decision:'REVISE',reason:'Verify return price'}));
+ await reload();
+ assert.equal(doc.workflowStatus,'REVISION_REQUIRED');
+ await service.changeReturnDraft(m.SupplierReturn,users.ACCOUNTANT,doc.id,
+  {...payload,...command(),lines:[{...payload.lines[0],unitReturnPrice:'1600'}]},'submit');
+ await reload();
+ await service.reviewSupplierRequest(users.OWNER,doc.id,command({decision:'APPROVE'}));
+ await reload();
+ assert.equal(doc.workflowStatus,'READY');
+ const warehouseAction=async(step,fields)=>{const result=await service.supplierStockAction(step,users.WAREHOUSE,doc.id,command(fields));await reload();return result;};
+ await warehouseAction('issue',{});
+ const pick = {lineId:sid(doc.items[0]),balanceId:balance.id,qtyBase:'4'};
+ await assert.rejects(warehouseAction('pick',{lines:[{...pick,qtyBase:'5'}]}),/vượt đơn đã duyệt/);
+ await warehouseAction('pick',{lines:[pick]});
+ assert.equal(Number((await m.InventoryBalance.findById(balance.id)).quantityBase),sourceBefore);
+ const staging=await m.WarehouseLocation.create({warehouseId:warehouse._id,code:'000-SR-STAGE',locationType:'STAGING'});
+ await m.WarehouseLocation.create({warehouseId:warehouse._id,code:'001-SR-STAGE',locationType:'STAGING'});
+ await warehouseAction('pack',{});
+ assert.equal(Number((await m.InventoryBalance.findById(balance.id)).quantityBase),sourceBefore-4);
+ assert.equal(doc.workflowStatus,'PACKED');
+ const postInput=command();
+ await assert.rejects(service.supplierStockAction('post',users.ACCOUNTANT,doc.id,postInput),error=>error.statusCode===403);
+ const posted=await service.supplierStockAction('post',users.WAREHOUSE,doc.id,postInput);
+ await reload();
+ const replay=await service.supplierStockAction('post',users.WAREHOUSE,doc.id,postInput);
+ assert.equal(replay.replayed,true);
+ assert.equal(replay.stockTransactionId,posted.stockTransactionId);
+ assert.equal(doc.workflowStatus,'COMPLETED');
+ const issue=await m.SupplierReturnIssue.findOne({'header.supplierReturnId':doc._id,workflowStatus:'POSTED'}).orFail();
+ assert.equal(String(issue.items[0].qtyBase),'4');
+ assert.equal(String(issue.header.stagingLocationId),staging.id);
+ assert.ok(!issue.header.receivedByName);
+ assert.equal(await m.StockTransaction.countDocuments({sourceId:issue._id,operation:'GI_SR'}),1);
+ assert.equal(String((await m.InventoryBalance.findById(issue.items[0].stagedBalanceId)).quantityBase),'0');
+ assert.equal(issue.acknowledgements?.length ?? 0,0);
+});
+
 test('supplier returns require whole owner approval before inspection and still enforce dispatch reversal rack fit', { skip: !enabled }, async()=>{
  const supplierPayload={inspectionRequired:true,note:'Store supplier return',warehouseId:sid(warehouse),supplierId:sid(supplier),lines:[{originLineId:sid(receipt.items[0]),balanceId:sid(balance),qtyBase:'5'}]};
  const supplierReturn=await service.createSupplierReturn(users.WAREHOUSE,{...supplierPayload,idempotencyKey:key(),saveDraft:true});
@@ -94,18 +146,19 @@ test('supplier returns require whole owner approval before inspection and still 
  const mistakenIssue=await m.SupplierReturnIssue.findOne({'header.supplierReturnId':supplierDoc._id,workflowStatus:'POSTED'});
  const reverseDispatch={...input(),expectedVersion:supplierDoc.version,documentId:mistakenIssue.id,confirmedOnSite:true};
  const reservationFilter={'demandRef.documentId':supplierDoc._id,'demandRef.itemId':supplierDoc.items[0]._id,balanceId:balance._id};
- const rack={code:'RET-TEST',level:1,bay:1,heightMm:'159',liftMm:'10'};
- const stacking={cartonsPerLayer:(storeBefore-4)/batch.piecesPerCarton,maxLayers:2,
-  lengthMm:'1000',widthMm:'1000',baseHeightMm:'50',layerHeightMm:'50'};
- await m.ProductBatch.collection.updateOne({_id:batch._id},{$set:{stacking}});
- await m.WarehouseLocation.updateOne({_id:location._id},{$set:{rack}});
+ const product=await m.Product.findById(batch.productId).orFail();
+ const thickness=Number(String(product.heightMm));
+ const rack={code:'RET-TEST',level:1,bay:1,heightMm:String((storeBefore-4)*thickness),liftMm:'1'};
+ await m.WarehouseLocation.updateOne({_id:location._id},{$set:{
+  rack,usableLengthMm:product.lengthMm,usableWidthMm:product.widthMm,
+ }});
  const slot=await m.WarehouseLocation.findById(location._id);
  for(const [name,fit] of [
   ['old approval',{measuredLoad:null,fitAcceptedFor:rackGeometry(slot)}],
   ['old measurement',{measuredLoad:{lengthMm:'1000',widthMm:'1000',heightMm:'100'},fitAcceptedFor:null}],
  ]){
   await m.InventoryBalance.updateOne({_id:balance._id},{$set:fit});
-  await assert.rejects(service.reverseSupplierDispatch(users.WAREHOUSE,supplierDoc.id,reverseDispatch),/cao khả dụng 149 mm/,name);
+  await assert.rejects(service.reverseSupplierDispatch(users.WAREHOUSE,supplierDoc.id,reverseDispatch),/vượt dung lượng vị trí/,name);
   const unchanged=await m.InventoryBalance.findById(balance.id);
   assert.equal(String(unchanged.quantityBase),String(storeBefore-4));
   assert.equal(unchanged.fitAcceptedFor,fit.fitAcceptedFor);
@@ -114,7 +167,7 @@ test('supplier returns require whole owner approval before inspection and still 
   assert.equal((await m.SupplierReturnIssue.findById(mistakenIssue.id)).workflowStatus,'POSTED');
   assert.equal(await m.StockTransaction.exists({reversedTransactionId:mistakenIssue.stockTransactionId}),null);
  }
- await m.WarehouseLocation.updateOne({_id:location._id},{$set:{'rack.heightMm':'160'}});
+ await m.WarehouseLocation.updateOne({_id:location._id},{$set:{'rack.heightMm':String(storeBefore*thickness)}});
  await service.reverseSupplierDispatch(users.WAREHOUSE,supplierDoc.id,reverseDispatch);
  assert.equal(String((await m.StockReservation.findOne(reservationFilter)).consumedQty),'0');
  const restored=await m.InventoryBalance.findById(balance.id);

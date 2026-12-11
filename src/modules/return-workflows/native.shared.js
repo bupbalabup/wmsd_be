@@ -104,6 +104,19 @@ export function canWithdrawReturn(doc, user) {
       ? ['PENDING_APPROVAL','AGREEMENT_PENDING'].includes(doc.workflowStatus) && !doc.agreements?.length && !doc.preDispatchInspections?.length
       : doc.documentKind === 'CUSTOMER_RETURN' && ['OPEN','PENDING_APPROVAL'].includes(doc.workflowStatus) && !doc.inspections?.length && !doc.pendingInspection);
 }
+export function customerReturnPrice(sourceItem, order) {
+ const snapshot = sourceItem?.salePriceSnapshot;
+ if (!order || order.header.flow === 'SIMPLE' || !order.currencyCode || snapshot?.unitSellingPrice == null
+     || !exact(snapshot.baseUnitsPerSaleUnit ?? '0').gt(0)) return undefined;
+ return { amount: String(snapshot.unitSellingPrice), unit: snapshot.saleUnit,
+  baseUnitsPerUnit: String(snapshot.baseUnitsPerSaleUnit), currencyCode: order.currencyCode };
+}
+
+export async function customerReceivedQuantity(sourceLineId, session) {
+ const claims = await m.ReturnQuantityClaim.find({ sourceLineId, claimKind: 'CR' }).select('events').session(session);
+ return claims.reduce((total, claim) => total.plus(receivedClaim(claim)), exact('0'));
+}
+
 export async function claimTotal(sourceId,kind,session) {
  const claims=await m.ReturnQuantityClaim.find({sourceLineId:sourceId,claimKind:kind}).session(session);
   // Received claims remain charged to the original source; released portions can only be used again after reacquisition.

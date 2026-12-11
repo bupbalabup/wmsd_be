@@ -39,6 +39,7 @@ import {
 } from "../../shared/utils/document-items.js";
 import { redactPrices } from "../sales-orders/sales-read.service.js";
 import { dto } from "../../shared/utils/persistence.js";
+import { defaultStagingLocation } from "../../shared/utils/stock.js";
 
 async function inspectionSource(user, id, session) {
   const inspection = await findPurchase(id, user, session, {
@@ -354,12 +355,7 @@ export function receiveInspection(user, id, input) {
       const po = await activePo(actor, arrival.header.purchaseOrderId, input.expectedPoVersion, session);
       await lockOpenPo(po, session);
       await checkDeliveryReference(po, arrival, arrival.header.deliveryReference, session);
-      const staging = await WarehouseLocation.findOne({
-        warehouseId: po.header.warehouseId,
-        locationType: "STAGING",
-        isActive: true,
-      }).sort({ code: 1, _id: 1 }).select("_id").session(session);
-      if (!staging) throw validationError("Kho chưa có khu tập kết đang hoạt động");
+      const staging = await defaultStagingLocation(po.header.warehouseId, session);
 
       const confirmed = await confirmInSession(
         actor, inspection, arrival, po, staging._id, input.expectedVersion, session,

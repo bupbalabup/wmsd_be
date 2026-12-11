@@ -160,6 +160,25 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     }
   });
 
+  test('customer directory links a sale and keeps the original contact snapshot on edit', async () => {
+    const contact = { name: 'Nguyễn Khách', phone: '+84 912-345-678', address: '12 Đường Thử' };
+    assert.equal((await api('POST', '/customers', contact, fx.worker)).status, 403);
+    const customer = expectStatus(await api('POST', '/customers', contact, fx.sales), 201);
+    assert.equal(customer.phone, '0912345678');
+    const list = expectStatus(await api('GET', '/customers?search=%2B84%20912%20345%20678', undefined, fx.sales));
+    assert.deepEqual(list.items.map(row => row.id), [customer.id]);
+    const order = await createOrder([lineOf(fx.product)], {
+      customerId: customer.id, customerName: customer.name, customerPhone: customer.phone, deliveryAddress: customer.address,
+    });
+    const patch = { ...contact, address: 'Số 34', expectedUpdatedAt: customer.updatedAt };
+    expectStatus(await api('PUT', '/customers/' + customer.id, patch, fx.sales));
+    assert.equal((await api('PUT', '/customers/' + customer.id, patch, fx.sales)).status, 409);
+    const unchanged = await load(order.id);
+    assert.equal(String(unchanged.header.customerId), customer.id);
+    assert.equal(unchanged.header.deliveryAddressSnapshot, contact.address);
+    assert.equal((await create(orderBody([lineOf(fx.product)], { customerId: key() }))).status, 400);
+  });
+
   test('T2-09a Nhập vào tập kết → xác nhận → cất lên kệ → đưa về nháp', async () => {
     const receiptFx = await createFixture();
     const po = await createPurchaseOrder(receiptFx);

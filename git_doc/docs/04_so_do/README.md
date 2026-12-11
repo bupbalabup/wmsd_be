@@ -16,8 +16,8 @@
 
 ## Business flows
 
-- [Mainflows VI/EN](WMSD_Mainflows_VI_EN.drawio)
-- [Mainflows EN](WMSD_Mainflows_EN.drawio)
+- [Mainflows VI/EN](WMSD_Mainflows_VI_EN.drawio) gồm BF-08 tiếng Việt và tiếng Anh. Chủ cửa hàng duyệt trước khi Kho tạo phiếu xuất. Đóng gói tự chọn khu tập kết. Kho bấm **Xuất kho** một lần để hoàn tất đơn trả.
+- [Mainflows EN](WMSD_Mainflows_EN.drawio) includes the same workflow on BF-08. The [stock return service](../../../src/modules/return-workflows/supplier-stock-return.js) owns its warehouse steps.
 - [Business Process](Business_Process.drawio)
 
 Sơ đồ ERD và thiết kế database hiện hành nằm trong [thư mục thiết kế](../03_thiet_ke/DB_Current_2026-11-12_58/); xem [chỉ mục tài liệu](../../README.md) để chọn đúng bản hiện hành.

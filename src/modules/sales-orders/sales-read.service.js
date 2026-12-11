@@ -24,7 +24,7 @@ export { effectiveQuantities };
 export function redactPrices(value) {
   if(Array.isArray(value))return value.map(redactPrices);
   if(!value||typeof value!=='object')return value;
-  const priceFields=new Set(['unitSellingPrice','unitPurchasePrice','lineAmount','orderAmount','totalAmount','salePriceSnapshot']);
+  const priceFields=new Set(['unitSellingPrice','unitPurchasePrice','lineAmount','orderAmount','totalAmount','salePriceSnapshot','unitReturnPrice','saleUnitPrice','saleBaseUnitsPerUnit','saleCurrencyCode','saleUnit']);
   return Object.fromEntries(Object.entries(value).filter(([key])=>!priceFields.has(key)).map(([key,child])=>[key,redactPrices(child)]));
 }
 const hasNamedSalesScope = user => ['OWNER', 'ACCOUNTANT', 'SALES', 'ADMIN'].includes(currentRole(user)?.code);

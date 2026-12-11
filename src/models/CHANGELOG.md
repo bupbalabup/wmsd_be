@@ -1,3 +1,7 @@
+## 10/12/2026 - Customer contacts and stock returns
+
+Customer adds optional address. CustomerReturn adds optional address and sale-price facts. SupplierReturn adds an optional stockOrder flag and STOCK_ORDER item phase with return price. SupplierReturnIssue adds optional pick and staging balance references and a staging location. Existing collections and document identifiers carry forward. [Return workflows](../../git_doc/docs/08_api/RETURN_WORKFLOWS_NATIVE.md)
+
 ## 10/12/2026 - Bỏ calibre khỏi product_batches
 
 Model chỉ còn Tone cho mã nhận diện bổ sung của lô. API tạo lô VERIFIED yêu cầu Tone. Khóa duy nhất `productId + manufacturerLot`, quy cách, thông tin xác minh và tham chiếu giữ nguyên. Seed gỡ khóa cũ trước khi dựng qua schema. Các trường `requiredCalibre` trên dòng chứng từ thuộc hợp đồng riêng. [Migration và rollback](../../git_doc/docs/09_phat_trien/LOT_CALIBRE_MIGRATION.md).

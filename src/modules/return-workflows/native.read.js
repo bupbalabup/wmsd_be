@@ -21,6 +21,11 @@ export async function parent(user,id,session,write=false){
   return doc;
  }throw notFoundError();
 }
+const canSeeReturnPrices=(user,resource)=>{
+ const role=currentRole(user)?.code;
+ return ['OWNER','ACCOUNTANT'].includes(role)||(resource==='customer-returns'&&role==='SALES');
+};
+const presentReturn=(user,resource,doc)=>canSeeReturnPrices(user,resource)?doc:redactPrices(doc);
 export async function list(user,resource,query){
  const [Model,permission]=s.resources[resource];requirePermission(user,permission);const filter={...scope(user)};
  if(resource==='customer-returns'&&hasPermission(user,'customer_return:create')&&!hasPermission(user,'customer_return:inspect'))filter.createdBy=user._id;
@@ -28,7 +33,11 @@ export async function list(user,resource,query){
  if(query.status)filter.workflowStatus={$in:query.status};if(query.supplierId)filter['header.supplierId']=query.supplierId;
  if(query.search){const re=query.search.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');filter.$or=[{documentNo:{$regex:re,$options:'i'}},{note:{$regex:re,$options:'i'}},{'header.agreementReference':{$regex:re,$options:'i'}}];}
  if(query.lotId)filter['items.lotId']=query.lotId;if(query.hasEvidence)filter['evidenceIds.0']={$exists:query.hasEvidence==='yes'};
- if(query.unresolvedOnly){const ended=resource==='supplier-returns'?['CLOSED','COMPLETED','REFUSED']:['CLOSED','COMPLETED'];filter.workflowStatus=query.unresolvedOnly==='yes'?{$nin:ended}:{$in:ended};}
+ if(query.unresolvedOnly){
+  const ended=resource==='supplier-returns'?['CLOSED','COMPLETED','REFUSED']:['CLOSED','COMPLETED'];
+  filter.workflowStatus=query.unresolvedOnly==='yes'?{...filter.workflowStatus,$nin:ended}
+   :{$in:query.status?.filter(status=>ended.includes(status))??ended};
+ }
  if(query.disposition)filter['resolutionPlans.items.details.outcome']=query.disposition;
  if(query.sourceKind)filter['header.sourceKind']=query.sourceKind;
  if(query.locationId){const points=await m.StockHoldingPoint.find({locationId:query.locationId});const balances=await m.InventoryBalance.find({holdingPointId:{$in:points.map(p=>p._id)}});filter['items.balanceId']={$in:balances.map(b=>b._id)};}
@@ -39,7 +48,7 @@ export async function list(user,resource,query){
   const states = query.status?.filter(status => eligible.includes(status)) ?? eligible;
   filter.workflowStatus = { $in: states };
  }
- const page=query.page??1,limit=query.limit??25;const [items,total]=await Promise.all([Model.find(filter).sort({createdAt:-1,_id:-1}).skip((page-1)*limit).limit(limit),Model.countDocuments(filter)]);return {items:items.map(serialize),total,page,limit};
+ const page=query.page??1,limit=query.limit??25;const [items,total]=await Promise.all([Model.find(filter).sort({createdAt:-1,_id:-1}).skip((page-1)*limit).limit(limit),Model.countDocuments(filter)]);return {items:items.map(item=>presentReturn(user,resource,serialize(item))),total,page,limit};
 }
 async function receivableLines(resource, doc, related) {
   if (resource === 'customer-returns' && ['ACCEPTED', 'PARTIAL'].includes(doc.workflowStatus)) {
@@ -196,7 +205,7 @@ export async function detail(user,resource,id){
   result.items=result.items.filter(item=>activeLineIds.has(String(item._id)));
   if(retired.length)result.retiredInspectionLines=retired;
  }
- if(!hasPermission(user,'customer_return:inspect'))delete result.pendingInspection;return ['OWNER','ACCOUNTANT'].includes(currentRole(user)?.code)?result:redactPrices(result);
+ if(!hasPermission(user,'customer_return:inspect'))delete result.pendingInspection;return presentReturn(user,resource,result);
 }
 export async function listExternal(user,query){
  requirePermission(user,'external_reference:read');const filter=currentRole(user)?.code==='OWNER'?{}:{warehouseId:{$in:user.warehouseIds??[]}};

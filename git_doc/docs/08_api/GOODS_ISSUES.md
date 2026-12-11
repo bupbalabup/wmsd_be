@@ -1,5 +1,7 @@
 # Goods issues
 
+Store stock supplier returns open a goods issue directly from an Owner-approved return order. See the [stock return commands](RETURN_WORKFLOWS_NATIVE.md#store-stock-supplier-returns) for Pick, Pack and Xuất kho operations.
+
 Sales creates a draft issue from their own confirmed or partially issued `SIMPLE` order through [the sales order command](sales-orders/README.md#warehouse-issue-orders-and-short-closure). Warehouse opens the draft in its assigned warehouse, can revise quantities and sources, and posts issue stock. The Goods Issue create endpoint and direct options support eligible legacy orders. Warehouse can still create a standalone `OTHER` issue.
 
 ## Issue drafts from SIMPLE orders

@@ -341,12 +341,19 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
     const first = await createdIssue(order, 4);
     expectOk(await postIssue(first._id), 'không cần tên tài xế với phiếu SIMPLE');
     assert.equal((await load(order._id)).workflowStatus, 'PARTIAL');
+    const byPhone = async (phone, actor = fx.sales) => expectOk(await api('GET',
+      '/return-workflows/lookup?kind=return-orders&customerPhone=' + enc(phone), undefined, actor));
+    const containsOrder = rows => (rows.items ?? rows).some(row => String(row._id) === String(order._id));
+    assert.equal(containsOrder(await byPhone('+84 900 000 000')), false);
     let line = await progress(order);
     assert.deepEqual([line.issuedQtyBase, line.outstandingQtyBase, line.orderableQtyBase], ['4', '6', '6']);
 
     const second = await createdIssue(order, 6);
     expectOk(await postIssue(second._id));
     assert.equal((await load(order._id)).workflowStatus, 'COMPLETED');
+    assert.equal(containsOrder(await byPhone('+84 900 000 000')), true);
+    assert.equal(containsOrder(await byPhone('0900000001')), false);
+    assert.equal(containsOrder(await byPhone('0900000000', await salesUser())), false);
     assert.equal(String((await m.InventoryBalance.findById(balance._id)).quantityBase), '0');
     assert.equal(openQty(await issueHolds(first._id)) + openQty(await issueHolds(second._id)), 0);
     assert.equal((await availability(product)).committedBase, '0');
@@ -365,7 +372,10 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
     assert.ok(sourceLine, `phiếu SIMPLE phải có trong nguồn trả hàng: ${JSON.stringify(sources)}`);
     const returnLine = (qtyBase) => ({ salesIssueLineId: String(second.items[0]._id), qtyBase: String(qtyBase), reason: 'Khách trả' });
     expectStatus(await post('/customer-returns', { idempotencyKey: key(), warehouseId: String(fx.warehouse._id), lines: [returnLine(7)] }), 400);
-    expectOk(await post('/customer-returns', { idempotencyKey: key(), warehouseId: String(fx.warehouse._id), lines: [returnLine(2)] }));
+    const returned = expectOk(await post('/customer-returns', { idempotencyKey: key(), warehouseId: String(fx.warehouse._id), lines: [returnLine(2)] }));
+    const approvals = expectOk(await api('GET', '/customer-returns?status=PENDING_APPROVAL&unresolvedOnly=yes', undefined, fx.owner));
+    assert.ok(approvals.some(row => String(row._id) === returned.id));
+    assert.ok(approvals.every(row => row.workflowStatus === 'PENDING_APPROVAL'));
   });
 
   test('X-07 Chốt thiếu: còn phiếu Nháp hoặc SO chưa giao thì 400; chốt xong COMPLETED và SO vẫn giải thích 7/3/0', async () => {
