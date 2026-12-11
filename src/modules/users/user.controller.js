@@ -7,6 +7,11 @@ export const listUsers = catchAsync(async (req, res) => {
   formatApiResponse(res, { data: result });
 });
 
+/** 11/12/2026: read-only profile of an activity-history actor, for the store owner. */
+export const getActorProfile = catchAsync(async (req, res) => {
+  formatApiResponse(res, { data: await userService.getActorProfile(req.user, req.params.id) });
+});
+
 export const getUserById = catchAsync(async (req, res) => {
   const result = await userService.getUserById(req.params.id);
   formatApiResponse(res, { data: result });

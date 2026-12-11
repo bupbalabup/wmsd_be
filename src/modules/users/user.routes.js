@@ -19,6 +19,8 @@ router.use(authenticate);
 router.get('/', checkPermission('user:read'), validate(userValidation.listUsersSchema), userController.listUsers);
 router.post('/', checkPermission('user:create'), validate(userValidation.createUserSchema), userController.createUser);
 router.get('/options',checkPermission('user:read'),catchAsync(async(req,res)=>{const [roles,warehouses]=await Promise.all([Role.find({code:{$in:Object.values(ROLE)},isActive:{$ne:false}}).select('code name').lean(),Warehouse.find({isActive:{$ne:false}}).select('code name').lean()]);formatApiResponse(res,{data:{roles:roles.map(r => ({ ...dto(r), name: displayRoleName(r.code, r.name) })),warehouses:warehouses.map(dto)}});}));
+// 11/12/2026: owner-only read-only profile of an actor in an activity history (checked in the service).
+router.get('/:id/profile', validate(userValidation.actorProfileSchema), userController.getActorProfile);
 router.get('/:id', checkPermission('user:read'), userController.getUserById);
 router.put('/:id', checkPermission('user:update'), validate(userValidation.updateUserSchema), userController.updateUser);
 router.post('/:id/email/otp', checkPermission('user:update'), validate(userValidation.requestUserEmailOtpSchema), userController.requestUserEmailOtp);

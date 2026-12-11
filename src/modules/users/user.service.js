@@ -5,6 +5,8 @@ import { User, Role, Warehouse } from '../../models/runtime.js';
 import { ApiError } from '../../shared/utils/ApiError.js';
 import { escapeRegex } from '../../shared/utils/domain.js';
 import { rolePermissions } from '../../shared/utils/userRole.js';
+import { isOwner } from '../../shared/utils/access.js';
+import { displayRoleName } from '../../shared/utils/roleNames.js';
 import { appendAudit } from '../../shared/utils/audit.js';
 import { generatePassword, sendMail, passwordMail } from '../../shared/utils/mailer.js';
 import { issueEmailChange, confirmEmailChange } from '../../shared/utils/emailChange.js';
@@ -79,6 +81,23 @@ export const listUsers = async ({ page = 1, limit = 10, search = '', role = '', 
   });
 
   return { items: mapped, total, page: pageNum, limit: limitNum };
+};
+
+/**
+ * 11/12/2026 (user request): the store owner opens the profile of whoever appears in an activity history, to trace a
+ * problem. Read only, OWNER role only (an admin uses the account page); no password, permission list or lock data.
+ */
+export const getActorProfile = async (viewer, id) => {
+  if (!isOwner(viewer)) throw new ApiError(403, 'Chỉ chủ cửa hàng xem được hồ sơ người thao tác');
+  const user = await User.findById(id).select('_id username fullName phone email roleId warehouseIds isActive createdAt lastLoginAt').populate('roleId', 'code name').lean();
+  if (!user) throw new ApiError(404, 'Không tìm thấy người dùng');
+  const warehouses = await Warehouse.find({ _id: { $in: user.warehouseIds || [] } }).select('_id code name').lean();
+  return {
+    id: String(user._id), username: user.username, fullName: user.fullName ?? null, phone: user.phone ?? null, email: user.email ?? null,
+    roleCode: user.roleId?.code ?? null, roleName: user.roleId ? displayRoleName(user.roleId.code, user.roleId.name) : null,
+    warehouses: warehouses.map(row => ({ id: String(row._id), code: row.code, name: row.name ?? null })),
+    status: user.isActive ? 'active' : 'inactive', createdAt: user.createdAt ?? null, lastLogin: user.lastLoginAt ?? null,
+  };
 };
 
 export const getUserById = async (id) => {
