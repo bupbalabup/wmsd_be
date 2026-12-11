@@ -28,7 +28,7 @@ import {
 } from "../../shared/utils/stock.js";
 import { postOwnedCustody } from "../custody/custody-stock.js";
 
-import { automaticPutaway } from "../transfers/transfer.service.js";
+import { automaticPutaway } from "../putaway/putaway.service.js";
 
 export function postReceipt(user, id, input) {
   return command(

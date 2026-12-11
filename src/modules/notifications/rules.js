@@ -70,18 +70,9 @@ export const rules = {
   APPROVE_OTHER_RECEIPT: ({ op, doc }) => [op.resultCode === 'APPROVED'
     ? send('Phiếu nhập khác đã duyệt, chờ ghi nhập', 'goods_receipt_other:post', doc.createdBy)
     : requester('Phiếu nhập khác đã có quyết định', doc)],
-  CREATE_TRANSFER_REQUEST: () => [send('Yêu cầu điều chuyển chờ duyệt', 'stock_transfer:approve')],
-  REVIEW_TRANSFER_REQUEST: ({ op, doc }) => op.resultCode === 'APPROVED'
-    ? [send('Yêu cầu đã duyệt, chờ xuất điều chuyển', 'stock_transfer:dispatch', null, doc.header.sourceWarehouseId)]
-    : [requester('Yêu cầu điều chuyển đã có quyết định', doc)],
-  CONFIRM_TRANSFER_TASK: ({ original, doc }) => original.header.taskKind === 'PICK'
-    ? [send('Hàng điều chuyển đã xuất, chờ kho đích nhận', 'stock_transfer:receive', null, doc.header.destinationWarehouseId)] : [],
-  RECEIVE_TRANSFER: putaway,
   POST_PURCHASE_RECEIPT: putaway,
   RECEIVE_GOODS_INSPECTION: putaway,
   CREATE_TRANSFER_REQUIREMENT: putaway,
-  REPORT_TRANSFER_DIFFERENCE: () => [send('Chênh lệch điều chuyển chờ xem xét', 'stock_transfer:approve_variance')],
-  REVIEW_TRANSFER_DIFFERENCE: ({ original }) => [requester('Chênh lệch điều chuyển đã có quyết định', original)],
   CREATE_STOCKTAKE: ({ doc }) => stocktakeCounters('Phiếu kiểm kê mới được phân công', doc, slipMessage(doc, doc.header?.reason)),
   GENERATE_STOCKTAKE_FROM_PLAN: ({ doc }) => stocktakeCounters('Phiếu kiểm kê định kỳ mới được tạo', doc, slipMessage(doc, doc.header?.reason)),
   UPDATE_STOCKTAKE: ({ doc }) => stocktakeCounters('Phiếu kiểm kê được phân công đã cập nhật', doc, slipMessage(doc, doc.header?.reason)),
@@ -169,18 +160,6 @@ export async function resolveSource(event, op) {
     sourceVersion = doc?.version;
   } else if (event.eventType.endsWith('STOCKTAKE_PLAN')) {
     sourceType = 'stocktakes';
-  } else if (['transfer_orders', 'stock_discrepancies'].includes(sourceType)) {
-    let dispatchId = original.header.dispatchId ?? original.header.sourceRef?.documentId;
-    if (sourceType === 'transfer_orders') {
-      if (original.header.taskKind !== 'PICK') return null;
-      const requirement = await m.InternalTransferRequirement.findById(original.header.requirementId).lean();
-      dispatchId = requirement?.header.sourceDocumentId;
-    }
-    const dispatch = await m.TransferDispatch.findById(dispatchId).lean();
-    doc = await m.WarehouseTransferRequest.findById(dispatch?.header.requestId).lean();
-    sourceType = 'warehouse_transfer_requests';
-    sourceId = doc?._id;
-    sourceVersion = doc?.version;
   }
   if (!sourceId) return null;
   return { original, doc, sourceType, sourceId, sourceVersion };

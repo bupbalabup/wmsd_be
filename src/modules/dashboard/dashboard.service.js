@@ -13,8 +13,6 @@ export const AGING_INVENTORY_THRESHOLD_DAYS = 180;
 
 const APPROVAL_QUEUES = [
   { key: "replenishments", label: "Đề nghị nhập hàng chờ duyệt", model: "ReplenishmentRequest", filter: { workflowStatus: "SUBMITTED" }, path: "/replenishments" },
-  { key: "transfers", label: "Yêu cầu chuyển kho chờ duyệt", model: "WarehouseTransferRequest", filter: { workflowStatus: "PENDING_APPROVAL" }, path: "/transfers" },
-  { key: "transferDifferences", label: "Chênh lệch chuyển kho chờ quyết định", model: "StockDiscrepancy", filter: { workflowStatus: "OPEN" }, path: "/transfers", listOnly: true },
   { key: "stocktakes", label: "Phiếu kiểm kê chờ xử lý chênh lệch", model: "Stocktake", filter: { workflowStatus: "RECONCILING" }, path: "/stocktakes" },
   { key: "defects", label: "Phương án xử lý hàng lỗi chờ duyệt", model: "DefectReport", filter: { "resolutionPlans.workflowStatus": "SUBMITTED" }, path: "/defective-goods" },
 ];

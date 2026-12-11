@@ -22,9 +22,8 @@ async function scopeContext(user, query = {}, session, scopedWarehouses) {
   if (query.warehouseId) requireWarehouseAccess(user, query.warehouseId);
   const warehouses = scopedWarehouses ?? await m.Warehouse.find({ ...warehouseScope(user), ...(query.warehouseId && { _id: query.warehouseId }) }).select('_id code name isActive clearHeightMm').session(session).lean();
   const locations = await m.WarehouseLocation.find({ warehouseId: { $in: warehouses.map(w => w._id) }, ...(query.locationId && { _id: query.locationId }) }).select('_id warehouseId code name isActive isPickable').session(session).lean();
-  const dispatches = query.locationId ? [] : await m.TransferDispatch.find({ 'header.sourceWarehouseId': { $in: warehouses.map(w => w._id) } }).select('_id header.sourceWarehouseId items._id').session(session).lean();
-  const points = await m.StockHoldingPoint.find({ $or: [{ locationId: { $in: locations.map(l => l._id) } }, { dispatchLineId: { $in: dispatches.flatMap(d => d.items.map(i => i._id)) } }] }).select('_id type locationId dispatchLineId').session(session).lean();
-  return { warehouses, locations, dispatches, points };
+  const points = await m.StockHoldingPoint.find({ locationId: { $in: locations.map(l => l._id) } }).select('_id type locationId dispatchLineId').session(session).lean();
+  return { warehouses, locations, points };
 }
 export async function options(user, permission) {
   requirePermission(user, permission);
@@ -689,10 +688,9 @@ export async function inventory(user,query) {
     const [result]=await m.InventoryBalance.aggregate(pipeline).session(session);
     const byId=rows=>new Map(rows.map(row=>[String(row._id),row]));
     const points=byId(ctx.points),locations=byId(ctx.locations),warehouses=byId(ctx.warehouses);
-    const dispatchWarehouses=new Map(ctx.dispatches.flatMap(d=>d.items.map(item=>[String(item._id),d.header.sourceWarehouseId])));
     const rows=result.items.map(row=>{
       const point=points.get(String(row.holdingPointId)),location=locations.get(String(point?.locationId));
-      return {...row,point,location,warehouse:warehouses.get(String(location?.warehouseId??dispatchWarehouses.get(String(point?.dispatchLineId))))};
+      return {...row,point,location,warehouse:warehouses.get(String(location?.warehouseId))};
     });
     const items=await inventoryRows(user,rows,query.view,session);
     return {items,total:result.total[0]?.value??0,page:query.page,limit:query.limit,
@@ -708,10 +706,9 @@ export async function inventoryDetail(user,id) {
       {$match:{_id:databaseId(id)}},{$project:inventoryFields},...inventoryJoins(),...salesInventoryFilter(user),
       lookup(m.StockHoldingPoint,'holdingPointId','_id',{_id:1,type:1,locationId:1,dispatchLineId:1},'point'),{$unwind:'$point'},
       lookup(m.WarehouseLocation,'point.locationId','_id',{_id:1,warehouseId:1,code:1,isActive:1,isPickable:1},'locations'),
-      lookup(m.TransferDispatch,'point.dispatchLineId','items._id',{_id:1,'header.sourceWarehouseId':1},'dispatches'),
-      {$set:{location:{$arrayElemAt:['$locations',0]},warehouseId:{$ifNull:[{$arrayElemAt:['$locations.warehouseId',0]},{$arrayElemAt:['$dispatches.header.sourceWarehouseId',0]}]}}},
+      {$set:{location:{$arrayElemAt:['$locations',0]},warehouseId:{$arrayElemAt:['$locations.warehouseId',0]}}},
       lookup(m.Warehouse,'warehouseId','_id',{_id:1,name:1,isActive:1},'warehouse'),{$unwind:'$warehouse'},
-      {$project:{locations:0,dispatches:0,warehouseId:0}},
+      {$project:{locations:0,warehouseId:0}},
     ]).session(session);
     if(!row||(!isOwner(user)&&!(user.warehouseIds??[]).some(wh=>same(wh,row.warehouse._id))))throw notFoundError();
     return (await inventoryRows(user,[row],'full',session))[0];
@@ -739,8 +736,8 @@ export async function movements(user,query,id) {
   for(const t of result.items){const move=t.movements,from=await endpoint(move.fromBalanceId),to=await endpoint(move.toBalanceId);
     const performer=await m.User.findById(t.performedBy).select('fullName username').lean();
     let source=null;const Model=m.models.get(t.sourceType);
-    const permissions={transfer_orders:'stock_relocation:read',transfer_dispatches:'stock_transfer:read',transfer_receipts:'stock_transfer:read',warehouse_transfer_requests:'stock_transfer:read',goods_receipts:'goods_receipt:read',sales_goods_issues:'goods_issue:read'};
-    if(Model&&permissions[t.sourceType]){const doc=await Model.findById(t.sourceId).select('documentNo header note documentKind').lean();const permission=t.sourceType==='transfer_orders'&&doc?.header?.taskKind!=='RELOCATE'?'stock_transfer:read':t.sourceType==='goods_receipts'&&doc?.documentKind==='TRANSFER'?'stock_transfer:read':permissions[t.sourceType];if(doc&&hasPermission(user,permission))source={documentNo:doc.documentNo,type:t.sourceType,reason:doc.header?.reason??doc.note??null};}
+    const permissions={transfer_orders:'stock_relocation:read',goods_receipts:'goods_receipt:read',sales_goods_issues:'goods_issue:read'};
+    if(Model&&permissions[t.sourceType]){const doc=await Model.findById(t.sourceId).select('documentNo header note documentKind').lean();const permission=t.sourceType==='transfer_orders'&&doc?.header?.taskKind!=='RELOCATE'?'stock_transfer:read':permissions[t.sourceType];if(doc&&hasPermission(user,permission))source={documentNo:doc.documentNo,type:t.sourceType,reason:doc.header?.reason??doc.note??null};}
     items.push({id:String(move._id),transactionId:String(t._id),operation:t.operation,occurredAt:t.occurredAt,recordedAt:t.recordedAt,performedBy:performer?.fullName??performer?.username??null,source,quantityBase:String(move.quantityBase),from:from?{...from,before:String(move.fromBefore),after:String(move.fromAfter)}:null,to:to?{...to,before:String(move.toBefore),after:String(move.toAfter)}:null});
   }
   const rows=items;
@@ -750,7 +747,7 @@ export async function movements(user,query,id) {
 
 export async function overview(user){requirePermission(user,'inventory:read');const ctx=await scopeContext(user);const ids=ctx.warehouses.map(w=>w._id);const openTasks=(taskKind)=>m.TransferOrder.countDocuments({'header.warehouseId':{$in:ids},'header.taskKind':taskKind,workflowStatus:{$in:['OPEN','PARTIAL']}});
   // To-do counts for the warehouse overview (25/11/2026): open putaway/pick tasks and goods issues still in draft.
-  const [balanceCount,openRelocations,pendingTransfers,openPutaways,openPicks,draftIssues]=await Promise.all([m.InventoryBalance.countDocuments({holdingPointId:{$in:ctx.points.map(p=>p._id)},quantityBase:{$gt:0}}),m.TransferOrder.countDocuments({'header.warehouseId':{$in:ctx.warehouses.map(w=>w._id)},'header.taskKind':'RELOCATE',workflowStatus:{$in:['OPEN','PARTIAL']}}),m.WarehouseTransferRequest.countDocuments({workflowStatus:{$nin:['COMPLETED','REJECTED','CANCELLED']},$or:[{'header.sourceWarehouseId':{$in:ctx.warehouses.map(w=>w._id)}},{'header.destinationWarehouseId':{$in:ctx.warehouses.map(w=>w._id)}}]}),openTasks('PUTAWAY'),openTasks('PICK'),m.SalesGoodsIssue.countDocuments({'header.warehouseId':{$in:ids},workflowStatus:'DRAFT'})]);return {warehouseCount:ctx.warehouses.length,locationCount:ctx.locations.length,balanceCount,openRelocations,pendingTransfers,openPutaways,openPicks,draftIssues};}
+  const [balanceCount,openRelocations,openPutaways,openPicks,draftIssues]=await Promise.all([m.InventoryBalance.countDocuments({holdingPointId:{$in:ctx.points.map(p=>p._id)},quantityBase:{$gt:0}}),m.TransferOrder.countDocuments({'header.warehouseId':{$in:ctx.warehouses.map(w=>w._id)},'header.taskKind':'RELOCATE',workflowStatus:{$in:['OPEN','PARTIAL']}}),openTasks('PUTAWAY'),openTasks('PICK'),m.SalesGoodsIssue.countDocuments({'header.warehouseId':{$in:ids},workflowStatus:'DRAFT'})]);return {warehouseCount:ctx.warehouses.length,locationCount:ctx.locations.length,balanceCount,openRelocations,openPutaways,openPicks,draftIssues};}
 
 /**
  * Products on hand in one warehouse (bins only, not stock in transit), one row per product with its lots.

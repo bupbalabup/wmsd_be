@@ -53,7 +53,6 @@ export function canReadRelated(document, user) {
     ISSUE_REQUEST: "issue_request:read",
     PO: "purchase_order:read",
     STOCKTAKE: "stocktake:read",
-    TRANSFER_REQUEST: "stock_transfer:read",
   };
   const role = currentRole(user);
   if (
@@ -80,11 +79,6 @@ export function canReadRelated(document, user) {
     case "STOCKTAKE":
       // rolePermissions already restricts each operation to its role catalogue.
       return inScope(header.warehouseId);
-    case "TRANSFER_REQUEST":
-      return (
-        inScope(header.sourceWarehouseId) ||
-        inScope(header.destinationWarehouseId)
-      );
     default:
       return false;
   }

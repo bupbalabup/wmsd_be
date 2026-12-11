@@ -61,7 +61,7 @@ async function sourceLookup(user, query) {
       { $unwind: '$items' }, { $set: { supplierId: '$header.ownerId' } },
     ] } });
   } else if (purpose === 'defects' && query.sourceKind !== 'ISSUE') {
-    Model = query.sourceKind === 'TRANSFER' ? m.TransferReceipt : m.CustomerReturnReceipt;
+    Model = m.CustomerReturnReceipt;
   } else {
     stages.push(join(m.DeliveryOrder, 'items.details.outboundDeliveryLineId', 'delivery', 'items._id'),
       join(m.WarehouseIssueRequest, 'delivery.header.issueRequestId', 'request'), join(m.SalesOrder, 'request.header.salesOrderId', 'sale'),
@@ -113,7 +113,7 @@ async function sourceLookup(user, query) {
   if (query.lotId) stages.push({ $match: { 'items.lotId': oid(query.lotId) } });
   stages.push({ $project: sourceProjection }, ...productContext);
   const result = await page(Model, stages, query, ['documentNo', 'referenceNo', 'name', 'productName', 'productCode', 'manufacturerLot']);
-  const models = new Map([m.SalesGoodsIssue, m.PurchaseReceipt, m.CustodyReceipt, m.TransferReceipt, m.CustomerReturnReceipt].map(model => [model.schema.path('documentKind').defaultValue, model]));
+  const models = new Map([m.SalesGoodsIssue, m.PurchaseReceipt, m.CustodyReceipt, m.CustomerReturnReceipt].map(model => [model.schema.path('documentKind').defaultValue, model]));
   for (const row of result.items) {
     let available = exact('0');
     if (['customer-returns', 'supplier-returns'].includes(purpose) && row.batch?.[0]?.piecesPerCarton != null) {

@@ -3,7 +3,7 @@ import { recordError } from "../../shared/utils/errorLog.js";
 import { processNotificationEvent } from "./worker.js";
 import { processNotificationEmails } from "./email.js";
 import { scanLowStock } from "../stock-alerts/stock-alert.service.js";
-import { expireDestinationReservations } from "../transfers/destination-reservations.js";
+import { expireDestinationReservations } from "../putaway/destination-reservations.js";
 
 // Background jobs shared by the Node server loop and the Cloudflare cron (user decision 23/11/2026):
 // business notifications (only when NOTIFICATIONS_START_AT is set), notification emails, the low-stock scan and

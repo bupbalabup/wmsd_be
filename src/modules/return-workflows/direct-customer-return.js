@@ -1,6 +1,6 @@
 import * as s from './native.shared.js';
 import { assertBatchPackaging, binRoom, fitsDimensions, productVolume, putawayPriority } from '../../models/capacity.js';
-import { storageBins } from '../transfers/destination-capacity.js';
+import { storageBins } from '../putaway/destination-capacity.js';
 import { multiArrival, settleArrival } from './customer-arrivals.js';
 import { cartonUnitCode } from '../../shared/utils/conversions.js';
 const { m, exact, same, sum, validationError } = s;

@@ -1,4 +1,4 @@
-import { StockTransaction, OperationRecord, TransferOrder, InternalTransferRequirement, GoodsReceipt, TransferDispatch, WarehouseTransferRequest } from '../../models/runtime.js';
+import { StockTransaction, OperationRecord, TransferOrder, InternalTransferRequirement, GoodsReceipt } from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
 import { same } from '../../shared/utils/document-command.js';
 
@@ -65,15 +65,10 @@ export async function putawayConfirmationSummary(receiptResult) {
   if (!receipt) return undefined;
   const postings = await taskPostings(task._id);
   const lines = putawayProgress(task, receipt, postings, operation?.stockTransactionId);
-  const dispatch = receipt.documentKind === 'TRANSFER' && await TransferDispatch.findById(receipt.header.dispatchId).select('header.requestId').lean();
-  const request = dispatch && await WarehouseTransferRequest.findById(dispatch.header.requestId).select('_id workflowStatus').lean();
   const sum = field => lines.reduce((total, row) => total.plus(row[field]), exact(0)).toFixed();
   return {
     taskStatus: receiptResult.workflowStatus, requirementStatus: requirement.workflowStatus,
     requestedQtyBase: sum('requestedQtyBase'), previouslyConfirmedQtyBase: sum('previouslyConfirmedQtyBase'),
     confirmedQtyBase: sum('confirmedQtyBase'), remainingQtyBase: sum('remainingQtyBase'), lines,
-    // Parent BF04 request: current state (it completes only when every GOOD quantity is put away).
-    transferRequestId: request ? String(request._id) : null, transferRequestStatus: request?.workflowStatus ?? null,
-    transferCompleted: request ? request.workflowStatus === 'COMPLETED' : null,
   };
 }

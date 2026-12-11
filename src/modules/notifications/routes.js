@@ -18,7 +18,7 @@ const query = z.object({
   page: z.coerce.number().int().min(1).max(100000).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(15),
   unread: z.enum(['true', 'false']).default('false'),
-  view: z.enum(['operational', 'operational-with-transfers']).optional(),
+  view: z.enum(['operational']).optional(),
   after: z.union([z.literal('start'), z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z~[a-f\d]{24}$/i)
     .refine(value => Number.isFinite(Date.parse(value.split('~')[0])))]).optional(),
 });
@@ -34,7 +34,7 @@ async function* visible(user, unread, after, view) {
     .sort({ occurredAt: -1, _id: -1 }).lean().cursor();
   try {
     for await (const item of cursor) {
-      if ((!view || isOperationalNotification(item, view === 'operational-with-transfers')) && await canReadSource(user, item)) yield item;
+      if ((!view || isOperationalNotification(item)) && await canReadSource(user, item)) yield item;
     }
   } finally {
     await cursor.close();

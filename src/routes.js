@@ -6,7 +6,7 @@ import stocktakeClosureRouter from "./modules/stocktake-closure/stocktake-closur
 import stocktakePlanRouter from "./modules/stocktake-plans/stocktake-plan.routes.js";
 import operationalReportsRouter from "./modules/operational-reports/operational-reports.routes.js";
 import locationMovementRouter from "./modules/location-movements/location-movement.routes.js";
-import transferRouter from "./modules/transfers/transfer.routes.js";
+import putawayRouter from "./modules/putaway/putaway.routes.js";
 import {
   salesOrderRouter,
   outboundDeliveryRouter,
@@ -56,7 +56,7 @@ router.use("/stocktake-plans", stocktakePlanRouter);
 router.use("/reports", operationalReportsRouter);
 router.use("/uoms", uomRouter);
 router.use("/location-movements", locationMovementRouter);
-router.use("/warehouse-transfers", transferRouter);
+router.use("/putaway", putawayRouter);
 router.use("/sales-orders", salesOrderRouter);
 router.use("/outbound-deliveries", outboundDeliveryRouter);
 router.use("/picking-tasks", pickingRouter);

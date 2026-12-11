@@ -8,17 +8,14 @@ import {
   GoodsReceipt,
   Warehouse,
   Supplier,
-  TransferDispatch,
   StockTransaction,
   InventoryBalance,
   StockHoldingPoint,
   PurchaseReceipt,
   CustomerReturnReceipt,
   FailedDeliveryReceipt,
-  TransferReceipt,
   OtherGoodsReceipt,
   CustomerReturn,
-  WarehouseTransferRequest,
   SalesGoodsIssue,
   SalesOrder,
 } from '../../models/runtime.js';
@@ -32,26 +29,16 @@ import {
 } from '../../shared/utils/document-items.js';
 import { getDocument } from '../po-receiving/purchase-read.service.js';
 import { purchaseOrderRef } from '../../shared/utils/purchase-core.js';
-import { transferDispatchScope } from '../transfers/transfer.service.js';
 
 const definitions = [
   ['purchase', 'PURCHASE', PurchaseReceipt, 'goods_receipt_inspection:read'],
   ['customer-return', 'CUSTOMER_RETURN', CustomerReturnReceipt, 'customer_return:read'],
   ['failed-delivery', 'FAILED_DELIVERY', FailedDeliveryReceipt, 'failed_delivery:read'],
-  ['transfer', 'TRANSFER', TransferReceipt, 'stock_transfer:read'],
   ['other', 'OTHER', OtherGoodsReceipt, 'goods_receipt_other:read'],
 ];
 
 export const RECEIPT_KINDS = definitions.map(([path, kind, , permission]) => ({ path, kind, permission }));
 const definitionByPath = new Map(definitions.map(entry => [entry[0], entry]));
-
-const salesReceiptFields = 'documentNo documentKind workflowStatus version createdAt';
-const isSummaryOnly = (kind, role) => kind === 'TRANSFER' && role === 'SALES';
-const salesTransferReceipt = ({ _id, documentNo, documentKind, workflowStatus, version, createdAt }, transferRequestId) =>
-  dto({ _id, documentNo, documentKind, workflowStatus, version, createdAt, header: transferRequestId ? { transferRequestId } : {} });
-const salesTransferFilter = async user => ({
-  'header.dispatchId': { $in: await TransferDispatch.find(await transferDispatchScope(user)).distinct('_id') },
-});
 
 const response = (receipt, user) => {
   const value = dto(receipt);
@@ -71,13 +58,6 @@ const response = (receipt, user) => {
 
 async function scopedDetail(user, receipt) {
   requireWarehouseAccess(user, receipt.header.warehouseId);
-  if (isSummaryOnly(receipt.documentKind, currentRole(user)?.code)) {
-    if (!receipt.header.dispatchId) throw notFoundError();
-    const dispatch = await TransferDispatch.findOne({ _id: receipt.header.dispatchId, ...await transferDispatchScope(user) })
-      .select('header.requestId').lean();
-    if (!dispatch) throw notFoundError();
-    return salesTransferReceipt(receipt, String(dispatch.header.requestId));
-  }
   if (receipt.documentKind === 'CUSTOMER_RETURN' && currentRole(user)?.code === 'SALES'
     && !await CustomerReturn.exists({ _id: receipt.header.returnId, createdBy: user._id })) throw notFoundError();
   if (receipt.documentKind === 'FAILED_DELIVERY' && receipt.header.goodsIssueId && currentRole(user)?.code === 'SALES') {
@@ -87,10 +67,6 @@ async function scopedDetail(user, receipt) {
   const value = response(receipt, user);
   const warehouse = await Warehouse.findById(receipt.header.warehouseId).select('name').lean();
   value.header.warehouseName = warehouse?.name;
-  if (receipt.documentKind === 'TRANSFER') {
-    const dispatch = await TransferDispatch.findById(receipt.header.dispatchId).select('header.requestId').lean();
-    if (dispatch) value.header.transferRequestId = String(dispatch.header.requestId);
-  }
   if (['CUSTOMER_RETURN', 'FAILED_DELIVERY'].includes(receipt.documentKind) && receipt.stockTransactionId) {
     const posting = await StockTransaction.findById(receipt.stockTransactionId).select('movements').lean();
     const moves = posting?.movements.filter(row => row.toBalanceId) ?? [];
@@ -112,43 +88,9 @@ async function scopedDetail(user, receipt) {
 async function receiptDetail(user, Model, id, permission) {
   requirePermission(user, permission);
   const query = Model.findById(id);
-  if (Model === TransferReceipt && currentRole(user)?.code === 'SALES') {
-    query.select(`${salesReceiptFields} header.warehouseId header.dispatchId`).lean();
-  }
   const receipt = await query;
   if (!receipt) throw notFoundError();
   return scopedDetail(user, receipt);
-}
-
-export async function listTransferReceipts(user, { page, limit, warehouseId, status }) {
-  const [, , Model, permission] = definitionByPath.get('transfer');
-  requirePermission(user, permission);
-  if (warehouseId) requireWarehouseAccess(user, warehouseId);
-  const sales = currentRole(user)?.code === 'SALES';
-  const filter = { 'header.warehouseId': warehouseId ?? { $in: user.warehouseIds ?? [] }, ...(status && { workflowStatus: status }) };
-  if (isOwner(user) && !warehouseId) delete filter['header.warehouseId'];
-  if (sales) Object.assign(filter, await salesTransferFilter(user));
-  const list = Model.find(filter).sort({ createdAt: -1, _id: -1 }).skip((page - 1) * limit).limit(limit);
-  const [rows, total] = await Promise.all([
-    sales ? list.select(salesReceiptFields).lean() : list,
-    Model.countDocuments(filter),
-  ]);
-  if (sales) return { items: rows.map(row => salesTransferReceipt(row)), total, page, limit };
-  const dispatches = await TransferDispatch.find({ _id: { $in: rows.map(row => row.header.dispatchId).filter(Boolean) } }).select('_id header.requestId').lean();
-  const requests = await WarehouseTransferRequest.find({ _id: { $in: dispatches.map(row => row.header.requestId).filter(Boolean) } }).select('_id documentNo header').lean();
-  const dispatchById = new Map(dispatches.map(row => [String(row._id), row]));
-  const requestById = new Map(requests.map(row => [String(row._id), row]));
-  const items = rows.map(row => {
-    const dispatch = dispatchById.get(String(row.header.dispatchId));
-    const request = dispatch && requestById.get(String(dispatch.header.requestId));
-    return {
-      ...response(row, user),
-      transferId: request ? String(request._id) : undefined,
-      transferDocumentNo: request?.documentNo,
-      dispatchId: String(row.header.dispatchId),
-    };
-  });
-  return { items, total, page, limit };
 }
 
 export async function listReceiptsByKind(user, path, { page, limit, warehouseId, status }) {
@@ -299,8 +241,7 @@ async function receiptReadScope(user, query) {
   // The discriminator base lacks the variant header schema. Cast header IDs
   // explicitly here, as well as the historical PO document identity.
   const visible = allowed.filter(([, value]) => (!kind || value === kind)
-    && (!purchaseOrderId || value === 'PURCHASE')
-    && (!skuOrName || !isSummaryOnly(value, role)));
+    && (!purchaseOrderId || value === 'PURCHASE'));
   if (!visible.length) return null;
   const purchaseOrderRefId = purchaseOrderId && databaseId(await purchaseOrderRef(purchaseOrderId));
   const clauses = [];
@@ -318,7 +259,6 @@ async function receiptReadScope(user, query) {
       const issues = await SalesGoodsIssue.find({ 'header.salesOrderId': { $in: orders } }).distinct('_id');
       scope.$or = [{ 'header.goodsIssueId': { $exists: false } }, { 'header.goodsIssueId': { $in: issues } }];
     }
-    if (isSummaryOnly(value, role)) Object.assign(scope, await salesTransferFilter(user));
     if (value === 'PURCHASE') purchaseScope = scope;
     clauses.push({ documentKind: value, ...scope, ...(purchaseOrderId && { 'header.purchaseOrderId': purchaseOrderRefId }) });
   }
@@ -344,7 +284,6 @@ async function receiptReadScope(user, query) {
 }
 
 function receiptListItem({ items: rowItems, header, ...receipt }, role, warehouseName, supplierName) {
-  if (isSummaryOnly(receipt.documentKind, role)) return salesTransferReceipt(receipt);
   const items = rowItems ?? [];
   const totals = new Map();
   let total = exact('0');
