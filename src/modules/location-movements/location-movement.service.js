@@ -46,6 +46,8 @@ import {
   same,
 } from "../../shared/utils/document-command.js";
 import { makeItem } from "../../shared/utils/document-items.js";
+import { relocationSnapshot, snapshotChange } from "./location-movement-snapshot.js";
+import { committedQuantities } from "./location-movement-committed.js";
 import {
   sourceContext,
   locationAt,
@@ -272,7 +274,8 @@ export function createLocationMovement(user, input) {
         },
         items: await relocationItems(actor, input.warehouseId, input, session),
       }).save({ session });
-      return { document };
+      // 11/12/2026: every command keeps the order before and after in its audit (history shows the change).
+      return { document, auditChanges: snapshotChange(null, await relocationSnapshot(document, session)) };
     },
   );
 }
@@ -395,7 +398,7 @@ export async function locationMovementOptions(user, warehouseId) {
   })
     .select(optionFields.product)
     .lean();
-  const [units, conversions] = await Promise.all([
+  const [units, conversions, committed] = await Promise.all([
     Uom.find({ isActive: true }).select("_id code name isCarton").lean(),
     Conversion.find({
       productId: { $in: products.map((p) => p._id) },
@@ -404,6 +407,7 @@ export async function locationMovementOptions(user, warehouseId) {
       .select(optionFields.conversion)
       .sort({ validFrom: -1 })
       .lean(),
+    committedQuantities(balances.map((row) => row._id)),
   ]);
   return {
     units: units.map(dto),
@@ -417,7 +421,8 @@ export async function locationMovementOptions(user, warehouseId) {
       lockedByStocktake: frozen.has(String(row._id)),
     })),
     holdingPoints: points.map(dto),
-    balances: balances.map(dto),
+    // 11/12/2026: committedQtyBase = already planned by open tasks or pinned by a direct sales issue (relocationItems counts the same).
+    balances: balances.map((row) => ({ ...dto(row), committedQtyBase: committed.get(String(row._id)) ?? "0" })),
     batches: batches.map(dto),
     products: products.map(dto),
   };
@@ -437,6 +442,7 @@ export function editLocationMovement(user, id, input) {
         throw forbiddenError("Chỉ người lập được sửa lệnh");
       if (document.workflowStatus !== "OPEN")
         throw validationError("Lệnh không còn mở");
+      const snapshotBefore = await relocationSnapshot(document, session);
       document.items = await relocationItems(
         actor,
         document.header.warehouseId,
@@ -446,9 +452,11 @@ export function editLocationMovement(user, id, input) {
         document.items,
       );
       document.header.reason = input.reason;
+      const saved = await saveVersion(document, input.expectedVersion, session);
       return {
-        document: await saveVersion(document, input.expectedVersion, session),
+        document: saved,
         versionBefore: input.expectedVersion,
+        auditChanges: snapshotChange(snapshotBefore, await relocationSnapshot(saved, session)),
       };
     },
   );
@@ -468,6 +476,7 @@ export function cancelLocationMovement(user, id, input) {
         throw forbiddenError("Chỉ người lập được hủy lệnh");
       if (!["OPEN", "PARTIAL"].includes(document.workflowStatus))
         throw validationError("Lệnh không còn mở");
+      const snapshotBefore = await relocationSnapshot(document, session);
       await guardLocations(
         document.items.map((item) => item.details.fromLocationId),
         session,
@@ -476,9 +485,11 @@ export function cancelLocationMovement(user, id, input) {
       document.cancelReason = input.reason;
       document.cancelledBy = actor._id;
       document.cancelledAt = new Date();
+      const saved = await saveVersion(document, input.expectedVersion, session);
       return {
-        document: await saveVersion(document, input.expectedVersion, session),
+        document: saved,
         versionBefore: input.expectedVersion,
+        auditChanges: snapshotChange(snapshotBefore, await relocationSnapshot(saved, session)),
       };
     },
   );
@@ -498,6 +509,7 @@ export function confirmLocationMovement(user, id, input) {
         throw forbiddenError("Chỉ người lập được xác nhận lệnh");
       if (!["OPEN", "PARTIAL"].includes(document.workflowStatus))
         throw validationError("Lệnh không còn mở");
+      const snapshotBefore = await relocationSnapshot(document, session);
       if (
         !input.lines.length ||
         new Set(input.lines.map((row) => String(row.lineId))).size !==
@@ -614,10 +626,12 @@ export function confirmLocationMovement(user, id, input) {
         document.header.confirmedAt = new Date();
       }
       document.stockTransactionId = posting._id;
+      const saved = await saveVersion(document, input.expectedVersion, session);
       return {
-        document: await saveVersion(document, input.expectedVersion, session),
+        document: saved,
         versionBefore: input.expectedVersion,
         stockTransactionId: posting._id,
+        auditChanges: snapshotChange(snapshotBefore, await relocationSnapshot(saved, session)),
       };
     },
   );
