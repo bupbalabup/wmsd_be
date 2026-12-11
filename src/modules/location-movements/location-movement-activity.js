@@ -1,6 +1,7 @@
 import { AuditLog, OperationRecord, StockTransaction, TransferOrder, User } from '../../models/runtime.js';
 import { requirePermission, requireWarehouseAccess } from '../../shared/utils/access.js';
 import { notFoundError } from '../../shared/utils/ApiError.js';
+import { SNAPSHOT_FIELD } from './location-movement-snapshot.js';
 
 /**
  * 11/12/2026 (user request "thêm cả phần lịch sử hoạt động"): who created, edited, confirmed or cancelled one
@@ -9,6 +10,9 @@ import { notFoundError } from '../../shared/utils/ApiError.js';
  * FAILED) are listed with their reason. A confirm carries the moved lines ({ lineId, qtyBase }) so the screen
  * shows product, lot and source → destination from the order it already holds. Orders created before audits
  * existed get a "created" event from the order's own createdBy / createdAt.
+ * 11/12/2026 (user request "phải xem được snapshot trước và sau"): each event also returns versionBefore /
+ * versionAfter and `before` / `after`, the whole order as the command's audit kept it (null for events
+ * recorded before snapshots were kept, and `before` is null for a create).
  */
 export async function locationMovementActivity(user, id) {
   requirePermission(user, 'stock_relocation:read');
@@ -17,7 +21,7 @@ export async function locationMovementActivity(user, id) {
   requireWarehouseAccess(user, order.header.warehouseId);
 
   const audits = await AuditLog.find({ subjectType: 'transfer_orders', subjectId: order._id })
-    .select('_id actorType actorId actorSnapshot action result reason operationId transactionId occurredAt')
+    .select('_id actorType actorId actorSnapshot action result reason operationId transactionId occurredAt versionBefore versionAfter changes')
     .sort({ occurredAt: 1, _id: 1 }).lean();
   const [operations, postings] = await Promise.all([
     OperationRecord.find({ _id: { $in: audits.map(row => row.operationId).filter(Boolean) } }).select('_id resultCode').lean(),
@@ -39,11 +43,16 @@ export async function locationMovementActivity(user, id) {
     actor: audit.actorType === 'SYSTEM' ? null : actor(audit.actorId, audit.actorSnapshot),
     result: audit.result ?? null, reason: audit.reason ?? null,
     statusAfter: operationOf.get(String(audit.operationId))?.resultCode ?? null,
+    versionBefore: audit.versionBefore ?? null, versionAfter: audit.versionAfter ?? null,
+    hasSnapshot: (audit.changes ?? []).some(change => change.field === SNAPSHOT_FIELD),
+    before: (audit.changes ?? []).find(change => change.field === SNAPSHOT_FIELD)?.before ?? null,
+    after: (audit.changes ?? []).find(change => change.field === SNAPSHOT_FIELD)?.after ?? null,
     lines: (postingOf.get(String(audit.transactionId))?.movements ?? [])
       .map(move => ({ lineId: move.sourceLineId ? String(move.sourceLineId) : null, qtyBase: String(move.quantityBase) })),
   }));
   if (!audits.some(audit => audit.action === 'CREATE_RELOCATION' && (!audit.result || audit.result === 'SUCCESS'))) {
-    events.unshift({ id: 'created', action: 'CREATE_RELOCATION', at: order.createdAt, actor: actor(order.createdBy), result: null, reason: null, statusAfter: null, lines: [] });
+    events.unshift({ id: 'created', action: 'CREATE_RELOCATION', at: order.createdAt, actor: actor(order.createdBy), result: null, reason: null, statusAfter: null,
+      versionBefore: null, versionAfter: 1, hasSnapshot: false, before: null, after: null, lines: [] });
   }
   events.sort((left, right) => new Date(right.at) - new Date(left.at) || (left.id === 'created' ? 1 : right.id === 'created' ? -1 : 0));
   return { id: String(order._id), events };
