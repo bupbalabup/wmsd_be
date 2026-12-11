@@ -23,6 +23,7 @@ const query = z.object({
 
 const unifiedQuery = query.extend({
   kind: z.enum(GOODS_RECEIPT_KINDS).optional(),
+  includePurchaseDrafts: z.enum(['true', 'false']).transform(value => value === 'true').default(false),
   purchaseOrderId: documentIdentifier.optional(),
   q: z.string().trim().min(1).max(100).optional(),
   from: z.iso.datetime({ offset: true }).optional(),

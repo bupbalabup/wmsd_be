@@ -3,6 +3,8 @@ import { currentRole } from '../../shared/utils/userRole.js';
 import { notFoundError } from '../../shared/utils/ApiError.js';
 import { dto } from '../../shared/utils/persistence.js';
 import {
+  GoodsArrival,
+  GoodsInspection,
   GoodsReceipt,
   Warehouse,
   Supplier,
@@ -177,8 +179,111 @@ export async function getReceiptByKind(user, path, id) {
   return receiptDetail(user, definition[2], id, definition[3]);
 }
 
+const receiptListFields = {
+  documentKind: 1, documentNo: 1, workflowStatus: 1, createdAt: 1, occurredAt: 1,
+  header: 1, 'items.qtyBase': 1, 'items.baseUnitSnapshot': 1,
+};
+const receiptListSort = { createdAt: -1, _id: -1 };
+const purchaseDraftStatuses = ['DRAFT', 'CANCELLED'];
+
+const documentLink = (headerField, collection) => ({
+  $ifNull: [headerField, { $arrayElemAt: [
+    { $map: {
+      input: { $filter: {
+        input: { $ifNull: ['$sources', []] },
+        cond: { $eq: ['$$this.subjectCollection', collection] },
+      } },
+      in: '$$this.documentId',
+    } },
+    0,
+  ] }],
+});
+
+const arrivalLookup = (arrivalId, projection) => ({
+  $lookup: {
+    from: GoodsArrival.collection.name,
+    let: { arrivalId, warehouseId: '$header.warehouseId' },
+    pipeline: [
+      { $match: { 'header.warehouseId': { $ne: null }, $expr: { $and: [
+        { $eq: ['$_id', '$$arrivalId'] },
+        { $eq: ['$header.warehouseId', '$$warehouseId'] },
+      ] } } },
+      { $project: projection },
+    ],
+    as: 'listArrival',
+  },
+});
+
+async function listWithPurchaseDrafts(filter, purchaseScope, purchaseOrderId, { q, page, limit }) {
+  const status = filter.workflowStatus;
+  const deliveryFields = { 'header.deliveryReference': 1, 'header.deliveredBy': 1 };
+  const pipeline = [{ $match: filter }];
+  if (q) {
+    const purchaseArrivalId = { $cond: [{ $eq: ['$documentKind', 'PURCHASE'] }, '$header.arrivalId', null] };
+    pipeline.push(
+      arrivalLookup(purchaseArrivalId, deliveryFields),
+      { $unwind: { path: '$listArrival', preserveNullAndEmptyArrays: true } },
+    );
+  }
+  if (!status || purchaseDraftStatuses.includes(status)) {
+    const inspectionFilter = GoodsInspection.find({
+      ...purchaseScope,
+      ...(filter.createdAt && { createdAt: filter.createdAt }),
+      workflowStatus: status ?? { $in: purchaseDraftStatuses },
+    }).cast();
+    pipeline.push({ $unionWith: {
+      coll: GoodsInspection.collection.name,
+      pipeline: [
+        { $match: inspectionFilter },
+        arrivalLookup(documentLink('$header.arrivalId', GoodsArrival.collection.name), {
+          'header.supplierId': 1,
+          ...(q && deliveryFields),
+          ...(purchaseOrderId && { purchaseOrderId: documentLink('$header.purchaseOrderId', 'purchase_orders') }),
+        }),
+        { $unwind: '$listArrival' },
+        ...(purchaseOrderId ? [{ $match: { 'listArrival.purchaseOrderId': purchaseOrderId } }] : []),
+        { $project: {
+          ...receiptListFields,
+          documentKind: { $literal: 'PURCHASE' },
+          draftSource: { $literal: 'INSPECTION' },
+          header: { warehouseId: '$header.warehouseId', supplierId: '$listArrival.header.supplierId' },
+          ...(q && { listArrival: 1 }),
+        } },
+      ],
+    } });
+  }
+  if (q) {
+    const search = { $regex: escapeRegex(q), $options: 'i' };
+    pipeline.push(
+      { $set: { delivererName: { $let: {
+        vars: { deliveredBy: { $trim: { input: { $ifNull: ['$listArrival.header.deliveredBy', ''] } } } },
+        in: { $let: {
+          // Receiving stores the name with an optional phone suffix.
+          vars: { contact: { $regexFind: { input: '$$deliveredBy', regex: /^(?:(.+?) - )?(\+?[\d(). -]+)$/ } } },
+          in: { $cond: ['$$contact', { $arrayElemAt: ['$$contact.captures', 0] }, '$$deliveredBy'] },
+        } },
+      } } } },
+      { $match: { $or: [
+        { documentNo: search },
+        { 'listArrival.header.deliveryReference': search },
+        { delivererName: search },
+      ] } },
+    );
+  }
+  pipeline.push(
+    { $project: { ...receiptListFields, draftSource: 1 } },
+    { $facet: {
+      rows: [{ $sort: receiptListSort }, { $skip: (page - 1) * limit }, { $limit: limit }],
+      count: [{ $count: 'total' }],
+    } },
+  );
+  // Both collections must be read at the same point in time as receipt posting.
+  const [result] = await GoodsReceipt.aggregate(pipeline).readConcern('snapshot');
+  return [result.rows, result.count[0]?.total ?? 0];
+}
+
 export async function listGoodsReceipts(user, query) {
-  const { page, limit, kind, status, warehouseId, purchaseOrderId, q, from, to } = query;
+  const { page, limit, kind, status, warehouseId, purchaseOrderId, q, from, to, includePurchaseDrafts } = query;
   const role = currentRole(user)?.code;
   const allowed = definitions.filter(([, , , permission]) => hasPermission(user, permission));
   if (!allowed.length) requirePermission(user, definitions[0][3]);
@@ -188,6 +293,7 @@ export async function listGoodsReceipts(user, query) {
   const visible = allowed.filter(([, value]) => (!kind || value === kind) && (!purchaseOrderId || value === 'PURCHASE'));
   const purchaseOrderRefId = purchaseOrderId && databaseId(await purchaseOrderRef(purchaseOrderId));
   const clauses = [];
+  let purchaseScope;
   for (const [, value] of visible) {
     const global = isOwner(user) || (value === 'PURCHASE' && role === 'ACCOUNTANT');
     if (warehouseId && !global && !(user.warehouseIds ?? []).some(id => String(id) === warehouseId)) continue;
@@ -202,22 +308,25 @@ export async function listGoodsReceipts(user, query) {
       scope.$or = [{ 'header.goodsIssueId': { $exists: false } }, { 'header.goodsIssueId': { $in: issues } }];
     }
     if (value === 'TRANSFER' && role === 'SALES') Object.assign(scope, await salesTransferFilter(user));
-    if (purchaseOrderId) scope['header.purchaseOrderId'] = purchaseOrderRefId;
-    clauses.push({ documentKind: value, ...scope });
+    if (value === 'PURCHASE') purchaseScope = scope;
+    clauses.push({ documentKind: value, ...scope, ...(purchaseOrderId && { 'header.purchaseOrderId': purchaseOrderRefId }) });
   }
   if (!clauses.length) return { items: [], total: 0, page, limit };
 
+  const usePurchaseDrafts = includePurchaseDrafts && purchaseScope;
   const filter = {
     $or: clauses,
     ...(status && { workflowStatus: status }),
-    ...(q && { documentNo: { $regex: escapeRegex(q), $options: 'i' } }),
+    ...(!usePurchaseDrafts && q && { documentNo: { $regex: escapeRegex(q), $options: 'i' } }),
     ...((from || to) && { createdAt: { ...(from && { $gte: new Date(from) }), ...(to && { $lte: new Date(to) }) } }),
   };
-  const [rows, total] = await Promise.all([
-    GoodsReceipt.find(filter).setOptions({ strictQuery: false }).sort({ createdAt: -1, _id: -1 })
-      .skip((page - 1) * limit).limit(limit).select('documentKind documentNo workflowStatus createdAt occurredAt header items.qtyBase items.baseUnitSnapshot').lean(),
-    GoodsReceipt.countDocuments(filter).setOptions({ strictQuery: false }),
-  ]);
+  const [rows, total] = usePurchaseDrafts
+    ? await listWithPurchaseDrafts(filter, purchaseScope, purchaseOrderRefId, query)
+    : await Promise.all([
+      GoodsReceipt.find(filter).setOptions({ strictQuery: false }).sort(receiptListSort)
+        .skip((page - 1) * limit).limit(limit).select(receiptListFields).lean(),
+      GoodsReceipt.countDocuments(filter).setOptions({ strictQuery: false }),
+    ]);
   const [warehouses, suppliers] = await Promise.all([
     Warehouse.find({ _id: { $in: rows.map(row => row.header?.warehouseId).filter(Boolean) } }).select('name').lean(),
     Supplier.find({ _id: { $in: rows.map(row => row.header?.supplierId).filter(Boolean) } }).select('name').lean(),

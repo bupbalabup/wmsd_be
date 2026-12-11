@@ -1,3 +1,38 @@
+## 11/12/2026 - Danh sách Phiếu nhập kho trả thêm bản nháp nhập mua
+
+- Theo plan gộp nhập mua bản 2, `GET /api/goods-receipts` nhận `includePurchaseDrafts` để hiển thị phiếu kiểm nháp hoặc đã hủy theo quyền và kho. Mặc định `false` giữ danh sách và tìm kiếm hiện tại. Khi bật, `q` của nhập mua tìm thêm số chứng từ giao và người giao. Thay đổi nằm ở bộ lọc và truy vấn đọc trong `goods-receipts`. [Hợp đồng API và bàn giao FE](docs/08_api/GOODS_RECEIPTS.md#bản-nháp-nhập-mua-trong-danh-sách-phiếu-nhập-kho)
+- Trên `minhtd`, 35/35 ca HTTP mua và nhập kho đạt trên MongoDB local `rs0` 8.3.11, gồm liên kết ObjectId lịch sử, tìm theo chuyến giao khi bật và tắt cờ, chứng từ thiếu kho, phân trang và đọc đồng thời lúc ghi sổ. Bản phát hành cần xác nhận MongoDB đích từ 5.0 trở lên cho chế độ gộp. [Ca tích hợp](../test/phase4-receiving.integration.test.js)
+- Suite chứng cứ Nhập khác còn hai lỗi ở bước chọn vị trí `RECEIVING`, đã tái hiện trên checkout trước khi tích hợp.
+
+## 11/12/2026 - Hoàn thiện quan hệ và luồng BF-01
+
+- Trang 6 nối INS với ARR theo cặp chứng từ nhập mua. Trang 10 cộng lượng chốt thiếu trước khi tính lại PO. Trang 13 bổ sung nguồn ARR/INS của GR và tham chiếu GR của phiếu đảo. Trang 16 mô tả đảo phiếu nhập mua thường. [Sơ đồ BF-01](docs/04_so_do/WMSD_BF01_Diagrams.drawio)
+- Đồng bộ Mermaid và ghi điều kiện nghiệp vụ trong hướng dẫn đọc. Trang 14 chờ nghiệm thu luồng gộp danh sách Phiếu nhập kho. [Hướng dẫn đọc BF-01](docs/04_so_do/WMSD_BF01_Diagrams_Review.md)
+- Rà bản xuất của bốn trang sửa và render 16 sơ đồ Mermaid. Validator draw.io báo 0 lỗi cấu trúc và 122 cảnh báo bố cục, bằng mức trước khi sửa.
+
+## 11/12/2026 - Gộp luồng tiếp nhận vào sơ đồ nhập mua BF-01
+
+- Bỏ bốn sơ đồ inspection riêng. Sơ đồ tạo và ghi phiếu nhập thể hiện lần lưu tạo ARR/INS nháp và lệnh Nhập kho trên cặp đã lưu. Sơ đồ lớp và điều kiện chốt thiếu, hủy PO vẫn thể hiện phụ thuộc theo mã hiện hành. [Sơ đồ BF-01](docs/04_so_do/WMSD_BF01_Diagrams.drawio)
+- Đồng bộ hướng dẫn và Mermaid với 3 sơ đồ lớp và 13 sơ đồ tuần tự. Giữ giải thích sửa và hủy nháp trong hướng dẫn. Xuất 16 trang và render 16 khối Mermaid. Validator draw.io báo 0 lỗi và 122 cảnh báo bố cục. [Hướng dẫn đọc BF-01](docs/04_so_do/WMSD_BF01_Diagrams_Review.md)
+
+## 11/12/2026 - Chuẩn hóa sơ đồ BF-01 đen trắng
+
+- Thu gọn BF-01 còn 4 sơ đồ lớp và 16 sơ đồ tuần tự. Gộp hai trang cấu trúc phiếu nhập, bỏ các flowchart và luồng custody. Dùng nhãn `<<...>>`, `<<database>>` cho MongoDB và tên hành động `Send request to …` cho các lời gọi từ UI. [Sơ đồ BF-01](docs/04_so_do/WMSD_BF01_Diagrams.drawio)
+- Chuyển ghi chú ra khỏi hình và đưa vào phần giải thích theo từng trang. Đồng bộ thứ tự, tương tác và màu đen trắng từ draw.io sang Mermaid. [Hướng dẫn đọc BF-01](docs/04_so_do/WMSD_BF01_Diagrams_Review.md)
+- Xuất và rà 20 trang draw.io, render 20 khối Mermaid trong Chrome và kiểm 93 liên kết của hướng dẫn. Validator draw.io báo 0 lỗi và 146 cảnh báo bố cục. `docs:check` đạt.
+
+## 11/12/2026 - Sửa UML và Mermaid của BF-01
+
+- [Sơ đồ BF-01](docs/04_so_do/WMSD_BF01_Diagrams.drawio) thể hiện RR từ đơn bán SIMPLE, bội số ARR–INS, transaction Nhập kho từ PO và hai đích khi đảo movement. Trang tạo phiếu kiểm và sửa sai trỏ đến UC chi tiết. Hai trang cấu trúc phiếu nhập trình bày riêng quan hệ chứng từ/tồn và phụ thuộc giữa các thành phần.
+- [Tài liệu giải thích BF-01](docs/04_so_do/WMSD_BF01_Diagrams_Review.md) đồng bộ 26 mục Mermaid với các tab draw.io. Mục Cất hàng dùng luồng xác nhận PUTAWAY sau khi ghi phiếu nhập.
+- Đối chiếu 26 ID trang và tiêu đề, kiểm tra 108 liên kết Markdown, xuất 26 trang draw.io và render 27 khối Mermaid gồm sơ đồ tổng quan. Validator draw.io báo 0 lỗi cấu trúc và 164 cảnh báo bố cục, trong đó số cảnh báo giao đường giảm từ 40 xuống 18. `npm --prefix be run docs:check` đạt.
+
+## 11/12/2026 - Đồng bộ sơ đồ CSDL và BF01
+
+- [DB Design Overview](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_DB_Design_Overview.drawio) lấy 59 collection từ registry. Các trang cập nhật quan hệ RR–PO, nguồn nhập và cất hàng, giữ tồn khi xuất từ SO SIMPLE, thuộc tính lô, mốc tồn đầu và tải trọng. Lệnh `node scripts/generate-db-overview.mjs --diagram-only` chỉ xuất sơ đồ tổng quan.
+- [BF01 Diagrams](docs/04_so_do/WMSD_BF01_Diagrams.drawio) cập nhật quyền và trạng thái RR, PO độc lập, hạn mức duyệt, giao dịch Nhập kho tại STAGING, luồng cất hàng và đảo phiếu. Các trang giữ hộ mô tả cách xử lý chứng từ hiện có.
+- Kiểm tra 11 trang CSDL, 26 trang BF01, ID trang, đầu mút đường nối, 59 tên collection và các route nhận mua trong sơ đồ. Phạm vi thay đổi là tài liệu, không có migration.
+
 ## 10/12/2026 - Phase 9: Kiểm tra tổng thể Báo cáo nhập xuất tồn và Tra cứu hàng tồn
 
 - Rà lại quy tắc chọn kho trong [hợp đồng Báo cáo](docs/08_api/OPERATIONAL_REPORTS.md) và làm rõ phần mô tả màn Tồn khả dụng cũ trong [hợp đồng Tra cứu](docs/08_api/INVENTORY_AVAILABILITY.md#stock-lookup). Đối chiếu hợp đồng chốt thiếu PO với payload `{ poLineId, qty, unit }` của FE.

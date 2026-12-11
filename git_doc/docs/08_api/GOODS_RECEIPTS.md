@@ -27,6 +27,19 @@ List nhận `page` (mặc định 1), `limit` (mặc định 10, tối đa 100),
 - Danh sách gộp áp dụng quyền đọc từng loại. Accountant có phạm vi toàn kho cho phiếu mua. SALES chỉ thấy phiếu khách trả từ yêu cầu do chính mình lập trong phạm vi kho. Nếu lọc loại nằm ngoài quyền đọc, kết quả rỗng.
 - `GET /goods-receipts/:id` xác định loại từ collection chung và áp dụng cùng quyền với chi tiết từng loại. Dòng phiếu trả hàng và giao thất bại lấy phẩm cấp, vị trí nhận từ giao dịch ghi tồn. Chi tiết phiếu (`PURCHASE`, `OTHER`, `CUSTOMER_RETURN`, `FAILED_DELIVERY`, `TRANSFER`) còn bổ sung dữ liệu đọc từ danh mục hiện hành trên từng dòng qua `enrichLineItems`: `productSkuSnapshot`, `productSpec` (`sku`, `name`, `manufacturerCode`, `material`, `surface`, `color`, `lengthMm`, `widthMm`, `heightMm`, `description`, `baseUnit`, `wholeBaseUnits`), `lotSpec` (`manufacturerLot`, `tone`, `piecesPerCarton`), `destinationLocationCode` và `destinationLocationName`. Chi tiết điều chuyển trả `header.transferRequestId` để mở yêu cầu nguồn qua phiếu xuất.
 
+### Bản nháp nhập mua trong danh sách phiếu nhập kho
+
+`GET /api/goods-receipts` nhận `includePurchaseDrafts=true|false`. Mặc định `false` trả các phiếu đã lưu trong `goods_receipts` và tìm theo số phiếu. Giá trị khác trả HTTP 400.
+
+- Khi bật và có quyền `goods_receipt_inspection:read`, danh sách không lọc loại hoặc lọc `kind=PURCHASE` có thêm phiếu kiểm nhận ở `DRAFT` và `CANCELLED`. Mỗi phiếu kiểm phải nối được với hồ sơ hàng đến cùng kho qua `header.arrivalId` hoặc `sources`. Phạm vi kho theo quyền đọc phiếu nhập mua. Owner và Kế toán xem mọi kho.
+- `status` và `from`/`to` lọc theo `workflowStatus` và `createdAt` của từng phiếu. `purchaseOrderId` của bản nháp lấy từ hồ sơ hàng đến, ưu tiên `header.purchaseOrderId` rồi tới `sources`. Khi bật gộp, `q` tìm số phiếu, số chứng từ giao và tên người giao của bản nháp và phiếu nhập mua. Các loại khác tìm theo số phiếu.
+- Dòng phiếu kiểm có `documentKind: "PURCHASE"` và `draftSource: "INSPECTION"`. `_id` và `documentNo` lấy từ phiếu kiểm. Kho lấy từ phiếu kiểm, NCC lấy từ hồ sơ hàng đến và số lượng lấy từ các dòng phiếu kiểm. `draftSource` chỉ xuất hiện trên dòng phiếu kiểm.
+- Một lần đọc trả trang và `total` từ cùng một snapshot, sắp xếp theo `createdAt` rồi `_id`, đều giảm dần. Sau khi giao dịch Nhập kho hoàn tất, phiếu `CONFIRMED` nhường chỗ cho phiếu nhập mua đã ghi sổ. Nếu dữ liệu thay đổi giữa hai lần tải trang, dòng có thể dịch trang.
+
+FE gửi tham số trên cả danh sách lẫn xuất Excel. Với `draftSource: "INSPECTION"`, FE mở `/receipts/purchase/:id` và đọc `GET /api/goods-inspections/:id` bằng ID phiếu kiểm. Với các dòng khác, FE dùng API chi tiết phiếu nhập.
+
+Chế độ gộp yêu cầu MongoDB 5.0 trở lên để dùng read concern `snapshot` cho aggregation ngoài transaction. [MongoDB snapshot](https://www.mongodb.com/docs/manual/reference/read-concern-snapshot/)
+
 ## Transfer receipt and automatic putaway — 17 November 2026
 
 Receiving a TRANSFER remains a destination operation in `/receipts`, independent

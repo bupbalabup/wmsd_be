@@ -460,4 +460,287 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
     assert.match(rejected.body.message, /vượt/);
     assert.equal((await quantities(over)).receivedQtyBase, '0');
   });
+
+  describe('Phase 1 danh sách phiếu nhập kho — bản nháp nhập mua', () => {
+    const idOf = (row) => String(row._id ?? row.id);
+
+    /** GET /goods-receipts; `drafts` bật includePurchaseDrafts. Trả { status, body, items, ids }. */
+    async function list(actor, params = {}, { drafts = true } = {}) {
+      const search = new URLSearchParams({ page: '1', limit: '50', ...(drafts && { includePurchaseDrafts: 'true' }), ...params });
+      const res = await api('GET', `/goods-receipts?${search}`, undefined, actor);
+      const items = rows(res.body);
+      return { ...res, items, ids: items.map(idOf) };
+    }
+    const ok = (res, label) => assert.equal(res.status, 200, `${label}: ${res.status} ${JSON.stringify(res.body)}`);
+    const receiveOk = async (draft, actor) => {
+      const res = await receive(api, draft, actor);
+      assert.ok(okStatus(res), JSON.stringify(res.body));
+      return String(grOf(res).documentId);
+    };
+
+    test('1. không bật includePurchaseDrafts → như cũ, không có dòng nháp', async () => {
+      const fx = await createFixture();
+      const po = await createPurchaseOrder(fx);
+      const draft = await createDraft(api, fx, po);
+      const grId = await receiveOk(await createDraft(api, fx, po), fx.worker);
+      const scope = { warehouseId: String(fx.warehouse._id) };
+      const res = await list(fx.worker, scope, { drafts: false });
+      ok(res, 'list');
+      assert.deepEqual(res.ids, [grId]);
+      assert.ok(res.items.every((row) => row.draftSource === undefined));
+      const explicitFalse = await list(fx.worker, { ...scope, includePurchaseDrafts: 'false' });
+      assert.deepEqual(explicitFalse.body.data, res.body.data);
+      const invalid = await list(fx.worker, { ...scope, includePurchaseDrafts: 'invalid' });
+      assert.equal(invalid.status, 400);
+      const wrongDetail = await api('GET', `/goods-receipts/${enc(draft._id)}`, undefined, fx.worker);
+      assert.equal(wrongDetail.status, 404);
+    });
+
+    test('2. lưu nháp từ PO → dòng PURCHASE/DRAFT/draftSource=INSPECTION, đủ NCC, kho và số lượng', async () => {
+      const fx = await createFixture();
+      const po = await createPurchaseOrder(fx);
+      const draft = await createDraft(api, fx, po, { lines: [line(po, fx, { enteredQty: '2' })] });
+      const res = await list(fx.worker, { warehouseId: String(fx.warehouse._id) });
+      ok(res, 'list');
+      const row = res.items.find((item) => idOf(item) === String(draft._id));
+      assert.ok(row, 'phải có dòng nháp');
+      assert.equal(row.documentKind, 'PURCHASE');
+      assert.equal(row.workflowStatus, 'DRAFT');
+      assert.equal(row.draftSource, 'INSPECTION');
+      assert.equal(row.documentNo, draft.documentNo);
+      assert.equal(row.header.warehouseName, fx.warehouse.name);
+      assert.equal(row.header.supplierName, fx.supplier.name);
+      assert.equal(row.lineCount, 1);
+      assert.equal(row.totalQtyBase, '20');
+      assert.deepEqual(row.totalsByBaseUnit, [{ unit: 'PIECE', quantity: '20' }]);
+      const time = new Date(draft.createdAt).getTime();
+      const exactDate = { from: new Date(time).toISOString(), to: new Date(time).toISOString() };
+      assert.deepEqual((await list(fx.worker, exactDate)).ids, [String(draft._id)]);
+      assert.deepEqual((await list(fx.worker, { from: new Date(time + 1).toISOString() })).ids, []);
+      assert.deepEqual((await list(fx.worker, { to: new Date(time - 1).toISOString() })).ids, []);
+    });
+
+    test('3. Nhập kho xong → chỉ còn dòng PNM, không còn dòng nháp', async () => {
+      const fx = await createFixture();
+      const po = await createPurchaseOrder(fx);
+      const draft = await createDraft(api, fx, po);
+      const grId = await receiveOk(draft, fx.worker);
+      const res = await list(fx.worker, { warehouseId: String(fx.warehouse._id) });
+      ok(res, 'list');
+      assert.ok(!res.ids.includes(String(draft._id)), 'phiếu kiểm đã hoàn tất không được hiện');
+      const gr = res.items.find((item) => idOf(item) === grId);
+      assert.ok(gr, 'phải có dòng PNM');
+      assert.equal(gr.documentKind, 'PURCHASE');
+      assert.equal(gr.workflowStatus, 'POSTED');
+      assert.equal(gr.draftSource, undefined);
+    });
+
+    test('4. hủy nháp → hiện ở status=CANCELLED, không hiện ở status=DRAFT', async () => {
+      const fx = await createFixture();
+      const po = await createPurchaseOrder(fx);
+      const draft = await createDraft(api, fx, po);
+      const cancel = await api('POST', `/goods-inspections/${enc(draft._id)}/cancel`, {
+        expectedVersion: draft.version, operationKey: key(), reason: 'Nhập sai PO',
+      }, fx.worker);
+      assert.ok(okStatus(cancel), JSON.stringify(cancel.body));
+      const scope = { warehouseId: String(fx.warehouse._id) };
+      const cancelled = await list(fx.worker, { ...scope, status: 'CANCELLED' });
+      ok(cancelled, 'CANCELLED');
+      const row = cancelled.items.find((item) => idOf(item) === String(draft._id));
+      assert.ok(row, 'phải có dòng đã hủy');
+      assert.equal(row.workflowStatus, 'CANCELLED');
+      assert.equal(row.draftSource, 'INSPECTION');
+      const drafts = await list(fx.worker, { ...scope, status: 'DRAFT' });
+      ok(drafts, 'DRAFT');
+      assert.ok(!drafts.ids.includes(String(draft._id)));
+    });
+
+    test('5. ObjectId lịch sử chỉ nối qua sources (INS→ARR, ARR→PO) → lọc theo PO và mở được', async () => {
+      const fx = await createFixture();
+      const po = await createPurchaseOrder(fx);
+      const draft = await createDraft(api, fx, po);
+      const inspection = await m.GoodsInspection.collection.findOne({ _id: draft._id });
+      const arrival = await m.GoodsArrival.collection.findOne({ _id: draft.header.arrivalId });
+      const [arrivalId, inspectionId] = [key(), key()].map(id => new mongoose.Types.ObjectId(id));
+      const { purchaseOrderId, ...arrivalHeader } = arrival.header;
+      const { arrivalId: currentArrivalId, ...inspectionHeader } = inspection.header;
+      assert.ok(purchaseOrderId instanceof mongoose.Types.ObjectId);
+      assert.equal(currentArrivalId, draft.header.arrivalId);
+      assert.ok(arrival.sources.some(source => source.subjectCollection === 'purchase_orders' && source.documentId.equals(po._id)));
+      await m.GoodsArrival.collection.insertOne({
+        ...arrival, _id: arrivalId, documentNo: `${arrival.documentNo}-OLD`, header: arrivalHeader,
+      });
+      await m.GoodsInspection.collection.insertOne({
+        ...inspection, _id: inspectionId, documentNo: `${inspection.documentNo}-OLD`, header: inspectionHeader,
+        sources: inspection.sources.map(source =>
+          source.subjectCollection === 'goods_arrivals' ? { ...source, documentId: arrivalId } : source),
+      });
+      const poNo = `PO-${fx.warehouse.code}-261211-000001`;
+      await m.PurchaseOrder.collection.updateOne({ _id: po._id }, { $set: { documentNo: poNo } });
+      for (const poId of [String(po._id), poNo]) {
+        const byPo = await list(fx.worker, { purchaseOrderId: poId });
+        ok(byPo, 'lọc theo PO');
+        const row = byPo.items.find((item) => item._id === String(inspectionId));
+        assert.ok(row, 'dòng nháp lịch sử liên kết qua sources phải lọc được theo PO');
+        assert.equal(row.header.supplierName, fx.supplier.name);
+      }
+      const byOtherPo = await list(fx.worker, { purchaseOrderId: key() });
+      ok(byOtherPo, 'lọc theo PO khác');
+      assert.deepEqual(byOtherPo.ids, []);
+      const opened = await detail(api, inspectionId, fx.worker);
+      assert.equal(opened.status, 200, JSON.stringify(opened.body));
+    });
+
+    test('6. hồ sơ hàng đến khác kho hoặc cả hai chứng từ thiếu kho → không hiện', async () => {
+      const fx = await createFixture();
+      const other = await createFixture();
+      const po = await createPurchaseOrder(fx);
+      const draft = await createDraft(api, fx, po);
+      await m.GoodsArrival.collection.updateOne(
+        { _id: draft.header.arrivalId },
+        { $set: { 'header.warehouseId': other.warehouse._id } },
+      );
+      const res = await list(fx.owner);
+      ok(res, 'list');
+      assert.ok(!res.ids.includes(String(draft._id)));
+
+      const missingWarehouse = { $set: { 'header.warehouseId': null } };
+      await m.GoodsArrival.collection.updateOne({ _id: draft.header.arrivalId }, missingWarehouse);
+      await m.GoodsInspection.collection.updateOne({ _id: draft._id }, missingWarehouse);
+      const broken = await list(fx.owner, { q: draft.documentNo });
+      ok(broken, 'lọc phiếu khi cả hai chứng từ thiếu kho');
+      assert.deepEqual(broken.ids, []);
+    });
+
+    test('7. tìm theo chuyến giao: cùng số chứng từ giao ra nháp trước, ra PNM sau khi nhập; tìm được theo người giao', async () => {
+      const fx = await createFixture();
+      const po = await createPurchaseOrder(fx);
+      const reference = `GIAO-${key().slice(-8)}`;
+      const driver = `Tài xế ${key().slice(-6)}`;
+      const draft = await createDraft(api, fx, po, { deliveryReference: reference, deliveredBy: `${driver} - 0901234567` });
+      const other = await createDraft(api, fx, po); // không được khớp
+
+      const before = await list(fx.worker, { q: reference });
+      ok(before, 'q trước khi nhập');
+      assert.deepEqual(before.ids, [String(draft._id)]);
+      const byDriver = await list(fx.worker, { q: driver });
+      ok(byDriver, 'q theo người giao');
+      assert.deepEqual(byDriver.ids, [String(draft._id)]);
+      assert.deepEqual((await list(fx.worker, { q: '0901234567' })).ids, []);
+      assert.deepEqual((await list(fx.worker, { q: reference }, { drafts: false })).ids, []);
+
+      const grId = await receiveOk(draft, fx.worker);
+      const afterPost = await list(fx.worker, { q: reference });
+      ok(afterPost, 'q sau khi nhập');
+      assert.deepEqual(afterPost.ids, [grId]);
+      assert.deepEqual((await list(fx.worker, { q: driver, status: 'POSTED' })).ids, [grId]);
+      assert.ok(!afterPost.ids.includes(String(other._id)));
+
+      const omittedFlag = await list(fx.worker, { q: reference }, { drafts: false });
+      ok(omittedFlag, 'tìm số chứng từ giao khi bỏ cờ');
+      assert.deepEqual(omittedFlag.ids, []);
+      const falseFlag = await list(fx.worker, { q: driver, includePurchaseDrafts: 'false' });
+      ok(falseFlag, 'tìm người giao khi tắt cờ');
+      assert.deepEqual(falseFlag.ids, []);
+    });
+
+    test('8. phân quyền: Sales không thấy nháp nhập mua; kho khác không thấy; Owner/Kế toán thấy mọi kho', async () => {
+      const fx = await createFixture();
+      const outsider = await createFixture();
+      const po = await createPurchaseOrder(fx);
+      const draft = await createDraft(api, fx, po);
+      const id = String(draft._id);
+
+      const sales = await list(fx.sales);
+      ok(sales, 'Sales (có quyền đọc phiếu nhập khách trả/điều chuyển, không có nhập mua)');
+      assert.ok(!sales.ids.includes(id));
+      const salesPurchase = await list(fx.sales, { kind: 'PURCHASE' });
+      ok(salesPurchase, 'Sales lọc loại nhập mua');
+      assert.ok(!salesPurchase.ids.includes(id));
+
+      const foreign = await list(outsider.worker);
+      ok(foreign, 'thủ kho kho khác');
+      assert.ok(!foreign.ids.includes(id));
+      const foreignScoped = await list(outsider.worker, { warehouseId: String(fx.warehouse._id) });
+      ok(foreignScoped, 'lọc kho ngoài phạm vi');
+      assert.ok(!foreignScoped.ids.includes(id));
+
+      for (const actor of [outsider.owner, outsider.accountant]) {
+        const all = await list(actor, { warehouseId: String(fx.warehouse._id) });
+        ok(all, actor.roleId.code);
+        assert.ok(all.ids.includes(id), `${actor.roleId.code} phải thấy nháp của mọi kho`);
+      }
+    });
+
+    test('9. phân trang trộn PNM và nháp: ghép các trang ra đủ, không trùng, total đúng, mới nhất trước', async () => {
+      const fx = await createFixture();
+      const po = await createPurchaseOrder(fx, { pieces: [400] });
+      const expected = [];
+      for (let i = 0; i < 2; i += 1) expected.push(await receiveOk(await createDraft(api, fx, po), fx.worker));
+      for (let i = 0; i < 3; i += 1) expected.push(String((await createDraft(api, fx, po))._id));
+
+      const scope = { warehouseId: String(fx.warehouse._id), limit: '2' };
+      const pages = [];
+      for (let page = 1; page <= 3; page += 1) {
+        const res = await list(fx.owner, { ...scope, page: String(page) });
+        ok(res, `trang ${page}`);
+        assert.equal(res.body.data.total, 5, `total trang ${page}`);
+        pages.push(res);
+      }
+      assert.deepEqual(pages.map((p) => p.ids.length), [2, 2, 1]);
+      const ids = pages.flatMap((p) => p.ids);
+      const full = await list(fx.owner, { warehouseId: scope.warehouseId });
+      ok(full, 'danh sách không chia trang');
+      assert.deepEqual(ids, full.ids);
+      assert.equal(new Set(ids).size, ids.length, 'không trùng giữa các trang');
+      assert.deepEqual(new Set(ids), new Set(expected));
+      const times = pages.flatMap((p) => p.items.map((row) => new Date(row.createdAt).getTime()));
+      assert.deepEqual(times, [...times].sort((a, b) => b - a), 'sắp xếp createdAt giảm dần');
+    });
+
+    test('10. đọc danh sách song song lúc Nhập kho → mỗi lần thấy nháp hoặc PNM, không bao giờ cả hai, không lỗi', async () => {
+      const fx = await createFixture();
+      const po = await createPurchaseOrder(fx);
+      const draft = await createDraft(api, fx, po);
+      const scope = { warehouseId: String(fx.warehouse._id), kind: 'PURCHASE' };
+      const [received, ...reads] = await Promise.all([
+        receive(api, draft, fx.worker),
+        ...Array.from({ length: 8 }, () => list(fx.worker, scope)),
+      ]);
+      assert.ok(okStatus(received), JSON.stringify(received.body));
+      const grId = String(grOf(received).documentId);
+      for (const read of reads) {
+        ok(read, 'đọc song song');
+        const seen = [read.ids.includes(String(draft._id)), read.ids.includes(grId)];
+        assert.equal(seen.filter(Boolean).length, 1, `phải thấy đúng một trong nháp/PNM, thấy ${JSON.stringify(seen)}`);
+      }
+    });
+
+    test('11. kind=OTHER không trả nháp nhập mua', async () => {
+      const fx = await createFixture();
+      const po = await createPurchaseOrder(fx);
+      const draft = await createDraft(api, fx, po);
+      const scope = { warehouseId: String(fx.warehouse._id) };
+      const other = await api('POST', '/goods-receipts/other', {
+        ...scope, operationKey: key(), reason: 'Hàng tặng kèm',
+        lines: [{
+          productId: String(fx.product._id), lotId: String(fx.lot._id),
+          enteredUnit: 'PIECE', enteredQty: '1',
+          destinationLocationId: String(fx.locations[0]._id), qualityCode: 'GOOD',
+        }],
+      }, fx.worker);
+      assert.ok(okStatus(other), JSON.stringify(other.body));
+
+      const res = await list(fx.owner, { ...scope, kind: 'OTHER' });
+      ok(res, 'list');
+      assert.deepEqual(res.ids, [other.body.data.id]);
+      assert.equal(res.items[0].documentKind, 'OTHER');
+      assert.equal(res.items[0].draftSource, undefined);
+      const mixed = await list(fx.owner, scope);
+      ok(mixed, 'list đủ loại');
+      assert.deepEqual(new Set(mixed.ids), new Set([other.body.data.id, String(draft._id)]));
+      assert.deepEqual(mixed.items.find(row => row._id === other.body.data.id), res.items[0]);
+      assert.deepEqual((await list(fx.owner, { ...scope, q: other.body.data.id })).ids, [other.body.data.id]);
+    });
+  });
 });
