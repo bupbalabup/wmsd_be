@@ -2,6 +2,7 @@
 // RUN_NATIVE_API_TESTS=1 node --test test/purchasing-lists.integration.test.js
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { Types } from 'mongoose';
 import * as m from '../src/models/runtime.js';
 import { saigonDateOnly } from '../src/shared/utils/domain.js';
 import {
@@ -71,15 +72,19 @@ describe('Mua & nhập hàng — tìm theo sản phẩm và theo dõi RR', {
     return m.ReplenishmentRequest.findById(rr._id).orFail();
   }
 
-  async function order(fx, rr, quantities) {
-    const po = await post(fx.accountant, PO, {
+  function orderBody(fx, rr, lines) {
+    return {
       ...scope(fx), supplierId: id(fx.supplier), currency: 'VND', creationKey: key(),
       expectedOn: new Date(Date.now() + 86_400_000).toISOString(),
-      lines: quantities.map((qty, index) => ({
+      lines: lines.map(({ qty, index }) => ({
         rrLineId: id(rr.items[index]), approvalId: String(rr.header.latestDecisionId),
         enteredQty: String(qty), priceUnit: 'PIECE', uomCode: 'PIECE', unitPurchasePrice: '1000',
       })),
-    });
+    };
+  }
+
+  async function order(fx, rr, quantities) {
+    const po = await post(fx.accountant, PO, orderBody(fx, rr, quantities.map((qty, index) => ({ qty, index }))));
     return m.PurchaseOrder.findById(po.id).orFail();
   }
 
@@ -95,22 +100,43 @@ describe('Mua & nhập hàng — tìm theo sản phẩm và theo dõi RR', {
 
   test('T01 Sales gửi → Owner duyệt → Kế toán đặt 20 + 20 → Kho nhập, hai tab tính theo lượng đặt', async () => {
     const fx = await createFixture();
+    const productFilters = [fx.product.sku, fx.product.name].map(skuOrName => ({ ...scope(fx), skuOrName }));
     const rr = await approve(fx);
     await tabs(fx, rr, true, false);
+    for (const filters of productFilters) {
+      await expectRows(fx.accountant, RR, { ...filters, ...remaining }, [rr]);
+      await expectRows(fx.accountant, RR, { ...filters, ...linked }, []);
+      await expectRows(fx.accountant, PO, filters, []);
+      await expectRows(fx.worker, GR, { ...filters, ...withDrafts }, []);
+    }
     const first = await order(fx, rr, [20]);
     await tabs(fx, rr, true, true);
     const open = await confirm(fx, first);
     await tabs(fx, rr, true, true);
+    for (const filters of productFilters) {
+      await expectRows(fx.accountant, RR, { ...filters, ...remaining }, [rr]);
+      await expectRows(fx.accountant, RR, { ...filters, ...linked }, [rr]);
+      await expectRows(fx.accountant, PO, { ...filters, status: 'OPEN' }, [open]);
+    }
     const second = await order(fx, rr, [20]);
     await tabs(fx, rr, false, true);
     await confirm(fx, second);
     const draft = await createDraft(api, fx, open);
-    await expectRows(fx.worker, GR, withDrafts, [draft]);
+    for (const filters of productFilters) {
+      await expectRows(fx.accountant, RR, { ...filters, ...remaining }, []);
+      await expectRows(fx.accountant, RR, { ...filters, ...linked }, [rr]);
+      await expectRows(fx.accountant, PO, filters, [first, second]);
+      await expectRows(fx.worker, GR, { ...filters, ...withDrafts }, [draft]);
+    }
     const result = await receive(api, draft, fx.worker);
     assert.ok(okStatus(result), JSON.stringify(result.body));
     const gr = await m.PurchaseReceipt.findOne({ 'header.purchaseOrderId': open._id }).orFail();
     assert.equal(gr.workflowStatus, 'POSTED');
-    await expectRows(fx.worker, GR, withDrafts, [gr]);
+    for (const filters of productFilters) {
+      await expectRows(fx.worker, GR, { ...filters, ...withDrafts }, [gr]);
+      await expectRows(fx.accountant, PO, filters, [first, second]);
+      await expectRows(fx.accountant, RR, { ...filters, ...linked }, [rr]);
+    }
     await tabs(fx, rr, false, true);
     assert.equal((await m.ReplenishmentRequest.findById(rr._id)).workflowStatus, 'APPROVED');
   });
@@ -142,6 +168,183 @@ describe('Mua & nhập hàng — tìm theo sản phẩm và theo dõi RR', {
     const rr = await approve(fx);
     await post(fx.owner, path(RR, rr, 'close'), command(rr, { reason }));
     await tabs(fx, rr, false, false);
+  });
+
+  test('T02 hai tab vẫn đọc liên kết PO dùng ObjectId lịch sử', async () => {
+    const fx = await createFixture();
+    const rr = await approve(fx);
+    const po = await order(fx, rr, [40]);
+    const historical = { ...rr.toObject(), _id: new Types.ObjectId(), documentNo: 'RR-LEGACY-' + key() };
+    await m.ReplenishmentRequest.collection.insertOne(historical);
+    await m.PurchaseOrder.collection.insertOne({
+      ...po.toObject(), _id: new Types.ObjectId(), documentNo: 'PO-LEGACY-' + key(),
+      replenishmentRequestId: historical._id,
+    });
+    const filters = { ...scope(fx), search: historical.documentNo };
+    await expectRows(fx.accountant, RR, { ...filters, ...linked }, [historical]);
+    await expectRows(fx.accountant, RR, { ...filters, ...remaining }, []);
+  });
+
+  describe('T13 Sales có quyền đọc mã phiếu nhập chuyển kho và dòng hàng trên phiếu khách trả', () => {
+    let fx, transfer, customerReceipt;
+    const productName = 'Gạch chuyển kho T13';
+
+    before(async () => {
+      fx = await createFixture();
+      const origin = await createFixture();
+      await m.Product.updateOne({ _id: fx.product._id }, { name: productName });
+      // Fixtures for the read API. Use the same Sales ownership chain as BF04:
+      // SO → SupplyAllocation → transfer request → dispatch → destination receipt.
+      const now = new Date();
+      const common = { workflowStatus: 'POSTED', version: 1, createdAt: now, occurredAt: now };
+      const warehouses = {
+        sourceWarehouseId: origin.warehouse._id, destinationWarehouseId: fx.warehouse._id,
+      };
+      const soId = (await m.SalesOrder.collection.insertOne({
+        ...common, documentNo: 'SO-T13', createdBy: fx.sales._id,
+      })).insertedId;
+      const requestId = (await m.WarehouseTransferRequest.collection.insertOne({
+        ...common, workflowStatus: 'APPROVED', documentNo: 'TR-T13', header: warehouses, createdBy: fx.owner._id,
+      })).insertedId;
+      await m.SupplyAllocation.collection.insertOne({
+        demandRef: { documentType: 'sales_orders', documentId: soId },
+        sourceRef: { documentType: 'warehouse_transfer_requests', documentId: requestId },
+      });
+      const dispatchId = (await m.TransferDispatch.collection.insertOne({
+        ...common, documentNo: 'DIS-T13', header: { ...warehouses, requestId }, createdBy: origin.worker._id,
+      })).insertedId;
+      const returnId = (await m.CustomerReturn.collection.insertOne({
+        ...common, documentNo: 'CR-T13', createdBy: fx.sales._id, header: { warehouseId: fx.warehouse._id },
+      })).insertedId;
+      const receipt = (documentNo, documentKind, source) => ({
+        ...common, documentNo, documentKind, createdBy: fx.worker._id,
+        header: { warehouseId: fx.warehouse._id, ...source },
+        items: [{
+          productId: fx.product._id, lotId: fx.lot._id, qtyBase: '10', baseUnitSnapshot: 'PIECE',
+          lineKind: documentKind === 'TRANSFER' ? 'TRANSFER_RECEIPT' : 'STANDARD',
+        }],
+      });
+      transfer = receipt('PNT-T13', 'TRANSFER', { dispatchId });
+      customerReceipt = receipt('PNK-T13', 'CUSTOMER_RETURN', { returnId });
+      await m.GoodsReceipt.collection.insertMany([transfer, customerReceipt]);
+    });
+
+    test('đối chứng quyền hiện có: tìm theo mã phiếu và xem mặt hàng trên đúng loại phiếu', async () => {
+      const filters = { ...scope(fx), kind: 'TRANSFER', q: transfer.documentNo };
+      const [summary] = await expectRows(fx.sales, GR, filters, [transfer]);
+      assert.equal(summary.documentNo, transfer.documentNo);
+      assert.equal(summary.workflowStatus, 'POSTED');
+      for (const field of ['items', 'lineCount', 'totalQtyBase', 'totalsByBaseUnit']) {
+        assert.equal(Object.hasOwn(summary, field), false, field);
+      }
+      await expectRows(fx.sales, GR, scope(fx), [transfer, customerReceipt]);
+
+      const detail = await api('GET', GR + '/' + id(customerReceipt), undefined, fx.sales);
+      assert.equal(detail.status, 200, JSON.stringify(detail.body));
+      assert.equal(String(detail.body.data.items[0].productId), id(fx.product));
+    });
+
+    test('Sales lọc riêng TRANSFER luôn trả mảng rỗng và tổng 0 cho mã, tên và từ khóa đối chứng', async () => {
+      for (const includePurchaseDrafts of [false, true]) {
+        for (const skuOrName of [fx.product.sku, productName, 'KHONG-KHOP-T13']) {
+          await expectRows(fx.sales, GR, {
+            ...scope(fx), kind: 'TRANSFER', skuOrName, includePurchaseDrafts,
+          }, []);
+        }
+      }
+    });
+
+    test('Sales lọc danh sách gộp chỉ đếm phiếu khách trả và loại phiếu chuyển kho khỏi mọi trang', async () => {
+      for (const includePurchaseDrafts of [false, true]) {
+        for (const skuOrName of [fx.product.sku, productName]) {
+          const filters = { ...scope(fx), includePurchaseDrafts, skuOrName, limit: 1 };
+          await expectRows(fx.sales, GR, filters, [customerReceipt]);
+          const last = await list(fx.sales, GR, { ...filters, page: 2 });
+          assert.deepEqual({ items: last.items, total: last.total }, { items: [], total: 1 });
+        }
+        await expectRows(fx.sales, GR, {
+          ...scope(fx), includePurchaseDrafts, skuOrName: 'KHONG-KHOP-T13',
+        }, []);
+      }
+    });
+
+    test('Thủ kho đích đọc được dòng hàng và tìm thấy phiếu nhập chuyển kho', async () => {
+      const filters = { ...scope(fx), kind: 'TRANSFER' };
+      const [visible] = await expectRows(fx.worker, GR, filters, [transfer]);
+      assert.equal(visible.lineCount, 1);
+      await expectRows(fx.worker, GR, { ...filters, skuOrName: fx.product.sku }, [transfer]);
+    });
+  });
+
+  describe('T14 RR còn hạn mức khi sản phẩm ngừng hoạt động', () => {
+    let fx, inactive, fullyBlocked, mixed;
+    const inactiveIndex = 3;
+
+    before(async () => {
+      fx = await createFixture();
+      const [second, third, fourth] = await Promise.all([
+        // Catalogue creation is lazy, and fx has already initialized it.
+        createFixture(), createFixture(), createFixture(),
+      ]);
+      inactive = fourth.product;
+      fullyBlocked = await approve(fx, [fx.product, second.product, third.product, inactive]);
+      await order(fx, fullyBlocked, [40, 40, 40]);
+      mixed = await approve(fx, [inactive, fx.product]);
+      await m.Product.updateOne({ _id: inactive._id }, { isActive: false });
+    });
+
+    test('đối chứng: lệnh tạo PO từ chối dòng vừa ngừng, dòng hoạt động vẫn đặt được', async () => {
+      for (const [rr, index] of [[fullyBlocked, inactiveIndex], [mixed, 0]]) {
+        const result = await api('POST', PO, orderBody(fx, rr, [{ index, qty: 10 }]), fx.accountant);
+        assert.equal(result.status, 400, JSON.stringify(result.body));
+        assert.match(result.body.message, /ngừng hoạt động/i);
+      }
+
+      // Read the line as the form would before preparing the PO body.
+      const detail = await api('GET', RR + '/' + encodeURIComponent(id(mixed)), undefined, fx.accountant);
+      assert.equal(detail.status, 200, JSON.stringify(detail.body));
+      assert.equal(detail.body.data.items.find(item => String(item.productId) === id(fx.product)).productIsActive, true);
+      const laterInactive = orderBody(fx, mixed, [{ index: 1, qty: 10 }]);
+      await m.Product.updateOne({ _id: fx.product._id }, { isActive: false });
+      try {
+        const result = await api('POST', PO, laterInactive, fx.accountant);
+        assert.equal(result.status, 400, JSON.stringify(result.body));
+        assert.match(result.body.message, /ngừng hoạt động/i);
+      } finally {
+        await m.Product.updateOne({ _id: fx.product._id }, { isActive: true });
+      }
+      const result = await post(fx.accountant, PO, orderBody(fx, mixed, [{ index: 1, qty: 10 }]));
+      const saved = await m.PurchaseOrder.findById(result.id).orFail();
+      assert.deepEqual(saved.items.map(line => String(line.productId)), [id(fx.product)]);
+    });
+
+    test('hai RR vẫn còn hạn mức, cảnh báo đúng dòng ngừng hoạt động ngoài phần xem trước', async () => {
+      const listRows = await expectRows(fx.accountant, RR, { ...scope(fx), ...remaining }, [fullyBlocked, mixed]);
+      for (const [rr, index, orderable] of [[fullyBlocked, inactiveIndex, false], [mixed, 0, true]]) {
+        const row = listRows.find(item => id(item) === id(rr));
+        assert.equal(row.hasRemainingForPo, true);
+        assert.equal(row.hasOrderableRemainingForPo, orderable, rr.documentNo);
+        assert.equal(row.blockedRemainingLines.length, 1);
+        const [blocked] = row.blockedRemainingLines;
+        assert.equal(blocked.lineId, id(rr.items[index]));
+        assert.equal(blocked.productSku, inactive.sku);
+        assert.equal(blocked.productName, inactive.name);
+        assert.equal(blocked.reason, 'INACTIVE_PRODUCT');
+      }
+    });
+
+    test('dòng thiếu sản phẩm trong danh mục vẫn còn hạn mức và dùng tên đã lưu', async () => {
+      await m.Product.deleteOne({ _id: inactive._id });
+      const [row] = await expectRows(fx.accountant, RR, { ...scope(fx), ...remaining, search: fullyBlocked.documentNo }, [fullyBlocked]);
+      const line = fullyBlocked.items[inactiveIndex];
+      assert.equal(row.hasRemainingForPo, true);
+      assert.equal(row.hasOrderableRemainingForPo, false);
+      assert.deepEqual(row.blockedRemainingLines, [{
+        lineId: id(line), productSku: null, productName: line.productNameSnapshot,
+        reason: 'MISSING_PRODUCT',
+      }]);
+      await expectRows(fx.accountant, RR, { ...scope(fx), skuOrName: inactive.sku }, []);
+    });
   });
 
   describe('Tìm trên dữ liệu thật có cả chứng từ khớp và không khớp', () => {

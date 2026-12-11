@@ -25,6 +25,7 @@ import {
 import { databaseId } from '../../models/document-identity.js';
 import { exact } from '../../models/model-utils.js';
 import { escapeRegex } from '../../shared/utils/movement-list.js';
+import { findProductIdsBySkuOrName } from '../../shared/utils/product-search.js';
 import {
   addFallbackPiecesPerCarton,
   enrichLineItems,
@@ -45,6 +46,7 @@ export const RECEIPT_KINDS = definitions.map(([path, kind, , permission]) => ({ 
 const definitionByPath = new Map(definitions.map(entry => [entry[0], entry]));
 
 const salesReceiptFields = 'documentNo documentKind workflowStatus version createdAt';
+const isSummaryOnly = (kind, role) => kind === 'TRANSFER' && role === 'SALES';
 const salesTransferReceipt = ({ _id, documentNo, documentKind, workflowStatus, version, createdAt }, transferRequestId) =>
   dto({ _id, documentNo, documentKind, workflowStatus, version, createdAt, header: transferRequestId ? { transferRequestId } : {} });
 const salesTransferFilter = async user => ({
@@ -69,7 +71,7 @@ const response = (receipt, user) => {
 
 async function scopedDetail(user, receipt) {
   requireWarehouseAccess(user, receipt.header.warehouseId);
-  if (receipt.documentKind === 'TRANSFER' && currentRole(user)?.code === 'SALES') {
+  if (isSummaryOnly(receipt.documentKind, currentRole(user)?.code)) {
     if (!receipt.header.dispatchId) throw notFoundError();
     const dispatch = await TransferDispatch.findOne({ _id: receipt.header.dispatchId, ...await transferDispatchScope(user) })
       .select('header.requestId').lean();
@@ -289,14 +291,16 @@ async function listWithPurchaseDrafts(scope, { page, limit }) {
 }
 
 async function receiptReadScope(user, query) {
-  const { kind, status, warehouseId, purchaseOrderId, q, from, to, includePurchaseDrafts } = query;
+  const { kind, status, warehouseId, purchaseOrderId, q, skuOrName, from, to, includePurchaseDrafts } = query;
   const role = currentRole(user)?.code;
   const allowed = definitions.filter(([, , , permission]) => hasPermission(user, permission));
   if (!allowed.length) requirePermission(user, definitions[0][3]);
 
   // The discriminator base lacks the variant header schema. Cast header IDs
   // explicitly here, as well as the historical PO document identity.
-  const visible = allowed.filter(([, value]) => (!kind || value === kind) && (!purchaseOrderId || value === 'PURCHASE'));
+  const visible = allowed.filter(([, value]) => (!kind || value === kind)
+    && (!purchaseOrderId || value === 'PURCHASE')
+    && (!skuOrName || !isSummaryOnly(value, role)));
   if (!visible.length) return null;
   const purchaseOrderRefId = purchaseOrderId && databaseId(await purchaseOrderRef(purchaseOrderId));
   const clauses = [];
@@ -314,15 +318,24 @@ async function receiptReadScope(user, query) {
       const issues = await SalesGoodsIssue.find({ 'header.salesOrderId': { $in: orders } }).distinct('_id');
       scope.$or = [{ 'header.goodsIssueId': { $exists: false } }, { 'header.goodsIssueId': { $in: issues } }];
     }
-    if (value === 'TRANSFER' && role === 'SALES') Object.assign(scope, await salesTransferFilter(user));
+    if (isSummaryOnly(value, role)) Object.assign(scope, await salesTransferFilter(user));
     if (value === 'PURCHASE') purchaseScope = scope;
     clauses.push({ documentKind: value, ...scope, ...(purchaseOrderId && { 'header.purchaseOrderId': purchaseOrderRefId }) });
   }
   if (!clauses.length) return null;
 
-  const usePurchaseDrafts = includePurchaseDrafts && purchaseScope;
+  const productFilter = {};
+  if (skuOrName) {
+    const productIds = await findProductIdsBySkuOrName(skuOrName);
+    if (!productIds.length) return null;
+    productFilter['items.productId'] = { $in: productIds };
+  }
+  const usePurchaseDrafts = includePurchaseDrafts && purchaseScope
+    ? { ...purchaseScope, ...productFilter }
+    : undefined;
   const filter = {
     $or: clauses,
+    ...productFilter,
     ...(status && { workflowStatus: status }),
     ...(!usePurchaseDrafts && q && { documentNo: { $regex: escapeRegex(q), $options: 'i' } }),
     ...((from || to) && { createdAt: { ...(from && { $gte: new Date(from) }), ...(to && { $lte: new Date(to) }) } }),
@@ -331,7 +344,7 @@ async function receiptReadScope(user, query) {
 }
 
 function receiptListItem({ items: rowItems, header, ...receipt }, role, warehouseName, supplierName) {
-  if (receipt.documentKind === 'TRANSFER' && role === 'SALES') return salesTransferReceipt(receipt);
+  if (isSummaryOnly(receipt.documentKind, role)) return salesTransferReceipt(receipt);
   const items = rowItems ?? [];
   const totals = new Map();
   let total = exact('0');

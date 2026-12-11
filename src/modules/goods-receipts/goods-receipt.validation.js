@@ -64,7 +64,10 @@ const otherPackaging = z.array(
 
 export const listKindReceiptsSchema = schema(empty, empty, query);
 export const getKindReceiptSchema = schema();
-export const listUnifiedReceiptsSchema = schema(empty, empty, unifiedFilters.extend(pagination).refine(validDateRange));
+export const listUnifiedReceiptsSchema = schema(empty, empty, unifiedFilters.extend({
+  ...pagination,
+  skuOrName: z.string().trim().min(1).max(200).optional(),
+}).refine(validDateRange));
 export const exportUnifiedReceiptsSchema = schema(empty, empty, unifiedFilters.refine(validDateRange));
 export const getUnifiedReceiptSchema = schema();
 

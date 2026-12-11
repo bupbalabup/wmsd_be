@@ -15,6 +15,7 @@ import { productAvailability } from '../../shared/utils/product-availability.js'
 import { productCartonFactors } from '../../shared/utils/conversions.js';
 import { ApiError, ERROR_CODES, notFoundError, validationError } from '../../shared/utils/ApiError.js';
 import { appendAudit } from '../../shared/utils/audit.js';
+import { stockMovementMatch } from '../../shared/utils/movement-list.js';
 const escape = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export const warehouseScope = user => isOwner(user) ? {} : { _id: { $in: user.warehouseIds || [] } };
 async function scopeContext(user, query = {}, session, scopedWarehouses) {
@@ -724,7 +725,7 @@ export async function movements(user,query,id) {
   if(query.productId){const batches=await m.ProductBatch.find({productId:query.productId}).select('_id').lean();filter.batchId={$in:batches.map(b=>b._id)};}
   const balances=await m.InventoryBalance.find(filter).select('_id').lean(),balanceIds=balances.map(b=>b._id);
   const match={...((query.from||query.to)&&{occurredAt:{...(query.from&&{$gte:new Date(query.from)}),...(query.to&&{$lte:new Date(query.to)})}}),...(query.operation&&{operation:query.operation})};
-  const pipeline=[{$match:match},{$unwind:'$movements'},{$match:{$or:[{'movements.fromBalanceId':{$in:balanceIds}},{'movements.toBalanceId':{$in:balanceIds}}]}}];
+  const pipeline=stockMovementMatch(balanceIds,match);
   if(query.q){const regex=new RegExp(escape(query.q),'i');const products=await m.Product.find({$or:[{name:regex},{sku:regex}]}).select('_id').lean();const batches=await m.ProductBatch.find({$or:[{manufacturerLot:regex},{productId:{$in:products.map(p=>p._id)}}]}).select('_id').lean();const locationIds=ctx.locations.filter(l=>regex.test(l.code)||regex.test(l.name??'')).map(l=>l._id);const points=ctx.points.filter(p=>locationIds.some(l=>same(l,p.locationId))).map(p=>p._id);const matching=await m.InventoryBalance.find({_id:{$in:balanceIds},$or:[{batchId:{$in:batches.map(b=>b._id)}},{holdingPointId:{$in:points}}]}).select('_id').lean();const ids=matching.map(b=>b._id);pipeline.push({$match:{$or:[{operation:regex},{'movements.fromBalanceId':{$in:ids}},{'movements.toBalanceId':{$in:ids}}]}});}
   if(id)pipeline.push({$match:{'movements._id':databaseId(id)}});
   pipeline.push({$sort:{occurredAt:-1,'movements._id':-1}},{$facet:{items:[{$skip:id?0:(query.page-1)*query.limit},{$limit:id?1:query.limit}],total:[{$count:'value'}]}});

@@ -29,25 +29,30 @@ List nhận `page` (mặc định 1), `limit` (mặc định 10, tối đa 100),
 
 ### Bản nháp nhập mua trong danh sách phiếu nhập kho
 
-`GET /api/goods-receipts` nhận `includePurchaseDrafts=true|false`. Mặc định `false` trả các phiếu đã lưu trong `goods_receipts` và tìm theo số phiếu. Giá trị khác trả HTTP 400.
+`GET /api/goods-receipts` nhận `includePurchaseDrafts=true|false`. Mặc định `false` trả các phiếu đã lưu trong `goods_receipts`, với `q` tìm theo số phiếu. Giá trị khác trả HTTP 400.
 
 - Khi bật và có quyền `goods_receipt_inspection:read`, danh sách không lọc loại hoặc lọc `kind=PURCHASE` có thêm phiếu kiểm nhận ở `DRAFT` và `CANCELLED`. Mỗi phiếu kiểm phải nối được với hồ sơ hàng đến cùng kho qua `header.arrivalId` hoặc `sources`. Phạm vi kho theo quyền đọc phiếu nhập mua. Owner và Kế toán xem mọi kho.
 - `status` và `from`/`to` lọc theo `workflowStatus` và `createdAt` của từng phiếu. `purchaseOrderId` của bản nháp lấy từ hồ sơ hàng đến, ưu tiên `header.purchaseOrderId` rồi tới `sources`. Khi bật gộp, `q` tìm số phiếu, số chứng từ giao và tên người giao của bản nháp và phiếu nhập mua. Các loại khác tìm theo số phiếu.
 - Dòng phiếu kiểm có `documentKind: "PURCHASE"` và `draftSource: "INSPECTION"`. `_id` và `documentNo` lấy từ phiếu kiểm. Kho lấy từ phiếu kiểm, NCC lấy từ hồ sơ hàng đến và số lượng lấy từ các dòng phiếu kiểm. `draftSource` chỉ xuất hiện trên dòng phiếu kiểm.
 - Một lần đọc trả trang và `total` từ cùng một snapshot, sắp xếp theo `createdAt` rồi `_id`, đều giảm dần. Sau khi giao dịch Nhập kho hoàn tất, phiếu `CONFIRMED` nhường chỗ cho phiếu nhập mua đã ghi sổ. Nếu dữ liệu thay đổi giữa hai lần tải trang, dòng có thể dịch trang.
 
-FE gửi tham số trên cả danh sách lẫn xuất Excel. Với `draftSource: "INSPECTION"`, FE mở `/receipts/purchase/:id` và đọc `GET /api/goods-inspections/:id` bằng ID phiếu kiểm. Với các dòng khác, FE dùng API chi tiết phiếu nhập.
+Danh sách `/receipts` gửi `includePurchaseDrafts=true`. Với `draftSource: "INSPECTION"`, FE mở `/receipts/purchase/:id` và đọc `GET /api/goods-inspections/:id` bằng ID phiếu kiểm. Với các dòng khác, FE dùng API chi tiết phiếu nhập.
 
 Chế độ gộp yêu cầu MongoDB 5.0 trở lên để dùng read concern `snapshot` cho aggregation ngoài transaction. [MongoDB snapshot](https://www.mongodb.com/docs/manual/reference/read-concern-snapshot/)
 
-### Xuất Excel từ danh sách phiếu nhập kho (11/12/2026)
+### Tìm theo sản phẩm
 
-`GET /api/goods-receipts/export` trả JSON để FE dựng Excel. Route cố định đứng trước `/:id`. Sau xác thực, BE dùng cùng phạm vi đọc từng loại, từng kho và từng chứng từ với `GET /api/goods-receipts`. Sales chỉ thấy thông tin định danh và trạng thái với phiếu điều chuyển thuộc phạm vi được đọc. Không bổ sung quyền xuất riêng.
+Tham số [`skuOrName`](NATIVE_MODEL_RUNTIME.md#tìm-chứng-từ-theo-sản-phẩm) lọc theo mặt hàng thực tế trên phiếu nhập và, khi bật `includePurchaseDrafts`, trên phiếu kiểm nháp hoặc đã hủy. Lọc trước khi đếm và phân trang, giữ nguyên tổng số lượng của tất cả các dòng trên phiếu khớp. Có thể gửi `skuOrName` cùng `q`, `purchaseOrderId`, kho, loại, trạng thái và khoảng ngày.
 
-- Các tham số tùy chọn là `includePurchaseDrafts` (mặc định `false`), `kind`, `status`, `warehouseId`, `purchaseOrderId`, `q`, `from` và `to`. Quy tắc tìm chuyến giao giống danh sách gộp. Gửi `page`, `limit`, tham số lạ hoặc khoảng ngày không hợp lệ trả 400.
+Khi tìm theo sản phẩm, danh sách và tổng chỉ gồm phiếu người gọi được quyền đọc dòng hàng. Sales gửi `skuOrName` với `kind=TRANSFER` nhận `items: []` và `total: 0`. Khi tra các loại gộp, phiếu điều chuyển cũng bị loại trước khi đếm. Truy vấn `q` riêng vẫn trả mã và trạng thái của phiếu điều chuyển Sales được phép xem.
+
+### API xuất phiếu nhập kho (11/12/2026)
+
+`GET /api/goods-receipts/export` tiếp tục trả JSON cho bên gọi API. Trên giao diện Mua & nhập hàng, chỉ danh sách Nhà cung cấp hiển thị nút Xuất Excel. Với các bộ lọc của API xuất, BE dùng cùng phạm vi đọc từng loại, từng kho và từng chứng từ với `GET /api/goods-receipts`. Sales chỉ thấy thông tin định danh và trạng thái với phiếu điều chuyển thuộc phạm vi được đọc. API dùng quyền đọc phiếu hiện có.
+
+- Các tham số tùy chọn là `includePurchaseDrafts` (mặc định `false`), `kind`, `status`, `warehouseId`, `purchaseOrderId`, `q`, `from` và `to`. Quy tắc tìm chuyến giao giống danh sách gộp. Gửi `page`, `limit`, `skuOrName`, tham số lạ hoặc khoảng ngày không hợp lệ trả 400.
 - `data` chứa `{ items, total }`. Mỗi phần tử dùng DTO của danh sách và thứ tự `createdAt`, `_id` giảm dần. `total` bằng số phiếu đã đọc. Lọc loại hoặc kho ngoài phạm vi trả danh sách rỗng. Thiếu xác thực trả 401, không có bất kỳ quyền đọc phiếu nào trả 403.
 - Sau khi xác định phạm vi, BE đọc toàn bộ phiếu, nháp và tên kho/NCC trong một truy vấn `snapshot`, kể cả khi chỉ xuất Nhập khác. Cursor đọc theo đợt 500, tối đa 100.001 chứng từ. Đủ 100.000 phiếu vẫn xuất được. Nếu có thêm phiếu, trả 400 và yêu cầu thu hẹp bộ lọc. Nếu đọc cursor thất bại, trả 503. Cả hai lỗi đều không trả dữ liệu một phần.
-- FE gọi một lần, kiểm tra số phiếu và mã định danh rồi mới tạo tệp. Phiếu có nhiều đơn vị gốc tách một dòng cho từng đơn vị trong `totalsByBaseUnit`. Sheet `Thong tin` ghi riêng số chứng từ và số dòng. Một phiếu 20 viên và 3 kg có hai dòng dữ liệu. Khi danh sách thay đổi, file phản ánh thời điểm BE đọc để xuất.
 
 Phát hành BE trước FE. MongoDB đích cần hỗ trợ `snapshot` ngoài giao dịch. Không thay đổi model, luồng nhập, nghiệp vụ chốt thiếu hoặc dữ liệu hiện có.
 

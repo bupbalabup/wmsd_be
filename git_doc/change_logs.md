@@ -1,3 +1,28 @@
+## 11/12/2026 - Kiểm lại giao diện Chi tiết lô hàng
+
+- FE đặt lại tab, trang và hộp thoại khi đổi lô. Skeleton hiển thị trong lúc tải chi tiết. Liên kết phiếu xuất chuyển kho dùng màn hình Phiếu xuất kho và kiểm quyền đọc tuyến. Hai chủ cùng loại tại cùng ô được phân biệt bằng mã định danh mà API đã trả.
+- Bảng lịch sử vừa vùng nội dung ở 1440 px, giữ cuộn trong bảng ở 390 px và dùng liên kết gạch chân với độ tương phản thấp nhất đo được 15,78:1. Đã cập nhật plan và bộ ca Chi tiết lô hàng trong workspace.
+- Vitest đạt 16/16 ca, Chrome đạt 5/5 trên MongoDB local cô lập. Áp ba file FE đã kiểm về `minhtd`. Hợp đồng BE và dữ liệu triển khai giữ nguyên.
+
+## 11/12/2026 - API Chi tiết và lịch sử lô hàng
+
+- Theo plan sửa Chi tiết lô hàng, `GET /api/lots/:id/movements` phân trang ở MongoDB và bổ sung `operation`, hai đầu số dư `from` và `to`, cùng `document` sau khi kiểm quyền đọc và kho của phiếu. BE che mã `sourceId` của phiếu chưa xác định được hoặc không được phép xem. `GET /api/lots/:id` trả `balanceId`, `ownerType` và `ownerId` trên từng dòng `stock[]`. Thay đổi ở module `lots` và phần lọc biến động dùng chung với `warehouse-stock`. [Hợp đồng API](docs/08_api/NATIVE_MODEL_RUNTIME.md#chi-tiết-và-lịch-sử-lô).
+- MongoDB local `rs0` đạt 11/11 ca chi tiết lô và 23/23 ca báo cáo, tra cứu tồn. Kiểm tra đọc trên demo local giữ đủ 1.010 dòng của 549 lô, trong đó 482 dòng có phiếu nguồn tra được cho Owner. Các liên kết gốc thiếu tiếp tục trả `document: null`. Bản sửa không cần migration.
+
+## 11/12/2026 - Tìm chứng từ mua và nhập hàng theo sản phẩm
+
+- Giai đoạn 1 của kế hoạch tìm theo mã hoặc tên sản phẩm và tab RR. API danh sách RR, PO và Phiếu nhập kho nhận `skuOrName`, dùng cách tìm của danh mục Sản phẩm. Tìm trên Phiếu nhập kho gồm nháp nhập mua theo quyền. Truy vấn sản phẩm loại phiếu điều chuyển khỏi phạm vi Sales được đọc. [Hợp đồng tìm chứng từ](docs/08_api/NATIVE_MODEL_RUNTIME.md#tìm-chứng-từ-theo-sản-phẩm)
+- Danh sách RR bổ sung `hasOrderableRemainingForPo` và `blockedRemainingLines` để giao diện hiển thị tình trạng đặt hàng. Hạn mức vẫn tính từ lượng duyệt và PO chưa hủy. [Hợp đồng RR](docs/08_api/REPLENISHMENT_COVERAGE.md#tùy-chọn-nhập-phiếu)
+- Giai đoạn 3 bổ sung kiểm tra tìm theo mã và tên ở mỗi bước duyệt RR, tạo PO và nhập kho. Chạy lại bốn bộ test mua và nhập hàng trên MongoDB local `rs0` với cơ sở dữ liệu biệt lập, đạt 115/115 ca HTTP. Các ca đối chứng bao gồm liên kết RR–PO dùng `ObjectId` lịch sử, hợp đồng xuất Phiếu nhập kho và phạm vi đọc tóm tắt của Sales. [Bộ test tìm chứng từ](../test/purchasing-lists.integration.test.js) · [API xuất phiếu nhập](docs/08_api/GOODS_RECEIPTS.md#api-xuất-phiếu-nhập-kho-11122026)
+- Kiểm thử Chrome phát hiện ô tìm Phiếu nhập kho có thể gửi `skuOrName=` trong 300 ms đầu. FE bỏ tham số cho tới khi có giá trị hợp lệ, đồng thời bỏ ngay khi xóa từ khóa hoặc Sales chọn Nhập điều chuyển. FE đạt 37/37 ca liên quan, typecheck và ESLint theo file.
+- T15 phát hiện bước nối PO của danh sách RR dùng chỉ mục trạng thái PO. Bổ sung điều kiện kiểu `string` và `ObjectId` để `$lookup` dùng chỉ mục một phần `replenishmentRequestId_1` hiện có. Trên mẫu 50 RR, `explain` giảm số PO phải đọc từ 200.050 xuống 50. [Hợp đồng RR](docs/08_api/REPLENISHMENT_COVERAGE.md#tùy-chọn-nhập-phiếu)
+- Đo HTTP cục bộ sau sửa với 2.003 sản phẩm, 4.000 RR, 4.000 PO, 4.000 phiếu nhập mua và 1.500 nháp. Mỗi cấu hình chạy 20 lượt sau 4 lượt làm nóng và đối chiếu tổng. Khi tìm `gach lat`, p95 là 777,7 ms với RR còn hạn mức, 459,0 ms với PO lọc tiến độ và 304,3 ms với phiếu nhập gộp nháp. RR còn hạn mức khi không có từ khóa có p95 1.520,2 ms. Số liệu dùng tải tuần tự trên dữ liệu thử, chưa đo môi trường đích.
+
+## 11/12/2026 - Test Chi tiết lô hàng
+
+- Thêm [11 ca HTTP cho chi tiết và lịch sử lô](../test/lot-detail.integration.test.js) và 13 ca FE trong `test/features/lots/detail/LotDetailPage.test.tsx` của repo frontend. Bộ test kiểm tra khóa định danh, quy cách, số dư theo chủ, hai đầu biến động, tra cứu phiếu theo quyền và phân trang. Dùng DB thử cô lập trên MongoDB local `rs0` cho BE và MSW cho FE.
+- Chạy trên phiên bản trước bản sửa, BE đạt 6 ca và FE đạt 5 ca. Với `RUN_LOT_DETAIL_ACCEPTANCE=1`, 5 ca BE và 8 ca FE chưa đạt do hành vi được mô tả trong kế hoạch. Ca `LOT-API-11` phát hiện `sourceId` chứa mã phiếu tồn đầu dù Warehouse thiếu quyền đọc phiếu. Các ca đo giao diện trên trình duyệt chờ bản sửa.
+
 ## 11/12/2026 - Phase 5, xuất Excel từ danh sách Phiếu nhập kho
 
 - Theo yêu cầu hoàn tất Phase 5 và dùng dữ liệu mới, bổ sung [API xuất phiếu nhập](docs/08_api/GOODS_RECEIPTS.md) tại `GET /api/goods-receipts/export` trong routes, controller, validation và service của `goods-receipts`. Dùng chung bộ lọc, quyền, kho, tìm kiếm và DTO với danh sách. Cursor đọc snapshot cho toàn bộ tập phiếu, tối đa 100.000 chứng từ, trả lỗi nếu vượt giới hạn hoặc gián đoạn. Lọc sớm phiếu loại khác không khớp mã khi tìm chuyến giao.

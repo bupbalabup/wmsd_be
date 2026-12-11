@@ -861,8 +861,12 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
       const result = await exported(fx.worker, filters);
       assert.equal(result.length, 1);
       assert.deepEqual(result[0].totalsByBaseUnit, [{ unit: 'PIECE', quantity: '20' }, { unit: 'KG', quantity: '3' }]);
+      const filtered = await api('GET', '/goods-receipts?' + new URLSearchParams({ ...filters, skuOrName: product.sku }), undefined, fx.worker);
+      assert.equal(filtered.status, 200, JSON.stringify(filtered.body));
+      assert.equal(filtered.body.data.total, 1);
+      assert.deepEqual(filtered.body.data.items[0].totalsByBaseUnit, result[0].totalsByBaseUnit);
       assert.deepEqual(await exported(fx.worker, { q: draft.documentNo }), []);
-      for (const bad of [{ page: 1 }, { limit: 10 }, { includePurchaseDrafts: '1' },
+      for (const bad of [{ page: 1 }, { limit: 10 }, { includePurchaseDrafts: '1' }, { skuOrName: product.sku },
         { from: '2026-12-12T00:00:00Z', to: '2026-12-11T00:00:00Z' }]) {
         assert.equal((await read(fx.worker, bad)).status, 400);
       }
