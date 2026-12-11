@@ -93,8 +93,8 @@ describe('fitsDimensions (kiểm tra kích thước tách khỏi thể tích)', 
 describe('checkBinCapacity (Mixed SKU)', () => {
   const warehouse = { _id: 'W', clearHeightMm: '1000' };
   const location = { _id: 'LOC', code: 'S-01', warehouseId: 'W', usableLengthMm: '1000', usableWidthMm: '1000' }; // 1 m³
-  const products = [{ _id: 'P1', baseUnit: 'PIECE', lengthMm: '100', widthMm: '100', heightMm: '1000' }, // 0.01 m³
-    { _id: 'P2', baseUnit: 'PIECE', lengthMm: '100', widthMm: '100', heightMm: '500' }]; // 0.005 m³
+  const products = [{ _id: 'P1', baseUnit: 'Viên', lengthMm: '100', widthMm: '100', heightMm: '1000' }, // 0.01 m³
+    { _id: 'P2', baseUnit: 'Viên', lengthMm: '100', widthMm: '100', heightMm: '500' }]; // 0.005 m³
   const batches = [{ _id: 'B1', productId: 'P1' }, { _id: 'B2', productId: 'P1' }, { _id: 'B3', productId: 'P2' }];
   const balance = (id, batchId, qty) => ({ _id: id, holdingPointId: 'HP', batchId, quantityBase: String(qty), packagingPortions: [{ quantityBase: String(qty) }] });
   const data = balances => ({ inventory_balances: balances, stock_holding_points: [{ _id: 'HP', type: 'LOCATION', locationId: 'LOC' }],
@@ -112,7 +112,7 @@ describe('checkBinCapacity (Mixed SKU)', () => {
     assert.equal(warnings[0].maxQuantityBase, '100');
     assert.equal(warnings[0].quantityBase, '110');
     assert.deepEqual(warnings[0].batchIds, ['B1', 'B2']);
-    assert.match(warnings[0].message, /tối đa theo thể tích 100 PIECE, dự kiến 110 PIECE/);
+    assert.match(warnings[0].message, /tối đa theo thể tích 100 Viên, dự kiến 110 Viên/);
   });
 
   test('nhiều mã hàng vượt sức chứa: cảnh báo theo m³, không có số lượng tối đa của một mã', () => {
@@ -133,7 +133,7 @@ describe('checkBinCapacity (Mixed SKU)', () => {
 });
 
 describe('putawayParts (cất hàng một phần theo lượng còn lại)', () => {
-  const rows = [{ _id: 'R1', qtyBase: '100', productNameSnapshot: 'Gạch', baseUnitSnapshot: 'PIECE' }, { _id: 'R2', qtyBase: '50' }];
+  const rows = [{ _id: 'R1', qtyBase: '100', productNameSnapshot: 'Gạch', baseUnitSnapshot: 'Viên' }, { _id: 'R2', qtyBase: '50' }];
   const remaining = new Map([['R1', exact('60')], ['R2', exact('0')]]);
 
   test('một vị trí không nhập số lượng lấy toàn bộ lượng còn lại; dòng không chọn được để lại', () => {
@@ -208,7 +208,7 @@ describe('tải trọng ô (Phase 5D)', () => {
   test('tạo sản phẩm yêu cầu khối lượng đơn vị dương', () => {
     const body = {
       sku: 'TILE-01', name: 'Gạch thử', manufacturerCode: 'Test', categoryId: 'a'.repeat(24),
-      baseUnit: 'PIECE', lengthMm: '600', widthMm: '600', heightMm: '10', color: 'Trắng',
+      baseUnit: 'Viên', lengthMm: '600', widthMm: '600', heightMm: '10', color: 'Trắng',
     };
     const parse = (weight) => createProductSchema.safeParse({ body: { ...body, ...weight }, query: {}, params: {} });
     assert.equal(parse({ unitWeightKg: '8.425' }).data?.body.unitWeightKg, '8.425');

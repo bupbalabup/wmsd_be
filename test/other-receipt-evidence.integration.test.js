@@ -64,7 +64,7 @@ describe('Nhập khác — tải chứng cứ thật, ghi tồn vào khu nhận,
     const fxB = await otherProduct(fx);
 
     const created = await api('POST', '/goods-receipts/other', { operationKey: key(), warehouseId: String(fx.warehouse._id), reason: 'Hàng tặng kèm',
-      lines: [{ productId: String(fxB.product._id), lotId: String(fxB.lot._id), enteredUnit: 'PIECE', enteredQty: '40', destinationLocationId: String(dock._id), qualityCode: 'GOOD' }] }, fx.worker);
+      lines: [{ productId: String(fxB.product._id), lotId: String(fxB.lot._id), enteredUnit: 'Viên', enteredQty: '40', destinationLocationId: String(dock._id), qualityCode: 'GOOD' }] }, fx.worker);
     assert.ok(okStatus(created), JSON.stringify(created.body));
     const id = created.body.data.id;
 
@@ -118,7 +118,7 @@ describe('Nhập khác — tải chứng cứ thật, ghi tồn vào khu nhận,
     const dockPoint = await m.StockHoldingPoint.findOne({ type: 'LOCATION', locationId: dock._id }).orFail();
     const source = await m.InventoryBalance.findOne({ holdingPointId: dockPoint._id, batchId: fxB.lot._id }).orFail();
     const move = await api('POST', '/location-movements', { idempotencyKey: key(), warehouseId: String(fx.warehouse._id), reason: 'Cất hàng nhập khác',
-      lines: [{ sourceBalanceId: String(source._id), sourceBalanceVersion: source.version, toLocationId: String(mixed._id), enteredUnit: 'PIECE', enteredQty: '40' }] }, fx.worker);
+      lines: [{ sourceBalanceId: String(source._id), sourceBalanceVersion: source.version, toLocationId: String(mixed._id), enteredUnit: 'Viên', enteredQty: '40' }] }, fx.worker);
     assert.ok(okStatus(move), JSON.stringify(move.body));
     const order = await m.TransferOrder.findById(move.body.data.id).orFail();
     const confirmed = await api('POST', `/location-movements/${enc(order._id)}/confirm`, { idempotencyKey: key(), expectedVersion: order.version,
@@ -142,7 +142,7 @@ describe('Nhập khác — tải chứng cứ thật, ghi tồn vào khu nhận,
   test('chứng cứ không hợp lệ, thiếu tệp, tải trùng, lỗi lưu trữ và dọn tệp tạm', async () => {
     const fx = await createFixture({ locationType: 'RECEIVING' });
     const created = await api('POST', '/goods-receipts/other', { operationKey: key(), warehouseId: String(fx.warehouse._id), reason: 'Kiểm tra tệp',
-      lines: [{ productId: String(fx.product._id), lotId: String(fx.lot._id), enteredUnit: 'PIECE', enteredQty: '5', destinationLocationId: String(fx.locations[0]._id), qualityCode: 'GOOD' }] }, fx.worker);
+      lines: [{ productId: String(fx.product._id), lotId: String(fx.lot._id), enteredUnit: 'Viên', enteredQty: '5', destinationLocationId: String(fx.locations[0]._id), qualityCode: 'GOOD' }] }, fx.worker);
     assert.ok(okStatus(created), JSON.stringify(created.body));
     const id = created.body.data.id;
     const count = () => m.Attachment.countDocuments({ ownerDocumentId: id });

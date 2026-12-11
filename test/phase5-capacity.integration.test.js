@@ -16,7 +16,7 @@ import { BIN, PIECE_MM3, enc, storage, stockInto, otherProduct, otherLot, balanc
 async function moveWhole(api, fx, source, destination) {
   const balances = await balancesAt(source);
   const created = await api('POST', '/location-movements', { idempotencyKey: key(), warehouseId: String(fx.warehouse._id), reason: 'Chuyển nguyên hàng từ sơ đồ 3D',
-    lines: balances.map((row) => ({ sourceBalanceId: String(row._id), sourceBalanceVersion: row.version, toLocationId: String(destination._id), enteredUnit: 'PIECE', enteredQty: String(row.quantityBase) })) }, fx.worker);
+    lines: balances.map((row) => ({ sourceBalanceId: String(row._id), sourceBalanceVersion: row.version, toLocationId: String(destination._id), enteredUnit: 'Viên', enteredQty: String(row.quantityBase) })) }, fx.worker);
   assert.ok(okStatus(created), JSON.stringify(created.body));
   const id = created.body.data.id;
   const send = async (acceptedRackFit) => {
@@ -96,7 +96,7 @@ describe('Phase 5 — sức chứa, sơ đồ 3D, tải trọng, giữ chỗ ô 
     const point = await m.StockHoldingPoint.findOne({ type: 'LOCATION', locationId: roomy._id }).orFail();
     const balance = await m.InventoryBalance.findOne({ holdingPointId: point._id }).orFail();
     const refused = await api('POST', '/location-movements', { idempotencyKey: key(), warehouseId: String(fx.warehouse._id), reason: 'Ô ngưng',
-      lines: [{ sourceBalanceId: String(balance._id), sourceBalanceVersion: balance.version, toLocationId: String(closed._id), enteredUnit: 'PIECE', enteredQty: '10' }] }, fx.worker);
+      lines: [{ sourceBalanceId: String(balance._id), sourceBalanceVersion: balance.version, toLocationId: String(closed._id), enteredUnit: 'Viên', enteredQty: '10' }] }, fx.worker);
     assert.ok(refused.status >= 400 && refused.status < 500, `${refused.status} ${JSON.stringify(refused.body)}`);
   });
   test('5B: lệnh cất hàng — có quyền mở được, thiếu quyền 403, kho khác không thấy', async () => {

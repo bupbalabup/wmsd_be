@@ -63,7 +63,7 @@ describe('Báo cáo và tra cứu tồn', {
     get('/inventory/lookup?' + new URLSearchParams({ productIds }), actor);
   const report = (query, actor) =>
     get('/reports?' + new URLSearchParams({ group: 'stockBalance', ...period, ...query }), actor);
-  const salesLine = (fx, qty) => ({ productId: id(fx.product), enteredUnit: 'PIECE', enteredQty: String(qty) });
+  const salesLine = (fx, qty) => ({ productId: id(fx.product), enteredUnit: 'Viên', enteredQty: String(qty) });
 
   async function salesAvailability(fx) {
     const rows = expectStatus(await api('POST', '/sales-orders/availability', {
@@ -90,7 +90,7 @@ describe('Báo cáo và tra cứu tồn', {
       currency: 'VND', expectedOn: new Date(Date.now() + 86_400_000).toISOString(),
       lines: [{
         productId: id(fx.product), enteredQty: String(ordered), uomCode: orderUnit,
-        priceUnit: 'PIECE', unitPurchasePrice: '1000',
+        priceUnit: 'Viên', unitPurchasePrice: '1000',
       }],
     }, fx.accountant), 200);
     const po = await m.PurchaseOrder.findById(created.id).orFail();
@@ -101,14 +101,14 @@ describe('Báo cáo và tra cứu tồn', {
   }
 
   const cases = [
-    { orderUnit: 'BOX', ordered: 10, poCartonSize: 5, received: 4, lotCartonSize: 6, orderedBase: '50', incomingBase: '30' },
-    { orderUnit: 'BOX', ordered: 10, poCartonSize: 5, received: 4, lotCartonSize: 4, orderedBase: '50', incomingBase: '30' },
-    { orderUnit: 'BOX', ordered: 10, poCartonSize: 4, received: 6, lotCartonSize: 6, orderedBase: '40', incomingBase: '16' },
-    { orderUnit: 'PIECE', ordered: 50, poCartonSize: 5, received: 4, lotCartonSize: 6, orderedBase: '50', incomingBase: '26' },
+    { orderUnit: 'Hộp', ordered: 10, poCartonSize: 5, received: 4, lotCartonSize: 6, orderedBase: '50', incomingBase: '30' },
+    { orderUnit: 'Hộp', ordered: 10, poCartonSize: 5, received: 4, lotCartonSize: 4, orderedBase: '50', incomingBase: '30' },
+    { orderUnit: 'Hộp', ordered: 10, poCartonSize: 4, received: 6, lotCartonSize: 6, orderedBase: '40', incomingBase: '16' },
+    { orderUnit: 'Viên', ordered: 50, poCartonSize: 5, received: 4, lotCartonSize: 6, orderedBase: '50', incomingBase: '26' },
   ];
 
   for (const { orderUnit, ordered, poCartonSize, received, lotCartonSize, orderedBase, incomingBase } of cases) {
-    const orderLabel = orderUnit === 'BOX' ? `${ordered} hộp × ${poCartonSize} viên` : `${ordered} viên`;
+    const orderLabel = orderUnit === 'Hộp' ? `${ordered} hộp × ${poCartonSize} viên` : `${ordered} viên`;
     const label = `PO ${orderLabel}, nhận ${received} hộp × ${lotCartonSize} viên → sắp nhập ${incomingBase} viên`;
     async function receiveAgainstPo() {
       const fx = await createFixture({ piecesPerCarton: poCartonSize });
@@ -156,13 +156,13 @@ describe('Báo cáo và tra cứu tồn', {
 
   test('Phase 2: từ chối payload cũ và sai đơn vị, chốt 3 BOX giảm 12 PIECE', async () => {
     const fx = await createFixture({ piecesPerCarton: 4 });
-    const po = await confirmPo(fx, 'BOX', 10);
+    const po = await confirmPo(fx, 'Hộp', 10);
     const close = (fields) => api('POST', `/purchase-orders/${enc(po)}/close-remainder`, {
       expectedVersion: po.version, operationKey: key(), reason: 'NCC báo thiếu 3 hộp',
       lines: [{ poLineId: id(po.items[0]), ...fields }],
     }, fx.accountant);
     assert.equal((await salesAvailability(fx)).incomingBase, '40');
-    for (const [payload, status] of [[{ qtyBase: '4' }, 400], [{ qty: '3', unit: 'PIECE' }, 409]]) {
+    for (const [payload, status] of [[{ qtyBase: '4' }, 400], [{ qty: '3', unit: 'Viên' }, 409]]) {
       expectStatus(await close(payload), status);
       const saved = await m.PurchaseOrder.findById(po._id).orFail();
       assert.equal(saved.version, po.version);
@@ -170,7 +170,7 @@ describe('Báo cáo và tra cứu tồn', {
       assert.equal(String(saved.items[0].cancelledRemainderQtyBase ?? '0'), '0');
       assert.equal((await salesAvailability(fx)).incomingBase, '40');
     }
-    expectStatus(await close({ qty: '3', unit: 'BOX' }), 200);
+    expectStatus(await close({ qty: '3', unit: 'Hộp' }), 200);
     const saved = await m.PurchaseOrder.findById(po._id).orFail();
     assert.equal(String(saved.items[0].cancelledRemainderQtyBase), '12');
     assert.equal((await salesAvailability(fx)).incomingBase, '28');
@@ -254,9 +254,9 @@ describe('Báo cáo và tra cứu tồn', {
     const read = async () => expectStatus(await lookup(id(fx.product), fx.sales), 200)[0];
     const base = await read();
     assert.deepEqual([base.sku, base.name, base.unit, base.displayUnit, base.displayFactor],
-      [fx.product.sku, fx.product.name, 'PIECE', 'PIECE', '1']);
+      [fx.product.sku, fx.product.name, 'Viên', 'Viên', '1']);
 
-    const box = await m.Uom.findOne({ code: 'BOX' }).orFail();
+    const box = await m.Uom.findOne({ code: 'Hộp' }).orFail();
     await m.Conversion.create([
       ['3', new Date(0)], ['8', new Date('2099-01-01')],
     ].map(([basePerUnit, validFrom], index) => ({
@@ -265,7 +265,7 @@ describe('Báo cáo và tra cứu tồn', {
     })));
     const carton = await read();
     assert.deepEqual([carton.unit, carton.displayUnit, carton.displayFactor, carton.onHandBase, carton.places[0].quantityBase],
-      ['PIECE', 'BOX', '3', '9', '9']);
+      ['Viên', 'Hộp', '3', '9', '9']);
   });
 
   test('Phase 5: trả danh sách rỗng khi toàn hệ thống còn 0 kho hoạt động', async () => {
@@ -430,10 +430,10 @@ describe('Báo cáo và tra cứu tồn', {
     };
     for (const group of ['stockBalance', 'stockLedger']) {
       const base = await read(group);
-      assert.equal(base.displayUnit, 'PIECE');
+      assert.equal(base.displayUnit, 'Viên');
       assert.ok(base.displayFactor == null || String(base.displayFactor) === '1');
     }
-    const box = await m.Uom.findOne({ code: 'BOX' }).orFail();
+    const box = await m.Uom.findOne({ code: 'Hộp' }).orFail();
     await m.Conversion.create([
       ['4', new Date(0)], ['3', new Date('2025-01-01')], ['8', new Date('2099-01-01')],
     ].map(([basePerUnit, validFrom], index) => ({
@@ -442,7 +442,7 @@ describe('Báo cáo và tra cứu tồn', {
     })));
     for (const group of ['stockBalance', 'stockLedger']) {
       const carton = await read(group);
-      assert.equal(carton.displayUnit, 'BOX');
+      assert.equal(carton.displayUnit, 'Hộp');
       assert.equal(String(carton.displayFactor), '3');
       assert.equal(group === 'stockBalance' ? carton.closingQtyBase : carton.balanceQtyBase, '9');
     }

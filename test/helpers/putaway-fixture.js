@@ -43,7 +43,7 @@ export async function stockInto(api, fx, bin, boxes) {
 export async function otherProduct(fx, fields = {}) {
   const product = await m.Product.create({
     sku: `SKU-${key()}`, name: 'Gạch thử B', manufacturerCode: 'TEST', categoryId: fx.product.categoryId, color: 'Grey',
-    baseUnit: 'PIECE', wholeBaseUnits: true, lengthMm: '600', widthMm: '600', heightMm: '10', ...fields,
+    baseUnit: 'Viên', wholeBaseUnits: true, lengthMm: '600', widthMm: '600', heightMm: '10', ...fields,
   });
   return { ...fx, product, lot: await createLot({ product, owner: fx.owner, piecesPerCarton: 10 }) };
 }

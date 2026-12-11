@@ -59,7 +59,7 @@ describe('Mua & nhập hàng — tìm theo sản phẩm và theo dõi RR', {
     const result = await post(fx.sales, RR, {
       ...scope(fx), neededOn: saigonDateOnly(), triggerReason: 'Bổ sung hàng', action: 'SUBMIT', creationKey: key(),
       lines: products.map(product => ({
-        productId: id(product), enteredUnit: 'PIECE', enteredQty: '40',
+        productId: id(product), enteredUnit: 'Viên', enteredQty: '40',
         independentNeedConfirmed: true, independentNeedReason: 'Nhu cầu riêng của khách hàng',
       })),
     });
@@ -78,7 +78,7 @@ describe('Mua & nhập hàng — tìm theo sản phẩm và theo dõi RR', {
       expectedOn: new Date(Date.now() + 86_400_000).toISOString(),
       lines: lines.map(({ qty, index }) => ({
         rrLineId: id(rr.items[index]), approvalId: String(rr.header.latestDecisionId),
-        enteredQty: String(qty), priceUnit: 'PIECE', uomCode: 'PIECE', unitPurchasePrice: '1000',
+        enteredQty: String(qty), priceUnit: 'Viên', uomCode: 'Viên', unitPurchasePrice: '1000',
       })),
     };
   }
@@ -283,7 +283,7 @@ describe('Mua & nhập hàng — tìm theo sản phẩm và theo dõi RR', {
       ).orFail();
       other = await post(fx.worker, GR + '/other', {
         ...scope(fx), operationKey: key(), reason: 'Hàng tặng kèm',
-        lines: [{ productId: id(fx.product), lotId: id(fx.lot), enteredUnit: 'PIECE', enteredQty: '1',
+        lines: [{ productId: id(fx.product), lotId: id(fx.lot), enteredUnit: 'Viên', enteredQty: '1',
           destinationLocationId: id(fx.locations[0]), qualityCode: 'GOOD' }],
       });
       const unrelated = { ...fx, product: b, lot: outside.lot };

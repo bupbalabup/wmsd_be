@@ -45,7 +45,7 @@ const quantities = (block) => [block.previouslyConfirmedQtyBase, block.confirmed
 async function otherProduct(fx) {
   const product = await m.Product.create({
     sku: `SKU-${key()}`, name: 'Gạch thử B', manufacturerCode: 'TEST', categoryId: fx.product.categoryId, color: 'Grey',
-    baseUnit: 'PIECE', wholeBaseUnits: true, lengthMm: '600', widthMm: '600', heightMm: '10',
+    baseUnit: 'Viên', wholeBaseUnits: true, lengthMm: '600', widthMm: '600', heightMm: '10',
   });
   return { ...fx, product, lot: await createLot({ product, owner: fx.owner, piecesPerCarton: 10 }) };
 }
@@ -117,7 +117,7 @@ describe('Putaway — Mixed SKU, gợi ý vị trí, cất hàng một phần', 
     await m.WarehouseLocation.updateOne({ _id: bin._id }, { $set: { maxLoadKg: '2' } });
 
     const po = await createPurchaseOrder(fx, { pieces: [1] });
-    const draft = await createDraft(api, fx, po, { lines: [line(po, fx, { enteredUnit: 'PIECE', enteredQty: '1' })] });
+    const draft = await createDraft(api, fx, po, { lines: [line(po, fx, { enteredUnit: 'Viên', enteredQty: '1' })] });
     const received = await receive(api, draft, fx.worker);
     assert.ok(okStatus(received), JSON.stringify(received.body));
     const receipt = await m.GoodsReceipt.findById(grOf(received).documentId).orFail();
@@ -299,7 +299,7 @@ describe('Putaway — Mixed SKU, gợi ý vị trí, cất hàng một phần', 
     const point = await m.StockHoldingPoint.findOne({ type: 'LOCATION', locationId: s1._id }).orFail();
     const source = await m.InventoryBalance.findOne({ holdingPointId: point._id, batchId: fx.lot._id }).orFail();
     const created = await api('POST', '/location-movements', { idempotencyKey: key(), warehouseId: String(fx.warehouse._id), reason: 'Gom hàng',
-      lines: [{ sourceBalanceId: String(source._id), sourceBalanceVersion: source.version, toLocationId: String(s2._id), enteredUnit: 'PIECE', enteredQty: '30' }] }, fx.worker);
+      lines: [{ sourceBalanceId: String(source._id), sourceBalanceVersion: source.version, toLocationId: String(s2._id), enteredUnit: 'Viên', enteredQty: '30' }] }, fx.worker);
     assert.ok(okStatus(created), JSON.stringify(created.body));
     const movement = await m.TransferOrder.findById(created.body.data.id).orFail();
     const confirmed = await api('POST', `/location-movements/${enc(movement._id)}/confirm`, { idempotencyKey: key(), expectedVersion: movement.version,
@@ -316,7 +316,7 @@ describe('Putaway — Mixed SKU, gợi ý vị trí, cất hàng một phần', 
     const fxB = await otherProduct(fx);
 
     const created = await api('POST', '/goods-receipts/other', { operationKey: key(), warehouseId: String(fx.warehouse._id), reason: 'Hàng tặng kèm',
-      lines: [{ productId: String(fxB.product._id), lotId: String(fxB.lot._id), enteredUnit: 'PIECE', enteredQty: '15', destinationLocationId: String(bin._id), qualityCode: 'GOOD' }] }, fx.worker);
+      lines: [{ productId: String(fxB.product._id), lotId: String(fxB.lot._id), enteredUnit: 'Viên', enteredQty: '15', destinationLocationId: String(bin._id), qualityCode: 'GOOD' }] }, fx.worker);
     assert.ok(okStatus(created), JSON.stringify(created.body));
     const id = created.body.data.id;
     // Starting data: evidence attached to the draft (the upload flow is outside this test).

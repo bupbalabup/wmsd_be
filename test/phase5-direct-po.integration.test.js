@@ -18,7 +18,7 @@ const expectedOn = () => new Date(Date.now() + 2 * 86_400_000).toISOString();
 const data = (res) => res.body?.data;
 
 const directLine = (product, fields = {}) => ({
-  productId: String(product._id), enteredQty: '8', uomCode: 'PIECE', priceUnit: 'PIECE', unitPurchasePrice: '1000', ...fields,
+  productId: String(product._id), enteredQty: '8', uomCode: 'Viên', priceUnit: 'Viên', unitPurchasePrice: '1000', ...fields,
 });
 const form = (fx, lines, fields = {}) => ({
   warehouseId: String(fx.warehouse._id), supplierId: String(fx.supplier._id), currency: 'VND', expectedOn: expectedOn(), lines, ...fields,
@@ -29,7 +29,7 @@ const load = (po) => m.PurchaseOrder.findById(po._id ?? po.id).orFail();
 async function otherProduct(fx) {
   return m.Product.create({
     sku: `SKU-${key()}`, name: 'Gạch thử 2', manufacturerCode: 'TEST', categoryId: fx.product.categoryId, color: 'Grey',
-    baseUnit: 'PIECE', wholeBaseUnits: true, lengthMm: '300', widthMm: '300', heightMm: '10',
+    baseUnit: 'Viên', wholeBaseUnits: true, lengthMm: '300', widthMm: '300', heightMm: '10',
   });
 }
 
@@ -159,7 +159,7 @@ describe('Phase 5 — PO độc lập', { skip: !enabled && 'set RUN_NATIVE_API_
     assert.ok(okStatus(reopened), JSON.stringify(reopened.body));
     po = await load(po);
     const closed = await api('POST', `${poPath(po)}/close-remainder`, cmd(po, {
-      reason, lines: [{ poLineId: String(po.items[0]._id), qty: '8', unit: 'PIECE' }],
+      reason, lines: [{ poLineId: String(po.items[0]._id), qty: '8', unit: 'Viên' }],
     }), fx.accountant);
     assert.ok(okStatus(closed), JSON.stringify(closed.body));
     assert.equal((await load(po)).workflowStatus, 'CLOSED');
@@ -180,7 +180,7 @@ describe('Phase 5 — PO độc lập', { skip: !enabled && 'set RUN_NATIVE_API_
     await m.Product.updateOne({ _id: inactive._id }, { $set: { isActive: false } });
     const saved = directLine(fx.product, { id: String(po.items[0]._id) });
     const { uomCode: _drop, ...noUnit } = directLine(fx.product);
-    const rrLine = { rrLineId: key(), approvalId: key(), enteredQty: '8', priceUnit: 'PIECE', unitPurchasePrice: '1000' };
+    const rrLine = { rrLineId: key(), approvalId: key(), enteredQty: '8', priceUnit: 'Viên', unitPurchasePrice: '1000' };
     for (const [label, lines] of [
       ['xóa hết dòng (BE bắt ≥ 1 dòng)', []],
       ['2 dòng cùng sản phẩm (D24)', [saved, directLine(fx.product)]],
@@ -228,7 +228,7 @@ describe('Phase 5 — PO độc lập', { skip: !enabled && 'set RUN_NATIVE_API_
     const draft = await rrPurchaseOrder(fx, { status: 'DRAFT' });
     const open = await rrPurchaseOrder(fx, { status: 'OPEN' });
     const closed = await rrPurchaseOrder(fx, { status: 'CLOSED' });
-    const rrForm = form(fx, [{ rrLineId: key(), approvalId: key(), enteredQty: '8', priceUnit: 'PIECE', unitPurchasePrice: '1000' }]);
+    const rrForm = form(fx, [{ rrLineId: key(), approvalId: key(), enteredQty: '8', priceUnit: 'Viên', unitPurchasePrice: '1000' }]);
     for (const [label, method, path, body] of [
       ['tạo PO từ RR', 'POST', '/purchase-orders', { ...rrForm, creationKey: key() }],
       ['sửa nháp', 'PUT', poPath(draft), cmd(draft, rrForm)],
@@ -236,7 +236,7 @@ describe('Phase 5 — PO độc lập', { skip: !enabled && 'set RUN_NATIVE_API_
       ['hủy', 'POST', `${poPath(draft)}/cancel`, cmd(draft, { reason })],
       ['đổi ngày', 'POST', `${poPath(open)}/expected-on`, cmd(open, { expectedOn: expectedOn(), reason })],
       ['thu hồi đơn', 'POST', `${poPath(open)}/return-to-draft`, cmd(open, { reason })],
-      ['chốt thiếu', 'POST', `${poPath(open)}/close-remainder`, cmd(open, { reason, lines: [{ poLineId: String(open.items[0]._id), qty: '8', unit: 'PIECE' }] })],
+      ['chốt thiếu', 'POST', `${poPath(open)}/close-remainder`, cmd(open, { reason, lines: [{ poLineId: String(open.items[0]._id), qty: '8', unit: 'Viên' }] })],
       ['mở lại', 'POST', `${poPath(closed)}/reopen`, cmd(closed, { reason })],
     ]) {
       await t.test(label, async () => {

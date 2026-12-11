@@ -21,7 +21,7 @@ test.before(async()=>{
  warehouse=await m.Warehouse.findOne({code:'WH01'});if(!warehouse)warehouse=await m.Warehouse.findOne();
  location=await m.WarehouseLocation.create({warehouseId:warehouse._id,code:'RET-TEST',locationType:'STORAGE',isPickable:true,usableLengthMm:5000,usableWidthMm:5000});
  receipt=await m.PurchaseReceipt.findOne();batch=await m.ProductBatch.findById(receipt.items[0].lotId);
- const point=await m.StockHoldingPoint.create({type:'LOCATION',locationId:location._id});balance=await m.InventoryBalance.create({holdingPointId:point._id,batchId:batch._id,qualityStatus:'GOOD',ownerType:'STORE',ownerId:null,quantityBase:'40',version:0,packagingPortions:[{packagingState:'SEALED',quantityBase:'40',sealedPackCount:40/batch.piecesPerCarton,packagingSnapshot:{packageUnit:'BOX',baseUnitsPerPackage:String(batch.piecesPerCarton),outerLengthMm:batch.cartonLengthMm,outerWidthMm:batch.cartonWidthMm,outerHeightMm:batch.cartonHeightMm},createdBy:users.WAREHOUSE._id}]});
+ const point=await m.StockHoldingPoint.create({type:'LOCATION',locationId:location._id});balance=await m.InventoryBalance.create({holdingPointId:point._id,batchId:batch._id,qualityStatus:'GOOD',ownerType:'STORE',ownerId:null,quantityBase:'40',version:0,packagingPortions:[{packagingState:'SEALED',quantityBase:'40',sealedPackCount:40/batch.piecesPerCarton,packagingSnapshot:{packageUnit:'Hộp',baseUnitsPerPackage:String(batch.piecesPerCarton),outerLengthMm:batch.cartonLengthMm,outerWidthMm:batch.cartonWidthMm,outerHeightMm:batch.cartonHeightMm},createdBy:users.WAREHOUSE._id}]});
  supplier=await m.Supplier.findOne();
  custody=await m.WarehouseLocation.create({warehouseId:warehouse._id,code:'RET-custody',locationType:'CUSTODY',usableLengthMm:5000,usableWidthMm:5000});
 });
