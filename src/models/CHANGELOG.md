@@ -1,3 +1,7 @@
+## 12/12/2026 - Số lượng nguyên hộp trên chứng từ trả hàng
+
+Dòng đề nghị khách trả lưu `details.cartonQtyBase`. Dòng phiếu nhập khách trả và dòng phiếu xuất NCC lưu `cartonQtyBase`. Trường Decimal128 tùy chọn đếm lượng nguyên hộp theo đơn vị gốc và nhận 0 cho hàng lẻ. [Hợp đồng trả hàng](../../git_doc/docs/08_api/RETURN_WORKFLOWS_NATIVE.md)
+
 ## 10/12/2026 - Customer contacts and stock returns
 
 Customer adds optional address. CustomerReturn adds optional address and sale-price facts. SupplierReturn adds an optional stockOrder flag and STOCK_ORDER item phase with return price. SupplierReturnIssue adds optional pick and staging balance references and a staging location. Existing collections and document identifiers carry forward. [Return workflows](../../git_doc/docs/08_api/RETURN_WORKFLOWS_NATIVE.md)

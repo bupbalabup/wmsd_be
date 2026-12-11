@@ -1,7 +1,7 @@
 import * as m from '../../models/runtime.js';
 import { requireWarehouseAccess, hasPermission, isOwner, canAccessWarehouse } from '../../shared/utils/access.js';
 import { dto } from '../../shared/utils/persistence.js';
-import { enrichLineItems } from '../../shared/utils/document-items.js';
+import { addFallbackPiecesPerCarton, enrichLineItems } from '../../shared/utils/document-items.js';
 import { escapeRegex } from '../../shared/utils/domain.js';
 import { redactPrices } from '../sales-orders/sales-read.service.js';
 
@@ -42,6 +42,7 @@ export async function presentSupplierIssue(issue, session, detail = false) {
   };
   if (!detail) return result;
   await enrichLineItems(document.items);
+  await addFallbackPiecesPerCarton(document.items, issue.header.warehouseId, session);
   const supplier = parent?.header.supplierId && await m.Supplier.findById(parent.header.supplierId).select('name').session(session);
   const lotIds = issue.items.map(item => item.lotId).filter(Boolean);
   const lots = await m.ProductBatch.find({ _id: { $in: lotIds } }).select('manufacturerLot').session(session);
@@ -62,6 +63,8 @@ export async function presentSupplierIssue(issue, session, detail = false) {
   };
   return { ...result, supplierName: supplier?.name, items: document.items.map(item => ({
     ...item,
+    baseUnitsPerPackage: item.packagingSnapshot?.baseUnitsPerPackage ?? item.fallbackPiecesPerCarton ?? undefined,
+    packageUnit: item.packagingSnapshot?.packageUnit ?? item.fallbackPackageUnit ?? undefined,
     lotLabel: lots.find(lot => String(lot._id) === item.lotId)?.manufacturerLot,
     baseUnitName: units.find(unit => unit.code === item.baseUnitSnapshot)?.name,
     sourceLocations: [sourceLocation(item)].filter(Boolean),

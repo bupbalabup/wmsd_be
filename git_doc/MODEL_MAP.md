@@ -1,5 +1,7 @@
 ## Danh mục khách và đơn trả hàng tồn kho
 
+Đề nghị khách trả có thể lưu tổng lượng nguyên hộp theo đơn vị gốc tại `items[].details.cartonQtyBase`. Phiếu nhập trả khách và phiếu xuất NCC có thể lưu số lượng này tại `items[].cartonQtyBase`. Giá trị 0 ghi nhận hàng lẻ. Trường vắng mặt trên chứng từ chưa có thông tin tách quy cách.
+
 Đơn bán SIMPLE dùng customerId tùy chọn trỏ đến Customer và lưu thông tin liên hệ riêng theo chứng từ. CustomerReturn lưu địa chỉ tùy chọn và giá theo đơn vị bán nếu nguồn có giá. SupplierReturn dùng stockOrder để chọn luồng độc lập, với giá trả theo đơn vị gốc. SupplierReturnIssue lưu tồn nguồn lấy hàng, tồn tập kết và ô tập kết. Xem [từ điển dữ liệu](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_Data_Dictionary.md) và [hợp đồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
 
 ## Stocktake plan and simplified reconciliation — 22 November 2026

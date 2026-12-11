@@ -144,7 +144,8 @@ export async function receiveDirect(doc, actor, input, session, operationId, app
     if (inspection.portions.some(p => p.damageCause !== 'NONE') && row.qualityCode === 'GOOD') throw validationError('Hàng lỗi phải nhập khu lỗi');
     const portions = await directReceiptPortions(item, inspection, row.qtyBase, session, { received: prior, supplied: row.portions });
     const locationId = row.locationId ?? await returnStorageLocation(doc.header.warehouseId, item, row.qtyBase, session);
-    receipt.items.push(await s.copyReturnLine(item, row.qtyBase, receipt.items.length + 1, { packagingSnapshot: portions[0].packagingSnapshot, inspectionId: inspection._id, destinationLocationId: locationId, qualityCode: row.qualityCode, sources: [s.source(doc, item, 'ACCEPTED_RETURN', row.qtyBase)] }, session));
+    const cartonQtyBase = sum(portions.filter(portion => portion.packagingState === 'SEALED'), 'quantityBase').toFixed();
+    receipt.items.push(await s.copyReturnLine(item, row.qtyBase, receipt.items.length + 1, { packagingSnapshot: portions[0].packagingSnapshot, cartonQtyBase, inspectionId: inspection._id, destinationLocationId: locationId, qualityCode: row.qualityCode, sources: [s.source(doc, item, 'ACCEPTED_RETURN', row.qtyBase)] }, session));
     await s.postIn(receipt, receipt.items.at(-1), actor, session, posting, { ...row, locationId, portions });
     await s.resolveClaim(item._id, row.qtyBase, 'RECEIVED', receipt, actor, session);
   }

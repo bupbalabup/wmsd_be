@@ -5,6 +5,7 @@ import { currentRole } from '../../shared/utils/userRole.js';
 import { freeQuantity, stocktakeLockedLocations } from '../../shared/utils/stock.js';
 import { parent } from './native.read.js';
 import { phoneMatch } from '../../shared/utils/customer-phone.js';
+import { cartonUnitCode } from '../../shared/utils/conversions.js';
 import { listSupplierProducts } from './supplier-stock-return.js';
 
 const { m, exact, same, serialize, requirePermission, requireWarehouseAccess, hasPermission } = s;
@@ -74,13 +75,15 @@ async function sourceLookup(user, query) {
     if (purpose === 'customer-returns') {
       stages.push({ $set: {
         customerId: { $ifNull: [first('directSale.header.customerId'), first('sale.header.customerId'), '$header.customerId'] },
+        customerName: { $ifNull: [first('directSale.header.customerName'), first('sale.header.customerName'), '$customerName'] },
+        customerPhone: { $ifNull: [first('directSale.header.customerPhone'), first('sale.header.customerPhone'), '$customerPhone'] },
         customerAddress: { $ifNull: [first('directSale.header.deliveryAddressSnapshot'), first('sale.header.deliveryAddressSnapshot')] },
         orderFlow: { $ifNull: [first('directSale.header.flow'), first('sale.header.flow')] },
         orderStatus: { $ifNull: [first('directSale.workflowStatus'), first('sale.workflowStatus')] },
       } });
       if (customerPhone || query.kind === 'return-orders') stages.push(join(m.Customer, 'customerId', 'customer'));
       if (customerPhone) stages.push({ $match: { $or: [
-        { 'customer.phone': customerPhone }, { 'customer.0': { $exists: false }, customerPhone },
+        { 'customer.phone': customerPhone }, { customerPhone },
       ] } });
     }
     if (query.salesOrderId) stages.push({ $match: { salesOrderId: oid(query.salesOrderId) } });
@@ -91,8 +94,8 @@ async function sourceLookup(user, query) {
       ] } });
       stages.push({ $match: { salesOrderId: { $ne: null } } },
         { $group: { _id: '$salesOrderId', documentNo: { $first: '$orderNo' }, name: { $first: '$customerName' },
-          customerName: { $first: { $ifNull: [first('customer.name'), '$customerName'] } },
-          customerPhone: { $first: { $ifNull: [first('customer.phone'), '$customerPhone'] } },
+          customerName: { $first: { $ifNull: ['$customerName', first('customer.name')] } },
+          customerPhone: { $first: { $ifNull: ['$customerPhone', first('customer.phone')] } },
           customerAddress: { $first: { $ifNull: ['$customerAddress', first('customer.address')] } },
           warehouseIds: { $addToSet: '$header.warehouseId' },
         } });
@@ -217,7 +220,8 @@ export async function lookup(user, query) {
       ...(query.stockOrderPick ? [{ $match: { 'batch.identificationStatus': 'VERIFIED', 'product.isActive': true,
         ...(query.productId && { productId: oid(query.productId) }) } }] : []),
       { $project: { code: '$manufacturerLot', name: first('product.name'), unit: first('product.baseUnit'), wholeBaseUnits: first('product.wholeBaseUnits'), productCode: first('product.sku'), lotId: 1, warehouseId: 1, locationId: 1, locationCode: 1, ownerType: 1, ownerId: 1, qualityCode: '$qualityStatus', qtyBase: '$quantityBase', baseUnitsPerPackage: { $arrayElemAt: ['$packagingPortions.packagingSnapshot.baseUnitsPerPackage', 0] },
-        ...(query.purpose === 'supplier-returns' && { lotCartonSize: first('batch.piecesPerCarton') }) } }];
+        ...(query.stockOrderPick && { productId: 1, packageUnit: { $arrayElemAt: ['$packagingPortions.packagingSnapshot.packageUnit', 0] } }),
+        ...((query.purpose === 'supplier-returns' || query.stockOrderPick) && { lotCartonSize: first('batch.piecesPerCarton') }) } }];
   } else if (query.kind === 'stocktakes') {
     Model = m.Stocktake;
     if (query.purpose === 'supplier-returns') {
@@ -247,6 +251,8 @@ export async function lookup(user, query) {
     const frozen = await stocktakeLockedLocations(result.items.map(row => row.locationId));
     for (const row of result.items) {
       if (row.lotCartonSize != null) row.baseUnitsPerPackage ??= String(row.lotCartonSize);
+      if (query.stockOrderPick && !row.packageUnit && row.baseUnitsPerPackage != null)
+        row.packageUnit = await cartonUnitCode({ _id: row.productId }, { _id: row.lotId }, null, null, { required: false });
       delete row.lotCartonSize;
       row.lockedByStocktake = frozen.has(String(row.locationId));
       const balance = await m.InventoryBalance.findById(row._id), free = await freeQuantity(balance);

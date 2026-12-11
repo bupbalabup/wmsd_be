@@ -1,4 +1,4 @@
-import { Schema, options, text, ref, refs, code, integer, date, rules } from './model-utils.js';
+import { Schema, options, text, ref, refs, code, integer, date, decimal, rules } from './model-utils.js';
 import { QUALITY_CODES } from './constants.js';
 import { objectId, id, opt, embedRecordArray } from './schema-helpers.js';
 import { createSourceReferenceSchema } from './source-reference.schema.js';
@@ -44,6 +44,7 @@ export function createGoodsReceiptSchema() {
     purchaseOrderItemId: id(false), arrivalItemId: id(false),
     // Return inspection is embedded; an ObjectId retains its original identity.
     inspectionId: id(false), inspectionResultId: id(false),
+    cartonQtyBase: decimal({ required: false }),
     destinationLocationId: ref('WarehouseLocation', false),
     custodyReceiptRef: createSourceReferenceSchema(),
     custodyBalanceId: ref('InventoryBalance', false), supplierScheduleId: id(false),
@@ -63,6 +64,7 @@ export function createGoodsReceiptSchema() {
     for (const item of this.items) {
       if (this.documentKind !== 'PURCHASE' && purchaseOnly.some(field => item[field] != null)) this.invalidate('items', 'Purchase line fields belong only to purchase receipts');
       if (!['PURCHASE', 'CUSTOMER_RETURN'].includes(this.documentKind) && (item.inspectionId != null || item.custodyBalanceId != null)) this.invalidate('items', 'Inspection and custody fields do not match receipt kind');
+      if (this.documentKind !== 'CUSTOMER_RETURN' && item.cartonQtyBase != null) this.invalidate('items', 'Return packaging quantity belongs only to customer returns');
       if (!['PURCHASE', 'OTHER', 'CUSTOMER_RETURN'].includes(this.documentKind) && item.destinationLocationId != null) this.invalidate('items', 'Destination field does not match receipt kind');
       if (!['OTHER', 'CUSTOMER_RETURN'].includes(this.documentKind) && item.qualityCode != null) this.invalidate('items', 'Manual quality is not supported for this receipt kind');
       if (this.documentKind === 'OTHER' && (!item.lotId || !item.destinationLocationId || !item.qualityCode)) this.invalidate('items', 'OTHER requires lot, destination and quality');

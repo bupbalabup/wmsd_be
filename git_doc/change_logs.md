@@ -1,3 +1,13 @@
+## 12/12/2026 - Đồng bộ màn trả hàng với mua, nhập và xuất kho
+
+Màn trả hàng dùng bảng, thẻ di động và màu trạng thái như màn mua và nhập. Đề nghị khách trả và xác nhận lấy hàng NCC giữ phần nguyên hộp và phần lẻ người dùng nhập. Phiếu nhập khách trả và phiếu xuất NCC đã ghi sổ hiển thị theo bao bì thực tế. Hạn mức và tồn kho tiếp tục tính theo đơn vị gốc.
+
+Atlas ở 1440 và 390 px hiển thị `4 Viên`, `1 Hộp` và `1 Hộp + 4 Viên` trên đề nghị khách trả và phiếu nhập. Atlas từ chối phần nguyên hộp không khớp quy cách lô. Đơn `ĐTNCC-8C071E31-261212-000002` giữ 4 viên lẻ khi xác nhận lấy hàng. Kho bấm **Xuất kho** một lần, phiếu xuất `PXNCC-8C071E31-261212-000002` hoàn tất với 4 viên lẻ và màn Kế toán hết thao tác nghiệp vụ. [Chi tiết kiểm thử](docs/08_api/RETURN_WORKFLOWS_VERIFICATION.md#12-december-2026-atlas-unit-display)
+
+Chọn đơn bán để điền tên, điện thoại và địa chỉ gốc. Tìm được đơn bằng số trên đơn hoặc số hiện tại trong danh mục. Màn lập đơn trả NCC dùng bảng và thẻ di động theo bố cục đơn mua. Màn picking dùng quy cách lô để nhập theo hộp và viên, rồi gửi số lượng theo đơn vị gốc. Phiếu tạm giữ nhà cung cấp vẫn có thao tác trả NCC trong mã trên main. [Luồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md)
+
+Kiểm trên Atlas ở 1440 và 390 px. Đơn `ĐTNCC-8C071E31-261212-000001` chọn một hộp, ghi lấy bốn viên và hoàn tất khi Kho bấm **Xuất kho** một lần. Kế toán xem kết quả. Build, lint tập tin sửa, ba ca giao diện và 32 ca backend mặc định đạt.
+
 ## 11/12/2026 - Tự chọn khu tập kết khi đóng gói hàng trả nhà cung cấp
 
 Luồng nhập mua và đóng gói hàng trả dùng chung cách chọn ô tập kết đang hoạt động có mã nhỏ nhất trong kho. Kho chọn lô, ô kệ và số lượng khi lấy hàng. Khi đóng gói, hệ thống tự chuyển lượng đã chọn ra tập kết. Chủ cửa hàng vẫn duyệt trước khi Kho tạo phiếu xuất. Kho bấm **Xuất kho** để ghi xuất và hoàn tất đơn trả.
