@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { registerModels } from '../src/models/index.js';
 import { requireLoopbackMongoUri } from '../src/config/local-mongo.js';
+import { unitByCode } from '../src/shared/utils/units.js';
 
 // Additive fixture: never resets stock or modifies an existing catalogue record.
 export async function seedBF03(connection, { warehouseCode, apply = false }) {
@@ -30,21 +31,12 @@ export async function seedBF03(connection, { warehouseCode, apply = false }) {
   const category = await model('categories').findOne({ isActive: true });
   const categoryId = category?._id ?? id('category');
   const now = new Date();
-  const pieceUnit = await model('uoms').findOne({ code: 'Viên' });
-  const boxUnit = await model('uoms').findOne({ code: 'Hộp' });
-  if (pieceUnit?.isActive === false || (boxUnit && (!boxUnit.isActive || !boxUnit.isCarton))) {
-    throw new Error('Đơn vị Viên và Hộp phải đang hoạt động, và Hộp phải được đánh dấu là đơn vị hộp.');
-  }
-  const boxUnitId = boxUnit?._id ?? id('uom-box');
+  const boxUnitId = unitByCode('Hộp')._id; // fixed units: no uoms collection (12/12/2026)
   const packaging = { packageUnit: 'Hộp', baseUnitsPerPackage: '4', outerLengthMm: '620', outerWidthMm: '620', outerHeightMm: '50' };
   const location = (suffix, name) => ({ _id: id(suffix), warehouseId: warehouse._id, code: name,
     name: 'Vị trí mẫu BF03 ' + name, locationType: 'STORAGE', isPickable: true, isActive: true,
     usableLengthMm: '2500', usableWidthMm: '2500', version: 1, operationVersion: 0 });
   const records = {
-    uoms: [
-      ...(!pieceUnit ? [{ _id: id('uom-piece'), code: 'Viên', name: 'Viên', isActive: true }] : []),
-      ...(!boxUnit ? [{ _id: boxUnitId, code: 'Hộp', name: 'Hộp', isCarton: true, isActive: true }] : []),
-    ],
     conversions: [{ _id: id('conversion-box'), productId: id('product'), productBatchId: id('batch'), uomId: boxUnitId, basePerUnit: '4', version: 1, validFrom: now, verificationReference: 'BF03 synthetic verified carton fixture', createdBy: owner._id }],
     ...(!category && { categories: [{ _id: categoryId, code: 'BF03-DEMO', name: 'Gạch mẫu BF03', isActive: true }] }),
     products: [{ _id: id('product'), categoryId, manufacturerCode: 'WMSD-DEMO', sku: 'BF03-DEMO-6060',

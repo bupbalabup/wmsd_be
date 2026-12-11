@@ -67,12 +67,6 @@ export function buildTileShopScenario(data) {
     addUser(roleUser('ACCOUNTANT'),`ketoan0${i+2}`,name,data.warehouses.map(w=>w._id)));
   data.roles.forEach(r=>{if(r.code==='WAREHOUSE')r.name='Nhân viên kho';});
 
-  rename(data.customers[0],'name','Nguyễn Văn An');data.customers[0].code='KH-0001';data.customers[0].phone='0988100001';
-  const customerNames=['Trần Thị Hoa','Lê Minh Đức','Phạm Văn Bình','Vũ Thu Hằng','Đặng Quang Hải','Bùi Ngọc Mai',
-    'Hoàng Văn Tùng','Đỗ Thị Hạnh','Nguyễn Minh Khang','Trần Tuấn Anh','Lê Thị Phương','Phạm Đức Duy','Vũ Ngọc Yến',
-    'Đặng Văn Lâm','Bùi Thị Thảo','Hoàng Minh Tâm','Đỗ Văn Quân','Nguyễn Thu Uyên','Trần Gia Bảo'];
-  customerNames.forEach((name,i)=>data.customers.push({_id:id('customer:'+i),code:`KH-${String(i+2).padStart(4,'0')}`,name,
-    phone:`098810${String(i+2).padStart(4,'0')}`,...stamp}));
   const supplierNames=['Công ty gạch An Phú','Công ty gạch Thành Việt','Nhà phân phối Minh Khôi'];
   supplierNames.forEach((name,i)=>{
     const row=i===0?data.suppliers[0]:{_id:id('supplier:'+i),...stamp};
@@ -187,7 +181,7 @@ export function buildTileShopScenario(data) {
     if(item.salePriceSnapshot)item.salePriceSnapshot.saleUnit=specs.get(String(item.productId)).baseUnit;
   }
   for(const {document:doc} of ctx.documents.values()) {
-    if(doc.header?.recipientName==='Khách hàng mẫu')doc.header.recipientName=data.customers[0].name;
+    if(doc.header?.recipientName==='Khách hàng mẫu')doc.header.recipientName='Nguyễn Văn An';
     for(const handover of doc.handovers??[])handover.header.recipientName='Nguyễn Văn Tài';
   }
   // Rebuild the physical packing representation from the exact final balances.

@@ -12,6 +12,14 @@ Theo yêu cầu người dùng (cửa hàng chỉ có một kho): xóa BF04 kh�
 
 **Kiểm tra đã chạy.** `npm test` (36 test, 32 đạt, 4 bỏ qua), kiểm cú pháp, nạp `app.js`, `node src/seeds/rebuild/run.js` (xem trước, kiểm tham chiếu, sổ kho, giữ chỗ), `npm run docs:check`. Frontend: `tsc --noEmit`, các test `putawayAllocation`, `putawayRouteAccess`, `PurchasingLists`, `LotDetailPage`, nhóm receipts và goods-issues. **Chưa chạy**: các test tích hợp cần MongoDB replica set (không có trên máy này); một số test tích hợp đã bỏ ca chuyển kho nên cần chạy lại khi có DB.
 
+## 12/12/2026 - Gỡ collection customers và customerId
+
+Theo yêu cầu người dùng: không có danh mục khách hàng và hệ thống không còn lưu `customerId`. Xóa model `Customer` (collection `customers`), API `/api/customers`, quyền `customer:read|create|update` và trường `customerId` trên đơn bán, phiếu xuất bán, tham chiếu ngoài và phiếu trả hàng. Chứng từ lưu `customerName`, `customerPhone` và địa chỉ giao. Hàng khách gửi giữ hộ (custody `ownerType=CUSTOMER`) nay có `ownerId` là `_id` của yêu cầu trả hàng đã nhận hàng. Nguồn lịch sử xác minh nhập tên khách thay cho mã khách. Còn 57 collection (54 nghiệp vụ, 3 hệ thống).
+
+## 12/12/2026 - Đơn vị tính cố định, gỡ collection uoms
+
+Chỉ dùng ba đơn vị Hộp (đơn vị hộp), Viên và Mét vuông (1.000.000 mm²). Xóa model `Uom`, collection `uoms`, API `/api/uoms/*` và quyền `uom:*`. Danh sách đơn vị là hằng số trong `src/shared/utils/units.js` với `_id` cố định, nên `conversions.uomId` đã lưu vẫn trỏ đúng đơn vị; `Conversion.uomId` là ObjectId thuần. Dữ liệu mẫu không còn sinh collection `uoms`. Frontend đọc danh sách cố định, không gọi API.
+
 ## 12/12/2026 - Số lượng nguyên hộp trên chứng từ trả hàng
 
 Dòng đề nghị khách trả lưu `details.cartonQtyBase`. Dòng phiếu nhập khách trả và dòng phiếu xuất NCC lưu `cartonQtyBase`. Trường Decimal128 tùy chọn đếm lượng nguyên hộp theo đơn vị gốc và nhận 0 cho hàng lẻ. [Hợp đồng trả hàng](../../git_doc/docs/08_api/RETURN_WORKFLOWS_NATIVE.md)

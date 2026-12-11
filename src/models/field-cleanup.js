@@ -1,6 +1,6 @@
 import { decimal, integer } from './model-utils.js';
 // Only proven duplicates or catalogue counters with no historical consumers.
-export const catalogueWithoutVersion = ['products','warehouses','customers','suppliers'];
+export const catalogueWithoutVersion = ['products','warehouses','suppliers'];
 export function simplifySchemaEntries(entries) {
   for (const {collection,schema} of entries) {
     if (schema.path('documentKind')) schema.remove('revision');

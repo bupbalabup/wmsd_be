@@ -251,40 +251,6 @@
     ]
   },
   {
-    "code": "customer:read",
-    "description": "Xem khách hàng (theo phạm vi)",
-    "uc": [
-      "UC-20",
-      "UC-21"
-    ],
-    "roles": [
-      "OWNER",
-      "ACCOUNTANT",
-      "WAREHOUSE",
-      "SALES"
-    ]
-  },
-  {
-    "code": "customer:create",
-    "description": "Tạo khách hàng (liên hệ/địa chỉ giao)",
-    "uc": [
-      "UC-22"
-    ],
-    "roles": [
-      "SALES"
-    ]
-  },
-  {
-    "code": "customer:update",
-    "description": "Cập nhật liên hệ/địa chỉ giao",
-    "uc": [
-      "UC-22"
-    ],
-    "roles": [
-      "SALES"
-    ]
-  },
-  {
     "code": "warehouse_location:read",
     "description": "Xem kho và vị trí",
     "uc": [

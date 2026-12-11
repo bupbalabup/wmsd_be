@@ -21,13 +21,13 @@ const out = fileURLToPath(new URL('../docs/api/fe06-iteration1/', import.meta.ur
 await mkdir(out, { recursive: true });
 const vars = {
   baseUrl: 'http://127.0.0.1:3016/api', accessToken: '', evidenceReceipt: '', evidenceId: '', createdSalesOrderId: '',
-  runId: 'manual-001', customerId: String(done.header.customerId), productId: String(product._id),
+  runId: 'manual-001', productId: String(product._id),
   pieceConversionId: String(piece._id), boxConversionId: String(box._id),
   completedSalesOrderId: String(done._id), failedDeliverySalesOrderId: String(fd._id), cancelledSalesOrderId: String(cancelled._id),
   outboundDeliveryId: String(od._id), issueRequestId: String(wir._id), warehouseId: String(od.header.warehouseId),
 };
 const body = {
-  idempotencyKey: 'thunder-{{runId}}', customerId: '{{customerId}}', neededOn: '2026-11-15T08:00:00+07:00',
+  idempotencyKey: 'thunder-{{runId}}', neededOn: '2026-11-15T08:00:00+07:00',
   deliveryAddress: 'Địa chỉ giao hàng demo - test Thunder Client', evidenceReceipt: '{{evidenceReceipt}}',
   source: { sourceSystem: 'PAPER', referenceNo: 'PAPER-{{runId}}', referenceDate: '2026-10-29T09:00:00+07:00' },
   lines: [{ sourceLineKey: '1', productId: '{{productId}}', conversionId: '{{boxConversionId}}', quantity: '2' }],

@@ -53,7 +53,6 @@ try {
   const batch = await m.ProductBatch.findById(receipt.items[0].lotId);
   const product = await m.Product.findById(batch.productId);
   const quantity = String(batch.piecesPerCarton);
-  const customer = await m.Customer.findOne();
   const supplier = await m.Supplier.findOne();
   const locations = {};
   for (const [name, locationType] of [['STOCK', 'STORAGE'], ['RECEIVE', 'RECEIVING'], ['CUSTODY', 'CUSTODY'], ['QUARANTINE', 'QUARANTINE']]) {
@@ -103,12 +102,12 @@ try {
     if (stage === 'completed' && doc.workflowStatus !== 'CLOSED') await service.executeDefect(users.WAREHOUSE, doc.id, { ...input(`${label}-execute`), expectedVersion: doc.version, evidenceIds: await evidence(doc), lines: [{ lineId: sid(doc.resolutionPlans.at(-1).items[0]), qtyBase: quantity }] });
     await record(label, m.DefectReport, result.id, { hold: 'Submit proposal as Warehouse', proposal: 'Approve as Owner', approved: 'Execute as Warehouse', completed: 'Review completed scrap and ledger' }[stage], stage === 'proposal' ? 'OWNER' : 'WAREHOUSE', 'defective-goods');
   }
-  const history = await reads.createHistoricalSource(users.ACCOUNTANT, { ...input('historical'), sourceSystem: 'TRUNG-DEMO', referenceNo: 'TRUNG-HISTORY-001', referenceDate: '2026-11-12T08:00:00.000Z', correlationId: 'trung-demo-history-001', customerId: customer.id, warehouseId: warehouse.id, lines: [{ productId: product.id, lotId: batch.id, qtyBase: String(batch.piecesPerCarton * 30), enteredUnit: product.baseUnit, baseUnitsPerUnit: '1', returnedQty: '0' }] }, stored);
+  const history = await reads.createHistoricalSource(users.ACCOUNTANT, { ...input('historical'), sourceSystem: 'TRUNG-DEMO', referenceNo: 'TRUNG-HISTORY-001', referenceDate: '2026-11-12T08:00:00.000Z', correlationId: 'trung-demo-history-001', warehouseId: warehouse.id, lines: [{ productId: product.id, lotId: batch.id, qtyBase: String(batch.piecesPerCarton * 30), enteredUnit: product.baseUnit, baseUnitsPerUnit: '1', returnedQty: '0' }] }, stored);
   const historical = await m.ExternalReference.findById(history.id);
-  manifest.historicalSource = { id: historical.id, reference: historical.referenceNo, itemId: sid(historical.items[0]), customerId: customer.id };
+  manifest.historicalSource = { id: historical.id, reference: historical.referenceNo, itemId: sid(historical.items[0]) };
   for (const stage of ['open', 'inspected', 'exception', 'accepted', 'rejected', 'completed']) {
     const label = `cr-${stage}`;
-    const result = await service.createCustomerReturn(users.SALES, { idempotencyKey: input(label).idempotencyKey, warehouseId: warehouse.id, customerId: customer.id, lines: [{ historicalExternalLineId: sid(historical.items[0]), qtyBase: quantity, reason: note(label) }] });
+    const result = await service.createCustomerReturn(users.SALES, { idempotencyKey: input(label).idempotencyKey, warehouseId: warehouse.id, lines: [{ historicalExternalLineId: sid(historical.items[0]), qtyBase: quantity, reason: note(label) }] });
     let doc = await m.CustomerReturn.findById(result.id);
     if (stage !== 'open' && doc.workflowStatus === 'OPEN') await service.inspectCustomerReturn(users.WAREHOUSE, doc.id, { ...input(`${label}-inspect`), expectedVersion: doc.version, evidenceIds: await evidence(doc), custodyLocationId: locations.CUSTODY.id, lines: [{ returnLineId: sid(doc.items[0]), qtyReceived: quantity, packagingCondition: 'SEALED', installationStatus: stage === 'rejected' ? 'INSTALLED' : 'UNUSED', damageCause: stage === 'exception' ? 'SUPPLIER' : 'NONE', deadlineStatus: 'WITHIN', deadlineReference: 'Synthetic demo terms: verified within the agreed window', assessmentReason: note(label) }] });
     doc = await m.CustomerReturn.findById(result.id);
@@ -135,10 +134,10 @@ try {
         delete data.stockTransactionId; delete data.postedAt; delete data.postedBy; delete data.createdAt; delete data.updatedAt;
         return new original.constructor(data);
       }
-      const external = new m.ExternalReference({ sourceSystem: 'TRUNG-DEMO', referenceKind: 'SALES_ORDER', referenceNo: `${label}-ORDER`, referenceDate: new Date(), correlationId: `${label}-order-source`, status: 'VERIFIED', verifiedBy: users.ACCOUNTANT._id, verifiedAt: new Date(), warehouseId: warehouse._id, customerId: customer._id, note: note(label), items: [] });
+      const external = new m.ExternalReference({ sourceSystem: 'TRUNG-DEMO', referenceKind: 'SALES_ORDER', referenceNo: `${label}-ORDER`, referenceDate: new Date(), correlationId: `${label}-order-source`, status: 'VERIFIED', verifiedBy: users.ACCOUNTANT._id, verifiedAt: new Date(), warehouseId: warehouse._id, note: note(label), items: [] });
       await external.save({ session });
       const order = await clone(originalOrder, 'SO', users.SALES);
-      order.header.externalReferenceId = external._id; order.header.customerId = customer._id;
+      order.header.externalReferenceId = external._id;
       order.workflowStatus = 'OPEN'; order.deliveryConfirmations = []; order.paymentConfirmations = []; order.cancellations = [];order.orderAmount=order.items[0].lineAmount;
       await order.save({ session });
       const request = await clone(originalRequest, 'WIR', users.SALES);

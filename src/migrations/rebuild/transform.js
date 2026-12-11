@@ -105,16 +105,15 @@ export function transformSnapshot(source) {
   for (const row of parties.values()) {
     if (row.kind === 'STORE') continue;
     if (row.kind === 'CUSTOMER') {
-      const customer = { ...baseFields(row), version: row.version ?? 1 };
-      if (!row.phone) flag('customers', row, 'phone');
-      target.customers.push(customer);
+      // 12/12/2026: there is no customer directory; customer name and phone live on each document.
+      // Retain the source party in the source database; do not create a target catalogue row.
     } else if (row.kind === 'SUPPLIER') {
       target.suppliers.push({ ...baseFields(row), version: row.version ?? 1, status: row.isActive ? 'ACTIVE' : 'INACTIVE' });
     } else if (row.kind === 'CARRIER') {
       // The new design stores the actual vehicle plate on each handover, not a carrier catalogue.
       // Retain the source party in the source database; do not create a target catalogue row.
     } else throw new Error('Unmapped party kind: ' + row.kind);
-    if (row.contactReference) flag(row.kind === 'CARRIER' ? 'parties' : { CUSTOMER:'customers', SUPPLIER:'suppliers' }[row.kind], row, 'legacyContactReferenceRetainedInSource');
+    if (row.contactReference) flag(row.kind === 'CARRIER' ? 'parties' : { CUSTOMER:'parties', SUPPLIER:'suppliers' }[row.kind], row, 'legacyContactReferenceRetainedInSource');
   }
   const sequence = new Map();
   const changes = {

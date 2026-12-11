@@ -6,7 +6,6 @@ import { createWarehouseSchema } from "./warehouse.model.js";
 import { createWarehouseLocationSchema } from "./warehouse-location.model.js";
 import { createProductSchema } from "./product.model.js";
 import { createCategorySchema } from "./category.model.js";
-import { createCustomerSchema } from "./customer.model.js";
 import { createSupplierSchema } from "./supplier.model.js";
 import { createStockHoldingPointSchema } from "./stock-holding-point.model.js";
 import { createInventoryBalanceSchema } from "./inventory-balance.model.js";
@@ -53,10 +52,9 @@ import { createCustodyReleaseSchema } from "./custody-release.model.js";
 import { createStockReversalSchema } from "./stock-reversal.model.js";
 import { createOpeningStockSchema } from "./opening-stock.model.js";
 
-import { createUomSchema } from './uom.model.js';
 import { createConversionSchema } from './conversion.model.js';
 export function modelSchemaEntries() {
-  return [{name:"Uom",collection:"uoms",schema:createUomSchema()},
+  return [
     { name: 'Conversion', collection: 'conversions', schema: createConversionSchema() },
     { name: "Category", collection: "categories", schema: createCategorySchema() },
     { name: "User", collection: "users", schema: createUserSchema() },
@@ -72,11 +70,6 @@ export function modelSchemaEntries() {
       schema: createWarehouseLocationSchema(),
     },
     { name: "Product", collection: "products", schema: createProductSchema() },
-    {
-      name: "Customer",
-      collection: "customers",
-      schema: createCustomerSchema(),
-    },
     {
       name: "Supplier",
       collection: "suppliers",

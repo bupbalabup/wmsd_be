@@ -92,7 +92,6 @@ async function runDemo() {
     body: {
       idempotencyKey: 'op-cr-2026-0000001',
       warehouseId: fakeId,
-      customerId: fakeId,
       lines: [{ salesIssueLineId: fakeId, qtyBase: '20', reason: 'Khách thừa gạch lát nền' }]
     }
   });

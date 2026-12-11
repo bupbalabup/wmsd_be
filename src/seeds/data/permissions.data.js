@@ -35,7 +35,6 @@ const permissions = [
   { code: 'opening_stock:read', description: 'Xem tồn đầu kỳ', uc: [], roles: [OWNER] },
   { code: 'opening_stock:create', description: 'Nhập và lập tồn đầu kỳ', uc: [], roles: [OWNER] },
   { code: 'opening_stock:post', description: 'Chủ cửa hàng xác nhận ghi tồn đầu kỳ và chốt kho', uc: [], roles: [OWNER] },
- ...['read','create','update','activate'].map(action=>({code:'uom:'+action,description:{read:'Xem đơn vị tính',create:'Tạo đơn vị tính',update:'Sửa đơn vị tính',activate:'Ngừng/kích hoạt đơn vị tính'}[action],uc:[],roles:action==='read'?BUSINESS_ROLES:[OWNER]})),
  {code:'purchase_custody:decide',description:'Chốt thỏa thuận hàng giữ hộ NCC',uc:[],roles:[ACCOUNTANT]},
  {code:'purchase_custody:execute',description:'Thực hiện xử lý giữ hộ NCC',uc:[],roles:[WAREHOUSE]},
 
@@ -76,9 +75,6 @@ const permissions = [
   { code: 'supplier:update', description: 'Cập nhật thông tin nhà cung cấp', uc: ['UC-31'], roles: [ACCOUNTANT] },
   { code: 'supplier:activate', description: 'Kích hoạt/ngừng nhà cung cấp', uc: ['UC-32'], roles: [OWNER] },
 
-  { code: 'customer:read', description: 'Xem khách hàng (theo phạm vi)', uc: ['UC-20', 'UC-21'], roles: BUSINESS_ROLES },
-  { code: 'customer:create', description: 'Tạo khách hàng (liên hệ/địa chỉ giao)', uc: ['UC-22'], roles: [SALES] },
-  { code: 'customer:update', description: 'Cập nhật liên hệ/địa chỉ giao', uc: ['UC-22'], roles: [SALES] },
 
   // ---------- FE-04: Kho, vị trí, tồn kho, chuyển vị trí (BF-03) ----------
   { code: 'warehouse_location:read', description: 'Xem kho và vị trí', uc: ['UC-27', 'UC-28'], roles: [OWNER, WAREHOUSE] },

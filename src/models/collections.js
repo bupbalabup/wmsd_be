@@ -40,7 +40,7 @@ export const splitSources = [
 
 export const migrationCollections = [
   ...Object.values(collectionNames), ...Object.values(documentCollections),
-  'customers', 'suppliers', 'storage_stacks', 'storage_stack_items',
+  'suppliers', 'storage_stacks', 'storage_stack_items',
 ];
 
 // The archived v8 fixture is projected into its historical four receipt arrays
@@ -54,7 +54,7 @@ export const legacyMigrationCollections = [...new Set([...migrationCollections.f
 import { removedCollections } from './consolidation.js';
 // Categories belong to the current design; the historical migration profile
 // deliberately retains its original collection/field contract.
-export const newCollections = [...new Set(migrationCollections.filter(name => !removedCollections.includes(name))), 'categories', 'uoms', 'conversions', 'stocktake_plans',
+export const newCollections = [...new Set(migrationCollections.filter(name => !removedCollections.includes(name))), 'categories', 'conversions', 'stocktake_plans',
   // System administration collections (23/11/2026).
   'app_settings', 'error_logs'];
 
