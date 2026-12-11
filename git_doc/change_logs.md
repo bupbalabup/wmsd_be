@@ -1,3 +1,7 @@
+## 12/12/2026 - Xóa test do hieudt tạo (mã sinh bởi AI)
+
+Theo yêu cầu người dùng: xóa các file test do hieudt tạo vì là mã AI sinh ra; kế hoạch kiểm thử sẽ lập lại sau. Backend: `test/putaway-capacity.test.js`, `test/putaway-mixed-partial.integration.test.js`, `test/phase5-capacity.integration.test.js`, `test/other-receipt-evidence.integration.test.js`, `test/helpers/putaway-fixture.js`. Frontend: `test/app/putawayRouteAccess.test.ts`, `test/features/putaway/putawayAllocation.test.ts`, `test/features/warehouse-3d/rackMixedSku.test.tsx`. Không đổi mã nguồn nghiệp vụ. Các tài liệu cũ vẫn nhắc các file này là bằng chứng kiểm tra có ngày (lịch sử, không còn file). Test của người khác tạo (kể cả file hieudt từng sửa) giữ nguyên.
+
 ## 12/12/2026 - Gỡ khách hàng và quản lý đơn vị tính, một kho hoạt động
 
 Theo yêu cầu người dùng:
