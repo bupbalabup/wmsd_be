@@ -21,14 +21,14 @@ const query = z.object({
   status: z.string().max(40).optional(),
 }).strict();
 
-const unifiedQuery = query.extend({
+const unifiedFilters = query.omit({ page: true, limit: true }).extend({
   kind: z.enum(GOODS_RECEIPT_KINDS).optional(),
   includePurchaseDrafts: z.enum(['true', 'false']).transform(value => value === 'true').default(false),
   purchaseOrderId: documentIdentifier.optional(),
   q: z.string().trim().min(1).max(100).optional(),
   from: z.iso.datetime({ offset: true }).optional(),
   to: z.iso.datetime({ offset: true }).optional(),
-}).refine(validDateRange);
+});
 
 const otherCommand = { expectedVersion: ver, operationKey: key };
 const otherLine = z.object({
@@ -64,7 +64,8 @@ const otherPackaging = z.array(
 
 export const listKindReceiptsSchema = schema(empty, empty, query);
 export const getKindReceiptSchema = schema();
-export const listUnifiedReceiptsSchema = schema(empty, empty, unifiedQuery);
+export const listUnifiedReceiptsSchema = schema(empty, empty, unifiedFilters.extend(pagination).refine(validDateRange));
+export const exportUnifiedReceiptsSchema = schema(empty, empty, unifiedFilters.refine(validDateRange));
 export const getUnifiedReceiptSchema = schema();
 
 export const createOtherReceiptSchema = schema(

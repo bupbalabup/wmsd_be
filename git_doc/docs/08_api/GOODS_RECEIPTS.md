@@ -40,6 +40,17 @@ FE gửi tham số trên cả danh sách lẫn xuất Excel. Với `draftSource:
 
 Chế độ gộp yêu cầu MongoDB 5.0 trở lên để dùng read concern `snapshot` cho aggregation ngoài transaction. [MongoDB snapshot](https://www.mongodb.com/docs/manual/reference/read-concern-snapshot/)
 
+### Xuất Excel từ danh sách phiếu nhập kho (11/12/2026)
+
+`GET /api/goods-receipts/export` trả JSON để FE dựng Excel. Route cố định đứng trước `/:id`. Sau xác thực, BE dùng cùng phạm vi đọc từng loại, từng kho và từng chứng từ với `GET /api/goods-receipts`. Sales chỉ thấy thông tin định danh và trạng thái với phiếu điều chuyển thuộc phạm vi được đọc. Không bổ sung quyền xuất riêng.
+
+- Các tham số tùy chọn là `includePurchaseDrafts` (mặc định `false`), `kind`, `status`, `warehouseId`, `purchaseOrderId`, `q`, `from` và `to`. Quy tắc tìm chuyến giao giống danh sách gộp. Gửi `page`, `limit`, tham số lạ hoặc khoảng ngày không hợp lệ trả 400.
+- `data` chứa `{ items, total }`. Mỗi phần tử dùng DTO của danh sách và thứ tự `createdAt`, `_id` giảm dần. `total` bằng số phiếu đã đọc. Lọc loại hoặc kho ngoài phạm vi trả danh sách rỗng. Thiếu xác thực trả 401, không có bất kỳ quyền đọc phiếu nào trả 403.
+- Sau khi xác định phạm vi, BE đọc toàn bộ phiếu, nháp và tên kho/NCC trong một truy vấn `snapshot`, kể cả khi chỉ xuất Nhập khác. Cursor đọc theo đợt 500, tối đa 100.001 chứng từ. Đủ 100.000 phiếu vẫn xuất được. Nếu có thêm phiếu, trả 400 và yêu cầu thu hẹp bộ lọc. Nếu đọc cursor thất bại, trả 503. Cả hai lỗi đều không trả dữ liệu một phần.
+- FE gọi một lần, kiểm tra số phiếu và mã định danh rồi mới tạo tệp. Phiếu có nhiều đơn vị gốc tách một dòng cho từng đơn vị trong `totalsByBaseUnit`. Sheet `Thong tin` ghi riêng số chứng từ và số dòng. Một phiếu 20 viên và 3 kg có hai dòng dữ liệu. Khi danh sách thay đổi, file phản ánh thời điểm BE đọc để xuất.
+
+Phát hành BE trước FE. MongoDB đích cần hỗ trợ `snapshot` ngoài giao dịch. Không thay đổi model, luồng nhập, nghiệp vụ chốt thiếu hoặc dữ liệu hiện có.
+
 ## Transfer receipt and automatic putaway — 17 November 2026
 
 Receiving a TRANSFER remains a destination operation in `/receipts`, independent

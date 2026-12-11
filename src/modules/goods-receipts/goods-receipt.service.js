@@ -1,6 +1,6 @@
 import { requirePermission, requireWarehouseAccess, isOwner, hasPermission } from '../../shared/utils/access.js';
 import { currentRole } from '../../shared/utils/userRole.js';
-import { notFoundError } from '../../shared/utils/ApiError.js';
+import { ApiError, notFoundError, validationError } from '../../shared/utils/ApiError.js';
 import { dto } from '../../shared/utils/persistence.js';
 import {
   GoodsArrival,
@@ -214,13 +214,17 @@ const arrivalLookup = (arrivalId, projection) => ({
   },
 });
 
-async function listWithPurchaseDrafts(filter, purchaseScope, purchaseOrderId, { q, page, limit }) {
+function receiptPipeline({ filter, purchaseScope, purchaseOrderId, q }) {
+  if (!purchaseScope) return [{ $match: filter }, { $project: receiptListFields }];
   const status = filter.workflowStatus;
   const deliveryFields = { 'header.deliveryReference': 1, 'header.deliveredBy': 1 };
+  const search = q && { $regex: escapeRegex(q), $options: 'i' };
   const pipeline = [{ $match: filter }];
   if (q) {
     const purchaseArrivalId = { $cond: [{ $eq: ['$documentKind', 'PURCHASE'] }, '$header.arrivalId', null] };
     pipeline.push(
+      // Non-purchase receipts only match documentNo. Discard misses before the arrival join.
+      { $match: { $or: [{ documentKind: 'PURCHASE' }, { documentNo: search }] } },
       arrivalLookup(purchaseArrivalId, deliveryFields),
       { $unwind: { path: '$listArrival', preserveNullAndEmptyArrays: true } },
     );
@@ -253,7 +257,6 @@ async function listWithPurchaseDrafts(filter, purchaseScope, purchaseOrderId, { 
     } });
   }
   if (q) {
-    const search = { $regex: escapeRegex(q), $options: 'i' };
     pipeline.push(
       { $set: { delivererName: { $let: {
         vars: { deliveredBy: { $trim: { input: { $ifNull: ['$listArrival.header.deliveredBy', ''] } } } },
@@ -270,20 +273,23 @@ async function listWithPurchaseDrafts(filter, purchaseScope, purchaseOrderId, { 
       ] } },
     );
   }
-  pipeline.push(
-    { $project: { ...receiptListFields, draftSource: 1 } },
-    { $facet: {
-      rows: [{ $sort: receiptListSort }, { $skip: (page - 1) * limit }, { $limit: limit }],
-      count: [{ $count: 'total' }],
-    } },
-  );
+  pipeline.push({ $project: { ...receiptListFields, draftSource: 1 } });
+  return pipeline;
+}
+
+async function listWithPurchaseDrafts(scope, { page, limit }) {
+  const pipeline = receiptPipeline(scope);
+  pipeline.push({ $facet: {
+    rows: [{ $sort: receiptListSort }, { $skip: (page - 1) * limit }, { $limit: limit }],
+    count: [{ $count: 'total' }],
+  } });
   // Both collections must be read at the same point in time as receipt posting.
   const [result] = await GoodsReceipt.aggregate(pipeline).readConcern('snapshot');
   return [result.rows, result.count[0]?.total ?? 0];
 }
 
-export async function listGoodsReceipts(user, query) {
-  const { page, limit, kind, status, warehouseId, purchaseOrderId, q, from, to, includePurchaseDrafts } = query;
+async function receiptReadScope(user, query) {
+  const { kind, status, warehouseId, purchaseOrderId, q, from, to, includePurchaseDrafts } = query;
   const role = currentRole(user)?.code;
   const allowed = definitions.filter(([, , , permission]) => hasPermission(user, permission));
   if (!allowed.length) requirePermission(user, definitions[0][3]);
@@ -291,6 +297,7 @@ export async function listGoodsReceipts(user, query) {
   // The discriminator base lacks the variant header schema. Cast header IDs
   // explicitly here, as well as the historical PO document identity.
   const visible = allowed.filter(([, value]) => (!kind || value === kind) && (!purchaseOrderId || value === 'PURCHASE'));
+  if (!visible.length) return null;
   const purchaseOrderRefId = purchaseOrderId && databaseId(await purchaseOrderRef(purchaseOrderId));
   const clauses = [];
   let purchaseScope;
@@ -311,7 +318,7 @@ export async function listGoodsReceipts(user, query) {
     if (value === 'PURCHASE') purchaseScope = scope;
     clauses.push({ documentKind: value, ...scope, ...(purchaseOrderId && { 'header.purchaseOrderId': purchaseOrderRefId }) });
   }
-  if (!clauses.length) return { items: [], total: 0, page, limit };
+  if (!clauses.length) return null;
 
   const usePurchaseDrafts = includePurchaseDrafts && purchaseScope;
   const filter = {
@@ -320,8 +327,36 @@ export async function listGoodsReceipts(user, query) {
     ...(!usePurchaseDrafts && q && { documentNo: { $regex: escapeRegex(q), $options: 'i' } }),
     ...((from || to) && { createdAt: { ...(from && { $gte: new Date(from) }), ...(to && { $lte: new Date(to) }) } }),
   };
-  const [rows, total] = usePurchaseDrafts
-    ? await listWithPurchaseDrafts(filter, purchaseScope, purchaseOrderRefId, query)
+  return { role, filter, purchaseScope: usePurchaseDrafts, purchaseOrderId: purchaseOrderRefId, q };
+}
+
+function receiptListItem({ items: rowItems, header, ...receipt }, role, warehouseName, supplierName) {
+  if (receipt.documentKind === 'TRANSFER' && role === 'SALES') return salesTransferReceipt(receipt);
+  const items = rowItems ?? [];
+  const totals = new Map();
+  let total = exact('0');
+  for (const row of items) {
+    const unit = row.baseUnitSnapshot || null;
+    const quantity = String(row.qtyBase);
+    totals.set(unit, (totals.get(unit) ?? exact('0')).plus(quantity));
+    total = total.plus(quantity);
+  }
+  return dto({
+    ...receipt,
+    header: { ...header, warehouseName, supplierName },
+    lineCount: items.length,
+    totalQtyBase: total.toFixed(),
+    totalsByBaseUnit: [...totals].map(([unit, quantity]) => ({ unit, quantity: quantity.toFixed() })),
+  });
+}
+
+export async function listGoodsReceipts(user, query) {
+  const { page, limit } = query;
+  const scope = await receiptReadScope(user, query);
+  if (!scope) return { items: [], total: 0, page, limit };
+  const { role, filter } = scope;
+  const [rows, total] = scope.purchaseScope
+    ? await listWithPurchaseDrafts(scope, query)
     : await Promise.all([
       GoodsReceipt.find(filter).setOptions({ strictQuery: false }).sort(receiptListSort)
         .skip((page - 1) * limit).limit(limit).select(receiptListFields).lean(),
@@ -331,26 +366,47 @@ export async function listGoodsReceipts(user, query) {
     Warehouse.find({ _id: { $in: rows.map(row => row.header?.warehouseId).filter(Boolean) } }).select('name').lean(),
     Supplier.find({ _id: { $in: rows.map(row => row.header?.supplierId).filter(Boolean) } }).select('name').lean(),
   ]);
-  const items = rows.map(({ items: rowItems, header, ...receipt }) => {
-    if (receipt.documentKind === 'TRANSFER' && role === 'SALES') return salesTransferReceipt(receipt);
-    const totals = new Map();
-    for (const row of rowItems ?? []) {
-      const unit = row.baseUnitSnapshot || null;
-      totals.set(unit, (totals.get(unit) ?? exact('0')).plus(String(row.qtyBase)));
-    }
-    return dto({
-      ...receipt,
-      header: {
-        ...header,
-        warehouseName: warehouses.find(row => String(row._id) === String(header?.warehouseId))?.name,
-        supplierName: suppliers.find(row => String(row._id) === String(header?.supplierId))?.name,
-      },
-      lineCount: rowItems?.length ?? 0,
-      totalQtyBase: (rowItems ?? []).reduce((sum, row) => sum.plus(String(row.qtyBase)), exact('0')).toFixed(),
-      totalsByBaseUnit: [...totals].map(([unit, quantity]) => ({ unit, quantity: quantity.toFixed() })),
-    });
-  });
+  const items = rows.map(row => receiptListItem(
+    row, role,
+    warehouses.find(warehouse => String(warehouse._id) === String(row.header?.warehouseId))?.name,
+    suppliers.find(supplier => String(supplier._id) === String(row.header?.supplierId))?.name,
+  ));
   return { items, total, page, limit };
+}
+
+const exportLimit = 100_000;
+
+export async function exportGoodsReceipts(user, query) {
+  const scope = await receiptReadScope(user, query);
+  if (!scope) return { items: [], total: 0 };
+
+  // One cursor pins the read time across batches, including names and the PKN → PNM transition.
+  const pipeline = receiptPipeline(scope);
+  pipeline.push(
+    { $sort: receiptListSort },
+    { $limit: exportLimit + 1 },
+    { $lookup: { from: Warehouse.collection.name, localField: 'header.warehouseId', foreignField: '_id', as: 'warehouses' } },
+    { $lookup: { from: Supplier.collection.name, localField: 'header.supplierId', foreignField: '_id', as: 'suppliers' } },
+    { $project: { ...receiptListFields, draftSource: 1, 'warehouses.name': 1, 'suppliers.name': 1 } },
+  );
+  const items = [];
+  try {
+    const cursor = GoodsReceipt.collection.aggregate(pipeline, {
+      readConcern: { level: 'snapshot' }, allowDiskUse: true, batchSize: 500,
+    });
+    for await (const { warehouses, suppliers, ...row } of cursor) {
+      if (items.length === exportLimit) {
+        throw validationError('Kết quả vượt 100.000 phiếu. Hãy thu hẹp bộ lọc.');
+      }
+      items.push(receiptListItem(row, scope.role, warehouses[0]?.name, suppliers[0]?.name));
+    }
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    const unavailable = new ApiError(503, 'Không đọc được đầy đủ phiếu nhập kho. Hãy thu hẹp bộ lọc hoặc thử lại.');
+    unavailable.cause = error;
+    throw unavailable;
+  }
+  return { items, total: items.length };
 }
 
 export async function getGoodsReceipt(user, id) {

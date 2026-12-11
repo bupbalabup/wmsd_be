@@ -741,6 +741,161 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
       assert.deepEqual(new Set(mixed.ids), new Set([other.body.data.id, String(draft._id)]));
       assert.deepEqual(mixed.items.find(row => row._id === other.body.data.id), res.items[0]);
       assert.deepEqual((await list(fx.owner, { ...scope, q: other.body.data.id })).ids, [other.body.data.id]);
+      const exported = await api('GET', '/goods-receipts/export?' + new URLSearchParams({
+        ...scope, includePurchaseDrafts: 'true', kind: 'OTHER',
+      }), undefined, fx.worker);
+      ok(exported, 'xuất Nhập khác');
+      assert.deepEqual(exported.body.data, { items: res.items, total: 1 });
+    });
+  });
+
+  describe('Phase 5 — nháp mới và xuất phiếu nhập kho', () => {
+    const closeRemainder = (po, actor) => api('POST', `/purchase-orders/${enc(po._id)}/close-remainder`, {
+      operationKey: key(), expectedVersion: po.version, reason: 'NCC ngừng giao',
+      lines: [{ poLineId: String(po.items[0]._id), qty: '40', unit: 'PIECE' }],
+    }, actor);
+    const read = (actor, filters, path = '/goods-receipts/export') =>
+      api('GET', `${path}?${new URLSearchParams(filters)}`, undefined, actor);
+    const exported = async (actor, filters) => {
+      const res = await read(actor, filters);
+      assert.equal(res.status, 200, res.body.message);
+      assert.deepEqual(Object.keys(res.body.data).sort(), ['items', 'total']);
+      assert.equal(res.body.data.total, res.body.data.items.length);
+      return res.body.data.items;
+    };
+
+    test('PO-01 còn nháp thì chặn chốt thiếu, sau hủy cả cặp chứng từ có thể chốt mà không tăng tồn', async () => {
+      const fx = await createFixture();
+      const po = await createPurchaseOrder(fx);
+      const draft = await createDraft(api, fx, po);
+      const before = await m.PurchaseOrder.findById(po._id).lean();
+      const blocked = await closeRemainder(before, fx.accountant);
+      assert.equal(blocked.status, 400);
+      assert.match(blocked.body.message, /nháp/);
+      assert.deepEqual(await m.PurchaseOrder.findById(po._id).lean(), before);
+      assert.equal((await stockAt(fx.locations[0], fx.lot)).quantity, 0);
+      const cancel = await api('POST', `/goods-inspections/${enc(draft._id)}/cancel`, {
+        operationKey: key(), expectedVersion: draft.version, reason: 'Không giao hàng',
+      }, fx.worker);
+      assert.ok(okStatus(cancel), cancel.body.message);
+      assert.equal((await m.GoodsInspection.findById(draft._id)).workflowStatus, 'CANCELLED');
+      assert.equal((await m.GoodsArrival.findById(draft.header.arrivalId)).workflowStatus, 'CANCELLED');
+      const closed = await closeRemainder(await m.PurchaseOrder.findById(po._id), fx.accountant);
+      assert.ok(okStatus(closed), closed.body.message);
+      assert.equal((await m.PurchaseOrder.findById(po._id)).workflowStatus, 'CLOSED');
+      assert.equal((await stockAt(fx.locations[0], fx.lot)).quantity, 0);
+    });
+
+    test('PO-02 Nhập kho đồng thời chốt thiếu và gửi lại operationKey chỉ ghi nhận một lần', async () => {
+      const fx = await createFixture();
+      const po = await createPurchaseOrder(fx);
+      const draft = await createDraft(api, fx, po);
+      const body = await receiveBody(draft);
+      const post = () => api('POST', `/goods-inspections/${enc(draft._id)}/receive`, body, fx.worker);
+      const [received, closed] = await Promise.all([post(), closeRemainder(po, fx.accountant)]);
+      assert.ok(okStatus(received), received.body.message);
+      assert.ok([400, 409].includes(closed.status), closed.body.message);
+      const replay = await post();
+      assert.ok(okStatus(replay), replay.body.message);
+      assert.equal(grOf(replay).documentId, grOf(received).documentId);
+      assert.equal((await m.PurchaseOrder.findById(po._id)).workflowStatus, 'PARTIAL');
+      assert.equal(await m.PurchaseReceipt.countDocuments({ 'header.purchaseOrderId': po._id }), 1);
+      assert.equal((await stockAt(fx.locations[0], fx.lot)).quantity, 20);
+    });
+
+    for (const replace of [false, true]) {
+      test(`P2-01 nhập kho giữa hai batch xuất 11 nháp, tổng sau đó ${replace ? 'giữ nguyên' : 'giảm'}`, async t => {
+        const fx = await createFixture();
+        const po = await createPurchaseOrder(fx, { pieces: [400] });
+        const filters = { includePurchaseDrafts: 'true', status: 'DRAFT', kind: 'PURCHASE', q: 'EX-',
+          warehouseId: String(fx.warehouse._id), purchaseOrderId: String(po._id) };
+        const drafts = [];
+        for (let i = 0; i < 11; i++) drafts.push(await createDraft(api, fx, po, { deliveryReference: `EX-${i}` }));
+        const before = await exported(fx.worker, filters);
+        assert.equal(before.length, 11);
+        // Force a real MongoDB getMore after the first batch and commit the change before it runs.
+        const collection = m.GoodsReceipt.collection;
+        const aggregate = collection.aggregate.bind(collection);
+        let replacement;
+        const hook = t.mock.method(collection, 'aggregate', async function* (pipeline, options) {
+          const cursor = aggregate(pipeline, { ...options, batchSize: 3 });
+          let seen = 0;
+          for await (const row of cursor) {
+            yield row;
+            if (++seen === 3) {
+              const result = await receive(api, drafts.at(-1), fx.worker);
+              assert.ok(okStatus(result), result.body.message);
+              if (replace) replacement = await createDraft(api, fx, po, { deliveryReference: 'EX-NEW' });
+            }
+          }
+        });
+        const during = await exported(fx.worker, filters);
+        assert.equal(hook.mock.callCount(), 1);
+        hook.mock.restore();
+        assert.deepEqual(during, before);
+        const expected = drafts.slice(0, -1);
+        if (replace) expected.push(replacement);
+        const after = await exported(fx.worker, filters);
+        assert.equal(after.length, expected.length);
+        assert.deepEqual(new Set(after.map(row => row._id)), new Set(expected.map(row => String(row._id))));
+      });
+    }
+
+    test('P2-02 xuất đúng tổng theo đơn vị, không có kết quả và từ chối phân trang hoặc bộ lọc sai', async () => {
+      const fx = await createFixture();
+      const po = await createPurchaseOrder(fx, { pieces: [40, 40] });
+      await m.Uom.create({ code: 'KG', name: 'Kilôgam' });
+      const product = await m.Product.create({
+        sku: `SKU-${key()}`, name: 'Bột', manufacturerCode: 'TEST', categoryId: fx.product.categoryId,
+        color: 'White', baseUnit: 'KG', wholeBaseUnits: false, lengthMm: '50', widthMm: '50', heightMm: '50',
+      });
+      const lot = await createLot({ product, owner: fx.owner, piecesPerCarton: 10 });
+      Object.assign(po.items[1], {
+        productId: product._id, productNameSnapshot: product.name, enteredUnit: 'KG', baseUnitSnapshot: 'KG', priceUnit: 'KG',
+      });
+      await po.save();
+      const draft = await createDraft(api, fx, po, { lines: [line(po, fx), line(po, fx, {
+        poLineId: String(po.items[1]._id), lotId: String(lot._id), enteredUnit: 'KG', enteredQty: '3',
+      })] });
+      const filters = { includePurchaseDrafts: 'true', q: draft.documentNo };
+      const result = await exported(fx.worker, filters);
+      assert.equal(result.length, 1);
+      assert.deepEqual(result[0].totalsByBaseUnit, [{ unit: 'PIECE', quantity: '20' }, { unit: 'KG', quantity: '3' }]);
+      assert.deepEqual(await exported(fx.worker, { q: draft.documentNo }), []);
+      for (const bad of [{ page: 1 }, { limit: 10 }, { includePurchaseDrafts: '1' },
+        { from: '2026-12-12T00:00:00Z', to: '2026-12-11T00:00:00Z' }]) {
+        assert.equal((await read(fx.worker, bad)).status, 400);
+      }
+    });
+
+    test('P2-03 API xuất và danh sách cùng quyền, kho và điều kiện tìm kiếm trước và sau ghi sổ', async () => {
+      const fx = await createFixture();
+      const outside = await createFixture();
+      const po = await createPurchaseOrder(fx);
+      const draft = await createDraft(api, fx, po, { deliveryReference: 'EX-2026', deliveredBy: 'Anh An - 0901234567' });
+      const filters = { includePurchaseDrafts: 'true', warehouseId: String(fx.warehouse._id),
+        from: new Date(draft.createdAt).toISOString(), purchaseOrderId: String(po._id) };
+      const check = async id => {
+        for (const [actor, allowed] of [[fx.worker, true], [outside.worker, false], [outside.owner, true],
+          [outside.accountant, true], [fx.sales, false]]) {
+          for (const q of ['EX-2026', 'Anh An']) {
+            const params = { ...filters, q };
+            const result = await exported(actor, params);
+            const list = await read(actor, params, '/goods-receipts');
+            assert.equal(list.status, 200);
+            assert.deepEqual(result, list.body.data.items);
+            assert.deepEqual(result.map(row => row._id), allowed ? [id] : []);
+          }
+        }
+      };
+      await check(String(draft._id));
+      assert.deepEqual(await exported(fx.worker, { ...filters, q: '0901234567' }), []);
+      assert.deepEqual(await exported(fx.sales, { includePurchaseDrafts: 'true', kind: 'PURCHASE' }), []);
+      const received = await receive(api, draft, fx.worker);
+      assert.ok(okStatus(received), received.body.message);
+      await check(String(grOf(received).documentId));
+      const legacyQuery = { q: String(grOf(received).documentId), kind: 'PURCHASE' };
+      assert.deepEqual(await exported(fx.worker, legacyQuery), (await read(fx.worker, legacyQuery, '/goods-receipts')).body.data.items);
     });
   });
 });

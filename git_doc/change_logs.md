@@ -1,3 +1,10 @@
+## 11/12/2026 - Phase 5, xuất Excel từ danh sách Phiếu nhập kho
+
+- Theo yêu cầu hoàn tất Phase 5 và dùng dữ liệu mới, bổ sung [API xuất phiếu nhập](docs/08_api/GOODS_RECEIPTS.md) tại `GET /api/goods-receipts/export` trong routes, controller, validation và service của `goods-receipts`. Dùng chung bộ lọc, quyền, kho, tìm kiếm và DTO với danh sách. Cursor đọc snapshot cho toàn bộ tập phiếu, tối đa 100.000 chứng từ, trả lỗi nếu vượt giới hạn hoặc gián đoạn. Lọc sớm phiếu loại khác không khớp mã khi tìm chuyến giao.
+- FE cập nhật `receiptsApi.ts`, `ReceiptsListPage.tsx` và `context.md`. Xuất một lần theo bộ lọc đang xem, giữ một dòng Excel cho mỗi đơn vị gốc. Không thay đổi quyền, model, ghi tồn, seed hoặc liên kết dữ liệu cũ.
+- Local MongoDB 8.3.11 rs0 đạt 81/81 ca [nhập kho](../test/phase4-receiving.integration.test.js) và [PO độc lập](../test/phase5-direct-po.integration.test.js). FE đạt 48/48 ca liên quan, typecheck và ESLint theo file. Chromium đã kiểm tra các vai trò, lưu/sửa/hủy, nhập và đảo phiếu, file Excel thực tế khi ghi sổ giữa các đợt đọc. API trả đủ 100.000 mã, từ chối 100.001 và không trả dữ liệu một phần khi mô phỏng lỗi cursor.
+- Chưa triển khai hoặc kiểm tra MongoDB đích. Xác minh hỗ trợ snapshot ngoài giao dịch, bộ nhớ và thời gian xử lý trước phát hành. Triển khai BE trước FE. Lint toàn FE còn lỗi ở file ngoài phạm vi. Các script kiểm tra và dọn UI không có trong checkout.
+
 ## 11/12/2026 - Danh sách Phiếu nhập kho trả thêm bản nháp nhập mua
 
 - Theo plan gộp nhập mua bản 2, `GET /api/goods-receipts` nhận `includePurchaseDrafts` để hiển thị phiếu kiểm nháp hoặc đã hủy theo quyền và kho. Mặc định `false` giữ danh sách và tìm kiếm hiện tại. Khi bật, `q` của nhập mua tìm thêm số chứng từ giao và người giao. Thay đổi nằm ở bộ lọc và truy vấn đọc trong `goods-receipts`. [Hợp đồng API và bàn giao FE](docs/08_api/GOODS_RECEIPTS.md#bản-nháp-nhập-mua-trong-danh-sách-phiếu-nhập-kho)
