@@ -1,4 +1,4 @@
-import { StockHoldingPoint, InventoryBalance, ProductBatch, Product, Warehouse, Supplier, Customer } from '../../models/runtime.js';
+import { StockHoldingPoint, InventoryBalance, ProductBatch, Product, Warehouse, Supplier } from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
 import { productVolume, volumeCapacity, locationVolume } from '../../models/capacity.js';
 /**
@@ -18,11 +18,9 @@ export async function rackContents(locations) {
  const warehouses=await Warehouse.find({_id:{$in:locations.map(row=>row.warehouseId)}}).lean();
  const products=await Product.find({_id:{$in:batches.map(row=>row.productId)}}).lean();
  const ownerIds=type=>balances.filter(row=>row.ownerType===type&&row.ownerId).map(row=>row.ownerId);
- const [suppliers,customers]=await Promise.all([
-  Supplier.find({_id:{$in:ownerIds('SUPPLIER')}}).select('_id name').lean(),
-  Customer.find({_id:{$in:ownerIds('CUSTOMER')}}).select('_id name').lean()]);
+ const suppliers=await Supplier.find({_id:{$in:ownerIds('SUPPLIER')}}).select('_id name').lean();
  const ownerName=balance=>balance.ownerType==='STORE'?null:
-  [...suppliers,...customers].find(row=>String(row._id)===String(balance.ownerId))?.name??null;
+  suppliers.find(row=>String(row._id)===String(balance.ownerId))?.name??null;
  const groups=new Map();
  for(const balance of balances){
   const point=points.find(row=>String(row._id)===String(balance.holdingPointId));

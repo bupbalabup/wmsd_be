@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { FIXED_UNITS } from '../shared/utils/units.js';
 import { exact, ExactDecimal } from '../models/model-utils.js';
 import { areaFactorFor } from '../shared/utils/conversions.js';
 import { purchaseReceiptAmount } from '../shared/utils/purchase-pricing.js';
@@ -86,13 +87,13 @@ export function checkReceiptAmount(line, after, rule, qtyBase) {
 }
 
 export async function planPoPriceUnits(models, session) {
-  const { PurchaseOrder, PurchaseReceipt, Product, Uom } = models;
+  const { PurchaseOrder, PurchaseReceipt, Product } = models;
   const orders = await PurchaseOrder.collection.find({}, { session }).toArray();
   const products = new Map((await Product.collection.find({
     _id: { $in: orders.flatMap(order => (order.items ?? []).map(line => line.productId)) },
   }, { session, projection: { baseUnit: 1, lengthMm: 1, widthMm: 1 } }).toArray())
     .map(product => [String(product._id), product]));
-  const units = new Map((await Uom.collection.find({}, { session }).toArray()).map(unit => [unit.code, unit]));
+  const units = new Map(FIXED_UNITS.map(unit => [unit.code, unit]));
   const receipts = await PurchaseReceipt.collection.find({ documentKind: 'PURCHASE' }, {
     session, projection: { documentNo: 1, workflowStatus: 1, 'header.purchaseOrderId': 1,
       'items.purchaseOrderItemId': 1, 'items._id': 1, 'items.qtyBase': 1 },

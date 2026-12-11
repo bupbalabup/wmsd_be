@@ -28,21 +28,19 @@ export async function getCountSheet(user, id) {
     .select('_id locationId batchId ownerType ownerId qualityStatus baseUnitSnapshot bookQtyBase').lean());
   const batches = serialize(await m.ProductBatch.find({ _id: { $in: ids(snapshots.map(row => row.batchId)) } }).select('_id productId manufacturerLot').lean());
   const supplierIds = ids(snapshots.filter(row => row.ownerType === 'SUPPLIER').map(row => row.ownerId));
-  const customerIds = ids(snapshots.filter(row => row.ownerType === 'CUSTOMER').map(row => row.ownerId));
-  const [warehouses, locations, products, counters, suppliers, customers] = await Promise.all([
+  const [warehouses, locations, products, counters, suppliers] = await Promise.all([
     m.Warehouse.find({ _id: header.warehouseId }).select('_id code name').lean(),
     m.WarehouseLocation.find({ _id: { $in: header.scopeLocationIds }, warehouseId: header.warehouseId }).select('_id code name').lean(),
     m.Product.find({ _id: { $in: ids(batches.map(row => row.productId)) } }).select('_id sku name').lean(),
     m.User.find({ _id: { $in: header.assignedCounterIds || [] } }).select('_id username fullName').lean(),
     supplierIds.length ? m.Supplier.find({ _id: { $in: supplierIds } }).select('_id code name').lean() : [],
-    customerIds.length ? m.Customer.find({ _id: { $in: customerIds } }).select('_id code name').lean() : [],
   ]);
 
   const unitNames = new Map((await m.Uom.find({ code: { $in: ids(snapshots.map(row => row.baseUnitSnapshot)) } }).select('code name').lean()).map(row => [row.code, row.name]));
   const batchById = new Map(batches.map(row => [String(row._id), row]));
   const productById = new Map(products.map(row => [String(row._id), row]));
   const locationById = new Map(locations.map(row => [String(row._id), row]));
-  const owners = new Map([...suppliers, ...customers].map(row => [String(row._id), { code: row.code, name: row.name }]));
+  const owners = new Map(suppliers.map(row => [String(row._id), { code: row.code, name: row.name }]));
   const rowsByLocation = new Map();
   for (const snapshot of snapshots) {
     const batch = batchById.get(String(snapshot.batchId)), product = batch && productById.get(String(batch.productId));

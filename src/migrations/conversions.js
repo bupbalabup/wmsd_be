@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { FIXED_UNITS } from '../shared/utils/units.js';
 import { exact, ExactDecimal } from '../models/model-utils.js';
 
 const cartonCodes = new Set(['BOX', 'THÙNG', 'HOP', 'HỘP']);
@@ -115,14 +116,12 @@ export function planConversionBackfill({ products, batches, uoms, operations = [
 
 export async function backfillConversions(models, { apply = false } = {}) {
   const Conversion = models.get('conversions');
-  const Uom = models.get('uoms');
   const read = (name, filter = {}, session = null) => models.get(name).find(filter).session(session).lean();
   async function run(session) {
     const plan = planConversionBackfill({
       products: await read('products', {}, session),
       batches: await read('product_batches', {}, session),
-      // Legacy M2 rows get areaMm2 in memory too, so one dry-run/apply pass plans their conversions.
-      uoms: (await read('uoms', {}, session)).map(uom => uom.areaMm2 == null && legacyAreaCodes.has(codeOf(uom)) ? { ...uom, areaMm2: '1000000' } : uom),
+      uoms: FIXED_UNITS, // 12/12/2026: fixed units replace the removed uoms collection
       operations: await read('operation_records', { subjectType: 'products', operationCode: 'CREATE_PRODUCT_CONVERSION' }, session),
     });
     const existing = new Map();
@@ -140,9 +139,6 @@ export async function backfillConversions(models, { apply = false } = {}) {
       }
     }
     if (apply) {
-      await Uom.collection.updateMany({ code: { $in: [...legacyAreaCodes] }, areaMm2: null },
-        { $set: { areaMm2: mongoose.Types.Decimal128.fromString('1000000') } }, { session });
-      await Uom.updateMany({ _id: { $in: plan.cartonUomIds }, isCarton: { $ne: true } }, { $set: { isCarton: true } }, { session });
       if (pending.length) await Conversion.insertMany(pending, { session });
     }
     return { apply, candidates: plan.candidates.length, pending: pending.length, inserted: apply ? pending.length : 0,
