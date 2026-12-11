@@ -51,13 +51,19 @@ export function saveWarehouse(user, id, input) {
     requirePermission(actor, id ? 'warehouse_location:update' : 'warehouse_location:create');
     const { idempotencyKey, expectedUpdatedAt, ...fields } = input;
     let row;
+    // 12/12/2026 (user decision): several warehouses may exist (the layout can be redrawn or the shop can resize),
+    // but only one is active at a time. A new warehouse starts active only when no other is.
+    const otherActive = () => m.Warehouse.exists({ isActive: true, ...(id && { _id: { $ne: id } }) }).session(session);
     if (!id) {
-      row = await new m.Warehouse({ ...fields, isActive: fields.isActive ?? true }).save({ session });
+      const active = fields.isActive ?? !(await otherActive());
+      if (active && await otherActive()) throw validationError('Chỉ một kho được hoạt động tại một thời điểm. Hãy ngừng kho đang hoạt động trước.');
+      row = await new m.Warehouse({ ...fields, isActive: active }).save({ session });
     } else {
       row = await warehouseReplay(id, actor, session);
       const currentUpdatedAt = row.updatedAt?.toISOString();
       if (!expectedUpdatedAt || currentUpdatedAt !== new Date(expectedUpdatedAt).toISOString()) throw validationError('Kho đã thay đổi, hãy tải lại');
       if (fields.code !== row.code) throw validationError('Mã kho không được đổi sau khi tạo');
+      if (!row.isActive && fields.isActive === true && await otherActive()) throw validationError('Chỉ một kho được hoạt động tại một thời điểm. Hãy ngừng kho đang hoạt động trước.');
       if (row.isActive && fields.isActive === false) {
         const locations = await m.WarehouseLocation.find({ warehouseId: row._id }).select('_id').session(session);
         const locationIds = locations.map(l => l._id);
