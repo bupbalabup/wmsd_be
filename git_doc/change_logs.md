@@ -1,3 +1,51 @@
+## 11/12/2026 - Lịch sử chuyển vị trí: bỏ dòng "phiên bản" ở mỗi sự kiện
+
+Theo yêu cầu người dùng ("bỏ cái chữ phiên bản này đi"), `MoveActivity.tsx` không còn ghi "· phiên bản 3 → 4" cạnh thời gian và người thao tác. API vẫn trả `versionBefore`/`versionAfter`; bảng dữ liệu trước / sau vẫn có dòng Phiên bản. Kiểm thử: FE `tsc`, eslint.
+
+## 11/12/2026 - Lịch sử chuyển vị trí: ghi mọi thay đổi, kể cả lý do chuyển
+
+Theo phản hồi người dùng ("đổi Lý do chuyển ko ghi lại vào thay đổi à? cứ có bất cứ thay đổi gì đều ghi lại vào thay đổi hết"). Dữ liệu trước / sau đã lưu đúng lý do (đơn LCV-KHO-ANH-01-261211-000002: "Sắp xếp lại kệ gạch" → "Dồn lô cùng màu/cỡ"); nguyên nhân là các lệnh sửa, xác nhận, hủy đơn không làm mới bộ nhớ đệm của giao diện, nên mở lại Lịch sử ngay sau khi sửa vẫn thấy bản cũ.
+
+- FE `location-moves/live/api.ts`: `editLiveLocationMove`, `confirmLiveLocationMove`, `cancelLiveLocationMove` thêm `invalidatesTags: ["NativeStock"]`; `MoveActivity` tải lại lịch sử mỗi lần mở.
+- FE `MoveActivity.tsx`: danh sách thay đổi so mọi giá trị đã lưu: trạng thái, kho, lý do chuyển, lý do hủy; từng dòng: mã hàng, tên hàng, lô, chất lượng, chủ hàng, ô nguồn, ô đích, số lượng, số đã nhập, dạng hàng, quy cách; dòng thêm, dòng bỏ và lượng đã chuyển. Đổi ô đích làm máy chủ tạo dòng mới, nên dòng mới được ghép với dòng cũ cùng phần tồn và hiện là "ô đích A → B" thay vì "Bỏ" và "Thêm". Lần tạo đơn ghi cả lý do chuyển. Trường mới thêm sau (kho, số đã nhập, chất lượng, chủ hàng) không bị coi là thay đổi khi bản trước chưa có.
+- BE `location-movement-snapshot.js`: mỗi dòng lưu thêm `sourceBalanceId` để ghép chính xác. [Hợp đồng](docs/08_api/location-movements/README.md)
+- Kiểm thử: chạy hàm so sánh trên dữ liệu thật của đơn LCV-KHO-ANH-01-261211-000002 (đọc từ `wmsd_database`): lần sửa 2 ra "Lý do chuyển: “Sắp xếp lại kệ gạch” → “Dồn lô cùng màu/cỡ”", lần sửa 1 ra hai dòng "ô đích K12-T01-O02 → K06-T03-O01" và "K01-T01-O01 → K06-T02-O01", lần tạo ra lý do và 4 dòng. FE `tsc`, eslint; BE `node --check`. Chưa xem trên trình duyệt.
+
+## 11/12/2026 - Chuyển vị trí và cất hàng: ô không chọn được ghi rõ lý do
+
+Theo yêu cầu người dùng ("phải ghi rõ là ô đang được giữ chỗ/tạm khoá để kiểm kê/không có hàng chứ"), thay câu chung "Ô … không dùng được cho lần chuyển này" bằng lý do cụ thể.
+
+- Bản đồ chọn vị trí nguồn (`MoveForm`, BF03): "đã ngưng sử dụng hoặc không thuộc kho đang chọn", "đang tạm khóa để kiểm kê", "không có hàng để chuyển", "chỉ có hàng của mã đã ngưng kinh doanh", "có hàng thuộc lô chưa xác minh", "toàn bộ hàng đang được giữ chỗ cho lệnh khác (đơn chuyển vị trí, lệnh cất hàng hoặc phiếu xuất đang mở)". Cột Tồn tại ô thêm "đang giữ chỗ … cho lệnh khác".
+- BE `GET /api/location-movements/options`: mỗi dòng tồn thêm `committedQtyBase` (lượng đã lập lệnh mở hoặc giữ cho phiếu xuất trực tiếp, cùng cách tính với lúc tạo đơn), trong `location-movement-committed.js`. [Hợp đồng](docs/08_api/location-movements/README.md)
+- Ô chọn vị trí đích dùng chung (`PutawayLocationField`, cả màn cất hàng): vị trí nguồn ghi "là vị trí nguồn của đơn này"; lý do của máy chủ (hết chỗ theo thể tích đã trừ phần đang giữ chỗ cho lệnh cất khác, hết tải trọng, chưa rõ kích thước, khóa kiểm kê…) được dùng trước kiểm tra kích thước ở trình duyệt; câu "Ô chưa sẵn sàng để cất hàng" thay bằng "không đủ chỗ hoặc kích thước cho hàng này"; "khóa kiểm kê" ghi là "tạm khóa để kiểm kê".
+- Kiểm thử: BE `node --check`, gọi `locationMovementOptions` chỉ đọc trên `wmsd_database` (kho KHO-ANH-01: 3 dòng tồn, 1 dòng 176 viên đã giữ chỗ hết, khoảng 1,1 giây). FE `tsc`, eslint, `test/features/transfers` 14/14. Chưa xem trên trình duyệt.
+
+## 11/12/2026 - Chuyển vị trí: chọn vị trí đích tự điền số lượng theo sức chứa
+
+Theo phản hồi người dùng ("bạn quên cái tự điền sức chứa"), `MoveForm` (BF03) làm như màn cất hàng: khi chọn vị trí đích (lần đầu hoặc đổi ô, kể cả chọn trên bản đồ 3D), ô SL chuyển tự điền lượng chứa được ở ô đó: sức chứa còn lại (số của máy chủ cho ô được gợi ý, nếu không thì thể tích còn lại và tải trọng khi kho chặn theo tải trọng), tối đa phần dòng tồn chưa chia cho vị trí đích khác, làm tròn xuống hộp nguyên khi đơn vị là hộp. Với "Hộp + rời", số hộp nguyên và hàng rời được chia theo phần còn lại ở nguồn. Khu tiếp nhận, tập kết, cách ly, giữ hộ không giới hạn sức chứa nên điền đủ phần còn lại. Người dùng vẫn sửa được. Không đổi API. File FE: `MoveForm.tsx` (dùng `locationRoom` của `putawayAllocation.ts`). Kiểm thử: FE `tsc`, eslint; chưa xem trên trình duyệt. [Hướng dẫn code BF03](docs/09_phat_trien/HUONG_DAN_CODE_BF03_CHUYEN_VI_TRI.md)
+
+## 11/12/2026 - Lịch sử chuyển vị trí: hiện đầy đủ dữ liệu trước và sau, đổi chữ "ảnh chụp" thành "dữ liệu"
+
+Theo yêu cầu người dùng ("Sửa thành dữ liệu, và hiển thị được dữ liệu đầy đủ của cả bản trước thay đổi và sau thay đổi"). Phần trước / sau là dữ liệu dạng chữ (JSON) trong `audit_logs.changes`, không phải hình ảnh; giao diện không còn dùng chữ "ảnh chụp".
+
+- BE `location-movement-snapshot.js`: dữ liệu lưu thêm mã và tên kho; mỗi dòng thêm số đã nhập và đơn vị nhập (`enteredQty`, `enteredUnit`), chất lượng (`qualityCode`), chủ hàng (`ownerType`). Dữ liệu lưu trước bổ sung này thiếu các trường đó và hiện "—". [Hợp đồng](docs/08_api/location-movements/README.md)
+- FE `MoveActivity.tsx`: nút "Xem dữ liệu trước / sau" mở hai bảng "Trước khi thay đổi" và "Sau khi thay đổi" (shared `Table`, cuộn ngang). Đầu mỗi bảng: phiên bản, kho, trạng thái, lý do chuyển, lý do hủy. Mỗi dòng: mã hàng, tên hàng, lô, chất lượng, chủ hàng, ô nguồn, ô đích, số lượng (Hộp + Viên), quy ra đơn vị gốc, số đã nhập, dạng hàng, quy cách, đã chuyển, còn phải chuyển. Giá trị khác bản kia có nền vàng (kèm chữ ẩn "đã đổi" cho trình đọc màn hình); dòng chỉ có ở bản sau ghi "Dòng mới", chỉ có ở bản trước ghi "Bị bỏ".
+- Kiểm thử: BE `node --check`, gọi `relocationSnapshot` chỉ đọc trên `wmsd_database` (đơn LCV-KHO-ANH-01-261211-000001 có đủ các trường mới). FE `tsc`, eslint, `test/features/transfers` 14/14. Chưa xem trên trình duyệt; chưa chạy lệnh ghi thật.
+
+## 11/12/2026 - Lịch sử chuyển vị trí: chi tiết thay đổi và ảnh chụp trước / sau
+
+Theo yêu cầu người dùng ("lịch sử phải hiển thị chi tiết những gì thay đổi, phải xem được snapshot trước và sau khi thay đổi"):
+
+- BE: tạo, sửa, xác nhận và hủy đơn chuyển vị trí (BF03) ghi vào bản ghi nhật ký của lệnh (`audit_logs.changes`, mục `field: 'snapshot'`) toàn bộ đơn trước và sau: trạng thái, lý do chuyển, lý do hủy, từng dòng (mã hàng, tên, lô, ô nguồn, ô đích, số lượng, dạng hàng, số viên/hộp, lượng đã chuyển). Tên, lô và mã ô được chép vào lúc ghi để đọc lại đúng như lúc đó. Code mới: `src/modules/location-movements/location-movement-snapshot.js`; `location-movement.service.js` trả `auditChanges` cho `command`. Không đổi model (trường `changes` đã có) và không đổi quyền.
+- `GET /api/location-movements/:id/activity` trả thêm `versionBefore`, `versionAfter`, `hasSnapshot`, `before`, `after`. [Hợp đồng](docs/08_api/location-movements/README.md)
+- FE `MoveActivity.tsx`: mỗi sự kiện ghi phiên bản trước → sau và danh sách thay đổi (thêm dòng, bỏ dòng, đổi vị trí nguồn/đích, đổi số lượng theo Hộp + Viên, đổi trạng thái hay lý do, lượng đã chuyển); nút "Xem trước / sau" mở hai khung đơn trước và sau. Hộp thoại Lịch sử của trang này rộng 840px (`ActivityHistoryButton` thêm `width`).
+- Giới hạn: các sự kiện ghi trước thay đổi này không có ảnh chụp, nên chỉ hiện thao tác, thời gian, người thao tác (và lượng đã chuyển khi xác nhận) kèm dòng ghi chú; không dựng lại được nội dung các lần sửa cũ. Ví dụ đơn LCV-KHO-ANH-01-261211-000001: cả 4 sự kiện đều chưa có ảnh chụp.
+- Kiểm thử: BE `node --check`; gọi `relocationSnapshot` và `locationMovementActivity` chỉ đọc trên `wmsd_database`. FE `tsc`, eslint, `test/features/transfers` 14/14. Chưa chạy lệnh ghi (tạo, sửa, xác nhận, hủy) thật vì test tích hợp BE tạo DB tạm khác `wmsd_database`; chưa xem trên trình duyệt.
+
+## 11/12/2026 - Chuyển vị trí: nút "Hủy phần chưa chuyển" đổi tên thành "Hủy đơn"
+
+Theo yêu cầu người dùng ("sửa nút huỷ phần chưa chuyển thành Huỷ đơn"), trang chi tiết đơn chuyển vị trí (BF03) đổi tên nút, tiêu đề hộp thoại hủy và tên sự kiện `CANCEL_RELOCATION` trong Lịch sử thành "Hủy đơn". Cách hoạt động không đổi: vẫn hỏi lý do, chỉ hủy phần chưa chuyển, các lần đã chuyển giữ nguyên; API không đổi. File FE: `MoveActions.tsx`, `MoveActivity.tsx`. Kiểm thử: FE `tsc`, eslint. [Hướng dẫn code BF03](docs/09_phat_trien/HUONG_DAN_CODE_BF03_CHUYEN_VI_TRI.md)
+
 ## 11/12/2026 - Chuyển vị trí: ô chọn vị trí đích dùng gợi ý và cảnh báo như Cất hàng
 
 Theo yêu cầu người dùng ("làm gợi ý giống bên cất hàng, và hiển thị cũng như cảnh báo giống bên cất hàng"), cột Vị trí đích của `MoveForm` (BF03) dùng lại `PutawayLocationField`: nhóm Gợi ý (Cùng lô, Cùng sản phẩm), Khác (Ô trống, Ô ghép), Khu vực khác, Đã chọn ở dòng khác, Không phù hợp; mỗi ô ghi chỗ còn lại; dưới ô chọn là "Sức chứa tối đa" (theo thể tích và trọng tải) và một dòng đỏ "Vượt sức chứa tối đa" kèm chú thích; bản đồ 3D của từng dòng như bên cất hàng. Khu tiếp nhận, tập kết, cách ly, giữ hộ vẫn chọn được (nhóm "Khu vực khác", không tính sức chứa) vì API chuyển vị trí vẫn nhận các loại vị trí này. Ô nguồn không bao giờ có trong danh sách.
