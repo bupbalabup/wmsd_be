@@ -4,12 +4,11 @@
  * Triển khai theo kế hoạch:
  * "Gộp GoodsReceipt, giữ đủ trường cũ và tách API theo loại"
  *
- * Hỗ trợ toàn bộ 5 loại chứng từ nhập kho (documentKind):
+ * Hỗ trợ toàn bộ 4 loại chứng từ nhập kho (documentKind):
  *  1. PURCHASE: Phiếu nhập mua hàng từ PO / kiểm nhận
  *  2. CUSTOMER_RETURN: Phiếu nhập hàng khách trả
  *  3. FAILED_DELIVERY: Phiếu nhận hàng giao thất bại (với demandReopenings và commitmentTransfers)
- *  4. TRANSFER: Phiếu nhận hàng điều chuyển liên kho
- *  5. OTHER: Phiếu nhập khác (nhập thủ công, phê duyệt và 4 tình huống sửa sai: bỏ ghi, thay thế, hủy nháp)
+ *  4. OTHER: Phiếu nhập khác (nhập thủ công, phê duyệt và 4 tình huống sửa sai: bỏ ghi, thay thế, hủy nháp)
  */
 
 import mongoose from 'mongoose';
@@ -22,8 +21,8 @@ export const decimal = (val) => mongoose.Types.Decimal128.fromString(String(val)
 export const seedDate = (day, hour = 8) => new Date(Date.UTC(2026, 9, day, hour));
 
 /**
- * Xây dựng và bổ sung toàn bộ danh mục phiếu GoodsReceipt cho cả 5 loại chứng từ:
- * PURCHASE, CUSTOMER_RETURN, FAILED_DELIVERY, TRANSFER, và OTHER.
+ * Xây dựng và bổ sung toàn bộ danh mục phiếu GoodsReceipt cho cả 4 loại chứng từ:
+ * PURCHASE, CUSTOMER_RETURN, FAILED_DELIVERY và OTHER.
  *
  * @param {Object} data - Bản đồ collections hiện hành của demo/seed
  * @returns {Array<Object>} Danh sách goods_receipts đầy đủ sau khi bổ sung và chuẩn hóa
@@ -92,11 +91,6 @@ export function enrichGoodsReceiptsSeedData(data) {
       receipt.header.receivedBy ??= receipt.postedBy ?? worker?._id;
       receipt.demandReopenings ??= [];
       receipt.commitmentTransfers ??= [];
-    } else if (receipt.documentKind === 'TRANSFER') {
-      receipt.header.receivedAt ??= receipt.postedAt ?? receipt.occurredAt ?? seedDate(20);
-      receipt.header.receivedBy ??= receipt.postedBy ?? worker?._id;
-      receipt.header.putawayStatus ??= 'COMPLETED';
-      receipt.header.damageReportIds ??= [];
     }
   }
 

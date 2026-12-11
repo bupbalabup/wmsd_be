@@ -79,19 +79,3 @@ export function addOperationalExamples(data) {
   for(const adjustment of data.stock_adjustments) for(const item of adjustment.items) if(String(item.details.countId)===String(first._id)) item.details.countId=recount._id;
 
 }
-
-export function addHandoverExamples(data) {
-  for(const dispatch of data.transfer_dispatches) {
-    if(dispatch.handovers?.length) continue;
-    const handover={_id:fixtureId('handover:'+dispatch._id),documentNo:dispatch.documentNo+'-HANDOVER',
-      documentKind:'HANDOVER',workflowStatus:'CONFIRMED',version:1,createdBy:dispatch.createdBy,
-      occurredAt:dispatch.occurredAt,createdAt:dispatch.occurredAt,updatedAt:dispatch.occurredAt,sources:[],items:[],
-      header:{relatedDocumentId:dispatch._id,recipientName:'Lái xe nội bộ mẫu',vehiclePlate:'29A-123.45',
-        handedOverAt:dispatch.occurredAt,confirmedBy:dispatch.createdBy}};
-    for(const line of dispatch.items) {
-      const item={...line,_id:fixtureId('handover-item:'+line._id),lineKind:'STANDARD',sources:[]};delete item.details;
-      handover.items.push(item);link(dispatch,line,handover,item);
-    }
-    dispatch.handovers=[handover];
-  }
-}

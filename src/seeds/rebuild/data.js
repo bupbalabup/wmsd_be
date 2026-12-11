@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto';
 import mongoose from 'mongoose';
 import { buildHistoricalSource } from './historical-source.js';
+import { dropTransferScenario } from './drop-transfers.js';
 import { transformSnapshot } from '../../migrations/rebuild/transform.js';
 import { exact } from '../../models/model-utils.js';
 import { documentCollections } from '../../models/collections.js';
 import { upgradeSupportingData } from './support-data.js';
-import { addTransferExamples, addStorageExamples, convertPurchasePutawayExamples } from './workflow-data.js';
-import { splitCompletedSale, addOperationalExamples, addHandoverExamples } from './scenarios.js';
+import { addRelocationExample, addStorageExamples, convertPurchasePutawayExamples } from './workflow-data.js';
+import { splitCompletedSale, addOperationalExamples } from './scenarios.js';
 import { buildTileShopScenario } from './tile-shop.js';
 import { consolidateData } from '../../models/consolidation.js';
 import { addTileCategories } from './categories.js';
@@ -90,7 +91,7 @@ export function dataContext(data) {
 }
 
 export async function buildReviewedDemo({ consolidate = true } = {}) {
-  const source = buildHistoricalSource();
+  const source = dropTransferScenario(buildHistoricalSource());
   for (const unit of source.uoms ?? []) if (unit.name === 'Thùng') unit.name = 'Hộp';
   const data = transformSnapshot(source).target;
   for (const rows of Object.values(data)) for (const row of rows) {
@@ -182,10 +183,9 @@ export async function buildReviewedDemo({ consolidate = true } = {}) {
     });
   }
   await upgradeSupportingData(context);
-  addTransferExamples(context);
+  addRelocationExample(context);
   splitCompletedSale(data);
   addOperationalExamples(data);
-  addHandoverExamples(data);
   addStorageExamples(dataContext(data),warehouse);
   buildTileShopScenario(data);
   const categorized=addTileCategories(data);
@@ -204,7 +204,7 @@ export async function buildReviewedDemo({ consolidate = true } = {}) {
   const result = consolidateData(categorized);
   result.delivery_schedules = [];
   const kinds = { purchase_receipts: 'PURCHASE', customer_return_receipts: 'CUSTOMER_RETURN',
-    failed_delivery_receipts: 'FAILED_DELIVERY', transfer_receipts: 'TRANSFER' };
+    failed_delivery_receipts: 'FAILED_DELIVERY' };
   result.goods_receipts = [];
   for (const [collection, kind] of Object.entries(kinds)) {
     for (const receipt of result[collection] ?? []) {

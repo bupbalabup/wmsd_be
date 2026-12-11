@@ -27,7 +27,7 @@ export function transformSnapshot(source) {
     const doc = lookup(docs, documentId, 'document');
     if (doc.documentKind === 'HANDOVER') {
       const parent = lookup(docs, doc.header?.relatedDocumentId, 'handover parent');
-      if (!['TRANSFER_DISPATCH','GI_SALE'].includes(parent.documentKind)) throw new Error('Unsupported parent for handover ' + doc._id);
+      if (!['GI_SALE'].includes(parent.documentKind)) throw new Error('Unsupported parent for handover ' + doc._id);
       return { documentId: parent._id, subjectCollection: documentCollections[parent.documentKind], handoverId: doc._id };
     }
     const subjectCollection = documentCollections[doc.documentKind];

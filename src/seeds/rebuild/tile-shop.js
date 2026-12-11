@@ -165,7 +165,7 @@ export function buildTileShopScenario(data) {
   }
   // Human-readable document numbers. Rewrite saved labels as well as document headers.
   const prefixes={REPLENISHMENT:'RR',PO:'PO',ARRIVAL:'HD',INSPECTION:'KN',GR_PURCHASE:'PN',TO:'TO',
-    TRANSFER_REQUEST:'TR',INTERNAL_TRANSFER_REQUIREMENT:'ITR',TRANSFER_DISPATCH:'PXC',MWTR:'PNC',
+    INTERNAL_TRANSFER_REQUIREMENT:'ITR',
     SALES_ORDER:'SO',ISSUE_REQUEST:'WIR',OUTBOUND_DELIVERY:'LG',GI_SALE:'PX',DELIVERY_CONFIRMATION:'BG',
     PAYMENT_CONFIRMATION:'XNT',OPENING:'TDK',HANDOVER:'BGVC'};
   const counters=new Map();

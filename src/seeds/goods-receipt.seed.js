@@ -7,12 +7,11 @@
  *
  * Đảm bảo:
  *  - Tự động kiểm tra trạng thái dữ liệu của database / collection goods_receipts.
- *  - Nếu chưa có dữ liệu: Tự động khởi tạo toàn bộ 5 loại phiếu nhập kho:
+ *  - Nếu chưa có dữ liệu: Tự động khởi tạo toàn bộ 4 loại phiếu nhập kho:
  *      1. PURCHASE (Mua hàng PO / Kiểm nhận)
  *      2. CUSTOMER_RETURN (Khách trả hàng)
  *      3. FAILED_DELIVERY (Giao thất bại & mở lại nhu cầu)
- *      4. TRANSFER (Điều chuyển liên kho)
- *      5. OTHER (Nhập khác / thủ công & 4 tình huống sửa sai)
+ *      4. OTHER (Nhập khác / thủ công & 4 tình huống sửa sai)
  *  - Nếu đã có dữ liệu: Bỏ qua (trừ khi dùng cờ --force).
  */
 
