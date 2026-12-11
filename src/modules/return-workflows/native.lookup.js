@@ -24,8 +24,7 @@ function authorize(user, query) {
     requirePermission(user, 'stocktake:read');
     return;
   }
-  const permissions = query.kind === 'customers' ? ['customer_return:read', 'external_reference:create']
-    : query.kind === 'suppliers' ? ['supplier_return:read', 'external_reference:create']
+  const permissions = query.kind === 'suppliers' ? ['supplier_return:read', 'external_reference:create']
     : ['documents','document-lines','evidence'].includes(query.kind) ? ['external_reference:create', 'goods_issue:read']
     : query.kind === 'stocktakes' ? ['defect:create']
     : query.kind === 'holds' ? ['supplier_return:create']
@@ -43,7 +42,7 @@ async function page(Model, stages, query, searchFields = ['code', 'name']) {
   return { items: result?.items || [], total: result?.count[0]?.total || 0, page: query.page, limit: query.limit };
 }
 const productContext = [join(m.ProductBatch, 'lotId', 'batch'), { $set: { manufacturerLot: first('batch.manufacturerLot') } }, join(m.Product, 'productId', 'product'), { $set: { productName: first('product.name'), productCode: first('product.sku'), productImageUrl: { $arrayElemAt: [first('product.imageUrls'), 0] }, unit: first('product.baseUnit'), wholeBaseUnits: first('product.wholeBaseUnits') } }];
-const sourceProjection = { _id: '$items._id', documentId: '$_id', documentNo: 1, documentKind: 1, warehouseId: '$header.warehouseId', referenceNo: '$header.referenceNo', salesOrderId: 1, customerId: 1, customerName: { $ifNull: ['$header.customerName', '$customerName'] }, customerPhone: { $ifNull: ['$header.customerPhone', '$customerPhone'] }, supplierId: 1, lotId: '$items.lotId', productId: '$items.productId', name: '$items.productNameSnapshot', qtyBase: '$items.qtyBase', unit: '$items.baseUnitSnapshot', packageUnit: '$items.packagingSnapshot.packageUnit', version: 1, sourceKind: 1, baseUnitsPerPackage: '$items.packagingSnapshot.baseUnitsPerPackage', enteredUnit: '$items.enteredUnit', baseUnitsPerUnit: '$items.baseUnitsPerUnit', baseUnitSnapshot: '$items.baseUnitSnapshot' };
+const sourceProjection = { _id: '$items._id', documentId: '$_id', documentNo: 1, documentKind: 1, warehouseId: '$header.warehouseId', referenceNo: '$header.referenceNo', salesOrderId: 1, customerName: { $ifNull: ['$header.customerName', '$customerName'] }, customerPhone: { $ifNull: ['$header.customerPhone', '$customerPhone'] }, supplierId: 1, lotId: '$items.lotId', productId: '$items.productId', name: '$items.productNameSnapshot', qtyBase: '$items.qtyBase', unit: '$items.baseUnitSnapshot', packageUnit: '$items.packagingSnapshot.packageUnit', version: 1, sourceKind: 1, baseUnitsPerPackage: '$items.packagingSnapshot.baseUnitsPerPackage', enteredUnit: '$items.enteredUnit', baseUnitsPerUnit: '$items.baseUnitsPerUnit', baseUnitSnapshot: '$items.baseUnitSnapshot' };
 async function sourceLookup(user, query) {
   const purpose = query.purpose;
   const stages = [{ $match: { ...scope(user, query), workflowStatus: 'POSTED', ...(purpose === 'customer-returns' && { documentKind: 'GI_SALE' }), ...(query.documentId && { _id: oid(query.documentId) }) } }, { $unwind: '$items' }];
@@ -66,7 +65,7 @@ async function sourceLookup(user, query) {
     stages.push(join(m.DeliveryOrder, 'items.details.outboundDeliveryLineId', 'delivery', 'items._id'),
       join(m.WarehouseIssueRequest, 'delivery.header.issueRequestId', 'request'), join(m.SalesOrder, 'request.header.salesOrderId', 'sale'),
       join(m.SalesOrder, 'header.salesOrderId', 'directSale'),
-      { $set: { salesOrderId: { $ifNull: [first('directSale._id'), first('sale._id')] }, orderNo: { $ifNull: [first('directSale.documentNo'), first('sale.documentNo')] }, customerId: { $ifNull: ['$header.customerId', first('sale.header.customerId')] }, customerName: { $ifNull: ['$header.customerName', first('directSale.header.customerName'), first('sale.header.customerName')] }, customerPhone: { $ifNull: ['$header.customerPhone', first('directSale.header.customerPhone'), first('sale.header.customerPhone')] }, salesCreatedBy: { $ifNull: [first('directSale.createdBy'), first('sale.createdBy'), '$createdBy'] } } });
+      { $set: { salesOrderId: { $ifNull: [first('directSale._id'), first('sale._id')] }, orderNo: { $ifNull: [first('directSale.documentNo'), first('sale.documentNo')] }, customerName: { $ifNull: ['$header.customerName', first('directSale.header.customerName'), first('sale.header.customerName')] }, customerPhone: { $ifNull: ['$header.customerPhone', first('directSale.header.customerPhone'), first('sale.header.customerPhone')] }, salesCreatedBy: { $ifNull: [first('directSale.createdBy'), first('sale.createdBy'), '$createdBy'] } } });
     if (hasPermission(user, 'customer_return:create') && !hasPermission(user, 'customer_return:inspect')) stages.push({ $match: { $or: [
       { salesCreatedBy: oid(user._id) },
       { documentKind: 'GI_SALE', 'header.issueKind': 'SALE', 'header.referenceNo': { $exists: true, $ne: '' }, 'header.salesOrderId': null, 'header.fulfillmentMode': null },
@@ -74,16 +73,14 @@ async function sourceLookup(user, query) {
     const customerPhone = phoneMatch(query.customerPhone);
     if (purpose === 'customer-returns') {
       stages.push({ $set: {
-        customerId: { $ifNull: [first('directSale.header.customerId'), first('sale.header.customerId'), '$header.customerId'] },
         customerName: { $ifNull: [first('directSale.header.customerName'), first('sale.header.customerName'), '$customerName'] },
         customerPhone: { $ifNull: [first('directSale.header.customerPhone'), first('sale.header.customerPhone'), '$customerPhone'] },
         customerAddress: { $ifNull: [first('directSale.header.deliveryAddressSnapshot'), first('sale.header.deliveryAddressSnapshot')] },
         orderFlow: { $ifNull: [first('directSale.header.flow'), first('sale.header.flow')] },
         orderStatus: { $ifNull: [first('directSale.workflowStatus'), first('sale.workflowStatus')] },
       } });
-      if (customerPhone || query.kind === 'return-orders') stages.push(join(m.Customer, 'customerId', 'customer'));
       if (customerPhone) stages.push({ $match: { $or: [
-        { 'customer.phone': customerPhone }, { customerPhone },
+        { customerPhone },
       ] } });
     }
     if (query.salesOrderId) stages.push({ $match: { salesOrderId: oid(query.salesOrderId) } });
@@ -108,7 +105,6 @@ async function sourceLookup(user, query) {
       { $unwind: '$items' }, { $set: { documentNo: '$referenceNo', documentKind: 'HISTORICAL_DELIVERY', header: { warehouseId: '$warehouseId' }, 'items.qtyBase': '$items.eligibleQty', 'items.baseUnitSnapshot': '$items.baseUnitSnapshot', sourceKind: 'HISTORICAL' } },
     ] } });
   }
-  if (query.customerId) stages.push({ $match: { customerId: oid(query.customerId) } });
   if (query.supplierId) stages.push({ $match: { supplierId: oid(query.supplierId) } });
   if (query.lotId) stages.push({ $match: { 'items.lotId': oid(query.lotId) } });
   stages.push({ $project: sourceProjection }, ...productContext);
@@ -198,10 +194,9 @@ export async function lookup(user, query) {
     return serialize(await page(m.Attachment,[{$match:{ownerDocumentId:doc._id,status:'ATTACHED',accessCategory:'BUSINESS'}},{$project:{name:'$originalName',code:{$cond:[{$eq:['$mediaType','application/pdf']},'Tài liệu PDF','Ảnh chứng cứ']},uploadedAt:1}}],query));
   }
   let Model, stages;
-  if (query.kind === 'customers' || query.kind === 'suppliers' || query.kind === 'parties') {
-    Model = query.kind === 'suppliers' ? m.Supplier : m.Customer;
-    stages = [{ $match: query.kind === 'suppliers' ? { status: 'ACTIVE' } : {} }, { $project: { code: 1, name: 1 } }];
-    if (query.kind === 'parties') stages.push({ $unionWith: { coll: m.Supplier.collection.name, pipeline: [{ $match: { status: 'ACTIVE' } }, { $project: { code: 1, name: 1 } }] } });
+  if (query.kind === 'suppliers') {
+    Model = m.Supplier;
+    stages = [{ $match: { status: 'ACTIVE' } }, { $project: { code: 1, name: 1 } }];
   } else if (query.kind === 'locations') {
     Model = m.WarehouseLocation;
     stages = [{ $match: { ...scope(user, query, 'warehouseId'), isActive: true, ...(query.locationKinds && { locationType: { $in: query.locationKinds.split(',') } }) } }, { $project: { code: 1, name: 1, warehouseId: 1, locationType: 1 } }];

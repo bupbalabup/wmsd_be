@@ -85,14 +85,12 @@ async function returnSource(input,user,session){
   const {doc,item}=await s.itemById(m.ExternalReference,input.historicalExternalLineId,user,session);
   if(doc.referenceKind!=='HISTORICAL_DELIVERY'||doc.status!=='VERIFIED'||!doc.verifiedBy||!doc.verifiedAt||!doc.evidenceIds.length||!item.lotId||!item.baseUnitsPerUnit)throw validationError('Nguồn lịch sử chưa xác minh');
   const competing=await m.SalesOrder.exists({'header.externalReferenceId':doc._id}).session(session);if(competing)throw validationError('Nguồn đã có chuỗi WMS, dùng nguồn giao thực tế');
-  const legacyCustomer=!doc.customerName&&doc.customerId&&await m.Customer.findById(doc.customerId).select('name phone').session(session).lean();
-  await s.lockSource(doc,item,session);return {doc,item:{...item.toObject(),qtyBase:String(item.eligibleQty),enteredQty:exact(item.eligibleQty).div(String(item.baseUnitsPerUnit)).toFixed(),productNameSnapshot:'Historical source'},customerId:doc.customerId,customerName:doc.customerName||legacyCustomer?.name,customerPhone:doc.customerPhone||legacyCustomer?.phone,warehouseId:doc.warehouseId,allowance:exact(item.eligibleQty).minus(String(item.previouslyReturnedQty)),sourceKind:'EXTERNAL'};
+  await s.lockSource(doc,item,session);return {doc,item:{...item.toObject(),qtyBase:String(item.eligibleQty),enteredQty:exact(item.eligibleQty).div(String(item.baseUnitsPerUnit)).toFixed(),productNameSnapshot:'Historical source'},customerName:doc.customerName,customerPhone:doc.customerPhone,warehouseId:doc.warehouseId,allowance:exact(item.eligibleQty).minus(String(item.previouslyReturnedQty)),sourceKind:'EXTERNAL'};
  }
  const c=await s.issueSource(input.salesIssueLineId,user,session,{allowWarehouseCreatedStandalone:true}),direct=c.doc.header.fulfillmentMode==='DIRECT';
  if(c.standaloneSale)return {...c,customerName:c.doc.header.customerName,warehouseId:c.doc.header.warehouseId,allowance:s.standaloneSaleReturnAllowance(c.issued,await s.undeliveredReturnedQuantity(c.item._id,session),await s.claimTotal(c.item._id,'FD',session)),sourceLots:await s.postedIssueLots(c.doc,c.item._id,session),sourceKind:'GOODS_ISSUE'};
- const contact=c.so.header.customerId&&await m.Customer.findById(c.so.header.customerId).select('name phone address').session(session).lean();
- return {...c,customerId:c.so.header.customerId,customerName:c.so.header.customerName||contact?.name,customerPhone:c.so.header.customerPhone||contact?.phone,
-  customerAddress:c.so.header.deliveryAddressSnapshot||contact?.address,salePrice:s.customerReturnPrice(c.item,c.so),warehouseId:c.doc.header.warehouseId,allowance:c.delivered.lt(c.issued)?c.delivered:c.issued,sourceLots:await s.postedIssueLots(c.doc,c.item._id,session),sourceKind:direct?'GOODS_ISSUE':'DELIVERY_CONFIRMATION'};
+ return {...c,customerName:c.so.header.customerName,customerPhone:c.so.header.customerPhone,
+  customerAddress:c.so.header.deliveryAddressSnapshot,salePrice:s.customerReturnPrice(c.item,c.so),warehouseId:c.doc.header.warehouseId,allowance:c.delivered.lt(c.issued)?c.delivered:c.issued,sourceLots:await s.postedIssueLots(c.doc,c.item._id,session),sourceKind:direct?'GOODS_ISSUE':'DELIVERY_CONFIRMATION'};
 }
 export function createCustomerReturn(user,input){
  return command(user,input.saveDraft?'DRAFT_CR':'CREATE_CR','customer_return:create',null,input,replay(m.CustomerReturn),
@@ -117,7 +115,7 @@ async function buildCustomerReturn(input,session,actor,operationId,existing){
   if(sourceGroup && sourceGroup!==group)throw validationError('Các dòng phải cùng yêu cầu mua hàng hoặc cùng một chứng từ nguồn độc lập');
   sourceGroup=group;
   const customerName=existing?.header.customerName||c.customerName||input.customerName;if(!customerName)throw validationError('Nhập tên khách hàng cho phiếu xuất chưa có thông tin khách');
-  doc.header.customerId=c.customerId;doc.header.customerName=customerName;doc.header.customerPhone=input.customerPhone??existing?.header.customerPhone??c.customerPhone;
+  doc.header.customerName=customerName;doc.header.customerPhone=input.customerPhone??existing?.header.customerPhone??c.customerPhone;
   doc.header.customerAddress=existing?.header.customerAddress??c.customerAddress;
   const sourceKey=String(c.item._id);
   const remaining=remainingBySource.get(sourceKey)??exact(c.allowance).minus(await s.claimTotal(c.item._id,'CR',session));
@@ -185,7 +183,7 @@ export const inspectCustomerReturn=(user,id,input,reassess=false)=>operation(m.C
   doc.pendingInspection={...data,reassess,savedBy:actor._id,savedAt:new Date()};
   return {};
  }
- let receipt,posting;if(!reassess&&doc.header.intakeMode!=='DIRECT'){await s.locationAt(input.custodyLocationId,doc.header.warehouseId,['CUSTODY'],session);receipt=await envelope(m.CustodyReceipt,actor,{warehouseId:doc.header.warehouseId,ownerType:'CUSTOMER',ownerId:doc.header.customerId,receivedAt:new Date(),receivedBy:actor._id},[],'DRAFT',input.note);posting=beginStock(receipt,actor,'CR_CUSTODY',input);}
+ let receipt,posting;if(!reassess&&doc.header.intakeMode!=='DIRECT'){await s.locationAt(input.custodyLocationId,doc.header.warehouseId,['CUSTODY'],session);receipt=await envelope(m.CustodyReceipt,actor,{warehouseId:doc.header.warehouseId,ownerType:'CUSTOMER',ownerId:doc._id,receivedAt:new Date(),receivedBy:actor._id},[],'DRAFT',input.note);posting=beginStock(receipt,actor,'CR_CUSTODY',input);}
  for(const row of inspectionLines){const item=rowOf(doc,row.returnLineId),quantity=exact(row.qtyReceived);await s.assertWholeQuantity(item.productId,row.qtyReceived,session);if(quantity.gt(String(item.qtyBase)))throw validationError('Vượt lượng yêu cầu');
   const old=doc.inspections.filter(i=>same(i.returnLineId,item._id)).at(-1);if(reassess&&(!old||!quantity.eq(sum(old.portions,'quantityBase'))))throw validationError('Kiểm lại không được nhận vật lý lần nữa');
   const damageCause=row.qualityCode ? (row.qualityCode==='DAMAGED'?'OTHER':'NONE') : row.damageCause;
@@ -273,7 +271,7 @@ async function custodyBalance(doc,item,session){
  const receipts=await m.CustodyReceipt.find({'items.sources':{$elemMatch:{documentId:doc._id,itemId:item._id}},workflowStatus:'POSTED'}).session(session);
  const transactions=await m.StockTransaction.find({sourceId:{$in:receipts.map(r=>r._id)}}).session(session);
  const ids=transactions.flatMap(t=>t.movements).filter(v=>receipts.some(r=>r.items.some(i=>same(i._id,v.sourceLineId)&&i.sources.some(src=>same(src.itemId,item._id))))).map(v=>v.toBalanceId);
- return m.InventoryBalance.find({_id:{$in:ids},ownerType:'CUSTOMER',ownerId:doc.header.customerId}).session(session);
+ return m.InventoryBalance.find({_id:{$in:ids},ownerType:'CUSTOMER',ownerId:doc._id}).session(session);
 }
 export const receiveCustomerReturn=(user,id,input,handback=false)=>operation(m.CustomerReturn,user,id,input,handback?'HANDBACK_CR':'RECEIVE_CR','customer_return:post',async(doc,session,actor,operationId)=>{
  if(handback&&multiArrival(doc)&&doc.header.inspectionMode==='ACCEPTED_ONLY')
@@ -288,7 +286,7 @@ export const receiveCustomerReturn=(user,id,input,handback=false)=>operation(m.C
   draft.items.splice(0);draft.header.receivedAt=new Date();draft.header.operationId=operationId;draft.note=input.note;
  }
  if(doc.header.intakeMode==='DIRECT')return receiveDirect(doc,actor,input,session,operationId,approval,handback,draft);
- const receipt=draft??await envelope(handback?m.CustodyRelease:m.CustomerReturnReceipt,actor,handback?{warehouseId:doc.header.warehouseId,ownerType:'CUSTOMER',ownerId:doc.header.customerId,recipientName:input.recipientName,releasedBy:actor._id,releasedAt:new Date()}:{warehouseId:doc.header.warehouseId,returnId:doc._id,receivedAt:new Date(),operationId},[],'DRAFT',input.note);
+ const receipt=draft??await envelope(handback?m.CustodyRelease:m.CustomerReturnReceipt,actor,handback?{warehouseId:doc.header.warehouseId,ownerType:'CUSTOMER',ownerId:doc._id,recipientName:input.recipientName,releasedBy:actor._id,releasedAt:new Date()}:{warehouseId:doc.header.warehouseId,returnId:doc._id,receivedAt:new Date(),operationId},[],'DRAFT',input.note);
  if(handback&&!input.recipientName)throw validationError('Cần tên người nhận bàn giao');const posting=beginStock(receipt,actor,handback?'CR_HANDBACK':'GR_CR',input);
  for(const row of input.lines){const item=rowOf(doc,row.lineId),inspection=doc.inspections.filter(i=>same(i.returnLineId,item._id)).at(-1);
   const old=await m.CustomerReturnReceipt.find({workflowStatus:'POSTED','header.returnId':doc._id}).session(session);const handedBack=await m.CustodyRelease.find({workflowStatus:'POSTED','items.sources.documentId':doc._id}).session(session);const back=sum(handedBack.flatMap(r=>r.items).filter(i=>i.sources.some(src=>same(src.itemId,item._id))));if(handback&&exact(row.qtyBase).plus(back).gt(sum(inspection?.portions??[],'quantityBase').minus(approval?.reviewedContent.items.find(i=>same(i._id,item._id))?.approvedQtyBase ?? '0')))throw validationError('Exceeds remaining customer custody');const prior=sum(old.flatMap(r=>r.items).filter(i=>i.sources.some(src=>same(src.itemId,item._id))));

@@ -1,5 +1,4 @@
 import { exact } from '../../models/model-utils.js';
-import { Customer } from '../../models/runtime.js';
 import { notFoundError, validationError } from '../../shared/utils/ApiError.js';
 import { findUom, isCartonLine, loadCartonCodes } from '../../shared/utils/conversions.js';
 import { checkVersion, command, same, saveVersion } from '../../shared/utils/document-command.js';
@@ -7,18 +6,12 @@ import { keepsItemConversion, makeItem } from '../../shared/utils/document-items
 import { saigonDateOnly } from '../../shared/utils/domain.js';
 import { orderSource } from './sales-read.service.js';
 
-export async function draftHeader(input, saved, session) {
+export function draftHeader(input, saved) {
   const unchanged = saved?.neededOn && saigonDateOnly(saved.neededOn) === input.neededOn;
   if (!unchanged && input.neededOn < saigonDateOnly()) {
     throw validationError('Ngày giao dự kiến không được trước hôm nay');
   }
-  const customerId = input.customerId === undefined ? saved?.customerId : input.customerId;
-  if (input.customerId && !same(input.customerId, saved?.customerId)
-      && !await Customer.exists({ _id: customerId }).session(session)) {
-    throw validationError('Khách hàng đã chọn không tồn tại');
-  }
   return {
-    ...(customerId !== undefined && { customerId }),
     customerName: input.customerName,
     customerPhone: input.customerPhone,
     deliveryAddressSnapshot: input.deliveryAddress,
@@ -81,7 +74,7 @@ export function updateDraftSalesOrder(user, id, input) {
       throw validationError('Đơn không còn ở trạng thái Nháp');
     }
 
-    const header = await draftHeader(input, order.header, session);
+    const header = draftHeader(input, order.header);
     order.items = await buildDraftItems(input.lines, session, order.items);
     order.header.set(header);
     order.note = input.note ?? null;

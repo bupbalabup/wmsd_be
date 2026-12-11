@@ -10,7 +10,6 @@ export function createSalesGoodsIssueHeaderSchema() {
   schema.add({
     fulfillmentMode: code(['DIRECT'], { required: false }),
     salesOrderId: ref('SalesOrder', false),
-    customerId: ref('Customer', false),
     customerName: text(160, { required: false }),
     customerPhone: text(30, { required: false }),
     deliveryOrderId: ref("DeliveryOrder", false),

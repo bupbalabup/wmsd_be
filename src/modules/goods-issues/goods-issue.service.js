@@ -371,13 +371,8 @@ async function readableDeliveries(user, query = {}, session) {
 }
 async function present(issue, context, session) {
   const warehouse = await m.Warehouse.findById(issue.header.warehouseId).select('code name').session(session);
-  let customerName = context.order?.header?.customerName || context.order?.header?.recipientName || undefined;
-  let customerPhone = context.order?.header?.customerPhone || context.order?.header?.recipientPhone || undefined;
-  if (context.order && (!customerName || !customerPhone) && context.order.header?.customerId) {
-    const customer = await m.Customer.findById(context.order.header.customerId).select('name phone').session(session).lean();
-    customerName ||= customer?.name || undefined;
-    customerPhone ||= customer?.phone || undefined;
-  }
+  const customerName = context.order?.header?.customerName || context.order?.header?.recipientName || undefined;
+  const customerPhone = context.order?.header?.customerPhone || context.order?.header?.recipientPhone || undefined;
   const deliveryAddress = context.order?.header?.deliveryAddressSnapshot || undefined;
   const presented = redactPrices(dto(issue));
   if (context.order && presented.header) {

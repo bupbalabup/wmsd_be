@@ -25,7 +25,7 @@ export async function uploadSourceEvidence(user,file){
 }
 export function createSalesOrder(user, input) {
   return command(user, 'CREATE_SALES_ORDER', 'sales_order:create', null, input, authorizeDraftReplay, async (session, actor) => {
-    const header = await draftHeader(input, undefined, session);
+    const header = draftHeader(input);
     const numbers = await nextDocumentFields(SalesOrder, 'SO', null, session);
     const reference = new ExternalReference({
       sourceSystem: 'PAPER', referenceNo: numbers.documentNo, referenceKind: 'SALES_ORDER',
