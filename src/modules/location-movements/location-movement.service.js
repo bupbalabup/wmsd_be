@@ -46,6 +46,7 @@ import {
   same,
 } from "../../shared/utils/document-command.js";
 import { makeItem } from "../../shared/utils/document-items.js";
+import { committedQuantities } from "./location-movement-committed.js";
 import {
   sourceContext,
   locationAt,
@@ -395,7 +396,7 @@ export async function locationMovementOptions(user, warehouseId) {
   })
     .select(optionFields.product)
     .lean();
-  const [units, conversions] = await Promise.all([
+  const [units, conversions, committed] = await Promise.all([
     Uom.find({ isActive: true }).select("_id code name isCarton").lean(),
     Conversion.find({
       productId: { $in: products.map((p) => p._id) },
@@ -406,6 +407,7 @@ export async function locationMovementOptions(user, warehouseId) {
       .lean(),
   ]);
   return {
+    committedQuantities(balances.map((row) => row._id)),
     units: units.map(dto),
     conversions: conversions.map(dto),
     warehouses: warehouses.map(dto),
@@ -417,7 +419,8 @@ export async function locationMovementOptions(user, warehouseId) {
       lockedByStocktake: frozen.has(String(row._id)),
     })),
     holdingPoints: points.map(dto),
-    balances: balances.map(dto),
+    // 11/12/2026: committedQtyBase = already planned by open tasks or pinned by a direct sales issue (relocationItems counts the same).
+    balances: balances.map((row) => ({ ...dto(row), committedQtyBase: committed.get(String(row._id)) ?? "0" })),
     batches: batches.map(dto),
     products: products.map(dto),
   };
