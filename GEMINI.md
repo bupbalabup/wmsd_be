@@ -17,7 +17,7 @@ The latest explicit user decision overrides older project documents. Approved DB
 
 - Each current collection schema lives in its own `src/models/<name>.model.js`; each nested schema lives in its own `src/models/<name>.schema.js`. Keep one schema per file. Do not restore aggregate reviewed builders.
 
-- `src/models/index.js` registers the current 62-collection model set (59 business + 3 system administration collections) through `registerModels(connection)`. `runtime.js` exports these models for API services; `registerReviewedModels` is a compatibility alias for the same registry.
+- `src/models/index.js` registers the current 59-collection model set (56 business + 3 system administration collections) through `registerModels(connection)`. `runtime.js` exports these models for API services; `registerReviewedModels` is a compatibility alias for the same registry.
 - The legacy, rebuild and embedded model directories were removed by explicit user approval on 2026-11-06. Do not restore them or generic BusinessDocument/DocumentLine persistence. Read the current native API contract in `git_doc/docs/08_api/NATIVE_MODEL_RUNTIME.md`.
 - Use Warehouse Staff terminology. Users have one role and multiple assigned warehouses. Admin may create roles and select existing permissions. Enforce permission plus warehouse, record, state, version and identity constraints.
 - Each carton contains one product from one batch. Store base units on products and historical conversion/packaging on embedded document items. Product.baseUnit stores a Uom code. The 09/11 decision adds Conversion for versioned factors by product and optional batch. Keep historical factors and packaging on the document item.
@@ -39,7 +39,7 @@ src/
   models/           One collection per <name>.model.js, one nested schema per <name>.schema.js;
                     index.js registers all models, runtime.js exports them; CHANGELOG.md, README.md
   modules/<domain>/ One folder per business area (auth, purchase-orders, po-receiving, goods-receipts,
-                    goods-inspections, goods-issues, sales-orders, delivery-orders, transfers,
+                    goods-inspections, goods-issues, sales-orders, delivery-orders, putaway,
                     location-movements, stocktake-plans, stocktake-closure, replenishments,
                     return-workflows, custody, stock-reversals, warehouse-stock, opening-stock, ...)
                     Files: <domain>.routes.js -> .controller.js -> .service.js, plus .validation.js
@@ -90,5 +90,5 @@ Create new test files only when the user explicitly requests them. The following
 - **Unit test (Report 5.1):** exercise a named backend function directly. Set up its inputs inside the case, isolate external dependencies, and assert the return value, error or intended side effect. Record the function and its report module. Track frontend presentation and component checks separately from the UT count.
 - **Integration test (Report 5.2):** exercise a business workflow across collaborating modules or services and persistence. Identify the feature, actors and starting state. Follow the commands in business order and verify persisted transitions and the final business outcome.
 - **System test (Report 5.3 FR):** exercise a complete workflow through the running application’s public entry point using the actual application and an isolated database. Verify the result as the relevant actor can observe it. Record whether execution used the UI or HTTP API. Scenarios that specify UI interactions require UI evidence.
-- For every feature, implement and run the main successful business workflow first. Then cover alternate paths, permissions, validation, boundary conditions and retries. For HieuDT’s warehouse scope, BF04 (inter-warehouse transfer) is the only main workflow. Prioritize its end-to-end success case. BF03 (intra-warehouse relocation) is a supporting workflow with its own success and exception cases.
+- For every feature, implement and run the main successful business workflow first. Then cover alternate paths, permissions, validation, boundary conditions and retries. For HieuDT’s warehouse scope, BF03 (intra-warehouse relocation) with purchase put-away is the main workflow. BF04 (inter-warehouse transfer) was removed on 12/12/2026 (single warehouse); its code is on branch backup/warehouse-transfer-bf04.
 - Use the report’s module or feature name when one exists. Count individual business cases once at their actual test level. Grouping functions and setup are not additional cases.

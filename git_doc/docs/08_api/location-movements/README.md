@@ -15,7 +15,7 @@ FE explicitly labels BF03 as movement between locations within one warehouse. Wa
 
 ## Contract
 
-Read payload optimization (17/11/2026): `GET /` accepts optional `view=summary|full`, default `full`. FE tables request summary (identity, number, status, date and warehouse labels/IDs; no lines/version); Excel retains full line quantities/units/snapshots. Detail/options/ledger use explicit field projections, preserving command versions, carton factors and warehouse scope. Full read DTOs exclude unused persistence metadata. See [read performance and field contract](../TRANSFER_PERFORMANCE.md#field-projections--17-november-2026).
+Read payload optimization (17/11/2026): `GET /` accepts optional `view=summary|full`, default `full`. FE tables request summary (identity, number, status, date and warehouse labels/IDs; no lines/version); Excel retains full line quantities/units/snapshots. Detail/options/ledger use explicit field projections, preserving command versions, carton factors and warehouse scope. Full read DTOs exclude unused persistence metadata. See [read performance and field contract](../../99_lich_su/transfers_BF04/TRANSFER_PERFORMANCE.md).
 
 | Endpoint | Permission | Purpose |
 | --- | --- | --- |
@@ -161,7 +161,7 @@ Goods of an issued PO are now received after the product is switched off, but BF
 
 ## Read performance — 17 November 2026
 
-See [BF03/BF04 performance contract](../TRANSFER_PERFORMANCE.md) for compact catalogues, batched availability, parallel authorized reads, destination mode=locations and verification limits. Write transaction checks remain unchanged.
+See [BF03/BF04 performance contract (history)](../../99_lich_su/transfers_BF04/TRANSFER_PERFORMANCE.md) for compact catalogues, batched availability, parallel authorized reads, destination mode=locations and verification limits. Write transaction checks remain unchanged.
 
 ## Lưu theo ô kệ ngày 05/12/2026
 

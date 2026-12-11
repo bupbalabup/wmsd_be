@@ -2,7 +2,7 @@
 
 Bản này đối chiếu bảng người dùng dán mới nhất; thay cách xác định phạm vi HieuDT theo bảng 18 UC cũ. Những chức năng bán/kiểm kê/báo cáo đã làm trước được giữ nguyên. Nguồn thiết kế: phiếu duyệt kho/vị trí 05, H06–H08 ở phiếu 16 và H09–H11 ở phiếu 17. Không thêm collection/model, không seed hoặc ghi DB nhóm.
 
-**Phân loại ngày 06/12/2026.** BF04 chuyển kho là luồng chính duy nhất của phần kho HieuDT. BF03 chuyển vị trí là luồng hỗ trợ. [Bối cảnh và luồng nghiệp vụ](../02_nghiep_vu/LocationMove_TransferWarehouse.md).
+**Phân loại ngày 06/12/2026.** **Cập nhật 12/12/2026:** BF04 chuyển kho đã gỡ (một kho); BF03 chuyển vị trí và cất hàng mua là luồng kho còn lại. [Bối cảnh cũ](../99_lich_su/transfers_BF04/LocationMove_TransferWarehouse.md).
 
 ## Đối chiếu màn hình và API
 
@@ -102,7 +102,7 @@ Mỗi hàng là một movements[] đã ghi trong StockTransaction: id dòng, tra
 
 ## BF03/BF04
 
-Chi tiết giữ tại [BF03](location-movements/README.md) và [BF04](transfers/BF04_API.md). BF03 cho xác nhận nhiều lần OPEN/PARTIAL theo lượng thực chuyển, hủy phần chưa chuyển và giữ lịch sử từng chuyến (quyết định17/11); q tìm cả sản phẩm/SKU/lô; xác nhận chuyển nguyên tử giữ nguyên lô/chất lượng/chủ hàng và reservation, kiểm freeze/capacity. Tạo/sửa/xác nhận/tìm kiếm dùng native API, không seed UI.
+Chi tiết giữ tại [BF03](location-movements/README.md) và [cất hàng](putaway/PUTAWAY_API.md) (BF04 cũ: [lịch sử](../99_lich_su/transfers_BF04/BF04_API.md)). BF03 cho xác nhận nhiều lần OPEN/PARTIAL theo lượng thực chuyển, hủy phần chưa chuyển và giữ lịch sử từng chuyến (quyết định17/11); q tìm cả sản phẩm/SKU/lô; xác nhận chuyển nguyên tử giữ nguyên lô/chất lượng/chủ hàng và reservation, kiểm freeze/capacity. Tạo/sửa/xác nhận/tìm kiếm dùng native API, không seed UI.
 
 BF04 options của Sales chỉ trả catalogue kho, không trả locations/holdingPoints/balances/batches/products hoặc sourceWarehouseIds tác nghiệp; đã xác minh đọc trên DB review local. BF04 trả REVISE -> REVISION_REQUIRED; chỉ người lập có quyền update và kho nguồn được sửa/gửi lại chưa duyệt, giữ ID dòng tương ứng. Phiếu xuất DRAFT giữ nguồn thật ngay lúc tạo, chuyển reservation sang PICK task khi sinh TO. Xác nhận PICK + bàn giao là giao dịch nguyên tử đã duyệt; không tạo GI thứ hai. Hủy draft do người lập giải phóng reservation, hủy task/requirement mở, trả hạn mức dòng TR, giữ lịch sử và không ghi tồn.
 

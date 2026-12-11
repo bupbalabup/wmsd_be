@@ -194,7 +194,7 @@ BE lọc theo sản phẩm trên toàn bộ dòng chứng từ, đồng thời �
 ## Chuyển kho và bán
 
 Contract cập nhật 07/11: [BF03](location-movements/README.md) và
-[BF04](transfers/BF04_API.md). BF03 không có trạng thái PARTIAL, lượng thực lấy
+[BF04](putaway/PUTAWAY_API.md). BF03 không có trạng thái PARTIAL, lượng thực lấy
 từ ledger. BF04 có `/options` với `sourceWarehouseIds` cho kho được thao tác;
 warehouses dùng chọn kho đích; tồn/vị trí vẫn scope. Một nguồn sinh một ITR,
 một ITR sinh một TO bằng lock và unique partial index. Nhận toàn hàng hỏng dùng
