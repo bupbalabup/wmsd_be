@@ -1,3 +1,35 @@
+## 11/12/2026 - Lịch sử hoạt động: tên người thao tác dẫn tới hồ sơ cho chủ cửa hàng
+
+Theo yêu cầu người dùng ("mục đó chỉ là nút lịch sử, được ghi lại toàn bộ thao tác, thời gian, người thao tác (có link dẫn tới profile người đó nếu là chủ cửa hàng xem lịch sử) để truy vết nếu có vấn đề"): trong hộp thoại Lịch sử (cất hàng, chuyển vị trí), tên người thao tác là link tới `/accounts/:id/profile` khi người xem là chủ cửa hàng; vai trò khác chỉ thấy tên. BE thêm `GET /api/users/:id/profile` chỉ đọc, chỉ OWNER (kiểm trong service); không đổi quyền hay dữ liệu. File BE: `src/modules/users/user.{routes,controller,service,validation}.js`; FE: `shared/components/ActivityHistoryButton.tsx` (`ActivityActorName`), `features/accounts/profile/ActorProfilePage.tsx`, `app/routes.config.ts`, `PutawayActivity.tsx`, `MoveActivity.tsx`. Kiểm thử: BE `node --check`, gọi service chỉ đọc trên `wmsd_database` (owner đọc được, kế toán bị 403); FE `tsc`, eslint, `test/features/transfers` 12/12. Chưa xem trên trình duyệt vì khung trình duyệt của app chưa đăng nhập 3334. [Hợp đồng](docs/08_api/USER_ACCESS_STATUS.md)
+
+## 11/12/2026 - Lịch sử hoạt động mở bằng nút "Lịch sử"; thêm lịch sử cho chuyển vị trí
+
+Theo yêu cầu người dùng ("thêm cả phần lịch sử hoạt động"; "các phần lịch sử hoạt động của các trang được hiện trong modal, thêm nút Lịch sử"):
+
+- FE dùng chung `ActivityHistoryButton` (`src/shared/components/ActivityHistoryButton.tsx`): nút "Lịch sử" mở hộp thoại "Lịch sử hoạt động, <số chứng từ>"; dữ liệu chỉ tải khi mở. Kèm `activityActorText` (tên · vai trò).
+- Trang Cất hàng (`PutawayDialog.tsx`): bỏ khung "Lịch sử hoạt động" dưới trang, thay bằng nút "Lịch sử" trên thanh nút đầu trang.
+- Trang chi tiết chuyển vị trí (BF03): nút "Lịch sử chuyển hàng" (chỉ các lần xác nhận) đổi thành "Lịch sử", hiện ai tạo, cập nhật, xác nhận chuyển (kèm hàng, lô, ô nguồn → ô đích, số lượng) và hủy phần chưa chuyển (kèm lý do). FE mới: `MoveActivity.tsx`, endpoint `getLocationMoveActivity`.
+- BE: `GET /api/location-movements/:id/activity` (`stock_relocation:read`, chỉ đọc) trong `location-movement-activity.js`, đọc `audit_logs` của đơn, `operation_records` và `stock_transactions`. Không đổi dữ liệu hay model. [Hợp đồng](docs/08_api/location-movements/README.md)
+- Kiểm thử: BE `node --check`; gọi hàm chỉ đọc trên `wmsd_database` cho đơn LCV-KHO-ANH-01-261211-000001 trả một sự kiện CREATE_RELOCATION của Chủ cửa hàng. FE `tsc`, eslint, `test/features/transfers` 12/12. Chưa xem trên trình duyệt vì khung trình duyệt của app chưa đăng nhập 3334. Các trang khác chưa có khung lịch sử hoạt động nên không đổi.
+
+## 11/12/2026 - Chuyển vị trí: bấm "Xác nhận chuyển" là chuyển xong, bỏ hộp thoại nhập lượng
+
+Theo yêu cầu người dùng ("bỏ modal này, chỉ cần bấm xác nhận ở ngoài là thành công, và đổi nút ở ngoài thành xác nhận chuyển"), trang chi tiết đơn chuyển vị trí bỏ hộp thoại "Xác nhận lượng chuyển" (ô Hộp/Viên, "Điền hết"). Nút ngoài đổi từ "Xác nhận số lượng chuyển" thành "Xác nhận chuyển" và gửi ngay đủ lượng còn lại của mọi dòng (`actualQtyBase = remainingQtyBase`). Hộp thoại chỉ hiện khi máy chủ báo vượt sức chứa (có "Bỏ qua cảnh báo và chuyển hàng"), có lỗi hoặc chưa rõ kết quả. "Hủy phần chưa chuyển" chuyển ra thanh nút, vẫn hỏi lý do. Giao diện không còn chuyển một phần hay nhập tải trọng đo được; API không đổi. File FE: `MoveActions.tsx` (viết lại), `pages.tsx`. Kiểm thử: FE `tsc`, eslint; chưa xem trên trình duyệt vì khung trình duyệt của app chưa đăng nhập 3334. [Hướng dẫn code BF03](docs/09_phat_trien/HUONG_DAN_CODE_BF03_CHUYEN_VI_TRI.md)
+
+## 11/12/2026 - Chuyển vị trí: tồn hiển thị theo Hộp + Viên, chỉ chọn Viên khi có viên lẻ
+
+Theo yêu cầu người dùng, cột "Tồn tại ô" của `MoveForm` (BF03) hiện như màn cất hàng: "44 Hộp", hoặc "1 Hộp + 1 Viên" khi có viên lẻ (dùng `formatCartons`); bỏ dòng "… hộp nguyên"; chỉ ghi thêm số viên trong hộp mở khi có. Phần "còn lại" cũng hiện theo Hộp + Viên. Ô Đơn vị tính chỉ có Viên và "Hộp + rời" khi dòng tồn có viên lẻ (tổng không chia hết số viên/hộp, hoặc có hàng rời hay hộp mở), hoặc mã hàng chưa có đơn vị hộp; đơn cũ đã lưu theo Viên vẫn giữ được đơn vị đó. Không đổi API hay dữ liệu. Kiểm thử: FE `tsc`, eslint; chưa xem trên trình duyệt vì khung trình duyệt của app chưa đăng nhập 3334.
+
+## 11/12/2026 - Chuyển vị trí: mỗi dòng hàng chọn vị trí đích riêng, chia được nhiều vị trí
+
+Theo yêu cầu người dùng ("đổi dạng table cho chuyển vị trí như này, vì 1 ô có thể chuyển nhiều hàng đi nhiều vị trí khác"), màn Tạo/Sửa đơn chuyển vị trí (`MoveForm`, BF03) đổi bảng hàng sang dạng của bảng cất hàng: cột Hàng, Tồn tại ô, Vị trí đích (kèm nút bản đồ), Đơn vị tính, SL chuyển và nút "+" / xoá. Mỗi dòng tồn có thể chia sang nhiều vị trí đích; bước 1 chỉ còn Kho và Vị trí nguồn. Cột Tồn tại ô báo phần còn lại hoặc "vượt tồn tại ô". Khi sửa đơn cũ, các dòng cùng tồn nguồn được gom lại theo vị trí đích.
+
+API không đổi: `createBody.lines[].toLocationId` vốn theo từng dòng, và máy chủ đã cộng tổng các dòng của cùng tồn nguồn. Không đổi dữ liệu. Kiểm sức chứa thể tích ở FE vẫn theo từng phần (không cộng các mã hàng khác nhau vào cùng ô); máy chủ vẫn kiểm khi xác nhận. Kiểm thử: FE `tsc`, eslint. Chưa kiểm trên trình duyệt vì phiên đăng nhập 3334 hết hạn. [Hướng dẫn code BF03](docs/09_phat_trien/HUONG_DAN_CODE_BF03_CHUYEN_VI_TRI.md)
+
+## 11/12/2026 - Bỏ ô "Tìm theo mã sản phẩm" khi tạo đơn chuyển vị trí
+
+Theo yêu cầu người dùng ("bỏ tìm theo sp"), màn Tạo đơn chuyển vị trí (`MoveForm`, BF03) bỏ ô "Tìm theo mã sản phẩm" thêm ngày 10/12/2026. Bước 1 còn ba ô: Kho, Vị trí nguồn, Vị trí đích; tìm hàng vẫn dùng ô tìm trong bảng hàng tại vị trí nguồn. Không đổi API hay dữ liệu. Kiểm thử: FE `tsc`, eslint; xem trên 3334.
+
 ## 10/12/2026 - Chi tiết đề nghị bổ sung so tiến độ PO theo hộp
 
 Theo yêu cầu người dùng ("sửa luôn màn chi tiết đề nghị bổ sung cho khớp hộp"), tiếp theo mục so dòng PO theo hộp cùng ngày. `GET /api/replenishments/:id` → `purchaseLineLinks[]`: với dòng PO đặt theo hộp, `receivedQtyBase` = số hộp đã nhận (mỗi lô theo số viên/hộp của lô, qua `receivedCount` của `po-line-count.js`) × hệ số PO, cùng thang với `linkedQtyBase` và lượng duyệt; thêm `countsCartons` và `receivedCount`. Trước đây trường này là số viên thực nhận, nên PO 10.000 Hộp (hệ số 4) nhận lô 6 viên/hộp bị tính đã nhận 60.000 so với 40.000. Dòng PO theo đơn vị gốc không đổi. FE màn chi tiết RR (`ReplenishmentLinesTab.tsx`) giữ nguyên logic, chỉ thêm trường vào kiểu dữ liệu.
