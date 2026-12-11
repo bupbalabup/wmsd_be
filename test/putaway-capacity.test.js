@@ -7,12 +7,12 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { allocateBins, binRoom, checkBinCapacity, fitsDimensions, locationLoadCheck, productWeight, putawayPriority, rackGeometry } from '../src/models/capacity.js';
-import { consumeDestinationReservations } from '../src/modules/transfers/destination-reservations.js';
+import { consumeDestinationReservations } from '../src/modules/putaway/destination-reservations.js';
 import { createBody as locationBody, weightEnforcementBody } from '../src/modules/warehouse-stock/validation.js';
-import { releaseReservationBody } from '../src/modules/transfers/transfer.validation.js';
+import { releaseReservationBody } from '../src/modules/putaway/putaway.validation.js';
 import { createProductSchema, updateProductSchema } from '../src/modules/products/product.validation.js';
-import { putawayParts } from '../src/modules/transfers/transfer.service.js';
-import { putawayProgress } from '../src/modules/transfers/putaway-progress.js';
+import { putawayParts } from '../src/modules/putaway/putaway.service.js';
+import { putawayProgress } from '../src/modules/putaway/putaway-progress.js';
 import { exact } from '../src/models/model-utils.js';
 
 const bin = (id, freeVolume, fields = {}) => ({ id, freeVolume: String(freeVolume), ...fields });

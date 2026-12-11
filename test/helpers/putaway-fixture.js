@@ -28,7 +28,7 @@ export async function receiveForPutaway(api, fx, { boxes = 10 } = {}) {
 
 export const version = async (taskId) => (await m.TransferOrder.findById(taskId).orFail()).version;
 export async function confirm(api, fx, taskId, destinations, fields = {}) {
-  return api('POST', `/warehouse-transfers/tasks/${enc(taskId)}/confirm`,
+  return api('POST', `/putaway/tasks/${enc(taskId)}/confirm`,
     { idempotencyKey: key(), expectedVersion: await version(taskId), destinations, ...fields }, fx.worker);
 }
 /** Receives `boxes` and puts all of them into `bin`. */

@@ -99,26 +99,13 @@ describe('Phase 5 — sức chứa, sơ đồ 3D, tải trọng, giữ chỗ ô 
       lines: [{ sourceBalanceId: String(balance._id), sourceBalanceVersion: balance.version, toLocationId: String(closed._id), enteredUnit: 'PIECE', enteredQty: '10' }] }, fx.worker);
     assert.ok(refused.status >= 400 && refused.status < 500, `${refused.status} ${JSON.stringify(refused.body)}`);
   });
-  test('5B: chi tiết chuyển kho — có quyền mở được, thiếu quyền 403, kho khác không thấy; cất hàng giữ phạm vi kho', async () => {
-    const [fx, fxDest, fxOther] = [await createFixture(), await createFixture(), await createFixture()];
-    const bin = await storage(fx, 'SRC', BIN.BIG);
-    await stockInto(api, fx, bin, 5);
-    const created = await api('POST', '/warehouse-transfers', { idempotencyKey: key(), sourceWarehouseId: String(fx.warehouse._id), destinationWarehouseId: String(fxDest.warehouse._id),
-      reason: 'Kiểm tra quyền', lines: [{ productId: String(fx.product._id), lotId: String(fx.lot._id), enteredUnit: 'PIECE', enteredQty: '10' }] }, fx.worker);
-    assert.ok(okStatus(created), JSON.stringify(created.body));
-    const id = created.body.data.id;
+  test('5B: lệnh cất hàng — có quyền mở được, thiếu quyền 403, kho khác không thấy', async () => {
+    const [fx, fxOther] = [await createFixture(), await createFixture()];
     const role = await m.Role.create({ code: 'ADMIN', name: 'Quản trị viên' });
     const stranger = await m.User.create({ username: 'nt-' + key(), fullName: 'Không quyền', passwordHash: 'test-only-unused', roleId: role._id, warehouseIds: [fx.warehouse._id] })
       .then((row) => m.User.findById(row._id).populate('roleId'));
-    const read = (user) => api('GET', `/warehouse-transfers/${enc(id)}`, undefined, user);
-    assert.equal((await read(fx.worker)).status, 200, 'thủ kho kho nguồn');
-    assert.equal((await read(fxDest.worker)).status, 200, 'thủ kho kho đích');
-    assert.equal((await read(fx.owner)).status, 200, 'chủ cửa hàng');
-    assert.equal((await read(stranger)).status, 403, 'cùng kho nhưng thiếu stock_transfer:read');
-    assert.equal((await read(fxOther.worker)).status, 404, 'thủ kho kho khác không thấy đơn');
-
     const t = await receiveForPutaway(api, fx, { boxes: 1 });
-    const task = (user) => api('GET', `/warehouse-transfers/tasks/${enc(t.task._id)}`, undefined, user);
+    const task = (user) => api('GET', `/putaway/tasks/${enc(t.task._id)}`, undefined, user);
     assert.equal((await task(fx.worker)).status, 200);
     assert.equal((await task(stranger)).status, 403);
     assert.ok([403, 404].includes((await task(fxOther.worker)).status), 'lệnh cất hàng của kho khác');
@@ -144,7 +131,7 @@ describe('Phase 5 — sức chứa, sơ đồ 3D, tải trọng, giữ chỗ ô 
     assert.equal(token.body.code, 'BIN_LOAD_EXCEEDED');
 
     // Suggestions plan only what the load allows (20 pieces = 40 kg), the rest goes elsewhere (whole cartons of 10).
-    const advice = (await api('GET', `/warehouse-transfers/tasks/${enc(t.task._id)}/putaway-suggestions`, undefined, fx.worker)).body.data;
+    const advice = (await api('GET', `/putaway/tasks/${enc(t.task._id)}/putaway-suggestions`, undefined, fx.worker)).body.data;
     const toHeavy = advice.lines[0].candidates.find((row) => row.locationId === String(heavy._id));
     assert.equal(toHeavy.remainingQuantityBase, '20');
     assert.equal(toHeavy.loadStatus, 'OK');
@@ -196,7 +183,7 @@ describe('Phase 5 — sức chứa, sơ đồ 3D, tải trọng, giữ chỗ ô 
 
   // ---- 5E: destination capacity reservation -------------------------------------------------------------------
   const reserve = (fx, taskId, destinations, fields = {}) => version(taskId).then((expectedVersion) =>
-    api('POST', `/warehouse-transfers/tasks/${enc(taskId)}/destination-reservations`, { idempotencyKey: key(), expectedVersion, destinations, ...fields }, fx.worker));
+    api('POST', `/putaway/tasks/${enc(taskId)}/destination-reservations`, { idempotencyKey: key(), expectedVersion, destinations, ...fields }, fx.worker));
   const reservations = async (taskId) => (await m.TransferOrder.findById(taskId).lean()).destinationReservations ?? [];
 
   test('5E: giữ chỗ → lệnh khác không dùng được chỗ đã giữ; xác nhận tiêu thụ; cất một phần giữ phần còn lại; đổi kế hoạch và hủy giải phóng', async () => {
@@ -211,7 +198,7 @@ describe('Phase 5 — sức chứa, sơ đồ 3D, tải trọng, giữ chỗ ô 
     assert.ok(row.expiresAt > new Date());
 
     // The other task: suggestions see 20 free pieces, a 30-piece reservation is refused, its confirmation warns.
-    const advice = (await api('GET', `/warehouse-transfers/tasks/${enc(second.task._id)}/putaway-suggestions`, undefined, fx.worker)).body.data;
+    const advice = (await api('GET', `/putaway/tasks/${enc(second.task._id)}/putaway-suggestions`, undefined, fx.worker)).body.data;
     assert.equal(advice.lines[0].candidates.find((c) => c.locationId === String(mid._id)).remainingQuantityBase, '20');
     const clash = await reserve(fx, second.task._id, [{ receiptLineId: second.lineId, locationId: String(mid._id), qtyBase: '30' }]);
     assert.equal(clash.status, 400);
@@ -221,7 +208,7 @@ describe('Phase 5 — sức chứa, sơ đồ 3D, tải trọng, giữ chỗ ô 
     assert.equal(warned.body.code, 'RACK_FIT_WARNING', 'chỗ đã giữ được tính khi lệnh khác cất vào');
     assert.equal(warned.body.details.warnings[0].reservedVolumeMm3, String(40 * PIECE_MM3));
     // The owner of the reservation still fits: its own reservation is not counted against it.
-    const own = (await api('GET', `/warehouse-transfers/tasks/${enc(first.task._id)}/putaway-suggestions`, undefined, fx.worker)).body.data;
+    const own = (await api('GET', `/putaway/tasks/${enc(first.task._id)}/putaway-suggestions`, undefined, fx.worker)).body.data;
     assert.equal(own.lines[0].candidates.find((c) => c.locationId === String(mid._id)).remainingQuantityBase, '60');
 
     // Partial confirmation (20 of 40) consumes 20, the rest stays ACTIVE.
@@ -229,7 +216,7 @@ describe('Phase 5 — sức chứa, sơ đồ 3D, tải trọng, giữ chỗ ô 
     assert.ok(okStatus(part), JSON.stringify(part.body));
     let [after] = await reservations(first.task._id);
     assert.deepEqual([after.status, String(after.consumedQty)], ['ACTIVE', '20']);
-    const shown = (await api('GET', `/warehouse-transfers/tasks/${enc(first.task._id)}`, undefined, fx.worker)).body.data.destinationReservations;
+    const shown = (await api('GET', `/putaway/tasks/${enc(first.task._id)}`, undefined, fx.worker)).body.data.destinationReservations;
     assert.deepEqual(shown.map((r) => [r.status, r.reservedQtyBase, r.consumedQtyBase]), [['ACTIVE', '40', '20']]);
 
     // New plan: the old reservation is released, the new one replaces it.
@@ -267,11 +254,11 @@ describe('Phase 5 — sức chứa, sơ đồ 3D, tải trọng, giữ chỗ ô 
     const first = await reserve(fx, a.task._id, [{ receiptLineId: a.lineId, locationId: String(bin._id), qtyBase: '40' }], { idempotencyKey: idem });
     assert.ok(okStatus(first), JSON.stringify(first.body));
     // Same key again (a client retry): replayed, not reserved twice.
-    const again = await api('POST', `/warehouse-transfers/tasks/${enc(a.task._id)}/destination-reservations`,
+    const again = await api('POST', `/putaway/tasks/${enc(a.task._id)}/destination-reservations`,
       { idempotencyKey: idem, expectedVersion: first.body.data.versionBefore ?? 1, destinations: [{ receiptLineId: a.lineId, locationId: String(bin._id), qtyBase: '40' }] }, fx.worker);
     assert.ok(okStatus(again), JSON.stringify(again.body));
     assert.equal((await reservations(a.task._id)).length, 1);
-    const stale = await api('POST', `/warehouse-transfers/tasks/${enc(a.task._id)}/destination-reservations`,
+    const stale = await api('POST', `/putaway/tasks/${enc(a.task._id)}/destination-reservations`,
       { idempotencyKey: key(), expectedVersion: 1, destinations: [] }, fx.worker);
     assert.equal(stale.status, 409);
 
@@ -281,7 +268,7 @@ describe('Phase 5 — sức chứa, sơ đồ 3D, tải trọng, giữ chỗ ô 
     assert.ok(okStatus(await confirm(api, fx, b.task._id, [{ receiptLineId: b.lineId, locationId: String(bin._id), qtyBase: '10' }])));
 
     // TTL: past expiresAt the room is free for readers at once; the job marks it EXPIRED only after the grace time.
-    const { expireDestinationReservations, EXPIRY_GRACE_MS } = await import('../src/modules/transfers/destination-reservations.js');
+    const { expireDestinationReservations, EXPIRY_GRACE_MS } = await import('../src/modules/putaway/destination-reservations.js');
     const { expiresAt } = (await reservations(a.task._id))[0];
     assert.equal((await expireDestinationReservations({ now: new Date(expiresAt.getTime() + 1000) })).expired, 0, 'trong thời gian ân hạn');
     const cell = at(await detail(api, fx), bin);
@@ -375,7 +362,7 @@ describe('Phase 5 — sức chứa, sơ đồ 3D, tải trọng, giữ chỗ ô 
     // Put 10 into A (partly consumes A's reservation).
     assert.ok(okStatus(await confirm(api, fx, t.task._id, [{ receiptLineId: t.lineId, locationId: String(binA._id), qtyBase: '10' }])));
     const [rowA, rowB] = await reservations(t.task._id);
-    const release = async (row, fields = {}) => api('POST', `/warehouse-transfers/tasks/${enc(t.task._id)}/destination-reservations/${row._id}/release`,
+    const release = async (row, fields = {}) => api('POST', `/putaway/tasks/${enc(t.task._id)}/destination-reservations/${row._id}/release`,
       { idempotencyKey: key(), expectedVersion: await version(t.task._id), reasonCode: 'PLAN_CHANGED', ...fields }, fx.worker);
 
     const noNote = await release(rowA, { reasonCode: 'OTHER' });
@@ -392,7 +379,7 @@ describe('Phase 5 — sức chứa, sơ đồ 3D, tải trọng, giữ chỗ ô 
     const audit = await m.AuditLog.findOne({ action: 'RELEASE_PUTAWAY_RESERVATION', subjectId: t.task._id }).lean();
     assert.equal(audit.reason, 'LOCATION_UNAVAILABLE: Ô bị che lối');
     // Same key and body (client retry): replayed, no second audit row.
-    const again = await api('POST', `/warehouse-transfers/tasks/${enc(t.task._id)}/destination-reservations/${rowA._id}/release`,
+    const again = await api('POST', `/putaway/tasks/${enc(t.task._id)}/destination-reservations/${rowA._id}/release`,
       { idempotencyKey: idem, expectedVersion: v0, reasonCode: 'LOCATION_UNAVAILABLE', note: 'Ô bị che lối' }, fx.worker);
     assert.ok(okStatus(again), JSON.stringify(again.body));
     assert.equal(await m.AuditLog.countDocuments({ action: 'RELEASE_PUTAWAY_RESERVATION', subjectId: t.task._id }), 1);
@@ -408,7 +395,7 @@ describe('Phase 5 — sức chứa, sơ đồ 3D, tải trọng, giữ chỗ ô 
     // Stale screen: 409 on version.
     const stale = await release(rowB, { expectedVersion: 1 });
     assert.equal(stale.status, 409);
-    const shown = (await api('GET', `/warehouse-transfers/tasks/${enc(t.task._id)}`, undefined, fx.worker)).body.data.destinationReservations;
+    const shown = (await api('GET', `/putaway/tasks/${enc(t.task._id)}`, undefined, fx.worker)).body.data.destinationReservations;
     assert.deepEqual(shown.map((r) => [r.status, r.closeReason, r.releaseReasonCode]), [['RELEASED', 'RELEASED_BY_USER', 'LOCATION_UNAVAILABLE'], ['CONSUMED', 'CONFIRMED', null]]);
   });
 

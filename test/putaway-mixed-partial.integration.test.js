@@ -6,7 +6,6 @@ import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import * as m from '../src/models/runtime.js';
-import { checkDestinationSpace } from '../src/modules/transfers/destination-capacity.js';
 import {
   enabled, key, openDatabase, closeDatabase, createFixture, createPurchaseOrder, createLot, startApi,
   createDraft, receive, line, stockAt, okStatus,
@@ -35,10 +34,10 @@ async function receiveForPutaway(api, fx, { boxes = 10 } = {}) {
 
 const version = async (taskId) => (await m.TransferOrder.findById(taskId).orFail()).version;
 async function confirm(api, fx, taskId, destinations, fields = {}) {
-  return api('POST', `/warehouse-transfers/tasks/${enc(taskId)}/confirm`,
+  return api('POST', `/putaway/tasks/${enc(taskId)}/confirm`,
     { idempotencyKey: key(), expectedVersion: await version(taskId), destinations, ...fields }, fx.worker);
 }
-const suggestions = (api, fx, taskId) => api('GET', `/warehouse-transfers/tasks/${enc(taskId)}/putaway-suggestions`, undefined, fx.worker);
+const suggestions = (api, fx, taskId) => api('GET', `/putaway/tasks/${enc(taskId)}/putaway-suggestions`, undefined, fx.worker);
 const postingCount = (taskId) => m.StockTransaction.countDocuments({ sourceType: 'transfer_orders', sourceId: taskId });
 const quantities = (block) => [block.previouslyConfirmedQtyBase, block.confirmedQtyBase, block.remainingQtyBase];
 
@@ -83,7 +82,7 @@ describe('Putaway — Mixed SKU, gợi ý vị trí, cất hàng một phần', 
     assert.equal((await stockAt(mid, fx.lot)).quantity, 40);
     assert.equal((await stockAt(fx.locations[0], fx.lot)).quantity, 60);
 
-    const shown = await api('GET', `/warehouse-transfers/tasks/${enc(task._id)}`, undefined, fx.worker);
+    const shown = await api('GET', `/putaway/tasks/${enc(task._id)}`, undefined, fx.worker);
     assert.equal(shown.body.data.status, 'PARTIAL');
     assert.deepEqual([shown.body.data.lines[0].confirmedQtyBase, shown.body.data.lines[0].remainingQtyBase], ['40', '60']);
     assert.deepEqual(shown.body.data.lines[0].placements.map((p) => [p.locationId, p.qtyBase]), [[String(mid._id), '40']]);
@@ -153,40 +152,16 @@ describe('Putaway — Mixed SKU, gợi ý vị trí, cất hàng một phần', 
     assert.equal(await postingCount(task._id), 0);
   });
 
-  test('sức chứa kho đích tính hàng mua chờ cất ở khu tập kết và chỉ tính chỗ đã giữ một lần', async () => {
-    const fx = await createFixture();
-    const bin = await storage(fx, 'SMALL', BIN.SMALL);
-    const { task, lineId } = await receiveForPutaway(api, fx, { boxes: 2 });
-    const session = await mongoose.startSession();
-    const check = qtyBase => session.withTransaction(() =>
-      checkDestinationSpace(fx.warehouse._id, [{ lotId: fx.lot._id, qtyBase }], session));
-    try {
-      await check('10');
-      await assert.rejects(check('11'), /chưa tìm được ô đủ dung lượng/);
-      const destinations = [{ receiptLineId: lineId, locationId: String(bin._id), qtyBase: '10' }];
-      const reservation = await api('POST', `/warehouse-transfers/tasks/${enc(task._id)}/destination-reservations`,
-        { idempotencyKey: key(), expectedVersion: await version(task._id), destinations }, fx.worker);
-      assert.ok(okStatus(reservation), JSON.stringify(reservation.body));
-      await check('10');
-      const partial = await confirm(api, fx, task._id, destinations);
-      assert.ok(okStatus(partial), JSON.stringify(partial.body));
-      await check('10');
-      await assert.rejects(check('11'), /chưa tìm được ô đủ dung lượng/);
-    } finally {
-      await session.endSession();
-    }
-  });
-
   test('phát lại cùng idempotencyKey trả đúng kết quả cũ, không ghi thêm', async () => {
     const fx = await createFixture();
     const big = await storage(fx, 'BIG', BIN.BIG);
     const { task, lineId } = await receiveForPutaway(api, fx, { boxes: 5 });
     const body = { idempotencyKey: key(), expectedVersion: await version(task._id), destinations: [{ receiptLineId: lineId, locationId: String(big._id), qtyBase: '20' }] };
-    const first = await api('POST', `/warehouse-transfers/tasks/${enc(task._id)}/confirm`, body, fx.worker);
+    const first = await api('POST', `/putaway/tasks/${enc(task._id)}/confirm`, body, fx.worker);
     assert.ok(okStatus(first), JSON.stringify(first.body));
     await confirm(api, fx, task._id, [{ receiptLineId: lineId, locationId: String(big._id), qtyBase: '10' }]);
 
-    const replay = await api('POST', `/warehouse-transfers/tasks/${enc(task._id)}/confirm`, body, fx.worker);
+    const replay = await api('POST', `/putaway/tasks/${enc(task._id)}/confirm`, body, fx.worker);
     assert.ok(okStatus(replay), JSON.stringify(replay.body));
     assert.equal(replay.body.data.replayed, true);
     assert.equal(replay.body.data.operationId, first.body.data.operationId);
@@ -202,7 +177,7 @@ describe('Putaway — Mixed SKU, gợi ý vị trí, cất hàng một phần', 
     const stale = await version(task._id);
     assert.ok(okStatus(await confirm(api, fx, task._id, [{ receiptLineId: lineId, locationId: String(big._id), qtyBase: '20' }])));
 
-    const old = await api('POST', `/warehouse-transfers/tasks/${enc(task._id)}/confirm`,
+    const old = await api('POST', `/putaway/tasks/${enc(task._id)}/confirm`,
       { idempotencyKey: key(), expectedVersion: stale, destinations: [{ receiptLineId: lineId, locationId: String(big._id), qtyBase: '5' }] }, fx.worker);
     assert.equal(old.status, 409, JSON.stringify(old.body));
     const over = await confirm(api, fx, task._id, [{ receiptLineId: lineId, locationId: String(big._id), qtyBase: '31' }]);
@@ -310,64 +285,6 @@ describe('Putaway — Mixed SKU, gợi ý vị trí, cất hàng một phần', 
     assert.equal(over.body.details.warnings[0].productCount, 2);
     assert.equal(over.body.details.warnings[0].maxQuantityBase, null);
     assert.match(over.body.message, /2 mã hàng dự kiến chiếm 1.512 m³, sức chứa 1.44 m³/);
-  });
-
-  test('BF04 liên kho: cất một phần giữ đơn chuyển APPROVED; cất hết hàng tốt thì đơn tự COMPLETED', async () => {
-    // Source warehouse: stock put away into STORAGE through a purchase receipt.
-    const fx = await createFixture();
-    const sourceBin = await storage(fx, 'SRC', BIN.BIG);
-    const staging = await m.WarehouseLocation.create({ warehouseId: fx.warehouse._id, code: `STG-${key().slice(-4)}`, locationType: 'STAGING', usableLengthMm: '5000', usableWidthMm: '5000' });
-    const seed = await receiveForPutaway(api, fx, { boxes: 10 });
-    assert.ok(okStatus(await confirm(api, fx, seed.task._id, [{ receiptLineId: seed.lineId, locationId: String(sourceBin._id) }])));
-
-    // Destination warehouse with its own staging area, storage bins and warehouse staff member.
-    const code = 'D' + key().slice(-6).toUpperCase();
-    const target = await m.Warehouse.create({ code, name: code, lengthMm: '20000', widthMm: '20000', clearHeightMm: '4000' });
-    const dest = { ...fx, warehouse: target };
-    const [dockIn, binA, binB] = [
-      await m.WarehouseLocation.create({ warehouseId: target._id, code: 'IN', locationType: 'STAGING', usableLengthMm: '10000', usableWidthMm: '10000' }),
-      await storage(dest, 'DA', BIN.BIG), await storage(dest, 'DB', BIN.BIG)];
-    const receiver = await m.User.create({ username: `recv-${key()}`, fullName: 'Thủ kho đích', passwordHash: 'test-only-unused', roleId: fx.worker.roleId._id, warehouseIds: [target._id] })
-      .then((row) => m.User.findById(row._id).populate('roleId'));
-    await m.User.updateOne({ _id: fx.owner._id }, { $addToSet: { warehouseIds: target._id } });
-    const owner = await m.User.findById(fx.owner._id).populate('roleId');
-    const ok = (res, label) => { assert.ok(okStatus(res), `${label}: ${res.status} ${JSON.stringify(res.body)}`); return res.body.data; };
-    const requestOf = async (id) => m.WarehouseTransferRequest.findById(id).orFail();
-
-    const created = ok(await api('POST', '/warehouse-transfers', { idempotencyKey: key(), sourceWarehouseId: String(fx.warehouse._id), destinationWarehouseId: String(target._id),
-      reason: 'Bổ sung hàng', lines: [{ productId: String(fx.product._id), lotId: String(fx.lot._id), enteredUnit: 'PIECE', enteredQty: '60' }] }, fx.worker), 'create TR');
-    ok(await api('POST', `/warehouse-transfers/${enc(created.id)}/review`, { idempotencyKey: key(), expectedVersion: (await requestOf(created.id)).version, decision: 'APPROVE' }, owner), 'approve TR');
-    const tr = await requestOf(created.id);
-    const point = await m.StockHoldingPoint.findOne({ type: 'LOCATION', locationId: sourceBin._id }).orFail();
-    const balance = await m.InventoryBalance.findOne({ holdingPointId: point._id, batchId: fx.lot._id }).orFail();
-    const dispatch = ok(await api('POST', `/warehouse-transfers/${enc(tr._id)}/outbound-deliveries`, { idempotencyKey: key(), expectedVersion: tr.version,
-      lines: [{ requestLineId: String(tr.items[0]._id), sourceBalanceId: String(balance._id), stagingLocationId: String(staging._id), qtyBase: '60' }] }, fx.worker), 'dispatch');
-    const td = await m.TransferDispatch.findById(dispatch.id).orFail();
-    const pick = ok(await api('POST', `/warehouse-transfers/documents/${enc(td._id)}/internal-requirements`, { idempotencyKey: key(), expectedVersion: td.version }, fx.worker), 'pick requirement');
-    ok(await api('POST', `/warehouse-transfers/tasks/${enc(pick.id)}/confirm`, { idempotencyKey: key(), expectedVersion: await version(pick.id), recipientName: 'Tài xế A' }, fx.worker), 'pick confirm');
-
-    const shipped = await m.TransferDispatch.findById(td._id).orFail();
-    ok(await api('POST', `/warehouse-transfers/dispatches/${enc(shipped._id)}/receipts`, { idempotencyKey: key(), expectedVersion: shipped.version,
-      lines: [{ dispatchLineId: String(shipped.items[0]._id), locationId: String(dockIn._id), qtyBase: '60', qualityCode: 'GOOD' }] }, receiver), 'receive');
-    const receipt = await m.GoodsReceipt.findOne({ 'header.dispatchId': shipped._id }).orFail();
-    const requirement = await m.InternalTransferRequirement.findOne({ 'header.sourceDocumentId': receipt._id, 'header.taskKind': 'PUTAWAY' }).orFail();
-    const task = await m.TransferOrder.findOne({ 'header.requirementId': requirement._id }).orFail();
-    const lineId = String(receipt.items[0]._id);
-    const putaway = async (destinations) => api('POST', `/warehouse-transfers/tasks/${enc(task._id)}/confirm`,
-      { idempotencyKey: key(), expectedVersion: await version(task._id), destinations }, receiver);
-
-    const part = ok(await putaway([{ receiptLineId: lineId, locationId: String(binA._id), qtyBase: '20' }]), 'partial putaway');
-    assert.equal(part.workflowStatus, 'PARTIAL');
-    assert.deepEqual([part.putaway.transferRequestStatus, part.putaway.transferCompleted], ['APPROVED', false]);
-    assert.equal((await requestOf(tr._id)).workflowStatus, 'APPROVED', 'đơn chuyển chưa hoàn thành khi còn hàng tốt chưa cất');
-
-    const rest = ok(await putaway([{ receiptLineId: lineId, locationId: String(binB._id) }]), 'final putaway');
-    assert.equal(rest.workflowStatus, 'CONFIRMED');
-    assert.deepEqual(quantities(rest.putaway), ['20', '40', '0']);
-    assert.deepEqual([rest.putaway.transferRequestStatus, rest.putaway.transferCompleted], ['COMPLETED', true]);
-    assert.equal((await requestOf(tr._id)).workflowStatus, 'COMPLETED');
-    assert.deepEqual([(await stockAt(binA, fx.lot)).quantity, (await stockAt(binB, fx.lot)).quantity, (await stockAt(dockIn, fx.lot)).quantity], [20, 40, 0]);
-    assert.equal((await stockAt(sourceBin, fx.lot)).quantity, 40);
   });
 
   test('BF03 (hồi quy): chuyển vị trí cùng kho vào ô đang chứa lô/mã hàng khác', async () => {

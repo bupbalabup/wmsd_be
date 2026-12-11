@@ -198,7 +198,7 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     assert.equal(confirmed.workflowStatus, 'CONFIRMED');
     assert.equal(await reservations(order).countDocuments(), 0);
 
-    expectStatus(await post(`/warehouse-transfers/tasks/${enc(task._id)}/confirm`, commandBody(task, {
+    expectStatus(await post(`/putaway/tasks/${enc(task._id)}/confirm`, commandBody(task, {
       destinations: [{ receiptLineId: String(gr.items[0]._id), locationId: String(bin._id) }],
     }), receiptFx.worker));
     assert.deepEqual(expectStatus(await available(lines)).map(row => [row.onHandBase, row.incomingBase, row.availableBase]), [['20', '20', '20']]);
@@ -698,38 +698,6 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     assert.equal(await firstIssuedBalance(third), String(again._id));
   });
 
-  /** Approved transfer request of `qty`; returns the call that creates its DRAFT dispatch from `balance` (which holds that stock). */
-  async function approvedTransfer({ product, lot, balance }, qty) {
-    const ok = (res) => { assert.ok(res.status >= 200 && res.status < 300, show(res)); return data(res); };
-    const destination = await createFixture();
-    const staging = await newLocation(fx.warehouse, { locationType: 'STAGING', isPickable: false });
-    const created = ok(await post('/warehouse-transfers', {
-      idempotencyKey: key(), sourceWarehouseId: String(fx.warehouse._id), destinationWarehouseId: String(destination.warehouse._id),
-      reason: 'Chuyển kho thử', lines: [{ productId: String(product._id), lotId: String(lot._id), enteredUnit: 'PIECE', enteredQty: String(qty) }],
-    }, fx.worker));
-    const reviewed = ok(await post(`/warehouse-transfers/${enc(created.id)}/review`, {
-      idempotencyKey: key(), expectedVersion: created.version, decision: 'APPROVE', reason: 'Duyệt',
-    }, fx.owner));
-    const request = ok(await api('GET', `/warehouse-transfers/${enc(created.id)}`, undefined, fx.owner));
-    const requestLine = request.items[0];
-    return () => post(`/warehouse-transfers/${enc(created.id)}/outbound-deliveries`, {
-      idempotencyKey: key(), expectedVersion: reviewed.version,
-      lines: [{ requestLineId: String(requestLine._id ?? requestLine.id), sourceBalanceId: String(balance._id),
-        stagingLocationId: String(staging._id), qtyBase: String(qty) }],
-    }, fx.worker);
-  }
-
-  test('T2-01c Khả dụng trừ phần phiếu xuất chuyển kho đang chờ; hai đường vẫn khớp', async () => {
-    const stock = await stockFixture(30);
-    const lines = [lineOf(stock.product)];
-    assert.equal(expectStatus(await available(lines))[0].availableBase, '30');
-    const dispatch = await (await approvedTransfer(stock, 10))();
-    assert.ok(dispatch.status >= 200 && dispatch.status < 300, show(dispatch));
-    assert.equal(expectStatus(await available(lines))[0].availableBase, '20');
-    assert.equal((await productAvailability([stock.product._id])).get(String(stock.product._id)).available.toFixed(), '20');
-    const order = await createOrder([lineOf(stock.product, 'PIECE', '25')]);
-    expectStatus(await action(order, 'confirm'), 409);
-  });
 
   test('T2-01d Thiếu theo ĐVT diện tích giữ số lẻ, không làm tròn lên', async () => {
     const m2 = await m.Uom.findOneAndUpdate({ code: 'M2' }, { $setOnInsert: { name: 'm²', areaMm2: '1000000' } }, { upsert: true, returnDocument: 'after' });
@@ -771,18 +739,6 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     const result = await Promise.all([action(a, 'confirm'), action(b, 'confirm', commandBody(b), salesB)]);
     assert.deepEqual(result.map(row => row.status), [200, 200], result.map(show).join('\n'));
     assert.deepEqual(expectStatus(await available([lineOf(p), lineOf(q)])).map(row => row.committedBase), ['10', '10']);
-  });
-
-  test('T2-06f Xác nhận đơn song song với tạo phiếu xuất chuyển kho trên cùng tồn', async () => {
-    const stock = await stockFixture(10);
-    const order = await createOrder([lineOf(stock.product, 'PIECE', '8')]);
-    const createDispatch = await approvedTransfer(stock, 8);
-    const [confirm, dispatch] = await Promise.all([action(order, 'confirm'), createDispatch()]);
-    const won = [confirm, dispatch].filter(res => res.status >= 200 && res.status < 300);
-    assert.equal(won.length, 1, `${show(confirm)}\n${show(dispatch)}`);
-    assert.ok([400, 409].includes(confirm.status === 200 ? dispatch.status : confirm.status), `${show(confirm)}\n${show(dispatch)}`);
-    assert.ok(![confirm, dispatch].some(res => res.status >= 500), 'bên thua không được 500');
-    assert.equal(expectStatus(await available([lineOf(stock.product)]))[0].availableBase, '2');
   });
 
   test('T2-09c Hàng giữ bị chuyển hai lần liên tiếp: holds vẫn đủ 10, nhả hết cả cây', async () => {
