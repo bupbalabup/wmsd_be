@@ -1,3 +1,7 @@
+## 12/12/2026 - Ghi nhận một dòng nhập có hộp nguyên và viên lẻ
+
+Kiểm tra số lượng nguyên hộp đọc đúng quy cách Decimal128 trên phiếu xuất bán gốc. Hộp thoại chốt kiểm hiển thị chung phần nguyên hộp và phần lẻ. Hệ thống gộp các phần được chấp nhận của cùng dòng và ghi chú trước khi ghi nhập kho. Các phần bao bì và thể tích thực đo vẫn được lưu theo phần. Kiểm thử backend bao phủ quy cách đã lưu từ phiếu xuất và việc giữ riêng dòng nguồn hoặc ghi chú khác nhau. [Luồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#phone-search-and-direct-receiving)
+
 ## 12/12/2026 - Hiển thị hộp và viên trên chứng từ trả hàng
 
 Tab **Chứng từ liên quan** và phiếu kiểm hiển thị phần nguyên hộp và phần lẻ trên cùng dòng khi cùng dòng nguồn, lô, chất lượng và ghi chú. Phiếu kiểm dùng thẻ hàng ở màn hình nhỏ. Kiểm tra trình duyệt trên Atlas và thêm kiểm thử hồi quy cho lượng hỗn hợp, lô khác và chất lượng khác. [Cách hiển thị](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-inspection-and-stock-screens) · [Kết quả kiểm tra](docs/08_api/RETURN_WORKFLOWS_VERIFICATION.md#12-december-2026-atlas-related-documents)
