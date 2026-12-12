@@ -1,10 +1,12 @@
 # BF-01 · Hướng dẫn đọc sơ đồ lớp và sơ đồ tuần tự
 
-Bộ sơ đồ gồm 3 sơ đồ lớp và 13 sơ đồ tuần tự về yêu cầu bổ sung, đơn mua, nhập kho, cất hàng và đảo phiếu trên BE `cf73ec0`, FE `e88465b`. Các UC-40 và UC-42 ở đây mô tả riêng nhập mua. [Sơ đồ draw.io](WMSD_BF01_Diagrams.drawio) · [Danh mục UC trong Report 3](../01_bao_cao/WMSD_Report3_Fix.docx.txt#L510)
+Bộ sơ đồ gồm 3 sơ đồ lớp và 13 sơ đồ tuần tự về yêu cầu bổ sung, đơn mua, nhập kho, cất hàng và đảo phiếu. Các UC-40 và UC-42 ở đây mô tả riêng nhập mua. [Sơ đồ draw.io](WMSD_BF01_Diagrams.drawio) · [Danh mục UC trong Report 3](https://docs.google.com/document/d/1zXQlY6GgDUF1i519aKDfxMrgX1emym3GEW9T9Os1RhI/edit?tab=t.0#heading=h.ejkmr4q2z58t)
 
 ## Luồng nhập kho hiện hành
 
-Từ PO còn nhận được, thủ kho chọn **Lưu nháp** hoặc **Nhập kho**. Lưu lần đầu tạo ARR và INS ở trạng thái `DRAFT`. Khi Nhập kho, hệ thống dùng cặp chứng từ này để tạo và ghi phiếu nhập mua (GR). Hàng đã nhập có thể được chuyển từ khu tập kết vào ô lưu trữ. Khi cần sửa sai sau ghi nhập, dùng UC-42 để đảo GR.
+Thủ kho mở form từ PO còn nhận được hoặc chọn tạo phiếu nhập mua trong **Phiếu nhập kho**. Lưu lần đầu tạo ARR và INS ở `DRAFT`. **Nhập kho** ghi GR vào `STAGING` và mở việc cất hàng khi đủ điều kiện. Khi cần sửa sai sau ghi nhập, dùng UC-42 để đảo GR rồi lập nháp mới theo UC-37 nếu PO còn nhận được.
+
+Danh sách gọi `GET /api/goods-receipts?includePurchaseDrafts=true`. Dòng có `draftSource = INSPECTION` mở nháp hoặc nháp đã hủy tại `/receipts/purchase/:id`. Dòng GR mở chi tiết tại `/receipts/:id`. Bộ lọc trạng thái hiển thị nháp còn hiệu lực trong `DRAFT` và nháp đã hủy trong `CANCELLED`. Sau khi nhập thành công, danh sách hiển thị GR `POSTED` thay cho nháp đã xác nhận. [Danh sách FE](../../../../fe/src/features/receipts/list/ReceiptsListPage.tsx) · [Lớp đọc gộp BE](../../../src/modules/goods-receipts/goods-receipt.service.js#L294)
 
 Lệnh Nhập kho ghi tất cả thay đổi trong một transaction. [API và trạng thái hiển thị hiện hành](../08_api/GOODS_RECEIPTS.md#phiếu-nhập-kho-theo-po).
 
@@ -24,12 +26,16 @@ Lệnh Nhập kho ghi tất cả thay đổi trong một transaction. [API và t
 | --- | --- |
 | Sơ đồ lớp, nét đứt đầu mũi tên mở | **Phụ thuộc**. A gọi B, dùng dữ liệu B hoặc đọc/ghi model B. Mũi tên đi từ bên dùng sang bên được dùng. Dùng cho router → controller → service và cho service → model, vì quan hệ đó phát sinh khi thực thi. Hai kiểu khoảng cách gạch trên file đều cùng nghĩa. |
 | Sơ đồ lớp, nét liền đầu mở | **Liên kết dữ liệu có hướng**. Hướng chỉ phía mà đối tượng đầu nguồn có thể lần tới từ trường ID hoặc danh sách nguồn đã lưu. Mỗi nhãn bội số nằm ở đầu đối tượng được đếm: `1` đúng một, `0..1` tùy chọn tối đa một, `0..*` có thể chưa có hoặc có nhiều, `1..*` ít nhất một. Bội số áp dụng trong phạm vi nghiệp vụ ghi rõ bên dưới. `ref` Mongoose và ID đa hình cần service kiểm nguồn, trạng thái và phạm vi khi xử lý. |
-| Sơ đồ lớp, hình thoi đen | **Hợp thành**. Đầu có hình thoi chứa phần tử nhúng của đầu còn lại. Trang 13 dùng ký hiệu này cho `StockTransaction.movements[]`. Hai đường nét liền tiếp theo nối movement với số dư nguồn và đích qua hai trường riêng. |
+| Sơ đồ lớp, hình thoi đen | **Hợp thành**. Đầu có hình thoi chứa phần tử nhúng của đầu còn lại. Ở trang 13, hai mảng nhúng xuất hiện trong ngăn thuộc tính của lớp chứa. |
 | Góc gấp, đường cong và cầu vượt nhỏ ở điểm giao | Các đoạn bẻ góc phục vụ bố cục. Cầu vượt cho biết hai đường đi qua nhau. Chỉ đầu mút được gắn vào một hộp mới tạo liên kết. |
 | Sơ đồ tuần tự, nét liền ngang đầu đặc | **Lời gọi hoặc thao tác**. Người dùng thao tác trên UI, UI gửi HTTP, controller chuyển vào hàm nghiệp vụ, service gọi service khác hoặc thực hiện đọc/ghi qua model. Mũi tên gập trở lại cùng đường sống biểu thị bước tự xử lý trong cùng service. |
 | Sơ đồ tuần tự, nét đứt ngang đầu mở | **Phản hồi**. DB trả dữ liệu/kết quả lưu, service trả kết quả hoặc chuyển lỗi về tầng HTTP, UI hiển thị kết quả cho người dùng. `Saved` là phản hồi ở bước ghi được mô tả. Thành công của cả lệnh còn phụ thuộc commit transaction. `Error response` đại diện cho phản hồi lỗi, mã cụ thể phụ thuộc điểm chặn. |
 | Đường dọc nét đứt | Mỗi đường là **đường sống** của một vai trò hoặc thành phần. Đọc thứ tự các thông điệp từ trên xuống. |
-| Khung `sd`, `alt`, `opt`, `loop` và đường ngang đứt không đầu | `sd` đặt phạm vi một tương tác. `alt` chọn một nhánh theo điều kiện trong `[ ]`. Đường ngang đứt không đầu bên trong `alt` ngăn hai nhánh. `opt` chạy phần bên trong nếu điều kiện đúng, nên hai khung `opt` liên tiếp có thể cùng chạy. `loop` lặp phần bên trong theo đối tượng được chỉ định. |
+| Khung `alt` | Các nhánh loại trừ nhau. Đọc điều kiện `[ ... ]` ở đầu từng nhánh. Vạch ngang nét đứt phân cách hai nhánh trong cùng khung. |
+| Khung `opt` | Thực hiện các thông điệp trong khung khi điều kiện `[ ... ]` thỏa. Trang 7 lồng `alt` kiểm điều kiện phát hành trong `opt` mở PO nháp. Trang 14 đặt Hủy nháp trong một `opt` riêng và lồng các nhánh kiểm tra, ghi nhập và rollback trong `opt` Nhập kho. |
+| Khung `loop` | Lặp nhóm thông điệp trong khung theo điều kiện `[ ... ]`. Trang 16 trừ số dư theo từng movement gốc theo thứ tự ngược. Các bước lưu giao dịch đảo và cập nhật chứng từ chạy sau vòng lặp. |
+
+Đọc khung lồng theo điều kiện của nhánh chứa nó. Mỗi trang bắt đầu từ các đường sống. Tên sơ đồ nằm ở tên tab Draw.io và tiêu đề hình trong báo cáo. Trên trang 16, nhãn `[Eligible PO: create a new draft]` dẫn tới bước lập nháp sau khi đảo thành công.
 
 `<<boundary>>`, `<<router>>`, `<<controller>>`, `<<service>>`, `<<utility>>`, `<<entity>>` và `<<embedded>>` chỉ vai trò của thành phần. `<<database>>` đánh dấu đường sống MongoDB. Các dấu `+` và `-` thể hiện thao tác thành phần cung cấp và helper nội bộ ở mức mô hình. BE dùng module JavaScript, hàm và model Mongoose. Các lớp mang tên module là cách biểu diễn thiết kế. Ví dụ các field vẽ phẳng có thể nằm trong `header`, còn `id` trên hình tương ứng với `_id` lưu hoặc `id` ở DTO. Chữ `MongoDB` trên sơ đồ tuần tự bao quát cả lớp model và persistence phía BE.
 
@@ -219,7 +225,7 @@ Controller, command, truy vấn và đánh giá khớp cách tổ chức BE. Ba 
 
 RR từ SO lưu `header.salesOrderId` ở header, bên cạnh các nguồn theo từng dòng. Một SO có thể có nhiều RR lịch sử. Index giới hạn tối đa một RR hiện hành cho mỗi SO. Các trạng thái tham gia index là `DRAFT`, `SUBMITTED`, `APPROVED` và `CLOSED`. [Header RR][rr-header] · [Index RR][rr-index]
 
-### 02 · 1.1.2.1 Create Replenishment Request (UC-03)
+### 02 · 1.1.2.1 Create Replenishment Request
 
 ```mermaid
 ---
@@ -266,7 +272,7 @@ config:
 
 sequenceDiagram
     actor Sales as Sales Staff
-    participant UI as #60;#60;boundary#62;#62;<br/>RR draft editor
+    participant UI as #60;#60;boundary#62;#62;<br/>ReplenishmentDraftEditor.tsx
     participant Ctl as #60;#60;controller#62;#62;<br/>RR controller
     participant RR as #60;#60;service#62;#62;<br/>RR commands
     participant DB as #60;#60;database#62;#62;<br/>MongoDB
@@ -290,7 +296,7 @@ Sales dùng form RR để đánh giá số lượng, xem cảnh báo và chọn 
 
 Khi có `salesOrderId`, lệnh kiểm `sales_order:update`, quyền thao tác trên SO, loại `SIMPLE`, trạng thái `DRAFT` và giới hạn một RR hiện hành. Nếu đã có RR hiện hành, API trả `409`. RR `CANCELLED` hoặc `REJECTED` vẫn giữ liên kết lịch sử và nhường chỗ cho RR thay thế. [Liên kết SO][rr-so] · [Index RR hiện hành][rr-index]
 
-### 03 · 1.1.2.2 Update Replenishment Request (UC-04)
+### 03 · 1.1.2.2 Update Replenishment Request
 
 ```mermaid
 ---
@@ -337,7 +343,7 @@ config:
 
 sequenceDiagram
     actor Sales as Sales Staff
-    participant UI as #60;#60;boundary#62;#62;<br/>RR draft editor
+    participant UI as #60;#60;boundary#62;#62;<br/>ReplenishmentDraftEditor.tsx
     participant Ctl as #60;#60;controller#62;#62;<br/>RR controller
     participant RR as #60;#60;service#62;#62;<br/>RR commands
     participant DB as #60;#60;database#62;#62;<br/>MongoDB
@@ -357,7 +363,7 @@ sequenceDiagram
 
 Chỉ người lập được sửa trong phạm vi kho, với version đúng và chưa có PO liên kết. Sửa RR `DRAFT` lưu nháp. Sửa RR `SUBMITTED` hoặc `APPROVED` đánh giá và gửi duyệt lại, kèm snapshot mới. Trường hợp `APPROVED` xóa hiệu lực duyệt cũ trên RR và giữ quyết định đã ghi trong lịch sử. [Sửa RR][rr-update]
 
-### 04 · 1.1.2.3 Review Replenishment Request (UC-05)
+### 04 · 1.1.2.3 Review Replenishment Request
 
 ```mermaid
 ---
@@ -404,7 +410,7 @@ config:
 
 sequenceDiagram
     actor Owner as Store Owner
-    participant UI as #60;#60;boundary#62;#62;<br/>RR detail
+    participant UI as #60;#60;boundary#62;#62;<br/>ReplenishmentDetailPage.tsx
     participant Ctl as #60;#60;controller#62;#62;<br/>RR controller
     participant RR as #60;#60;service#62;#62;<br/>RR commands
     participant DB as #60;#60;database#62;#62;<br/>MongoDB
@@ -423,7 +429,7 @@ sequenceDiagram
 
 Owner duyệt toàn bộ lượng đề nghị qua `APPROVE`, từ chối qua `REJECT` hoặc yêu cầu sửa qua `REVISE`. Kết quả lần lượt là `APPROVED`, `REJECTED` và `DRAFT`. Nhánh yêu cầu sửa giữ cùng mã RR để người lập cập nhật rồi gửi lại. Người duyệt phải khác người lập. Mỗi quyết định hợp lệ ghi `ApprovalHistory`. [Duyệt RR][rr-review] · [Trang chi tiết RR][rr-detail]
 
-### 05 · 1.1.2.4 Cancel Replenishment Request (UC-06)
+### 05 · 1.1.2.4 Cancel Replenishment Request
 
 ```mermaid
 ---
@@ -470,7 +476,7 @@ config:
 
 sequenceDiagram
     actor P1 as RR Creator / Store Owner
-    participant P2 as #60;#60;boundary#62;#62;<br/>RR detail
+    participant P2 as #60;#60;boundary#62;#62;<br/>ReplenishmentDetailPage.tsx
     participant P3 as #60;#60;controller#62;#62;<br/>replenishment.controller.js
     participant P4 as #60;#60;service#62;#62;<br/>replenishment.commands.js
     participant P5 as #60;#60;database#62;#62;<br/>MongoDB
@@ -670,7 +676,7 @@ classDiagram
 
 PO `DIRECT` không cần RR nguồn. Mỗi dòng PO lưu riêng đơn vị đặt hàng và đơn vị tính giá. [Dựng dòng PO][po-draft]
 
-### 07 · 1.2.2.1 Create Purchase Order (UC-09)
+### 07 · 1.2.2.1 Create Purchase Order
 
 ```mermaid
 ---
@@ -717,8 +723,8 @@ config:
 
 sequenceDiagram
     actor P1 as Accountant / Owner
-    participant P2 as #60;#60;boundary#62;#62;<br/>PO create form
-    participant P3 as #60;#60;boundary#62;#62;<br/>PO draft actions
+    participant P2 as #60;#60;boundary#62;#62;<br/>CreatePurchaseOrderModal.tsx
+    participant P3 as #60;#60;boundary#62;#62;<br/>PurchaseOrderDraftActions.tsx
     participant P4 as #60;#60;controller#62;#62;<br/>purchase-order.controller.js
     participant P5 as #60;#60;service#62;#62;<br/>purchase-order.commands.js
     participant P6 as #60;#60;database#62;#62;<br/>MongoDB
@@ -760,11 +766,13 @@ sequenceDiagram
     end
 ```
 
+Lifeline `CreatePurchaseOrderModal.tsx` đại diện cho đường tạo PO từ RR. Đường tạo PO độc lập dùng `DirectPurchaseOrderEditor.tsx` và đi vào cùng lệnh tạo PO. Khi mở chi tiết một PO nháp để phát hành, cả hai đường dùng `PurchaseOrderDraftActions.tsx`. [Modal từ RR][po-fe-create-rr] · [Form PO độc lập][po-fe-create-direct] · [Thao tác phát hành][po-fe-actions]
+
 Theo quyền mặc định, Kế toán lập PO từ RR đã duyệt qua `purchase_order:create` và quản lý PO này qua `purchase_order:update`. Kế toán và Chủ cửa hàng lập và quản lý PO độc lập qua `purchase_order:direct`. Với PO từ RR, lệnh kiểm hạn mức cộng dồn theo dòng, revision duyệt và điều kiện làm tròn khi áp dụng. Có thể lập nhiều PO từ một RR trong phạm vi hạn mức đó. [Lệnh tạo PO][po-create] · [Quyền mua và nhập](../09_phat_trien/PURCHASE_FLOW_PERMISSIONS.md)
 
 Sau khi lưu `DRAFT`, người có quyền có thể phát hành qua `POST /api/purchase-orders/:id/confirm`. Hệ thống kiểm lại nguồn và các dòng trước khi ghi `OPEN` và `issuedAt`. [Lệnh phát hành][po-confirm] · [Thao tác phát hành][po-fe-actions]
 
-### 08 · 1.2.2.2 Update Purchase Order (UC-10)
+### 08 · 1.2.2.2 Update Purchase Order
 
 ```mermaid
 ---
@@ -811,7 +819,7 @@ config:
 
 sequenceDiagram
     actor P1 as Accountant / Owner
-    participant P2 as #60;#60;boundary#62;#62;<br/>PO draft editor
+    participant P2 as #60;#60;boundary#62;#62;<br/>EditPurchaseOrderDraftModal.tsx
     participant P3 as #60;#60;controller#62;#62;<br/>purchase-order.controller.js
     participant P4 as #60;#60;service#62;#62;<br/>purchase-order.commands.js
     participant P5 as #60;#60;database#62;#62;<br/>MongoDB
@@ -836,7 +844,7 @@ sequenceDiagram
 
 Lệnh sửa lưu PO `DRAFT` trong phạm vi kho, version và loại nguồn hiện tại. PO từ RR còn kiểm hạn mức duyệt, còn PO độc lập dùng quyền `purchase_order:direct`. PO `OPEN` đủ điều kiện cần được đưa về nháp trước khi sửa. Mở lại PO `CLOSED` là thao tác khác, xem UC-13. [Sửa PO][po-update] · [Điều kiện đưa về nháp][po-return]
 
-### 09 · 1.2.2.3 Reschedule Purchase Order Expected Date (UC-11)
+### 09 · 1.2.2.3 Reschedule Purchase Order Expected Date
 
 ```mermaid
 ---
@@ -883,7 +891,7 @@ config:
 
 sequenceDiagram
     actor P1 as Accountant / Owner
-    participant P2 as #60;#60;boundary#62;#62;<br/>Expected date dialog
+    participant P2 as #60;#60;boundary#62;#62;<br/>RescheduleExpectedOnModal.tsx
     participant P3 as #60;#60;controller#62;#62;<br/>purchase-order.controller.js
     participant P4 as #60;#60;service#62;#62;<br/>purchase-order.commands.js
     participant P5 as #60;#60;database#62;#62;<br/>MongoDB
@@ -908,7 +916,7 @@ sequenceDiagram
 
 **Khớp ở mức thiết kế.** Modal nhận ngày mới và lý do. Endpoint `POST /:id/expected-on` đọc PO, kiểm version, `OPEN`/`PARTIAL` và ngày theo lịch Asia/Saigon. Nhánh hợp lệ ghi `header.expectedOn` và audit giá trị trước/sau. Vì là thay đổi kế hoạch phần chưa nhận, hình chỉ nối tới PO và dòng audit, lịch sử từng đợt nhận vẫn nằm ở các chứng từ của đợt đó. [Đổi ngày PO][po-reschedule], [modal đổi ngày][po-fe-reschedule].
 
-### 10 · 1.2.2.4 Close Purchase Order Remainder (UC-12)
+### 10 · 1.2.2.4 Close Purchase Order Remainder
 
 ```mermaid
 ---
@@ -955,7 +963,7 @@ config:
 
 sequenceDiagram
     actor P1 as Accountant / Owner
-    participant P2 as #60;#60;boundary#62;#62;<br/>Close remainder dialog
+    participant P2 as #60;#60;boundary#62;#62;<br/>ClosePurchaseOrderRemainderModal.tsx
     participant P3 as #60;#60;controller#62;#62;<br/>purchase-order.controller.js
     participant P4 as #60;#60;service#62;#62;<br/>purchase-order.commands.js
     participant P5 as #60;#60;service#62;#62;<br/>purchase-order.service.js
@@ -990,7 +998,7 @@ Với dòng đặt theo thùng, hệ thống dùng quy cách thực nhận để
 
 <a id="mo-lai-po"></a>
 
-### 11 · 1.2.2.5 Reopen Purchase Order (UC-13)
+### 11 · 1.2.2.5 Reopen Purchase Order
 
 ```mermaid
 ---
@@ -1037,7 +1045,7 @@ config:
 
 sequenceDiagram
     actor P1 as Accountant / Owner
-    participant P2 as #60;#60;boundary#62;#62;<br/>Reopen PO dialog
+    participant P2 as #60;#60;boundary#62;#62;<br/>ReopenPurchaseOrderModal.tsx
     participant P3 as #60;#60;controller#62;#62;<br/>purchase-order.controller.js
     participant P4 as #60;#60;service#62;#62;<br/>purchase-order.commands.js
     participant P5 as #60;#60;service#62;#62;<br/>purchase-order.service.js
@@ -1068,7 +1076,7 @@ sequenceDiagram
 
 **Khớp ở mức thiết kế.** `POST /:id/reopen` đi từ modal đến command rồi dùng service tính lượng thực nhận và lượng còn mở. `alt` ngoài yêu cầu PO `CLOSED` còn lượng chưa nhận, tình huống điển hình là đảo một GR. `alt` trong chọn `PARTIAL` nếu còn lượng nhận, hoặc `OPEN` nếu lượng nhận còn bằng 0. Lệnh xóa `closedAt`, giữ phần đã chốt thiếu. Vì vậy luồng mở lại PO và luồng đảo GR được vẽ ở hai hình riêng. [Tính điều kiện mở lại][po-qty], [mở lại PO][po-reopen], [modal mở lại][po-fe-reopen].
 
-### 12 · 1.2.2.6 Cancel Purchase Order (UC-14)
+### 12 · 1.2.2.6 Cancel Purchase Order
 
 ```mermaid
 ---
@@ -1115,7 +1123,7 @@ config:
 
 sequenceDiagram
     actor P1 as Accountant / Owner
-    participant P2 as #60;#60;boundary#62;#62;<br/>Cancel PO dialog
+    participant P2 as #60;#60;boundary#62;#62;<br/>CancelPurchaseOrderModal.tsx
     participant P3 as #60;#60;controller#62;#62;<br/>purchase-order.controller.js
     participant P4 as #60;#60;service#62;#62;<br/>purchase-order.commands.js
     participant P5 as #60;#60;service#62;#62;<br/>purchase-order.service.js
@@ -1187,8 +1195,17 @@ config:
 
 classDiagram
     direction LR
+    class GoodsInspectionController["#60;#60;controller#62;#62;<br/>GoodsInspectionController"]
+    class GoodsInspectionController {
+        +createInspection()
+        +updateInspection()
+        +receiveInspection()
+        +cancelInspection()
+    }
     class GoodsInspectionService["#60;#60;service#62;#62;<br/>GoodsInspectionService"]
     class GoodsInspectionService {
+        +createInspection()
+        +updateInspection()
         +receiveInspection()
     }
     class PurchaseReceiptController["#60;#60;controller#62;#62;<br/>PurchaseReceiptController"]
@@ -1226,17 +1243,15 @@ classDiagram
     class PurchaseReceipt["#60;#60;entity#62;#62;<br/>PurchaseReceipt"]
     class PurchaseReceipt {
         +purchaseOrderId
+        +workflowStatus
         +arrivalId
         +stockTransactionId
+        +items
     }
     class GoodsArrival["#60;#60;entity#62;#62;<br/>GoodsArrival"]
     class GoodsArrival {
         +purchaseOrderId
-    }
-    class PurchaseReceiptItem["#60;#60;embedded#62;#62;<br/>PurchaseReceiptItem"]
-    class PurchaseReceiptItem {
-        +inspectionId
-        +inspectionResultId
+        +workflowStatus
     }
     class GoodsInspection["#60;#60;entity#62;#62;<br/>GoodsInspection"]
     class GoodsInspection {
@@ -1252,18 +1267,24 @@ classDiagram
     class StockTransaction {
         +operation
         +reversedTransactionId
-    }
-    class StockMovement["#60;#60;embedded#62;#62;<br/>StockMovement"]
-    class StockMovement {
-        +quantityBase
-        +fromBalanceId
-        +toBalanceId
+        +movements
     }
     class InventoryBalance["#60;#60;entity#62;#62;<br/>InventoryBalance"]
     class InventoryBalance {
         +quantityBase
         +holdingPointId
     }
+    class InternalTransferRequirement["#60;#60;entity#62;#62;<br/>InternalTransferRequirement"]
+    class InternalTransferRequirement {
+        +sourceDocumentId
+        +workflowStatus
+    }
+    class TransferOrder["#60;#60;entity#62;#62;<br/>TransferOrder"]
+    class TransferOrder {
+        +requirementId
+        +workflowStatus
+    }
+    GoodsInspectionController ..> GoodsInspectionService
     GoodsInspectionService ..> PurchaseReceiptService
     PurchaseReceiptController ..> PurchaseReadService
     PurchaseReceiptController ..> PurchaseReceiptService
@@ -1271,32 +1292,29 @@ classDiagram
     PurchaseReceiptController ..> StockReversalService
     PurchaseReceiptService ..> PurchaseReceipt
     StockReversalService ..> StockReversal
-    PurchaseReceipt "0..*" --> "1" PurchaseOrder : purchaseOrder
+    StockReversalService ..> InventoryBalance
+    PurchaseReceipt "0..*" --> "1" PurchaseOrder
     PurchaseReceipt "0..1" --> "1" GoodsArrival : arrival
-    PurchaseReceipt "1" *-- "1..*" PurchaseReceiptItem : items
-    PurchaseReceiptItem "0..*" --> "1" GoodsInspection : inspection
+    GoodsInspection "0..1" --> "1" GoodsArrival : arrival
+    PurchaseReceipt "0..1" --> "0..1" StockTransaction
     StockReversal "0..1" --> "1" PurchaseReceipt : sourceDocument
-    PurchaseReceipt "0..1" --> "0..1" StockTransaction : stockTransaction
     StockReversal "0..1" --> "1" StockTransaction : originalTransaction
-    StockReversal "0..1" --> "0..1" StockTransaction : reversalTransaction
-    StockTransaction "1" *-- "0..*" StockMovement : movements
-    StockMovement "0..*" --> "0..1" InventoryBalance : fromBalance
-    StockMovement "0..*" --> "0..1" InventoryBalance : toBalance
-```
+    StockReversal "0..1" --> "1" StockTransaction : reversalTransaction
+    InternalTransferRequirement "0..1" --> "1" PurchaseReceipt
+    TransferOrder "0..1" --> "1" InternalTransferRequirement : requirement
+`~FENCE`~
 
-`PurchaseReceiptController` gọi `PurchaseReadService.listDocuments()` và `getDocument()` để đọc phiếu nhập mua. `postPurchaseReceipt()` gọi `PurchaseReceiptService.postReceipt()`, `cancelPurchaseReceipt()` gọi `PurchaseCore.cancelDraft()` với loại `GR_PURCHASE`, và hai phương thức đảo phiếu gọi `StockReversalService`. [Controller phiếu nhập][purchase-controller] · [Service đọc][gr-read] · [Lệnh ghi phiếu][gr-post] · [Hủy nháp][receiving-cancel] · [Lệnh đảo][gr-reverse]
+Nét đứt với đầu mở đi từ lớp sử dụng đến lớp được sử dụng. Nét liền với đầu mở đi theo hướng tra cứu của tham chiếu đã lưu. Bội số đặt sát đầu lớp được đếm. Ví dụ, `PurchaseReceipt 0..* → 1 PurchaseOrder` nghĩa là mỗi phiếu nhập mua chuẩn thuộc một PO và mỗi PO có thể có nhiều phiếu nhập hoặc chưa có phiếu nào. [OMG UML 2.5.1, mục 7.7.4 và 11.5.4](https://www.omg.org/spec/UML/2.5.1/) · [Ký hiệu đầu nối Draw.io](https://www.drawio.com/docs/diagram-types/uml/class-diagrams/#connectors-styles-for-relationships)
 
-Trong luồng Nhập kho từ PO, `GoodsInspectionService.receiveInspection()` gọi trực tiếp `PurchaseReceiptService.postReceiptInSession()` trong cùng transaction. [Lệnh Nhập kho][inspection-receive] · [Hàm ghi phiếu trong session][gr-in-session]
-
-Trong BF-01, mỗi GR thuộc một PO và truy về ARR qua `header.arrivalId`. Các dòng nhúng dùng `inspectionId` và `inspectionResultId` để truy về phiếu kiểm và dòng kiểm nhận. Mỗi cặp ARR/INS sinh tối đa một GR trong lần nhập. Nếu nhập lại sau khi đảo, kho lập một cặp ARR/INS mới. [Lập GR][inspection-confirm] · [Header GR][gr-header] · [Trình tự nhập lại](#dao-phieu-nhap-mua)
-
-Phiếu đảo trỏ tới GR gốc qua `header.sourceDocument` và trỏ tới giao dịch tồn gốc qua `header.originalTransactionId`. Khi phiếu đảo ở `POSTED`, `stockTransactionId` trỏ tới giao dịch đảo đã ghi. [Nguồn phiếu đảo][reverse-source] · [Lưu phiếu đảo][reverse-save] · [Header phiếu đảo][reversal-header]
-
-Hình thoi đen đặt ở `StockTransaction` vì giao dịch chứa các `StockMovement` nhúng. Mỗi movement cần ít nhất một đầu số dư. `fromBalanceId` chỉ nguồn và `toBalanceId` chỉ đích. Movement nhập kho có đích `STORE`. Movement đảo nhập mua trừ lượng đã ghi khỏi số dư tương ứng. [Giao dịch tồn][transaction-model] · [Movement và ràng buộc hai đầu][movement-model] · [Tạo movement đảo][reverse-movements]
+- **Draft and Post Purchase Receipt.** `GoodsInspectionController` chuyển thao tác lưu, sửa và ghi nhập đến `GoodsInspectionService`. Nhánh **Cancel Draft** gọi `PurchaseCore.cancelDraft()` với loại `INSPECTION`. Khi chọn **Post Purchase Receipt** từ form, `GoodsInspectionService.receiveInspection()` gọi `PurchaseReceiptService.postReceiptInSession()` trong cùng transaction. **Goods Receipt List** hoặc PO là đường vào `InspectionFormPage.tsx`. [Controller của form][inspection-controller] · [Lệnh ghi nhập][inspection-receive] · [Hàm ghi trong session][gr-in-session]
+- **PurchaseReceiptController.** Controller đọc GR thông qua `PurchaseReadService`, ghi GR đã có bằng `postReceipt()`, hủy GR nháp qua `PurchaseCore.cancelDraft()` với loại `GR_PURCHASE` và gọi `StockReversalService` để kiểm tra và ghi đảo. [Controller phiếu nhập][purchase-controller] · [Service đọc][gr-read] · [Lệnh ghi GR][gr-post]
+- **Tham chiếu nhập mua chuẩn.** `GoodsInspection.header.arrivalId` và `PurchaseReceipt.header.arrivalId` trỏ về ARR. Mỗi ARR trong luồng chuẩn có tối đa một INS và sinh tối đa một GR. Mảng `PurchaseReceipt.items` lưu `items[].inspectionId` và `items[].inspectionResultId` để truy về phiếu và dòng kiểm nhận. Mỗi GR có tối đa một giao dịch ghi nhập qua `stockTransactionId`, trống khi còn nháp. [Header INS][inspection-header] · [Lập GR][inspection-confirm] · [Schema GR][gr-model]
+- **Confirm Purchase Put-away.** Trong luồng chuẩn, GR có thể chưa sinh việc cất. Khi đủ điều kiện, hệ thống tạo một ITR `PUTAWAY` và một TO. ITR tra GR qua `header.sourceDocumentId`. TO tra ITR qua `header.requirementId`. Mỗi đầu `0..1` mô tả phạm vi cất hàng từ GR mua, trong khi model ITR/TO còn dùng cho các luồng khác. [Tạo việc cất hàng][automatic-putaway] · [Xác nhận cất hàng][putaway-confirm]
+- **Reverse Purchase Receipt.** `StockReversal.header.sourceDocument` trỏ tới GR, `header.originalTransactionId` trỏ tới giao dịch ghi nhập và `stockTransactionId` trỏ tới giao dịch đảo khi phiếu đảo đã `POSTED`. Các bội số của hai giao dịch áp dụng cho phiếu đảo nhập mua đã ghi. `StockTransaction.movements` lưu `movements[].fromBalanceId` và `movements[].toBalanceId` để truy về số dư nguồn và đích, tùy chiều tăng hoặc giảm. Service ghi nhập và service đảo đọc hoặc cập nhật `InventoryBalance` qua tiện ích tồn. [Nguồn và giao dịch gốc][reverse-source] · [Giao dịch đảo][reverse-save] · [Movement][movement-model] · [Tiện ích tồn][stock-utils]
 
 <a id="nhap-kho-tu-po"></a>
 
-### 14 · 1.3.2.1 Create and Post Purchase Receipt (UC-40)
+### 14 · 1.3.2.1 Purchase Receipt Draft and Posting
 
 ```mermaid
 ---
@@ -1343,37 +1361,37 @@ config:
 
 sequenceDiagram
     actor Staff as Warehouse Staff
-    participant UI as #60;#60;boundary#62;#62;<br/>Purchase intake form
+    participant UI as #60;#60;boundary#62;#62;<br/>InspectionFormPage.tsx
     participant Ctl as #60;#60;controller#62;#62;<br/>GoodsInspectionController
     participant INS as #60;#60;service#62;#62;<br/>GoodsInspectionService
     participant GR as #60;#60;service#62;#62;<br/>PurchaseReceiptService
     participant DB as #60;#60;database#62;#62;<br/>MongoDB
-    Staff->>UI: Enter lot and quantity, then select Lưu nháp or Nhập kho
-    alt New draft
-        UI->>Ctl: Send request to save a new intake draft
+    Staff->>UI: Open from PO or Goods Receipt List and enter lot and received quantity
+    alt New draft from a receivable PO
+        UI->>Ctl: Send request to save a new purchase receipt draft
         Ctl->>INS: createInspection()
         INS->>INS: Validate PO and quantities
         INS->>DB: Save ARR and INS as DRAFT
         INS-->>Ctl: New INS reference and version
-    else Existing draft
-        UI->>Ctl: Send request to save changes to the intake draft
+    else Existing draft · draftSource = INSPECTION
+        UI->>Ctl: Send request to save changes to the purchase receipt draft
         Ctl->>INS: updateInspection()
         INS->>INS: Validate draft changes
         INS->>DB: Save updated ARR and INS
         INS-->>Ctl: Updated INS reference and version
     end
     Ctl-->>UI: Saved draft reference and version
-    opt Nhập kho selected and draft saved
+    opt Post Purchase Receipt selected and draft saved
         UI->>Ctl: Send request to refresh the draft and PO context
         Ctl-->>UI: Draft details and current PO version
         alt Draft and quantity checks pass in UI
-            UI->>Ctl: Send request to receive goods
+            UI->>Ctl: Send request to post the purchase receipt
             Ctl->>INS: receiveInspection()
             INS->>DB: Read INS, ARR, PO and active STAGING
             alt Receiving succeeds
                 INS->>DB: Create GR draft, confirm INS and record ARR
                 INS->>GR: postReceiptInSession()
-                GR->>DB: Receive STORE stock and verify capacity
+                GR->>DB: Receive GOOD/STORE stock at STAGING and check capacity
                 GR->>DB: Save stock transaction and post GR
                 GR->>DB: Create eligible put-away tasks and update PO
                 GR-->>INS: Posted GR and result references
@@ -1392,13 +1410,21 @@ sequenceDiagram
             UI->>UI: Keep the saved draft and show validation message
         end
     end
+    opt Cancel Draft selected for an existing DRAFT
+        Staff->>UI: Enter reason and confirm Cancel Draft
+        UI->>Ctl: Send request to cancel the purchase receipt draft
+        Ctl->>DB: Via PurchaseCore, set ARR and INS CANCELLED and leave stock unchanged
+        DB-->>Ctl: Cancellation result
+        Ctl-->>UI: Cancelled draft and reason
+        UI-->>Staff: Show cancelled draft in CANCELLED filter
+    end
 ```
 
-**Lưu nháp.** Thủ kho mở form từ PO và nhập lô, đơn vị, số lượng thực nhận. `createInspection()` kiểm PO còn `OPEN` hoặc `PARTIAL`, kiểm phiên bản, lô, đơn vị, số lượng và số chứng từ giao nếu có. Lệnh tạo một ARR và một INS cùng ở `DRAFT`, lưu lượng đếm theo `GOOD/ACCEPT` và trả tham chiếu INS. Lưu lại một nháp hiện có đi qua `updateInspection()` và cập nhật cả cặp. Lưu nháp chưa tạo GR và chưa ghi tồn. [Tạo nháp][inspection-create] · [Kiểm dữ liệu dòng][inspection-prepare] · [Sửa nháp][inspection-update].
+**Lưu nháp.** Thủ kho mở form từ PO hoặc từ **Goods Receipt List** (Phiếu nhập kho) và nhập lô, đơn vị, số lượng thực nhận. `createInspection()` kiểm PO còn `OPEN` hoặc `PARTIAL`, kiểm phiên bản, lô, đơn vị, số lượng và số chứng từ giao nếu có. Lệnh tạo một ARR và một INS cùng ở `DRAFT`, lưu lượng đếm theo `GOOD/ACCEPT` và trả tham chiếu INS. Lưu lại một nháp hiện có đi qua `updateInspection()` và cập nhật cả cặp. Lưu nháp giữ nguyên tồn. [Tạo nháp][inspection-create] · [Kiểm dữ liệu dòng][inspection-prepare] · [Sửa nháp][inspection-update].
 
-**Hủy nháp.** Kho nhập lý do để hủy INS `DRAFT`. Lệnh hủy ARR liên kết nếu ARR cũng còn `DRAFT`. [Controller hủy nháp][rec-cancel-controller] · [Xử lý hủy][receiving-cancel].
+**Cancel Draft** (Hủy nháp). Kho nhập lý do. Với cặp nháp chuẩn, INS và ARR cùng sang `CANCELLED`, vẫn tra được trên danh sách và tồn giữ nguyên. [Controller hủy nháp][rec-cancel-controller] · [Xử lý hủy][receiving-cancel].
 
-**Nhập kho.** Form lưu chứng từ trước, rồi đọc lại bản nháp đã lưu và ngữ cảnh PO để kiểm phiên bản và lượng còn nhận. Nếu thất bại ở bước này, form giữ nháp và báo lỗi. Nếu hợp lệ, form gửi lệnh `receiveInspection()` với phiên bản mới nhất. [Luồng lưu và nhập trên FE][inspection-fe]. `POST /api/goods-inspections/:id/receive` cần quyền `goods_receipt_inspection:post` và `goods_receipt_inspection:update`. `receiveInspection()` kiểm phiên bản, cặp INS/ARR nháp, PO còn nhận được và số chứng từ giao. Lệnh dùng ô `STAGING` đang hoạt động có mã nhỏ nhất trong kho PO. Backend tạo GR `DRAFT` với từng dòng trỏ về dòng PO, ARR và INS, chuyển INS sang `CONFIRMED` và ARR sang `RECORDED`, rồi ghi GR trong cùng session. [Route kiểm nhận][rec-route] · [Lệnh Nhập kho][inspection-receive] · [Chốt kiểm trong session][inspection-confirm]
+**Post Purchase Receipt** (Nhập kho). Form lưu chứng từ trước, rồi đọc lại bản nháp đã lưu và ngữ cảnh PO để kiểm phiên bản và lượng còn nhận. Nếu thất bại ở bước này, form giữ nháp và báo lỗi. Nếu hợp lệ, form gửi lệnh `receiveInspection()` với phiên bản mới nhất. [Luồng lưu và nhập trên FE][inspection-fe]. `POST /api/goods-inspections/:id/receive` cần quyền `goods_receipt_inspection:post` và `goods_receipt_inspection:update`. `receiveInspection()` kiểm phiên bản, cặp INS/ARR nháp, PO còn nhận được và số chứng từ giao. Lệnh dùng ô `STAGING` đang hoạt động có mã nhỏ nhất trong kho PO. Backend tạo GR `DRAFT` với từng dòng trỏ về dòng PO, ARR và INS, chuyển INS sang `CONFIRMED` và ARR sang `RECORDED`, rồi ghi GR trong cùng session. [Route kiểm nhận][rec-route] · [Lệnh Nhập kho][inspection-receive] · [Chốt kiểm trong session][inspection-confirm]
 
 `PurchaseReceiptService.postReceiptInSession()` ghi tồn `GOOD/STORE`, kiểm sức chứa, lưu giao dịch và GR `POSTED`, tạo ITR/TO khi đủ điều kiện, rồi tính lại PO. PO thành `PARTIAL` nếu còn lượng nhận, `COMPLETED` nếu đã nhận đủ, hoặc `CLOSED` nếu hết lượng chờ và có lượng đã chốt thiếu. Vượt sức chứa làm rollback, giữ INS/ARR ở `DRAFT`. [Ghi tồn và PO][gr-in-session] · [Khung transaction của lệnh][command]
 
@@ -1453,7 +1479,7 @@ config:
 
 sequenceDiagram
     actor Staff as Warehouse Staff
-    participant UI as #60;#60;boundary#62;#62;<br/>Put-away dialog
+    participant UI as #60;#60;boundary#62;#62;<br/>PutawayDialog.tsx
     participant Ctl as #60;#60;controller#62;#62;<br/>Transfer controller
     participant Task as #60;#60;service#62;#62;<br/>Transfer service
     participant DB as #60;#60;database#62;#62;<br/>MongoDB
@@ -1463,7 +1489,7 @@ sequenceDiagram
     Task->>DB: Load TO, ITR, receipt and posted quantities
     alt STAGING stock and STORAGE destinations eligible
         Task->>DB: Move stock to STORAGE and record PURCHASE_PUTAWAY
-        Task->>DB: Save task progress: PARTIAL or CONFIRMED
+        Task->>DB: Save TO PARTIAL and ITR OPEN, or TO CONFIRMED and ITR COMPLETED
         Task-->>Ctl: Put-away progress
         Ctl-->>UI: 200 OK · show progress
     else Operation rejected
@@ -1478,7 +1504,7 @@ Lúc ghi GR, hệ thống mở ITR và TO cho hàng đủ điều kiện. [Tạo
 
 <a id="dao-phieu-nhap-mua"></a>
 
-### 16 · 1.3.2.3 Reverse Standard Purchase Receipt (UC-42)
+### 16 · 1.3.2.3 Reverse Standard Purchase Receipt
 
 ```mermaid
 ---
@@ -1525,7 +1551,7 @@ config:
 
 sequenceDiagram
     actor Staff as Warehouse Staff
-    participant UI as #60;#60;boundary#62;#62;<br/>Reverse purchase receipt
+    participant UI as #60;#60;boundary#62;#62;<br/>PurchaseReceiptReverseModal.tsx
     participant Ctl as #60;#60;controller#62;#62;<br/>PurchaseReceiptController
     participant REV as #60;#60;service#62;#62;<br/>StockReversalService
     participant DB as #60;#60;database#62;#62;<br/>MongoDB
@@ -1569,6 +1595,14 @@ Khi cần sửa sai phiếu đã ghi, hoàn tất đảo trước rồi [lập n
 
 Các điều kiện chuyển trạng thái và ghi tồn được giải thích theo từng trang. [Quy tắc nghiệp vụ mua và nhập hàng](../02_nghiep_vu/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md) ghi chi tiết chính sách nghiệp vụ.
 
+| Trang | HTTP theo thứ tự thao tác trên hình |
+| --- | --- |
+| 2–5 | `POST /api/replenishments`, `PUT /api/replenishments/:id`, `POST /api/replenishments/:id/review`, `POST /api/replenishments/:id/cancel`. Gửi duyệt dùng `POST /api/replenishments/:id/submit`. |
+| 7–12 | `POST /api/purchase-orders` rồi `POST /api/purchase-orders/:id/confirm`. Các trang sau dùng `PUT /api/purchase-orders/:id` hoặc `POST` vào các hậu tố `/:id/expected-on`, `/:id/close-remainder`, `/:id/reopen`, `/:id/cancel`. |
+| 14 | `POST /api/purchase-orders/:id/inspections`, `PUT /api/goods-inspections/:id`, `GET /api/goods-inspections/:id` và `GET /api/purchase-orders/:id/inspection-context` khi đọc lại, `POST /api/goods-inspections/:id/receive` hoặc `POST /api/goods-inspections/:id/cancel`. |
+| 15 | `POST /api/warehouse-transfers/tasks/:id/confirm`. |
+| 16 | `GET /api/goods-receipts/purchase/:id/reversal-preflight`, `POST /api/goods-receipts/purchase/:id/reverse`. |
+
 [mount]: ../../../src/routes.js#L64
 [permissions]: ../../../src/seeds/data/permissions.data.js#L43
 [command]: ../../../src/shared/utils/document-command.js#L125
@@ -1603,6 +1637,8 @@ Các điều kiện chuyển trạng thái và ghi tồn được giải thích 
 [po-qty]: ../../../src/modules/purchase-orders/purchase-order.service.js#L66
 [po-model]: ../../../src/models/purchase-order.model.js#L57
 [po-header]: ../../../src/models/purchase-order-header.schema.js#L8
+[po-fe-create-rr]: ../../../../fe/src/features/purchase-orders/components/CreatePurchaseOrderModal.tsx
+[po-fe-create-direct]: ../../../../fe/src/features/purchase-orders/create/DirectPurchaseOrderEditor.tsx
 [po-fe-actions]: ../../../../fe/src/features/purchase-orders/detail/components/PurchaseOrderDraftActions.tsx
 [po-fe-reschedule]: ../../../../fe/src/features/purchase-orders/detail/components/RescheduleExpectedOnModal.tsx
 [po-fe-close]: ../../../../fe/src/features/purchase-orders/detail/components/ClosePurchaseOrderRemainderModal.tsx
@@ -1613,6 +1649,7 @@ Các điều kiện chuyển trạng thái và ghi tồn được giải thích 
 [rec-val]: ../../../src/shared/utils/purchase-validation.js
 [purchase-core]: ../../../src/shared/utils/purchase-core.js#L18
 [arrival-header]: ../../../src/models/goods-arrival-header.schema.js#L9
+[inspection-controller]: ../../../src/modules/goods-inspections/goods-inspection.controller.js
 [inspection-header]: ../../../src/models/goods-inspection-header.schema.js#L5
 [inspection-create]: ../../../src/modules/goods-inspections/goods-inspection.service.js#L201
 [inspection-update]: ../../../src/modules/goods-inspections/goods-inspection.service.js#L244
@@ -1626,6 +1663,7 @@ Các điều kiện chuyển trạng thái và ghi tồn được giải thích 
 [gr-reverse-fe]: ../../../../fe/src/features/receipts/detail/PurchaseReceiptReverseModal.tsx#L20
 [reversal-header]: ../../../src/models/stock-reversal-header.schema.js#L7
 [transaction-model]: ../../../src/models/stock-transaction.model.js#L8
+[stock-utils]: ../../../src/shared/utils/stock.js
 [movement-model]: ../../../src/models/stock-movement.schema.js#L16
 [purchase-controller]: ../../../src/modules/goods-receipts/purchase-receipt.controller.js#L7
 [gr-read]: ../../../src/modules/po-receiving/purchase-read.service.js#L396

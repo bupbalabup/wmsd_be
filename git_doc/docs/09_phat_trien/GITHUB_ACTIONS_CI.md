@@ -13,6 +13,12 @@ Chạy các lệnh trong thư mục gốc của repo tương ứng để tái hi
 
 Lint FE hiện có lỗi tồn đọng. Bước lint vẫn ghi kết quả vào log Actions và chạy ở chế độ tham khảo. Build và test FE quyết định trạng thái CI.
 
+## Chạy unit test BE theo luồng
+
+Đặt test của hàm BE trong `test/unit/<luồng>/*.test.js`. Các nhóm hiện có là `catalog`, `other-receipts`, `purchasing` và `returns`. Chạy `npm run test:unit` để kiểm tất cả các nhóm mà không cần MongoDB. Có thể chạy riêng một nhóm bằng `node --test "test/unit/purchasing/*.test.js"`.
+
+`npm test` và `npm run test:coverage` tìm `test/**/*.test.js`, gồm unit nằm trong thư mục luồng và các bộ tích hợp. Các bộ tích hợp tiếp tục đọc biến môi trường theo hướng dẫn trong từng tệp.
+
 ## Chạy Jest trên máy phát triển
 
 Chạy `npm run test:jest` trong repo BE để chạy các tệp `test/jest/**/*.jest.js`. Chạy `pnpm test:jest` trong repo FE để chạy các tệp `.jest.ts` và `.jest.tsx` trong `test/jest/`. Cả hai lệnh dùng cờ `--experimental-vm-modules` của Node.js để nạp module ESM. [Hướng dẫn Jest về ESM](https://jestjs.io/docs/ecmascript-modules).

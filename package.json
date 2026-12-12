@@ -6,9 +6,10 @@
   "scripts": {
     "dev": "nodemon src/index.js",
     "start": "node src/index.js",
-    "test": "node --test test/*.test.js",
+    "test": "node --test \"test/**/*.test.js\"",
+    "test:unit": "node --test \"test/unit/**/*.test.js\"",
     "test:jest": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
-    "test:coverage": "c8 --all --include=\"src/**/*.js\" --reporter=lcov --reporter=text node --test --test-concurrency=2 \"test/*.test.js\"",
+    "test:coverage": "c8 --all --include=\"src/**/*.js\" --reporter=lcov --reporter=text node --test --test-concurrency=2 \"test/**/*.test.js\"",
     "purchase:reconcile": "node scripts/purchase-maintenance.mjs reconcile",
     "purchase:cleanup-evidence": "node scripts/purchase-maintenance.mjs cleanup-evidence",
     "db:local:start": "node scripts/local-mongo.mjs start",

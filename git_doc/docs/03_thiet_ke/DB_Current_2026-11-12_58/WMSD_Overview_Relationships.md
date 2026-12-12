@@ -1,6 +1,6 @@
 # Đối chiếu quan hệ trên sơ đồ MongoDB WMSD
 
-Nguồn là 62 collection đăng ký qua [Mongoose registry](../../../../src/models/registry.js). Sơ đồ thể hiện các liên kết chính. Bảng ghi thêm đường dẫn nhúng, tham chiếu kỹ thuật và nhánh tương thích. Đích theo ngữ cảnh cần được xác định bằng loại đối tượng và logic của service. Những dòng ghi biến thể dùng chung phản ánh cấu hình schema và chưa xác nhận service tạo loại dòng đó cho mọi collection.
+Nguồn là 59 collection đăng ký qua [Mongoose registry](../../../../src/models/registry.js). Sơ đồ thể hiện các liên kết chính. Bảng ghi thêm đường dẫn nhúng, tham chiếu kỹ thuật và nhánh tương thích. Đích theo ngữ cảnh cần được xác định bằng loại đối tượng và logic của service. Những dòng ghi biến thể dùng chung phản ánh cấu hình schema và chưa xác nhận service tạo loại dòng đó cho mọi collection.
 
 Cột số lượng đọc theo thứ tự **collection đích ↔ collection giữ trường**, giới hạn trong nhánh được ghi. Các đường cùng đích, nguồn lưu và loại liên kết chia sẻ một nét trên sơ đồ.
 
@@ -9,6 +9,18 @@ Phiếu khách trả lưu `documentId` và `itemId` nguồn trên từng dòng. 
 Các đường nối ở nhóm trả hàng, phê duyệt, nhật ký và quản trị chọn quan hệ đại diện. Ví dụ, đường từ phiếu xuất đến khóa nguồn ứng với `sourceKind = sales_goods_issues`. Các đích khác của trường dùng chung được liệt kê trong bảng bổ sung.
 
 Chạy `node scripts/generate-db-overview.mjs` tại BE để sinh sơ đồ và bảng. Thêm `--check` để kiểm hai file khớp kết quả sinh. Xuất PNG từ tab tổng quan bằng draw.io Desktop.
+
+## Hướng dẫn đọc CSDL
+
+- **Tổng quan thiết kế CSDL**. 59 collection theo Mongoose registry. Các thẻ hiển thị trường cấp đầu. Các ghi chú nhóm bổ sung trường nhúng và điều kiện của quan hệ.
+- **Phân quyền và quản trị hệ thống**. users.roleId trỏ tới một vai trò. roles.code thuộc tập vai trò cố định. Quyền hiệu lực được tra theo mã vai trò từ danh mục trong code.
+- **Danh mục hàng hóa**. Mỗi lô là duy nhất theo productId + manufacturerLot. Lô VERIFIED cần tone. Số viên mỗi hộp được chốt khi tạo lô. API tạo sản phẩm yêu cầu unitWeightKg.
+- **Kho và tồn kho**. Mỗi kho có một mốc tồn đầu, có thể nhập nhiều phiếu trước khi chốt. STAGING nhận hàng tốt. Ô STORAGE chịu giới hạn maxLoadKg khi kho bật ENFORCED.
+- **Mua hàng và nhập kho**. Một RR có thể cấp nhiều PO theo hạn mức từng dòng. PO độc lập không có RR. Nhập kho ghi ARR, INS, GR và tồn tại STAGING trong một giao dịch. GR mua sinh ITR cất hàng khi đủ điều kiện. Liên kết INS với giữ hộ thể hiện dữ liệu lịch sử.
+- **Bán hàng và xuất kho**. sales_orders.header.flow = SIMPLE: xác nhận đơn tạo cam kết lượng theo sản phẩm. Phiếu xuất nháp giữ nguồn theo số dư qua demandRef và executionRef. Ghi xuất tiêu thụ phần giữ và trừ tồn.
+- **Điều chuyển kho**. ITR PUTAWAY tham chiếu GR mua hoặc GR điều chuyển đủ điều kiện qua header.sourceDocumentId. TO tham chiếu ITR và lưu phần giữ sức chứa ô đích trong destinationReservations[].
+- **Danh sách Phiếu nhập kho**. Với `includePurchaseDrafts=true`, lớp đọc gộp GR và các nháp nhập mua `DRAFT`/`CANCELLED` từ INS. `draftSource = INSPECTION` là dấu hiệu trên DTO để mở chi tiết nháp. ERD chỉ thể hiện ARR, INS và GR được lưu.
+- **Tương thích giữ hộ**. `custody_receipts` và `custody_releases` vẫn thuộc registry để đọc chứng từ đã lưu và truy vết nguồn hoặc bàn giao khi trả NCC. Phiếu nhập mua chuẩn ghi `GOOD`/`ACCEPT`. Kiểm hàng trả tiếp tục theo quy trình riêng.
 
 ## Trường cấp đầu khai báo theo loại phiếu nhập
 
@@ -24,7 +36,6 @@ Chạy `node scripts/generate-db-overview.mjs` tại BE để sinh sơ đồ và
 
 | Collection giữ trường | Trường | Kiểu | Collection đích | Loại | Trên sơ đồ | Số lượng | Nguồn kiểm chứng | Ghi chú |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `api_endpoints` | `updatedBy` | ObjectId | `users` | Mongoose ref | Có | 0..1 ↔ 0..n | [api-endpoint.model.js](../../../../src/models/api-endpoint.model.js) |  |
 | `app_settings` | `updatedBy` | ObjectId | `users` | Mongoose ref | Có | 0..1 ↔ 0..n | [app-setting.model.js](../../../../src/models/app-setting.model.js) |  |
 | `attachments` | `uploadedBy` | ObjectId | `users` | Mongoose ref | Có | 1 ↔ 0..n | [attachment.model.js](../../../../src/models/attachment.model.js) |  |
 | `audit_logs` | `decisionId` | ObjectId | `approval_history` | Mongoose ref | Có | 0..1 ↔ 0..n | [audit-log.model.js](../../../../src/models/audit-log.model.js) |  |
@@ -32,7 +43,7 @@ Chạy `node scripts/generate-db-overview.mjs` tại BE để sinh sơ đồ và
 | `audit_logs` | `transactionId` | ObjectId | `stock_transactions` | Mongoose ref | Có | 0..1 ↔ 0..n | [audit-log.model.js](../../../../src/models/audit-log.model.js) |  |
 | `conversions` | `productBatchId` | ObjectId | `product_batches` | Mongoose ref | Có | 0..1 ↔ 0..n | [conversion.model.js](../../../../src/models/conversion.model.js) |  |
 | `conversions` | `productId` | ObjectId | `products` | Mongoose ref | Có | 1 ↔ 0..n | [conversion.model.js](../../../../src/models/conversion.model.js) |  |
-| `custody_receipts` | `sources[].documentId` | DocumentIdentity | `goods_inspections` | Tham chiếu nghiệp vụ | Có | 1 ↔ 0..n | [goods-inspection.service.js](../../../../src/modules/goods-inspections/goods-inspection.service.js) | subjectCollection = goods_inspections, trong luồng nhập hàng giữ hộ từ kiểm nhận. |
+| `custody_receipts` | `sources[].documentId` | DocumentIdentity | `goods_inspections` | Tham chiếu nghiệp vụ | Có | 0..1 ↔ 0..n | [custody.service.js](../../../../src/modules/custody/custody.service.js) | Tham chiếu của luồng giữ hộ trước đây. Lệnh Nhập kho từ PO hiện hành không sinh phiếu giữ hộ. |
 | `custody_releases` | `acknowledgements[].header.supplierReturnId` | DocumentIdentity | `supplier_returns` | Mongoose ref | Có | 0..n ↔ 0..n | [custody-release.model.js](../../../../src/models/custody-release.model.js) |  |
 | `customer_returns` | `items[].sources[].documentId` | DocumentIdentity | `external_references` | Tham chiếu nghiệp vụ | Có | 0..1 ↔ 0..n | [native.service.js](../../../../src/modules/return-workflows/native.service.js) | RETURN_SOURCE. Nhánh lịch sử dùng một chứng từ ngoài đã xác minh. |
 | `customer_returns` | `items[].sources[].documentId` | DocumentIdentity | `sales_goods_issues` | Tham chiếu nghiệp vụ | Có | 0..n ↔ 0..n | [native.service.js](../../../../src/modules/return-workflows/native.service.js) | RETURN_SOURCE. Có thể dùng nhiều phiếu xuất đã ghi sổ của cùng một đơn bán, cùng kho xử lý và cùng chế độ tiếp nhận. Nhánh xuất độc lập dùng một phiếu xuất. |
@@ -46,11 +57,12 @@ Chạy `node scripts/generate-db-overview.mjs` tại BE để sinh sơ đồ và
 | `goods_inspections` | `header.arrivalId` | DocumentIdentity | `goods_arrivals` | Mongoose ref | Có | 0..1 ↔ 0..n | [goods-inspection.model.js](../../../../src/models/goods-inspection.model.js) |  |
 | `goods_receipts` | `{CUSTOMER_RETURN}.header.returnId` | DocumentIdentity | `customer_returns` | Mongoose ref | Có | 0..1 ↔ 0..n | [goods-receipt.model.js](../../../../src/models/goods-receipt.model.js) |  |
 | `goods_receipts` | `{FAILED_DELIVERY}.header.goodsIssueId` | DocumentIdentity | `sales_goods_issues` | Mongoose ref | Có | 0..1 ↔ 0..n | [goods-receipt.model.js](../../../../src/models/goods-receipt.model.js) |  |
+| `goods_receipts` | `{PURCHASE}.header.arrivalId` | DocumentIdentity | `goods_arrivals` | Mongoose ref | Có | 0..1 ↔ 0..n | [goods-receipt.model.js](../../../../src/models/goods-receipt.model.js) |  |
 | `goods_receipts` | `{PURCHASE}.header.purchaseOrderId` | DocumentIdentity | `purchase_orders` | Mongoose ref | Có | 0..1 ↔ 0..n | [goods-receipt.model.js](../../../../src/models/goods-receipt.model.js) |  |
-| `goods_receipts` | `{PURCHASE}.sources[].documentId` | DocumentIdentity | `goods_inspections` | Tham chiếu nghiệp vụ | Có | 1 ↔ 0..n | [goods-inspection.service.js](../../../../src/modules/goods-inspections/goods-inspection.service.js) | subjectCollection = goods_inspections, trong luồng nhập mua hiện hành. |
-| `goods_receipts` | `{TRANSFER}.header.dispatchId` | DocumentIdentity | `transfer_dispatches` | Tham chiếu nghiệp vụ | Có | 1 ↔ 0..n | [transfer-write.service.js](../../../../src/modules/transfers/transfer-write.service.js) | Chứng từ nguồn cũng được lưu qua sources[]. |
-| `internal_transfer_requirements` | `header.sourceDocumentId` | DocumentIdentity | `goods_receipts` | Tham chiếu nghiệp vụ | Có | 1 ↔ 0..1 | [transfer-write.service.js](../../../../src/modules/transfers/transfer-write.service.js) | sourceType = goods_receipts, phiếu TRANSFER |
-| `internal_transfer_requirements` | `header.sourceDocumentId` | DocumentIdentity | `transfer_dispatches` | Tham chiếu nghiệp vụ | Có | 1 ↔ 0..1 | [transfer-write.service.js](../../../../src/modules/transfers/transfer-write.service.js) | sourceType = transfer_dispatches |
+| `goods_receipts` | `{PURCHASE}.sources[].documentId` | DocumentIdentity | `goods_inspections` | Tham chiếu nghiệp vụ | Có | 1 ↔ 0..1 | [goods-inspection.service.js](../../../../src/modules/goods-inspections/goods-inspection.service.js) | documentType = goods_inspections. Một lần Nhập kho từ INS nháp tạo và ghi một GR. |
+| `goods_receipts` | `{TRANSFER}.header.dispatchId` | DocumentIdentity | `transfer_dispatches` | Tham chiếu nghiệp vụ | Có | 1 ↔ 0..n | [transfer.service.js](../../../../src/modules/transfers/transfer.service.js) | Chứng từ nguồn cũng được lưu qua sources[]. |
+| `internal_transfer_requirements` | `header.sourceDocumentId` | DocumentIdentity | `goods_receipts` | Tham chiếu nghiệp vụ | Có | 1 ↔ 0..1 | [transfer.service.js](../../../../src/modules/transfers/transfer.service.js) | sourceType = goods_receipts. ITR PUTAWAY của phiếu PURCHASE hoặc TRANSFER đủ điều kiện. |
+| `internal_transfer_requirements` | `header.sourceDocumentId` | DocumentIdentity | `transfer_dispatches` | Tham chiếu nghiệp vụ | Có | 1 ↔ 0..1 | [transfer.service.js](../../../../src/modules/transfers/transfer.service.js) | sourceType = transfer_dispatches |
 | `inventory_balances` | `batchId` | ObjectId | `product_batches` | Mongoose ref | Có | 1 ↔ 0..n | [inventory-balance.model.js](../../../../src/models/inventory-balance.model.js) |  |
 | `inventory_balances` | `holdingPointId` | ObjectId | `stock_holding_points` | Mongoose ref | Có | 1 ↔ 0..n | [inventory-balance.model.js](../../../../src/models/inventory-balance.model.js) |  |
 | `notifications` | `recipientId` | ObjectId | `users` | Mongoose ref | Có | 1 ↔ 0..n | [notification.model.js](../../../../src/models/notification.model.js) |  |
@@ -62,23 +74,21 @@ Chạy `node scripts/generate-db-overview.mjs` tại BE để sinh sơ đồ và
 | `products` | `categoryId` | ObjectId | `categories` | Mongoose ref | Có | 1 ↔ 0..n | [product.model.js](../../../../src/models/product.model.js) |  |
 | `products` | `stockThresholds[].warehouseId` | ObjectId | `warehouses` | Mongoose ref | Có | 0..n ↔ 0..n | [product.model.js](../../../../src/models/product.model.js) |  |
 | `purchase_orders` | `header.supplierId` | ObjectId | `suppliers` | Mongoose ref | Có | 1 ↔ 0..n | [purchase-order.model.js](../../../../src/models/purchase-order.model.js) |  |
-| `purchase_orders` | `replenishmentRequestId` | DocumentIdentity | `replenishment_requests` | Tham chiếu nghiệp vụ | Có | 0..1 ↔ 0..1 | [purchase-order.commands.js](../../../../src/modules/purchase-orders/purchase-order.commands.js) | Tối đa một PO đang hiệu lực cho mỗi RR có liên kết. Khi hủy PO, lịch sử còn ở sources[]. |
+| `purchase_orders` | `replenishmentRequestId` | DocumentIdentity | `replenishment_requests` | Tham chiếu nghiệp vụ | Có | 0..1 ↔ 0..n | [purchase-order.commands.js](../../../../src/modules/purchase-orders/purchase-order.commands.js) | PO độc lập để trống. Một RR có thể cấp nhiều PO theo hạn mức cộng dồn từng dòng, gồm cả PO nháp. PO đã hủy giữ lịch sử ở sources[]. |
 | `replenishment_requests` | `header.latestDecisionId` | ObjectId | `approval_history` | Mongoose ref | Có | 0..1 ↔ 0..n | [replenishment-request.model.js](../../../../src/models/replenishment-request.model.js) |  |
 | `return_quantity_claims` | `requestLineId` | ObjectId | `customer_returns` | Tham chiếu nghiệp vụ | Có | 1 ↔ 0..n | [native.service.js](../../../../src/modules/return-workflows/native.service.js) | claimKind = CR. ID dòng items[] của phiếu khách trả. |
 | `return_quantity_claims` | `requestLineId` | ObjectId | `failed_deliveries` | Tham chiếu nghiệp vụ | Có | 1 ↔ 0..n | [native.service.js](../../../../src/modules/return-workflows/native.service.js) | claimKind = FD. ID dòng items[] của hồ sơ giao thất bại. |
 | `return_source_locks` | `sourceDocumentId` | DocumentIdentity | `sales_goods_issues` | Tham chiếu nghiệp vụ | Có | 1 ↔ 0..n | [direct-sales.service.js](../../../../src/modules/goods-issues/direct-sales.service.js) | sourceKind = sales_goods_issues. Khóa theo sourceItemId của dòng phiếu xuất. |
-| `roles` | `permissionIds` | Array | `permissions` | Mongoose ref | Có | 0..n ↔ 0..n | [role.model.js](../../../../src/models/role.model.js) |  |
 | `sales_goods_issues` | `header.deliveryOrderId` | DocumentIdentity | `delivery_orders` | Mongoose ref | Có | 0..1 ↔ 0..n | [sales-goods-issue.model.js](../../../../src/models/sales-goods-issue.model.js) |  |
 | `sales_goods_issues` | `header.salesOrderId` | DocumentIdentity | `sales_orders` | Mongoose ref | Có | 0..1 ↔ 0..n | [sales-goods-issue.model.js](../../../../src/models/sales-goods-issue.model.js) |  |
-| `sales_invoices` | `customerId` | ObjectId | `customers` | Mongoose ref | Có | 1 ↔ 0..n | [sales-invoice.model.js](../../../../src/models/sales-invoice.model.js) |  |
-| `sales_invoices` | `items[].goodsIssueId` | DocumentIdentity | `sales_goods_issues` | Mongoose ref | Có | 0..n ↔ 0..n | [sales-invoice.model.js](../../../../src/models/sales-invoice.model.js) |  |
-| `sales_invoices` | `salesOrderId` | DocumentIdentity | `sales_orders` | Mongoose ref | Có | 1 ↔ 0..n | [sales-invoice.model.js](../../../../src/models/sales-invoice.model.js) |  |
 | `sales_orders` | `header.customerId` | ObjectId | `customers` | Mongoose ref | Có | 0..1 ↔ 0..n | [sales-order.model.js](../../../../src/models/sales-order.model.js) |  |
 | `stock_adjustments` | `header.stocktakeId` | DocumentIdentity | `stocktakes` | Mongoose ref | Có | 0..1 ↔ 0..n | [stock-adjustment.model.js](../../../../src/models/stock-adjustment.model.js) |  |
 | `stock_discrepancies` | `header.sourceRef.documentId` | DocumentIdentity | `transfer_dispatches` | Tham chiếu nghiệp vụ | Có | 1 ↔ 0..n | [transfer-differences.js](../../../../src/modules/transfers/transfer-differences.js) | Báo thiếu hàng đang chuyển. |
 | `stock_holding_points` | `locationId` | ObjectId | `warehouse_locations` | Mongoose ref | Có | 0..1 ↔ 0..1 | [stock-holding-point.model.js](../../../../src/models/stock-holding-point.model.js) |  |
 | `stock_quality_changes` | `header.planId` | DocumentIdentity | `defect_reports` | Tham chiếu nghiệp vụ | Có | 1 ↔ 0..n | [native.service.js](../../../../src/modules/return-workflows/native.service.js) | Đích là resolutionPlans[] của báo lỗi. sources[].documentId lưu ID báo lỗi. |
 | `stock_reservations` | `balanceId` | ObjectId | `inventory_balances` | Mongoose ref | Có | 1 ↔ 0..n | [stock-reservation.model.js](../../../../src/models/stock-reservation.model.js) |  |
+| `stock_reservations` | `demandRef.documentId` | DocumentIdentity | `sales_orders` | Tham chiếu nghiệp vụ | Có | 1 ↔ 0..n | [direct-sales-holds.js](../../../../src/modules/goods-issues/direct-sales-holds.js) | Với SO SIMPLE, tham chiếu dòng nhu cầu của phiếu xuất nháp. |
+| `stock_reservations` | `executionRef.documentId` | DocumentIdentity | `sales_goods_issues` | Tham chiếu nghiệp vụ | Có | 1 ↔ 0..n | [direct-sales-holds.js](../../../../src/modules/goods-issues/direct-sales-holds.js) | Với SO SIMPLE, tham chiếu dòng phiếu xuất nháp đã giữ nguồn theo số dư. |
 | `stock_reservations` | `sourceAllocationId` | ObjectId | `supply_allocations` | Mongoose ref | Có | 0..1 ↔ 0..n | [stock-reservation.model.js](../../../../src/models/stock-reservation.model.js) |  |
 | `stock_reversals` | `header.originalTransactionId` | ObjectId | `stock_transactions` | Mongoose ref | Có | 0..1 ↔ 0..n | [stock-reversal.model.js](../../../../src/models/stock-reversal.model.js) |  |
 | `stock_scrap_records` | `header.planId` | DocumentIdentity | `defect_reports` | Tham chiếu nghiệp vụ | Có | 1 ↔ 0..n | [native.service.js](../../../../src/modules/return-workflows/native.service.js) | Đích là resolutionPlans[] của báo lỗi. sources[].documentId lưu ID báo lỗi. |
@@ -92,7 +102,7 @@ Chạy `node scripts/generate-db-overview.mjs` tại BE để sinh sơ đồ và
 | `supplier_return_issues` | `header.supplierReturnId` | DocumentIdentity | `supplier_returns` | Mongoose ref | Có | 0..1 ↔ 0..n | [supplier-return-issue.model.js](../../../../src/models/supplier-return-issue.model.js) |  |
 | `supplier_returns` | `header.supplierId` | ObjectId | `suppliers` | Mongoose ref | Có | 1 ↔ 0..n | [supplier-return.model.js](../../../../src/models/supplier-return.model.js) |  |
 | `supply_allocations` | `destinationWarehouseId` | ObjectId | `warehouses` | Mongoose ref | Có | 1 ↔ 0..n | [supply-allocation.model.js](../../../../src/models/supply-allocation.model.js) |  |
-| `transfer_dispatches` | `header.requestId` | DocumentIdentity | `warehouse_transfer_requests` | Tham chiếu nghiệp vụ | Có | 1 ↔ 0..n | [transfer-write.service.js](../../../../src/modules/transfers/transfer-write.service.js) | Phiếu xuất từng đợt của yêu cầu điều chuyển. |
+| `transfer_dispatches` | `header.requestId` | DocumentIdentity | `warehouse_transfer_requests` | Tham chiếu nghiệp vụ | Có | 1 ↔ 0..n | [transfer.service.js](../../../../src/modules/transfers/transfer.service.js) | Phiếu xuất từng đợt của yêu cầu điều chuyển. |
 | `transfer_orders` | `header.requirementId` | DocumentIdentity | `internal_transfer_requirements` | Mongoose ref | Có | 0..1 ↔ 0..1 | [transfer-order.model.js](../../../../src/models/transfer-order.model.js) |  |
 | `users` | `roleId` | ObjectId | `roles` | Mongoose ref | Có | 1 ↔ 0..n | [user.model.js](../../../../src/models/user.model.js) |  |
 | `users` | `warehouseIds` | Array | `warehouses` | Mongoose ref | Có | 0..n ↔ 0..n | [user.model.js](../../../../src/models/user.model.js) |  |
@@ -113,8 +123,7 @@ Chạy `node scripts/generate-db-overview.mjs` tại BE để sinh sơ đồ và
 | `approval_history` | `supersedesDecisionId` | ObjectId | `approval_history` | Mongoose ref |  |  | [approval-history.model.js](../../../../src/models/approval-history.model.js) |  |
 | `attachments` | `replacesAttachmentId` | ObjectId | `attachments` | Mongoose ref |  |  | [attachment.model.js](../../../../src/models/attachment.model.js) |  |
 | `audit_logs` | `actorId` | ObjectId | `users` | Mongoose ref |  |  | [audit-log.model.js](../../../../src/models/audit-log.model.js) |  |
-| `audit_logs` | `subjectId` | DocumentIdentity | `api_endpoints` | Tham chiếu nghiệp vụ |  |  | [api-catalogue.service.js](../../../../src/modules/system/api-catalogue.service.js) | subjectType = api_endpoints, thao tác thêm, sửa hoặc xóa API theo ID. |
-| `audit_logs` | `subjectId` | DocumentIdentity | `app_settings` | Tham chiếu nghiệp vụ |  |  | [sales-policy.service.js](../../../../src/modules/settings/sales-policy.service.js) | subjectType = app_settings, thao tác đổi chính sách bán hàng. |
+| `audit_logs` | `subjectId` | DocumentIdentity | `app_settings` | Tham chiếu nghiệp vụ |  |  | [system-settings.service.js](../../../../src/modules/settings/system-settings.service.js) | subjectType = app_settings, thao tác đổi cấu hình hệ thống. |
 | `audit_logs` | `subjectId` | DocumentIdentity | `error_logs` | Tham chiếu nghiệp vụ |  |  | [monitor.service.js](../../../../src/modules/system/monitor.service.js) | subjectType = error_logs, thao tác đánh dấu đã xử lý. |
 | `audit_logs` | `warehouseIds` | Array | `warehouses` | Mongoose ref |  |  | [audit-log.model.js](../../../../src/models/audit-log.model.js) |  |
 | `conversions` | `createdBy` | ObjectId | `users` | Mongoose ref |  |  | [conversion.model.js](../../../../src/models/conversion.model.js) |  |
@@ -317,6 +326,7 @@ Chạy `node scripts/generate-db-overview.mjs` tại BE để sinh sơ đồ và
 | `customer_returns` | `header.customerId` | ObjectId | `customers` | Mongoose ref |  |  | [customer-return.model.js](../../../../src/models/customer-return.model.js) |  |
 | `customer_returns` | `header.openedBy` | ObjectId | `users` | Mongoose ref |  |  | [customer-return.model.js](../../../../src/models/customer-return.model.js) |  |
 | `customer_returns` | `header.warehouseId` | ObjectId | `warehouses` | Mongoose ref |  |  | [customer-return.model.js](../../../../src/models/customer-return.model.js) |  |
+| `customer_returns` | `inspectionCorrections[].correctedBy` | ObjectId | `users` | Mongoose ref |  |  | [customer-return.model.js](../../../../src/models/customer-return.model.js) |  |
 | `customer_returns` | `inspections[].inspectedBy` | ObjectId | `users` | Mongoose ref |  |  | [customer-return.model.js](../../../../src/models/customer-return.model.js) |  |
 | `customer_returns` | `inspections[].portions[].evidenceIds` | Array | `attachments` | Mongoose ref |  |  | [customer-return.model.js](../../../../src/models/customer-return.model.js) |  |
 | `customer_returns` | `inspections[].warehouseId` | ObjectId | `warehouses` | Mongoose ref |  |  | [customer-return.model.js](../../../../src/models/customer-return.model.js) |  |
@@ -375,6 +385,7 @@ Chạy `node scripts/generate-db-overview.mjs` tại BE để sinh sơ đồ và
 | `customer_returns` | `items[].productId` | ObjectId | `products` | Mongoose ref |  |  | [customer-return.model.js](../../../../src/models/customer-return.model.js) |  |
 | `customer_returns` | `items[].sources[].itemId` | ObjectId | `external_references` | Tham chiếu nghiệp vụ |  |  | [native.service.js](../../../../src/modules/return-workflows/native.service.js) | ID dòng giao lịch sử trong chứng từ do documentId xác định. |
 | `customer_returns` | `items[].sources[].itemId` | ObjectId | `sales_goods_issues` | Tham chiếu nghiệp vụ |  |  | [native.service.js](../../../../src/modules/return-workflows/native.service.js) | ID dòng xuất thực tế trong chứng từ do documentId xác định. |
+| `customer_returns` | `shortClosure.closedBy` | ObjectId | `users` | Mongoose ref |  |  | [customer-return.model.js](../../../../src/models/customer-return.model.js) |  |
 | `customer_returns` | `updatedBy` | ObjectId | `users` | Mongoose ref |  |  | [customer-return.model.js](../../../../src/models/customer-return.model.js) |  |
 | `defect_reports` | `cancelledBy` | ObjectId | `users` | Mongoose ref |  |  | [defect-report.model.js](../../../../src/models/defect-report.model.js) |  |
 | `defect_reports` | `createdBy` | ObjectId | `users` | Mongoose ref |  |  | [defect-report.model.js](../../../../src/models/defect-report.model.js) |  |
@@ -784,7 +795,6 @@ Chạy `node scripts/generate-db-overview.mjs` tại BE để sinh sơ đồ và
 | `goods_receipts` | `{FAILED_DELIVERY}.header.warehouseId` | ObjectId | `warehouses` | Mongoose ref |  |  | [goods-receipt.model.js](../../../../src/models/goods-receipt.model.js) |  |
 | `goods_receipts` | `{OTHER}.approvalDecisionId` | ObjectId | `approval_history` | Mongoose ref |  |  | [goods-receipt.model.js](../../../../src/models/goods-receipt.model.js) |  |
 | `goods_receipts` | `{OTHER}.header.warehouseId` | ObjectId | `warehouses` | Mongoose ref |  |  | [goods-receipt.model.js](../../../../src/models/goods-receipt.model.js) |  |
-| `goods_receipts` | `{PURCHASE}.header.arrivalId` | DocumentIdentity | `goods_arrivals` | Mongoose ref |  |  | [goods-receipt.model.js](../../../../src/models/goods-receipt.model.js) |  |
 | `goods_receipts` | `{PURCHASE}.header.supplierId` | ObjectId | `suppliers` | Mongoose ref |  |  | [goods-receipt.model.js](../../../../src/models/goods-receipt.model.js) |  |
 | `goods_receipts` | `{PURCHASE}.header.warehouseId` | ObjectId | `warehouses` | Mongoose ref |  |  | [goods-receipt.model.js](../../../../src/models/goods-receipt.model.js) |  |
 | `goods_receipts` | `{PURCHASE}.items[].sources[].itemId` | ObjectId | `goods_inspections` | Tham chiếu nghiệp vụ |  |  | [goods-inspection.service.js](../../../../src/modules/goods-inspections/goods-inspection.service.js) | Đích là dòng items[] của phiếu kiểm nhận cùng documentId. |
@@ -792,8 +802,8 @@ Chạy `node scripts/generate-db-overview.mjs` tại BE để sinh sơ đồ và
 | `goods_receipts` | `{TRANSFER}.header.damageReportIds` | Array | `defect_reports` | Mongoose ref |  |  | [goods-receipt.model.js](../../../../src/models/goods-receipt.model.js) |  |
 | `goods_receipts` | `{TRANSFER}.header.receivedBy` | ObjectId | `users` | Mongoose ref |  |  | [goods-receipt.model.js](../../../../src/models/goods-receipt.model.js) |  |
 | `goods_receipts` | `{TRANSFER}.header.warehouseId` | ObjectId | `warehouses` | Mongoose ref |  |  | [goods-receipt.model.js](../../../../src/models/goods-receipt.model.js) |  |
-| `goods_receipts` | `{TRANSFER}.items[].sources[].itemId` | ObjectId | `transfer_dispatches` | Tham chiếu nghiệp vụ |  |  | [transfer-write.service.js](../../../../src/modules/transfers/transfer-write.service.js) | Đích là dòng items[] trong phiếu xuất đã xác định bằng documentId. |
-| `goods_receipts` | `{TRANSFER}.sources[].documentId` | DocumentIdentity | `transfer_dispatches` | Tham chiếu nghiệp vụ |  |  | [transfer-write.service.js](../../../../src/modules/transfers/transfer-write.service.js) | subjectCollection = transfer_dispatches. |
+| `goods_receipts` | `{TRANSFER}.items[].sources[].itemId` | ObjectId | `transfer_dispatches` | Tham chiếu nghiệp vụ |  |  | [transfer.service.js](../../../../src/modules/transfers/transfer.service.js) | Đích là dòng items[] trong phiếu xuất đã xác định bằng documentId. |
+| `goods_receipts` | `{TRANSFER}.sources[].documentId` | DocumentIdentity | `transfer_dispatches` | Tham chiếu nghiệp vụ |  |  | [transfer.service.js](../../../../src/modules/transfers/transfer.service.js) | subjectCollection = transfer_dispatches. |
 | `goods_receipts` | `cancelledBy` | ObjectId | `users` | Mongoose ref |  |  | [goods-receipt.model.js](../../../../src/models/goods-receipt.model.js) |  |
 | `goods_receipts` | `createdBy` | ObjectId | `users` | Mongoose ref |  |  | [goods-receipt.model.js](../../../../src/models/goods-receipt.model.js) |  |
 | `goods_receipts` | `custodyDecisionId` | ObjectId | `approval_history` | Mongoose ref |  |  | [goods-receipt.model.js](../../../../src/models/goods-receipt.model.js) |  |
@@ -983,7 +993,6 @@ Chạy `node scripts/generate-db-overview.mjs` tại BE để sinh sơ đồ và
 | `opening_stocks` | `stockTransactionId` | ObjectId | `stock_transactions` | Mongoose ref |  |  | [opening-stock.model.js](../../../../src/models/opening-stock.model.js) |  |
 | `opening_stocks` | `updatedBy` | ObjectId | `users` | Mongoose ref |  |  | [opening-stock.model.js](../../../../src/models/opening-stock.model.js) |  |
 | `operation_records` | `actorId` | ObjectId | `users` | Mongoose ref |  |  | [operation-record.model.js](../../../../src/models/operation-record.model.js) |  |
-| `operation_records` | `resultRefs[].documentId` | DocumentIdentity | `stock_reservations` | Tham chiếu nghiệp vụ |  |  | [operation-record.model.js](../../../../src/models/operation-record.model.js) | `documentType = stock_reservations` trong biên nhận xác nhận đơn bán `SIMPLE`. |
 | `product_batches` | `verifiedBy` | ObjectId | `users` | Mongoose ref |  |  | [product-batch.model.js](../../../../src/models/product-batch.model.js) |  |
 | `products` | `stockThresholds[].updatedBy` | ObjectId | `users` | Mongoose ref |  |  | [product.model.js](../../../../src/models/product.model.js) |  |
 | `purchase_orders` | `cancelledBy` | ObjectId | `users` | Mongoose ref |  |  | [purchase-order.model.js](../../../../src/models/purchase-order.model.js) |  |
@@ -1048,8 +1057,10 @@ Chạy `node scripts/generate-db-overview.mjs` tại BE để sinh sơ đồ và
 | `purchase_orders` | `sources[].documentId` | DocumentIdentity | `replenishment_requests` | Tham chiếu nghiệp vụ |  |  | [purchase-order.commands.js](../../../../src/modules/purchase-orders/purchase-order.commands.js) | Lịch sử RR liên kết, gồm PO đã hủy. |
 | `purchase_orders` | `updatedBy` | ObjectId | `users` | Mongoose ref |  |  | [purchase-order.model.js](../../../../src/models/purchase-order.model.js) |  |
 | `replenishment_requests` | `cancelledBy` | ObjectId | `users` | Mongoose ref |  |  | [replenishment-request.model.js](../../../../src/models/replenishment-request.model.js) |  |
+| `replenishment_requests` | `closedBy` | ObjectId | `users` | Mongoose ref |  |  | [replenishment-request.model.js](../../../../src/models/replenishment-request.model.js) |  |
 | `replenishment_requests` | `createdBy` | ObjectId | `users` | Mongoose ref |  |  | [replenishment-request.model.js](../../../../src/models/replenishment-request.model.js) |  |
 | `replenishment_requests` | `evidenceIds` | Array | `attachments` | Mongoose ref |  |  | [replenishment-request.model.js](../../../../src/models/replenishment-request.model.js) |  |
+| `replenishment_requests` | `header.salesOrderId` | DocumentIdentity | `sales_orders` | Mongoose ref |  |  | [replenishment-request.model.js](../../../../src/models/replenishment-request.model.js) |  |
 | `replenishment_requests` | `header.submittedBy` | ObjectId | `users` | Mongoose ref |  |  | [replenishment-request.model.js](../../../../src/models/replenishment-request.model.js) |  |
 | `replenishment_requests` | `header.warehouseId` | ObjectId | `warehouses` | Mongoose ref |  |  | [replenishment-request.model.js](../../../../src/models/replenishment-request.model.js) |  |
 | `replenishment_requests` | `items[].{ADJUSTMENT}.details.approvalId` | ObjectId | `approval_history` | Mongoose ref |  |  | [replenishment-request.model.js](../../../../src/models/replenishment-request.model.js) | Khai báo theo biến thể dòng dùng chung. |
@@ -1245,14 +1256,11 @@ Chạy `node scripts/generate-db-overview.mjs` tại BE để sinh sơ đồ và
 | `sales_goods_issues` | `postedBy` | ObjectId | `users` | Mongoose ref |  |  | [sales-goods-issue.model.js](../../../../src/models/sales-goods-issue.model.js) |  |
 | `sales_goods_issues` | `stockTransactionId` | ObjectId | `stock_transactions` | Mongoose ref |  |  | [sales-goods-issue.model.js](../../../../src/models/sales-goods-issue.model.js) |  |
 | `sales_goods_issues` | `updatedBy` | ObjectId | `users` | Mongoose ref |  |  | [sales-goods-issue.model.js](../../../../src/models/sales-goods-issue.model.js) |  |
-| `sales_invoices` | `createdBy` | ObjectId | `users` | Mongoose ref |  |  | [sales-invoice.model.js](../../../../src/models/sales-invoice.model.js) |  |
-| `sales_invoices` | `issuedBy` | ObjectId | `users` | Mongoose ref |  |  | [sales-invoice.model.js](../../../../src/models/sales-invoice.model.js) |  |
-| `sales_invoices` | `items[].productId` | ObjectId | `products` | Mongoose ref |  |  | [sales-invoice.model.js](../../../../src/models/sales-invoice.model.js) |  |
 | `sales_orders` | `cancellations[].cancelledBy` | ObjectId | `users` | Mongoose ref |  |  | [sales-order.model.js](../../../../src/models/sales-order.model.js) |  |
 | `sales_orders` | `cancellations[].operationId` | ObjectId | `operation_records` | Mongoose ref |  |  | [sales-order.model.js](../../../../src/models/sales-order.model.js) |  |
 | `sales_orders` | `cancellations[].salesOrderId` | DocumentIdentity | `sales_orders` | Mongoose ref |  |  | [sales-order.model.js](../../../../src/models/sales-order.model.js) |  |
 | `sales_orders` | `cancelledBy` | ObjectId | `users` | Mongoose ref |  |  | [sales-order.model.js](../../../../src/models/sales-order.model.js) |  |
-| `sales_orders` | `confirmedBy` | ObjectId | `users` | Mongoose ref |  | 0..1 ↔ 0..n | [sales-order.model.js](../../../../src/models/sales-order.model.js) | Người xác nhận, để trống khi lưu nháp. |
+| `sales_orders` | `confirmedBy` | ObjectId | `users` | Mongoose ref |  |  | [sales-order.model.js](../../../../src/models/sales-order.model.js) |  |
 | `sales_orders` | `createdBy` | ObjectId | `users` | Mongoose ref |  |  | [sales-order.model.js](../../../../src/models/sales-order.model.js) |  |
 | `sales_orders` | `deliveryConfirmations[].cancelledBy` | ObjectId | `users` | Mongoose ref |  |  | [sales-order.model.js](../../../../src/models/sales-order.model.js) |  |
 | `sales_orders` | `deliveryConfirmations[].createdBy` | ObjectId | `users` | Mongoose ref |  |  | [sales-order.model.js](../../../../src/models/sales-order.model.js) |  |
@@ -1431,6 +1439,7 @@ Chạy `node scripts/generate-db-overview.mjs` tại BE để sinh sơ đồ và
 | `sales_orders` | `paymentConfirmations[].items[].lotId` | ObjectId | `product_batches` | Mongoose ref |  |  | [sales-order.model.js](../../../../src/models/sales-order.model.js) |  |
 | `sales_orders` | `paymentConfirmations[].items[].productId` | ObjectId | `products` | Mongoose ref |  |  | [sales-order.model.js](../../../../src/models/sales-order.model.js) |  |
 | `sales_orders` | `paymentConfirmations[].updatedBy` | ObjectId | `users` | Mongoose ref |  |  | [sales-order.model.js](../../../../src/models/sales-order.model.js) |  |
+| `sales_orders` | `shortClosedBy` | ObjectId | `users` | Mongoose ref |  |  | [sales-order.model.js](../../../../src/models/sales-order.model.js) |  |
 | `sales_orders` | `updatedBy` | ObjectId | `users` | Mongoose ref |  |  | [sales-order.model.js](../../../../src/models/sales-order.model.js) |  |
 | `stock_adjustments` | `cancelledBy` | ObjectId | `users` | Mongoose ref |  |  | [stock-adjustment.model.js](../../../../src/models/stock-adjustment.model.js) |  |
 | `stock_adjustments` | `createdBy` | ObjectId | `users` | Mongoose ref |  |  | [stock-adjustment.model.js](../../../../src/models/stock-adjustment.model.js) |  |
@@ -1750,6 +1759,9 @@ Chạy `node scripts/generate-db-overview.mjs` tại BE để sinh sơ đồ và
 | `stock_scrap_records` | `postedBy` | ObjectId | `users` | Mongoose ref |  |  | [stock-scrap-record.model.js](../../../../src/models/stock-scrap-record.model.js) |  |
 | `stock_scrap_records` | `stockTransactionId` | ObjectId | `stock_transactions` | Mongoose ref |  |  | [stock-scrap-record.model.js](../../../../src/models/stock-scrap-record.model.js) |  |
 | `stock_scrap_records` | `updatedBy` | ObjectId | `users` | Mongoose ref |  |  | [stock-scrap-record.model.js](../../../../src/models/stock-scrap-record.model.js) |  |
+| `stock_transactions` | `movements[].dispatchPortions[].createdBy` | ObjectId | `users` | Mongoose ref |  |  | [stock-transaction.model.js](../../../../src/models/stock-transaction.model.js) |  |
+| `stock_transactions` | `movements[].dispatchPortions[].updatedBy` | ObjectId | `users` | Mongoose ref |  |  | [stock-transaction.model.js](../../../../src/models/stock-transaction.model.js) |  |
+| `stock_transactions` | `movements[].dispatchReservations[].reservationId` | ObjectId | `stock_reservations` | Mongoose ref |  |  | [stock-transaction.model.js](../../../../src/models/stock-transaction.model.js) |  |
 | `stock_transactions` | `movements[].transactionId` | ObjectId | `stock_transactions` | Mongoose ref |  |  | [stock-transaction.model.js](../../../../src/models/stock-transaction.model.js) |  |
 | `stock_transactions` | `performedBy` | ObjectId | `users` | Mongoose ref |  |  | [stock-transaction.model.js](../../../../src/models/stock-transaction.model.js) |  |
 | `stock_transactions` | `reversedTransactionId` | ObjectId | `stock_transactions` | Mongoose ref |  |  | [stock-transaction.model.js](../../../../src/models/stock-transaction.model.js) |  |
@@ -1772,6 +1784,7 @@ Chạy `node scripts/generate-db-overview.mjs` tại BE để sinh sơ đồ và
 | `stocktake_plans` | `header.warehouseId` | ObjectId | `warehouses` | Mongoose ref |  |  | [stocktake-plan.model.js](../../../../src/models/stocktake-plan.model.js) |  |
 | `stocktake_plans` | `updatedBy` | ObjectId | `users` | Mongoose ref |  |  | [stocktake-plan.model.js](../../../../src/models/stocktake-plan.model.js) |  |
 | `stocktake_snapshots` | `batchId` | ObjectId | `product_batches` | Mongoose ref |  |  | [stocktake-snapshot.model.js](../../../../src/models/stocktake-snapshot.model.js) |  |
+| `stocktake_snapshots` | `correctsEmptyCountId` | ObjectId | `stocktake_counts` | Mongoose ref |  |  | [stocktake-snapshot.model.js](../../../../src/models/stocktake-snapshot.model.js) |  |
 | `stocktake_snapshots` | `discoveredBy` | ObjectId | `users` | Mongoose ref |  |  | [stocktake-snapshot.model.js](../../../../src/models/stocktake-snapshot.model.js) |  |
 | `stocktake_snapshots` | `evidenceIds` | Array | `attachments` | Mongoose ref |  |  | [stocktake-snapshot.model.js](../../../../src/models/stocktake-snapshot.model.js) |  |
 | `stocktake_snapshots` | `locationId` | ObjectId | `warehouse_locations` | Mongoose ref |  |  | [stocktake-snapshot.model.js](../../../../src/models/stocktake-snapshot.model.js) |  |
@@ -2051,6 +2064,7 @@ Chạy `node scripts/generate-db-overview.mjs` tại BE để sinh sơ đồ và
 | `supplier_returns` | `closure.closedBy` | ObjectId | `users` | Mongoose ref |  |  | [supplier-return.model.js](../../../../src/models/supplier-return.model.js) |  |
 | `supplier_returns` | `createdBy` | ObjectId | `users` | Mongoose ref |  |  | [supplier-return.model.js](../../../../src/models/supplier-return.model.js) |  |
 | `supplier_returns` | `evidenceIds` | Array | `attachments` | Mongoose ref |  |  | [supplier-return.model.js](../../../../src/models/supplier-return.model.js) |  |
+| `supplier_returns` | `header.relatedStocktakeId` | DocumentIdentity | `stocktakes` | Mongoose ref |  |  | [supplier-return.model.js](../../../../src/models/supplier-return.model.js) |  |
 | `supplier_returns` | `header.warehouseId` | ObjectId | `warehouses` | Mongoose ref |  |  | [supplier-return.model.js](../../../../src/models/supplier-return.model.js) |  |
 | `supplier_returns` | `items[].{ADJUSTMENT}.details.approvalId` | ObjectId | `approval_history` | Mongoose ref |  |  | [supplier-return.model.js](../../../../src/models/supplier-return.model.js) | Khai báo theo biến thể dòng dùng chung. |
 | `supplier_returns` | `items[].{ADJUSTMENT}.details.countId` | ObjectId | `stocktake_counts` | Mongoose ref |  |  | [supplier-return.model.js](../../../../src/models/supplier-return.model.js) | Khai báo theo biến thể dòng dùng chung. |
@@ -2105,6 +2119,9 @@ Chạy `node scripts/generate-db-overview.mjs` tại BE để sinh sơ đồ và
 | `supplier_returns` | `items[].evidenceIds` | Array | `attachments` | Mongoose ref |  |  | [supplier-return.model.js](../../../../src/models/supplier-return.model.js) |  |
 | `supplier_returns` | `items[].lotId` | ObjectId | `product_batches` | Mongoose ref |  |  | [supplier-return.model.js](../../../../src/models/supplier-return.model.js) |  |
 | `supplier_returns` | `items[].productId` | ObjectId | `products` | Mongoose ref |  |  | [supplier-return.model.js](../../../../src/models/supplier-return.model.js) |  |
+| `supplier_returns` | `preDispatchInspections[].evidenceIds` | Array | `attachments` | Mongoose ref |  |  | [supplier-return.model.js](../../../../src/models/supplier-return.model.js) |  |
+| `supplier_returns` | `preDispatchInspections[].inspectedBy` | ObjectId | `users` | Mongoose ref |  |  | [supplier-return.model.js](../../../../src/models/supplier-return.model.js) |  |
+| `supplier_returns` | `preDispatchInspections[].lines[].itemId` | ObjectId | `Theo chứng từ chứa dòng` | Đích theo ngữ cảnh |  |  | [supplier-return.model.js](../../../../src/models/supplier-return.model.js) |  |
 | `supplier_returns` | `updatedBy` | ObjectId | `users` | Mongoose ref |  |  | [supplier-return.model.js](../../../../src/models/supplier-return.model.js) |  |
 | `supply_allocations` | `createdBy` | ObjectId | `users` | Mongoose ref |  |  | [supply-allocation.model.js](../../../../src/models/supply-allocation.model.js) |  |
 | `supply_allocations` | `updatedBy` | ObjectId | `users` | Mongoose ref |  |  | [supply-allocation.model.js](../../../../src/models/supply-allocation.model.js) |  |
@@ -2227,6 +2244,11 @@ Chạy `node scripts/generate-db-overview.mjs` tại BE để sinh sơ đồ và
 | `transfer_dispatches` | `updatedBy` | ObjectId | `users` | Mongoose ref |  |  | [transfer-dispatch.model.js](../../../../src/models/transfer-dispatch.model.js) |  |
 | `transfer_orders` | `cancelledBy` | ObjectId | `users` | Mongoose ref |  |  | [transfer-order.model.js](../../../../src/models/transfer-order.model.js) |  |
 | `transfer_orders` | `createdBy` | ObjectId | `users` | Mongoose ref |  |  | [transfer-order.model.js](../../../../src/models/transfer-order.model.js) |  |
+| `transfer_orders` | `destinationReservations[].batchId` | ObjectId | `product_batches` | Mongoose ref |  |  | [transfer-order.model.js](../../../../src/models/transfer-order.model.js) |  |
+| `transfer_orders` | `destinationReservations[].createdBy` | ObjectId | `users` | Mongoose ref |  |  | [transfer-order.model.js](../../../../src/models/transfer-order.model.js) |  |
+| `transfer_orders` | `destinationReservations[].locationId` | ObjectId | `warehouse_locations` | Mongoose ref |  |  | [transfer-order.model.js](../../../../src/models/transfer-order.model.js) |  |
+| `transfer_orders` | `destinationReservations[].productId` | ObjectId | `products` | Mongoose ref |  |  | [transfer-order.model.js](../../../../src/models/transfer-order.model.js) |  |
+| `transfer_orders` | `destinationReservations[].releasedBy` | ObjectId | `users` | Mongoose ref |  |  | [transfer-order.model.js](../../../../src/models/transfer-order.model.js) |  |
 | `transfer_orders` | `evidenceIds` | Array | `attachments` | Mongoose ref |  |  | [transfer-order.model.js](../../../../src/models/transfer-order.model.js) |  |
 | `transfer_orders` | `header.assignedTo` | ObjectId | `users` | Mongoose ref |  |  | [transfer-order.model.js](../../../../src/models/transfer-order.model.js) |  |
 | `transfer_orders` | `header.confirmedBy` | ObjectId | `users` | Mongoose ref |  |  | [transfer-order.model.js](../../../../src/models/transfer-order.model.js) |  |
@@ -2411,3 +2433,5 @@ Chạy `node scripts/generate-db-overview.mjs` tại BE để sinh sơ đồ và
 | `warehouse_transfer_requests` | `items[].sourceLocations[].locationId` | ObjectId | `warehouse_locations` | Mongoose ref |  |  | [warehouse-transfer-request.model.js](../../../../src/models/warehouse-transfer-request.model.js) |  |
 | `warehouse_transfer_requests` | `items[].sourceLocations[].sourceBalanceId` | ObjectId | `inventory_balances` | Mongoose ref |  |  | [warehouse-transfer-request.model.js](../../../../src/models/warehouse-transfer-request.model.js) |  |
 | `warehouse_transfer_requests` | `updatedBy` | ObjectId | `users` | Mongoose ref |  |  | [warehouse-transfer-request.model.js](../../../../src/models/warehouse-transfer-request.model.js) |  |
+| `warehouses` | `openingClosedBy` | ObjectId | `users` | Mongoose ref |  |  | [warehouse.model.js](../../../../src/models/warehouse.model.js) |  |
+| `warehouses` | `weightEnforcementChangedBy` | ObjectId | `users` | Mongoose ref |  |  | [warehouse.model.js](../../../../src/models/warehouse.model.js) |  |

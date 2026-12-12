@@ -22,6 +22,10 @@ Lúc kiểm tra lần này, local v7 và Atlas wmsd_database đều trống; đ�
 
 Bộ mẫu · [Category và triển khai v8](CATEGORIES_V8.md) · Báo cáo local.
 
+## Dữ liệu kiểm thử MinhTD
+
+Bộ seed riêng tạo tài khoản, kho, danh mục và trạng thái chứng từ cho Integration/System Test. Chạy `node scripts/seed-minhtd-tests.mjs` trên replica set local để nạp database `wmsd_test_minhtd_v2`. [Tài khoản, mã phiếu và cách mở ứng dụng](MINHTD_TEST_SEED.md)
+
 ## Ngừng lệnh cất hàng mua
 
 Chạy từ thư mục backend. Script yêu cầu URI loopback có tên database ứng dụng. Áp dụng cần MongoDB replica set. Ví dụ dùng DB demo mặc định `wmsd_demo_tile_shop_v9`.

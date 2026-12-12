@@ -74,6 +74,104 @@ Theo yêu cầu người dùng (dự án đã chạy bằng dữ liệu thật):
 - **Tự khóa.** Quản trị viên không thể khóa tài khoản của chính mình: máy chủ trả 400 ở `PATCH /users/:id/status`, giao diện vô hiệu nút ở danh sách và trang chi tiết (đã có từ trước, không đổi).
 - **Kiểm tra đã chạy.** Nạp `app.js`, `npm test`, `npm run docs:check`. Không chạy được test tích hợp (cần replica set).
 
+## 12/12/2026 - Chốt BF01-07 và tổng hợp tám quyết định BF-01
+
+Người dùng xác nhận hoãn thông báo thiếu nguồn do đảo phiếu nhập mua. Giữ SO và hiển thị lượng thiếu khi đọc lại chi tiết. Đã đối chiếu `sales-read.service.js` và `sales-execution/pages.tsx`. Cập nhật BR-DP-10, mục 10, PROJECT_GUIDE, kế hoạch và báo cáo đối chiếu. Năm mục nhóm A và B chờ triển khai. Không đổi code, dữ liệu hoặc trạng thái các ca kiểm thử.
+
+## 12/12/2026 - Chốt quyền đảo phiếu nhập mua BF01-06
+
+Thủ kho đủ quyền được đảo phiếu nhập mua mình đã ghi khi đủ điều kiện và có lý do, không cần Owner duyệt. Đã đối chiếu `reverseReceipt`, cập nhật BR-DP-01, PROJECT_GUIDE, kế hoạch và báo cáo rà soát. Không thay đổi code, dữ liệu hoặc quyền.
+
+## 12/12/2026 - Làm rõ phạm vi nhập mua và BF01-06
+
+Người dùng xác nhận đã bỏ giữ hộ NCC khỏi luồng nhập mua. Đã đối chiếu `goods-inspection.service.js` ghi `GOOD` và `ACCEPT`. Cập nhật BF-01, PROJECT_GUIDE, kế hoạch và báo cáo rà soát. BF01-06 chỉ còn quyết định về quyền đảo GR mua. Giữ thông tin chứng từ lịch sử, không đổi code, quyền hoặc dữ liệu.
+
+## 12/12/2026 - Chốt BF01-05 về email đơn mua
+
+Người dùng xác nhận giữ gửi thủ công cho PO nháp, đang mở và nhận một phần. Cập nhật BR-PO-18, BR-PO-22 và PROJECT_GUIDE theo [hợp đồng gửi thư](docs/08_api/NOTIFICATIONS.md#email-đơn-mua-gửi-nhà-cung-cấp). Đã đối chiếu điều kiện gửi tại `supplier-email.js`. Không gửi thư thử, không đổi code hay dữ liệu.
+
+## 12/12/2026 - Rà soát quy tắc mua và nhập hàng BF-01
+
+- Đối chiếu [BF-01](docs/02_nghiep_vu/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md) với quyết định 02–10/12 và code BE, FE. Tách đơn vị đếm PO khỏi tồn lô, sửa quy tắc lô, khu tập kết, phiên bản, quyền, email và điều kiện đảo. Đồng bộ PROJECT_GUIDE, GOODS_RECEIPTS, NATIVE_MODEL_RUNTIME và tài liệu quy đổi trong workspace.
+- [Báo cáo đối chiếu](../../docs/rr-po-nhap-hang/doc-drift-report.md) ghi sai số khi nhận lẻ cùng hoặc khác quy cách, chốt thiếu ra phần viên, điều kiện hủy PO và các vấn đề cần xác nhận. Giữ nguyên code, test và dữ liệu. Không migration.
+- `npm run test:unit` đạt 140/140 bài. Kiểm tra bổ sung bằng hàm BE với dữ liệu giả lập. Chưa chạy HTTP, MongoDB, trình duyệt hoặc gửi thư trong lượt này.
+
+## 12/12/2026 - Nạp lại seed Hộp lượt 02 cho MinhTD
+
+- Nạp `wmsd_test_minhtd_hop_luot02_20261212` với 8 tài khoản, 4 kho, 28 sản phẩm, 56 lô và 37 mục dữ liệu. Chuyển API cổng 3190 sang lượt mới và tiếp tục dùng FE cổng 4190. Lượt cũ nằm trong database riêng.
+- Xác nhận manifest `READY`, hai RR mẫu ở `SUBMITTED` v2 và đăng nhập qua cổng 4190 đọc được `PKN-MTD-A-261212-000005` nháp 4 hộp = 24 viên theo ID lô của lượt mới. [Hướng dẫn seed](docs/09_phat_trien/MINHTD_TEST_SEED.md#bộ-hộp-cho-lượt-thủ-công-12122026)
+
+## 12/12/2026 - Chốt phạm vi chạy Manual UI của MinhTD
+
+- Lượt thủ công còn 42 ca Integration và 26 ca System. Bỏ sáu ca cần gọi API thủ công, mô phỏng mất phản hồi hoặc đo tải khỏi checklist và bỏ các bước kỹ thuật tùy chọn khỏi các ca còn lại. Giữ mã ca để đối chiếu bằng chứng.
+
+## 12/12/2026 - Đối chiếu checklist kiểm thử MinhTD với giao diện
+
+- Rà 45 ca Integration và 29 ca System theo FE đang chạy. Chuyển cách chạy chính của lượt thủ công sang UI và cập nhật tên nút, nhãn PO, Phiếu nhập kho, danh mục và trả hàng. Đưa các assertion HTTP, khóa retry, version cưỡng bức và đo tải vào mục đối chiếu kỹ thuật phù hợp.
+- Kiểm trên Chrome hộp thoại Duyệt của RR `YCBS-MTD-A-261212-000003` chỉ có ô ghi chú. Kế toán không có nút Tạo đơn trên RR chờ duyệt. Hai PO mẫu nhận đủ và chốt thiếu đều hiện Hoàn thành. Xác nhận hộp thoại Chốt thiếu khóa nút khi còn PKN nháp. Mở màn hình và hộp thoại để đối chiếu, kết quả từng ca ghi theo lượt thủ công. [Dữ liệu seed](docs/09_phat_trien/MINHTD_TEST_SEED.md#chọn-dữ-liệu-theo-ca)
+
+## 12/12/2026 - Nạp bộ seed Hộp cho lượt chạy thủ công MinhTD
+
+- Tạo database local `wmsd_test_minhtd_hop_20261212` từ bộ seed Hộp, chạy cùng build BE `e3d6f70` và FE `cdb50f01` tại cổng 3190 và 4190. Database có 8 tài khoản, 4 kho, 28 sản phẩm, 56 lô và 37 mục chứng từ. Các trường hợp cần nguồn cũ của trả hàng giữ lượng gốc.
+- Tạo PO theo hộp, PKN sửa và xung đột version, cặp PO biên chốt thiếu, cặp PO khác quy cách cho mỗi cấp test, PO đóng còn đủ điều kiện đảo, PO mobile, cùng các nháp Nhập khác để duyệt, từ chối và hủy. Luồng tạo mới dùng `MTD-P` và `MTD-P-INT` với tồn đầu 0. Seed kiểm trạng thái, số hộp và lượng quy đổi qua API thật và MongoDB local. [Dữ liệu theo ca](docs/09_phat_trien/MINHTD_TEST_SEED.md#chọn-dữ-liệu-theo-ca)
+
+## 12/12/2026 - Dữ liệu Hộp cho ca Integration và System của MinhTD
+
+- Đổi lượng thao tác RR, PO, kiểm nhận và Nhập khác sang Hộp trong danh sách chạy thủ công. Luồng chính đặt 10 hộp, nhận 6 và 4 hộp lô L6, đối chiếu tồn +36 và +24 viên. Cập nhật cách dựng chứng từ theo ca từ danh mục seed. [Hướng dẫn seed](docs/09_phat_trien/MINHTD_TEST_SEED.md#chọn-dữ-liệu-theo-ca)
+- Đối chiếu hai PO 10 hộp trong database thử thủ công, cả hai lưu quy cách đặt 6 viên/hộp. Dùng lô L4 để kiểm biên 10 và 11 hộp với quy cách thực nhận 4 viên/hộp. Ghi kết quả nghiệp vụ khi chạy lại các ca.
+
+## 12/12/2026 - Chuẩn hóa sơ đồ BF01 và đồng bộ Report 4
+
+- Đợt 7 chuẩn hóa 14 nhãn `<<boundary>>` thành tên file FE, thống nhất tiếng Anh cho bốn trang Purchase Receipt và gỡ mã UC khỏi 12 tên tab cùng điều kiện lập nháp sau đảo. Trang tạo PO dùng `CreatePurchaseOrderModal.tsx` để đại diện cho nhánh từ RR. Hướng dẫn ghi thêm đường vào PO độc lập. Kiểm 16 ID trang, 25 khung và 17 vạch ngăn nhánh, cùng thứ tự và điểm nối của 13 sơ đồ tuần tự. [Draw.io BF01](docs/04_so_do/WMSD_BF01_Diagrams.drawio) · [Hướng dẫn và Mermaid](docs/04_so_do/WMSD_BF01_Diagrams_Review.md)
+- Trang lớp Purchase Receipt gỡ `PurchaseReceiptItem`, `StockMovement` và năm đường nối kèm theo. Lớp chứa hiển thị `items` và `movements`. Hướng dẫn mô tả cách lần theo chứng từ kiểm nhận, số dư tồn, giao dịch gốc, giao dịch đảo và công việc cất hàng theo phạm vi nhập mua chuẩn.
+- Thay đúng 14 hình ở Report 4, II.4.1–4.3. Cập nhật tên nhóm Purchase Receipt trong mục lục và gỡ mã UC khỏi hai tiêu đề sequence. Kiểm đủ 14 hình trên trang 38–47 của PDF 62 trang và xác nhận vị trí, lề và các tiêu đề tương ứng. Giữ nguyên Report 3 theo yêu cầu. [Report 4](https://docs.google.com/document/d/1-TCgdv736-AAyBH4MC6-pKlxsgtwj7rWT0nmd4x6yZQ/edit?tab=t.0#heading=h.d0yj40oqd5ez)
+- Đạt 39 ca BE nhập mua, 12 ca BE cất hàng, 8 ca FE nhập mua và `npm run docs:check`. Đã kiểm lưu và hủy nháp, ghi nhập, cất một phần, đảo và chặn chốt thiếu khi còn nháp.
+
+## 12/12/2026 - Chuẩn hóa wireframe màn hình chính theo mẫu Figma
+
+- Làm lại 18 màn hình ở nhóm 15 sau khi đối chiếu các nhóm thiết kế WMSD. Thay văn bản và số liệu mẫu bằng vạch xám trong ô nhập, trường chỉ xem và ô dữ liệu của bảng. Áp dụng nền trắng, lưới viền xám và bố cục theo màn hình cùng loại. Phạm vi cập nhật là màn hình chính.
+- Thay đúng 18 ảnh trong phần III của Report 3. Đối chiếu từng ảnh với bản xuất Figma, kiểm bố cục 17 trang có ảnh cập nhật và xác nhận số trang vẫn là 231. [Wireframe Figma](https://www.figma.com/design/5e8V5HPezbC53OEUnbKhIU/WMSD?node-id=222-7638) · [Report 3](https://docs.google.com/document/d/1zXQlY6GgDUF1i519aKDfxMrgX1emym3GEW9T9Os1RhI/edit?tab=t.0)
+
+## 12/12/2026 - Đồng bộ wireframe màn hình chính của Report 3
+
+- Tạo 18 frame trong Figma theo bộ thành phần WMSD hiện có cho Phiếu nhập kho, Tài khoản, Lô hàng, Tồn đầu kỳ, Tra cứu hàng tồn, Đơn bán, Phiếu xuất kho và Báo cáo nhập xuất tồn. Thay 18 hình tương ứng ở phần III của Report 3 và bổ sung 3 frame Kế hoạch kiểm kê hiện có vào III.9.3.1. [Wireframe Figma](https://www.figma.com/design/5e8V5HPezbC53OEUnbKhIU/WMSD?node-id=222-7638) · [Report 3](https://docs.google.com/document/d/1zXQlY6GgDUF1i519aKDfxMrgX1emym3GEW9T9Os1RhI/edit?tab=t.0#heading=h.xz2mqe2eefu1)
+- Cập nhật mô tả đường vào nháp nhập mua tại III.5.1.4 và làm mới mục lục. Đối chiếu đủ 21 hình với bản xuất Figma và kiểm bố cục 19 trang có hình cập nhật trên PDF 231 trang. `npm run docs:check` đạt.
+
+## 12/12/2026 - Gỡ UC đã hủy khỏi Report 3
+
+- Theo phạm vi đợt 5, gỡ `UC-41`, `UC-48–54`, `UC-117`, `UC-119`, `UC-158–160` và `UC-170` khỏi danh sách và ma trận quyền Report 3. Gỡ 6 đặc tả và các dòng liên quan trong Screen Inventory và đặc tả màn hình. Đối chiếu đủ 160 mã và tên trong hai bảng với WBS. WBS lưu 14 dòng `Cancelled` để truy vết. [Report 3](https://docs.google.com/document/d/1zXQlY6GgDUF1i519aKDfxMrgX1emym3GEW9T9Os1RhI/edit?tab=t.0#heading=h.ejkmr4q2z58t) · [WBS](https://docs.google.com/spreadsheets/d/1DIZsys972_-QrwI8O7oIhsn4mnt6RvjWWUoWwPuTVMg/edit?gid=1904151254#gid=1904151254)
+- Cập nhật nội dung BF-07 và BF-08, phần yêu cầu và quy tắc của luồng trả hàng, phạm vi chứng từ cũ và điều kiện dùng `UC-105/106`. Giữ số mục của các đặc tả còn lại và làm mới mục lục. Đã kiểm bố cục các trang cập nhật trên PDF và chạy `npm run docs:check`. Figure 6 đã thiếu ảnh từ bản trước. Đợt 6 sẽ chèn sơ đồ BF-07 và đồng bộ BF-08 cùng các hình UC.
+- Đồng bộ 32 bảng đặc tả ở phần II và 38 bảng mô tả trường ở phần III từ cỡ 11 pt về 9 pt theo các bảng cùng loại. Giữ nội dung và định dạng đậm, nghiêng, sau đó làm mới số trang trong mục lục.
+
+## 12/12/2026 - Đồng bộ danh sách UC Report 3 và WBS
+
+- Đồng bộ danh sách UC và ma trận quyền Report 3 với WBS theo mã nguồn BE `e3d6f70` và FE `cdb50f0`. Khôi phục `UC-105–112`, giữ 14 mã lịch sử, cập nhật nháp phiếu nhập mua, tồn đầu, đơn bán `SIMPLE`, cấu hình điều chuyển và các nhánh trả hàng. Danh mục Khách hàng nằm ngoài phạm vi đợt 4 theo yêu cầu.
+- Đọc lại đủ 174 mã và tên UC trong cả ba bảng, kiểm trạng thái lịch sử và công thức tổng theo kỳ của WBS. Đã làm mới mục lục Report 3 và kiểm phần hàng lỗi cùng các dòng WBS mới trên trình duyệt. `npm run docs:check` đạt. [Report 3](https://docs.google.com/document/d/1zXQlY6GgDUF1i519aKDfxMrgX1emym3GEW9T9Os1RhI/edit?tab=t.0#heading=h.ejkmr4q2z58t) · [WBS](https://docs.google.com/spreadsheets/d/1DIZsys972_-QrwI8O7oIhsn4mnt6RvjWWUoWwPuTVMg/edit?gid=1904151254#gid=1904151254&range=A168:J175)
+
+## 12/12/2026 - Đồng bộ bổ sung hình thiết kế CSDL trong Report 4
+
+- Đối chiếu 10 hình nhóm CSDL với bản Draw.io và thay hình cũ ở I.3.2 Phê duyệt và nhật ký, I.3.5 Kiểm kê và điều chỉnh, I.3.6 Xử lý hàng lỗi, I.3.9 Trả hàng. Đối chiếu PDF 62 trang xác nhận các hình mới nằm đúng vị trí, nội dung bảng và mục lục giữ nguyên. [Nguồn Draw.io](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_DB_Design_Overview.drawio) · [Report 4](https://docs.google.com/document/d/1-TCgdv736-AAyBH4MC6-pKlxsgtwj7rWT0nmd4x6yZQ/edit?tab=t.0#heading=h.z256942s7x8e)
+
+## 12/12/2026 - Khôi phục khung sequence BF01 và đồng bộ Report 4
+
+- Khôi phục 17 khung `alt`, 7 khung `opt`, 1 khung `loop` và 17 vạch phân cách nhánh trên 13 trang sequence. So XML với bản chụp trước sửa để xác nhận vị trí, ID và thứ tự thông điệp gốc. Cập nhật hướng dẫn đọc khung lồng cho phát hành PO, Nhập kho và vòng lặp đảo movement. [Draw.io BF01](docs/04_so_do/WMSD_BF01_Diagrams.drawio) · [Hướng dẫn](docs/04_so_do/WMSD_BF01_Diagrams_Review.md#quy-ước-đọc-các-đường-nối)
+- Thay 13 hình ở II.4 Report 4. Đối chiếu bản PDF 62 trang và xem bố cục ở trang 38–43, 45–47. Giữ tiêu đề, số trang, mục lục, dẫn chiếu và lề hình. Report 3 dùng hình quy trình BF01 riêng ở I.2.1. [Report 4](https://docs.google.com/document/d/1-TCgdv736-AAyBH4MC6-pKlxsgtwj7rWT0nmd4x6yZQ/edit?tab=t.0#heading=h.d0yj40oqd5ez)
+- Đạt 39 ca BE nhập mua, 12 ca BE cất hàng và 8 ca FE nhập mua. Đã kiểm các bước lưu, hủy, ghi nhập, cất một phần, đảo phiếu và chặn chốt thiếu khi còn nháp. `npm run docs:check` đạt.
+
+## 12/12/2026 - Đồng bộ đợt 2 Report 3 và Report 4
+
+- Report 3 cập nhật nghiệp vụ và hình màn hình của lô hàng, tra cứu tồn, báo cáo nhập xuất tồn, tồn đầu và đơn bán `SIMPLE`. Sổ chi tiết giới hạn 20.000 dòng gồm cả đầu kỳ và cuối kỳ. Mốc 100.000 bản ghi áp dụng cho các danh sách hỗ trợ xuất phân trang. Mục tiêu thời gian xuất vẫn là đề xuất. Tồn đầu dùng mẫu `TonDau` năm cột và có thể ghi nhiều phiếu cùng mốc trước khi chốt kho. [Report 3](https://docs.google.com/document/d/1zXQlY6GgDUF1i519aKDfxMrgX1emym3GEW9T9Os1RhI/edit?tab=t.0)
+- Đồng bộ bảng quyền và hình quản trị theo năm vai trò cố định. Giữ UC-158–160, UC-170 và các mã màn hình tương ứng để truy vết. Report 4 thay bốn hình lớp và trình tự tại II.6. [Report 4](https://docs.google.com/document/d/1-TCgdv736-AAyBH4MC6-pKlxsgtwj7rWT0nmd4x6yZQ/edit?tab=t.0#heading=h.6f9amuoybqez)
+- Đã chạy 113 ca tích hợp BE trên MongoDB local cho chi tiết lô, tra cứu và báo cáo tồn, đơn bán và phiếu xuất `SIMPLE`. Kiểm thêm hai phiếu tồn đầu cùng mốc, chặn chốt khi còn nháp và từ chối nhập tiếp sau khi chốt. Ảnh màn hình sử dụng dữ liệu thử. Kiểm lại mục lục và bố cục các trang cập nhật từ bản PDF của hai báo cáo. `npm run docs:check` đạt. Đây là đợt cập nhật tài liệu.
+- Bốn bộ FE về chi tiết lô và đơn bán đạt 54 ca khi chạy tuần tự, 11 ca được bộ test bỏ qua. Lượt chạy song song có một ca lập RR từ đơn bán quá thời gian chờ, ca này đạt khi chạy lại. Chưa đo mục tiêu thời gian xuất trên môi trường triển khai.
+
+## 12/12/2026 - Đồng bộ đợt 1 BF01, Report 3 và Report 4
+
+- Đồng bộ luồng RR, PO và Phiếu nhập kho theo kế hoạch ngày 11/12. Lập, sửa, hủy nháp và Nhập kho dùng cùng phân hệ. Giữ mã UC-41 và UC-48–54 để truy vết, cùng phạm vi dữ liệu giữ hộ liên quan chứng từ đã có và trả NCC. [Report 3](https://docs.google.com/document/d/1zXQlY6GgDUF1i519aKDfxMrgX1emym3GEW9T9Os1RhI/edit?tab=t.0) · [Hướng dẫn sơ đồ BF01](docs/04_so_do/WMSD_BF01_Diagrams_Review.md)
+- Cập nhật hình BF01 và bảng thiết kế CSDL trong Report 4. Tổng quan CSDL khớp đủ 59 collection. Bảng quan hệ ghi hạn mức cộng dồn RR–PO, INS sinh tối đa một GR chuẩn và ITR cất hàng có nguồn GR mua hoặc điều chuyển đủ điều kiện. Chuẩn hóa hai bộ sơ đồ về đen trắng, bỏ tiêu đề trong canvas và các khung sequence. [Report 4](https://docs.google.com/document/d/1-TCgdv736-AAyBH4MC6-pKlxsgtwj7rWT0nmd4x6yZQ/edit?tab=t.0) · [Bảng quan hệ CSDL](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_Overview_Relationships.md)
+- Đã đối chiếu XML và xuất ảnh 16 trang BF01, 11 trang CSDL. Generator `--check` và `npm run docs:check` đạt. Đã chạy 39 ca tích hợp nhập mua, 12 ca cất hàng và 8 ca FE. Các bộ kiểm thử đều đạt. Thay đổi giới hạn ở tài liệu và generator sơ đồ.
+- Đã sao lưu hai sơ đồ trước khi chỉnh, ghi nhận phiên bản Google Docs nguồn và làm mới hai mục lục. Kiểm bản PDF Report 4 gồm 62 trang, đủ 16 hình BF01 cùng trang với tiêu đề. Đã xem Figure 1 và minh họa màn nhập mua trên Google Docs. Chưa kiểm bản PDF Report 3 vì thao tác xuất hết thời gian chờ.
+
 ## 12/12/2026 - Ghi nhận một dòng nhập có hộp nguyên và viên lẻ
 
 Kiểm tra số lượng nguyên hộp đọc đúng quy cách Decimal128 trên phiếu xuất bán gốc. Hộp thoại chốt kiểm hiển thị chung phần nguyên hộp và phần lẻ. Hệ thống gộp các phần được chấp nhận của cùng dòng và ghi chú trước khi ghi nhập kho. Các phần bao bì và thể tích thực đo vẫn được lưu theo phần. Kiểm thử backend bao phủ quy cách đã lưu từ phiếu xuất và việc giữ riêng dòng nguồn hoặc ghi chú khác nhau. [Luồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#phone-search-and-direct-receiving)
@@ -118,6 +216,21 @@ Atlas ở 1440 và 390 px hiển thị `4 Viên`, `1 Hộp` và `1 Hộp + 4 Vi�
 Chọn đơn bán để điền tên, điện thoại và địa chỉ gốc. Tìm được đơn bằng số trên đơn hoặc số hiện tại trong danh mục. Màn lập đơn trả NCC dùng bảng và thẻ di động theo bố cục đơn mua. Màn picking dùng quy cách lô để nhập theo hộp và viên, rồi gửi số lượng theo đơn vị gốc. Phiếu tạm giữ nhà cung cấp vẫn có thao tác trả NCC trong mã trên main. [Luồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md)
 
 Kiểm trên Atlas ở 1440 và 390 px. Đơn `ĐTNCC-8C071E31-261212-000001` chọn một hộp, ghi lấy bốn viên và hoàn tất khi Kho bấm **Xuất kho** một lần. Kế toán xem kết quả. Build, lint tập tin sửa, ba ca giao diện và 32 ca backend mặc định đạt.
+
+## 11/12/2026 - Tạo dữ liệu kiểm thử tích hợp và hệ thống cho MinhTD
+
+- Thêm seed tổng hợp dành cho database riêng `wmsd_test_minhtd_v2` trên MongoDB local `rs0`. Tạo 8 tài khoản, 21 sản phẩm, 42 lô và 28 mục dữ liệu theo ca, gồm mua và nhập hàng, khóa kiểm kê, Nhập khác và phối hợp trả hàng. Các chứng từ do API tạo, tệp minh chứng lưu local. [Cách nạp dữ liệu và tra mã phiếu](docs/09_phat_trien/MINHTD_TEST_SEED.md)
+- Đã chạy seed ở checkout hiện tại và `origin/main`, kiểm đăng nhập, phạm vi kho, hai trạng thái trước/sau cất và các lệnh bị chặn khi khóa vị trí. Chưa chạy các ca System trên trình duyệt hoặc đo tải.
+
+## 11/12/2026 - Bổ sung unit test mua hàng, danh mục và nhập kho
+
+- Triển khai đủ 109 mã ca MinhTD trong các nhóm RR, PO, kiểm và nhập mua, danh mục và Nhập khác. Dùng model Mongoose thật để kiểm schema và thay I/O bằng fixture trong `test/helpers/unit-*.js`. Các bài giữ mã ca trong tên để đối chiếu với kết quả chạy. Hành vi ứng dụng giữ nguyên.
+- `npm run test:unit` đạt 145/145 bài trên Node.js 26.9.0, gồm 113 bài cho 109 mã ca MinhTD và 32 bài cất hàng, thông báo trả hàng. c8 riêng bộ unit phủ 16.036/43.802 dòng BE, tương đương 36,61%. Báo cáo độ phủ dòng chỉ dùng lượt chạy unit ở worktree này.
+
+## 11/12/2026 - Sắp xếp unit test theo luồng nghiệp vụ
+
+- Chuyển các ca sức chứa và cất hàng vào `test/unit/putaway/`, ca thông báo trả hàng vào `test/unit/returns/`. Thêm 15 ca unit dùng dữ liệu tổng hợp cho quyền và payload RR, hạn mức PO, cách tính tiền nhập và quy đổi đơn vị. Thêm `npm run test:unit` và mở rộng đường dẫn mà `npm test` và lệnh coverage tìm kiếm. [Cách chạy](docs/09_phat_trien/GITHUB_ACTIONS_CI.md#chạy-unit-test-be-theo-luồng).
+- Unit đạt 47/47. Bốn bộ tích hợp BF-01 về danh sách, PO độc lập, nhận hàng và trạng thái PO đạt 126/126 trên DB thử riêng với MongoDB local `rs0`. Lệnh coverage mặc định ghi 47 đạt và 3 ca hoặc bộ test được bỏ qua theo điều kiện chạy. Chưa chạy system test trên trình duyệt trong lượt này.
 
 ## 11/12/2026 - Tự chọn khu tập kết khi đóng gói hàng trả nhà cung cấp
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { notificationHref, isOperationalNotification } from '../src/modules/notifications/sources.js';
+import { notificationHref, isOperationalNotification } from '../../../src/modules/notifications/sources.js';
 
 test('return notifications open the action while requester updates open the parent', () => {
   const customer = { sourceType: 'customer_returns', sourceId: 'CR-1', type: 'REVIEW_CR_REQUEST' };

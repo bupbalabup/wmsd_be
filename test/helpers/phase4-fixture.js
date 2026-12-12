@@ -72,8 +72,8 @@ async function user(code, warehouse) {
 }
 
 /**
- * Warehouse with users, one product (base unit PIECE), a verified lot of
- * `piecesPerCarton` pieces per BOX and the given intake locations.
+ * Warehouse with users, one product in Viên, a verified lot of
+ * `piecesPerCarton` pieces per Hộp and the given intake locations.
  */
 export async function createFixture({ piecesPerCarton = 10, locationCodes = ['IN-A'], locationType = 'STAGING', cartonSize = true } = {}) {
   const { category } = await catalogue();
@@ -113,7 +113,7 @@ export async function createLot({ product, owner, piecesPerCarton, cartonSize = 
   return m.ProductBatch.findById(lot._id).orFail();
 }
 
-/** An OPEN purchase order with one line per entry of `pieces` (base unit PIECE). */
+/** An OPEN purchase order with one line per entry of `pieces` in Viên. */
 export async function createPurchaseOrder(fx, { pieces = [40], status = 'OPEN' } = {}) {
   const items = pieces.map((qty, index) => ({
     _id: new mongoose.Types.ObjectId(),

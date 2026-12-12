@@ -749,6 +749,23 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
     });
   });
 
+  test('Lô của sản phẩm có đơn vị gốc Hộp chỉ nhận quy cách 1 và không sinh quy đổi', async () => {
+    const fx = await createFixture();
+    const product = await m.Product.create({
+      sku: `SKU-${key()}`, name: 'Bột', manufacturerCode: 'TEST', categoryId: fx.product.categoryId,
+      color: 'White', baseUnit: 'Hộp', wholeBaseUnits: false, lengthMm: '50', widthMm: '50', heightMm: '50', unitWeightKg: '1',
+    });
+    const carton = { productId: String(product._id), manufacturerLot: 'BASE-BOX', tone: 'T1',
+      identificationStatus: 'VERIFIED', cartonLengthMm: '620', cartonWidthMm: '620', cartonHeightMm: '50' };
+    const invalid = await api('POST', '/lots', { ...carton, piecesPerCarton: 10 }, fx.worker);
+    assert.equal(invalid.status, 400);
+    assert.match(invalid.body.message, /1 đơn vị gốc/);
+    const created = await api('POST', '/lots', { ...carton, piecesPerCarton: 1 }, fx.worker);
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const lot = await m.ProductBatch.findById(created.body.data.id).orFail();
+    assert.equal(await m.Conversion.countDocuments({ productBatchId: lot._id }), 0);
+  });
+
   describe('Phase 5 — nháp mới và xuất phiếu nhập kho', () => {
     const closeRemainder = (po, actor) => api('POST', `/purchase-orders/${enc(po._id)}/close-remainder`, {
       operationKey: key(), expectedVersion: po.version, reason: 'NCC ngừng giao',
@@ -845,29 +862,21 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
       const fx = await createFixture();
       const po = await createPurchaseOrder(fx, { pieces: [40, 40] });
       const product = await m.Product.create({
-        sku: `SKU-${key()}`, name: 'Bột', manufacturerCode: 'TEST', categoryId: fx.product.categoryId,
-        color: 'White', baseUnit: 'Hộp', wholeBaseUnits: false, lengthMm: '50', widthMm: '50', heightMm: '50', unitWeightKg: '1',
+        sku: `SKU-${key()}`, name: 'Gạch tính diện tích', manufacturerCode: 'TEST', categoryId: fx.product.categoryId,
+        color: 'White', baseUnit: 'Mét vuông', wholeBaseUnits: false, lengthMm: '50', widthMm: '50', heightMm: '50', unitWeightKg: '1',
       });
-      const carton = { productId: String(product._id), manufacturerLot: 'BASE-BOX', tone: 'T1',
-        identificationStatus: 'VERIFIED', cartonLengthMm: '620', cartonWidthMm: '620', cartonHeightMm: '50' };
-      const invalid = await api('POST', '/lots', { ...carton, piecesPerCarton: 10 }, fx.worker);
-      assert.equal(invalid.status, 400);
-      assert.match(invalid.body.message, /1 đơn vị gốc/);
-      const created = await api('POST', '/lots', { ...carton, piecesPerCarton: 1 }, fx.worker);
-      assert.equal(created.status, 201, JSON.stringify(created.body));
-      const lot = await m.ProductBatch.findById(created.body.data.id).orFail();
-      assert.equal(await m.Conversion.countDocuments({ productBatchId: lot._id }), 0);
+      const lot = await createLot({ product, owner: fx.owner, piecesPerCarton: 10 });
       Object.assign(po.items[1], {
-        productId: product._id, productNameSnapshot: product.name, enteredUnit: 'Hộp', baseUnitSnapshot: 'Hộp', priceUnit: 'Hộp',
+        productId: product._id, productNameSnapshot: product.name, enteredUnit: 'Mét vuông', baseUnitSnapshot: 'Mét vuông', priceUnit: 'Mét vuông',
       });
       await po.save();
       const draft = await createDraft(api, fx, po, { lines: [line(po, fx), line(po, fx, {
-        poLineId: String(po.items[1]._id), lotId: String(lot._id), enteredUnit: 'Hộp', enteredQty: '3',
+        poLineId: String(po.items[1]._id), lotId: String(lot._id), enteredUnit: 'Mét vuông', enteredQty: '3',
       })] });
       const filters = { includePurchaseDrafts: 'true', q: draft.documentNo };
       const result = await exported(fx.worker, filters);
       assert.equal(result.length, 1);
-      assert.deepEqual(result[0].totalsByBaseUnit, [{ unit: 'Viên', quantity: '20' }, { unit: 'Hộp', quantity: '3' }]);
+      assert.deepEqual(result[0].totalsByBaseUnit, [{ unit: 'Viên', quantity: '20' }, { unit: 'Mét vuông', quantity: '3' }]);
       const filtered = await api('GET', '/goods-receipts?' + new URLSearchParams({ ...filters, skuOrName: product.sku }), undefined, fx.worker);
       assert.equal(filtered.status, 200, JSON.stringify(filtered.body));
       assert.equal(filtered.body.data.total, 1);
