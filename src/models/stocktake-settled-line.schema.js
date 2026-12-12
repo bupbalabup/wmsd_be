@@ -1,3 +1,4 @@
+import { UNIT_CODES } from '../shared/utils/units.js';
 import { Schema, embeddedOptions, ref, code, decimal, date } from "./model-utils.js";
 import { documentId, str } from "./schema-helpers.js";
 import { DISCREPANCY_REASONS } from "./stocktake-resolution-details.schema.js";
@@ -13,7 +14,7 @@ export function createStocktakeSettledLineSchema() {
       outcome: code(["MATCHED", "POSTED"]),
       // Signed counted - book difference; zero for MATCHED lines, which post nothing.
       deltaQtyBase: decimal({ signed: true }),
-      baseUnitSnapshot: str(60),
+      baseUnitSnapshot: { ...str(60), enum: UNIT_CODES },
       reasonCode: code(DISCREPANCY_REASONS, { required: false }),
       reasonNote: str(500),
       adjustmentId: documentId(false),

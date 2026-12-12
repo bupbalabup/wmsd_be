@@ -16,6 +16,18 @@ export const errorHandler = (err, req, res, next) => {
       error = new ApiError(413, message, {
         code: ERROR_CODES.PAYLOAD_TOO_LARGE,
       });
+    } else if (err?.code === 121) {
+      // Do not expose MongoDB's rejected document or schema internals to a client.
+      const missingWeight = err.errInfo?.details?.schemaRulesNotSatisfied?.some(
+        rule => rule.missingProperties?.includes("unitWeightKg"),
+      );
+      error = new ApiError(400, missingWeight
+        ? "Hãy bổ sung khối lượng cho sản phẩm trước khi tiếp tục"
+        : "Dữ liệu không thỏa ràng buộc lưu trữ", { code: ERROR_CODES.VALIDATION });
+    } else if (err?.code === 11000) {
+      error = new ApiError(409, err.keyPattern?.isActive
+        ? "Chỉ một kho được hoạt động tại một thời điểm"
+        : "Dữ liệu đã tồn tại", { code: ERROR_CODES.DUPLICATE });
     } else if (err instanceof SyntaxError && err.status === 400) {
       error = new ApiError(400, "JSON không hợp lệ", {
         code: ERROR_CODES.VALIDATION,

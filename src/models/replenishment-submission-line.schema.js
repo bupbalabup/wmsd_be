@@ -1,3 +1,4 @@
+import { UNIT_CODES } from '../shared/utils/units.js';
 import {
   Schema,
   embeddedOptions,
@@ -29,8 +30,8 @@ export function createReplenishmentSubmissionLineSchema() {
       triggerType: code(REPLENISHMENT_TRIGGER_TYPES),
       evaluation: { type: createReplenishmentDetailsSchema(), required: false },
       reasonNote: text(2000, { required: false }),
-      baseUnitSnapshot: text(60),
-      enteredUnit: text(60),
+      baseUnitSnapshot: { ...text(60), enum: UNIT_CODES },
+      enteredUnit: { ...text(60), enum: UNIT_CODES },
       baseUnitsPerUnit: decimal({ positive: true, precision: 24, scale: 12 }),
     },
     embeddedOptions,

@@ -1,3 +1,4 @@
+import { UNIT_CODES } from '../shared/utils/units.js';
 import {
   Schema,
   options,
@@ -29,7 +30,7 @@ export function createStocktakeCountSchema() {
       recountReason: str(1000),
       quantityEntries: [createQuantityEntrySchema()],
       countedQtyBase: decimal(),
-      baseUnitSnapshot: str(60),
+      baseUnitSnapshot: { ...str(60), enum: UNIT_CODES },
       conditionNote: str(2000),
       evidenceIds: refs("Attachment"),
       correctsEmptyCountId: ref("StocktakeCount", false),
