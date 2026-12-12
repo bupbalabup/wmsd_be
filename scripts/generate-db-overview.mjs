@@ -14,7 +14,7 @@ const layout = [
   '- roles users app_settings - error_logs notifications system_events attachments',
   'approval_history audit_logs operation_records stock_reversals stock_reservations stock_holding_points warehouse_locations',
   'stocktake_location_locks stocktake_snapshots opening_stocks stock_transactions inventory_balances supply_allocations warehouses',
-  'stocktake_counts stocktakes stocktake_plans categories product_batches products conversions uoms',
+  'stocktake_counts stocktakes stocktake_plans categories product_batches products conversions',
   'stock_adjustments defect_reports stock_scrap_records stock_quality_changes external_references customers sales_orders warehouse_issue_requests delivery_orders delivery_schedules',
   'custody_receipts supplier_return_issues supplier_returns suppliers - return_quantity_claims customer_returns sales_goods_issues return_source_locks',
   'custody_releases replenishment_requests purchase_orders goods_arrivals goods_inspections goods_receipts failed_deliveries',
@@ -29,7 +29,7 @@ const groups = [
   ['phe-duyet', 'Phê duyệt và nhật ký', [
     'approval_history operation_records stock_transactions*', 'replenishment_requests* audit_logs']],
   ['danh-muc', 'Danh mục hàng hóa', [
-    'categories products product_batches inventory_balances*', 'warehouses* uoms conversions']],
+    'categories products product_batches inventory_balances*', 'warehouses* conversions']],
   ['ton-kho', 'Kho và tồn kho', [
     'users* warehouses warehouse_locations stock_holding_points', 'products* supply_allocations product_batches* inventory_balances operation_records*',
     'opening_stocks stock_reservations stock_reversals stock_transactions audit_logs*', 'sales_orders* sales_goods_issues*']],
@@ -71,7 +71,6 @@ const primaryRefs = [
   ['product_batches', 'productId', 'products', '1', '0..n'],
   ['conversions', 'productId', 'products', '1', '0..n'],
   ['conversions', 'productBatchId', 'product_batches', '0..1', '0..n'],
-  ['conversions', 'uomId', 'uoms', '1', '0..n'],
   ['warehouse_locations', 'warehouseId', 'warehouses', '1', '0..n'],
   ['stock_holding_points', 'locationId', 'warehouse_locations', '0..1', '0..1'],
   ['inventory_balances', 'holdingPointId', 'stock_holding_points', '1', '0..n'],
@@ -116,7 +115,6 @@ const returns = 'src/modules/return-workflows/native.service.js';
 const directSales = 'src/modules/goods-issues/direct-sales.service.js';
 const salesHolds = 'src/modules/goods-issues/direct-sales-holds.js';
 const logical = [
-  ['products', 'baseUnit', 'uoms', 'src/modules/products/product.service.js', 'Uom.code', '1', '0..n'],
   ['purchase_orders', 'replenishmentRequestId', 'replenishment_requests', 'src/modules/purchase-orders/purchase-order.commands.js', 'PO độc lập để trống. Một RR có thể cấp nhiều PO theo hạn mức cộng dồn từng dòng, gồm cả PO nháp. PO đã hủy giữ lịch sử ở sources[].', '0..1', '0..n'],
   ['purchase_orders', 'sources[].documentId', 'replenishment_requests', 'src/modules/purchase-orders/purchase-order.commands.js', 'Lịch sử RR liên kết, gồm PO đã hủy.'],
   ['goods_receipts', '{PURCHASE}.sources[].documentId', 'purchase_orders', purchase, 'subjectCollection = purchase_orders, bên cạnh liên kết qua header.purchaseOrderId.'],

@@ -11,9 +11,9 @@ export async function migrate(uri,{apply=false}={}){
  const parsed=new URL(uri);if(!['127.0.0.1','localhost'].includes(parsed.hostname)||!/^wmsd_(api_test|migration_test)_/.test(parsed.pathname.slice(1)))throw Error('Only isolated local test databases are allowed');
  const connection=await mongoose.createConnection(uri,{serverSelectionTimeoutMS:3000}).asPromise();try{
  const data={};for(const {name} of await connection.db.listCollections().toArray())data[name]=await connection.db.collection(name).find({}).toArray();const report=planCatalogueMigration(data);
- if(apply){if(report.blockers.length||report.legacyCollections.length)throw Error('Resolve source/legacy blockers before applying');await connection.db.collection('uoms').createIndex({code:1},{unique:true});
+ if(apply){if(report.blockers.length||report.legacyCollections.length)throw Error('Resolve source/legacy blockers before applying');
  const session=await connection.startSession();try{await session.withTransaction(async()=>{
- for(const uom of report.uoms)await connection.db.collection('uoms').updateOne({code:uom.code},{$setOnInsert:{...uom,createdAt:new Date(),updatedAt:new Date()}},{upsert:true,session});for(const supplier of report.suppliers)await connection.db.collection('suppliers').updateOne({_id:new mongoose.Types.ObjectId(supplier.id),status:supplier.before},{$set:{status:supplier.status,statusReason:supplier.statusReason,updatedAt:new Date()}},{session});});}finally{await session.endSession();}}
+ for(const supplier of report.suppliers)await connection.db.collection('suppliers').updateOne({_id:new mongoose.Types.ObjectId(supplier.id),status:supplier.before},{$set:{status:supplier.status,statusReason:supplier.statusReason,updatedAt:new Date()}},{session});});}finally{await session.endSession();}}
  return {...report,applied:apply};}finally{await connection.close();}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){const uri=process.argv.find(a=>a.startsWith('--uri='))?.slice(6);if(!uri)throw Error('Pass --uri=mongodb://127.0.0.1/...test DB');console.log(JSON.stringify(await migrate(uri,{apply:process.argv.includes('--apply')}),null,2));}

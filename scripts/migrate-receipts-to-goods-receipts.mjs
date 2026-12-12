@@ -103,7 +103,6 @@ try {
   ];
   await db.collection(replacement).createIndexes(receiptIndexes);
   const nativeIndexes = {
-    uoms: [{ key: { code: 1 }, name: 'code_1', unique: true }],
     conversions: [
       { key: { productId: 1, productBatchId: 1, uomId: 1, validFrom: 1 }, name: 'productId_1_productBatchId_1_uomId_1_validFrom_1', unique: true },
       { key: { productId: 1, productBatchId: 1, uomId: 1, version: 1 }, name: 'productId_1_productBatchId_1_uomId_1_version_1', unique: true },
