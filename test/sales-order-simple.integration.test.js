@@ -160,7 +160,7 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     }
   });
 
-  test('T2-09a Nhập vào tập kết → xác nhận → cất lên kệ → đưa về nháp', async () => {
+  test('T2-09a Nhập vào tập kết → cất lên kệ → xác nhận → đưa về nháp', async () => {
     const receiptFx = await createFixture();
     const po = await createPurchaseOrder(receiptFx);
     const inspection = await createDraft(api, receiptFx, po);
@@ -174,20 +174,21 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     const order = await createOrder(lines);
 
     assert.equal((await stockAt(receiptFx.locations[0], receiptFx.lot)).quantity, 20);
-    assert.equal(expectStatus(await available(lines))[0].availableBase, '40');
-    const confirmed = expectStatus(await action(order, 'confirm'));
-    assert.equal(confirmed.workflowStatus, 'CONFIRMED');
-    assert.equal(await reservations(order).countDocuments(), 0);
+    assert.equal(expectStatus(await available(lines))[0].availableBase, '0');
+    expectStatus(await action(order, 'confirm'), 409);
 
     expectStatus(await post(`/putaway/tasks/${enc(task._id)}/confirm`, commandBody(task, {
       destinations: [{ receiptLineId: String(gr.items[0]._id), locationId: String(bin._id) }],
     }), receiptFx.worker));
-    assert.deepEqual(expectStatus(await available(lines)).map(row => [row.onHandBase, row.incomingBase, row.availableBase]), [['20', '20', '20']]);
+    const confirmed = expectStatus(await action(order, 'confirm'));
+    assert.equal(confirmed.workflowStatus, 'CONFIRMED');
+    assert.equal(await reservations(order).countDocuments(), 0);
+    assert.deepEqual(expectStatus(await available(lines)).map(row => [row.onHandBase, row.incomingBase, row.availableBase]), [['20', '20', '0']]);
 
     const reopened = expectStatus(await action(await load(order._id), 'reopen'));
     assert.equal(reopened.workflowStatus, 'DRAFT');
     assert.equal(openQty(await reservations(order)), 0);
-    assert.equal(expectStatus(await available(lines))[0].availableBase, '40');
+    assert.equal(expectStatus(await available(lines))[0].availableBase, '20');
   });
 
   test('T2-01 Khả dụng trên mọi kho, bộ lọc kệ bán được và kết quả khớp đường xác nhận', async () => {
@@ -220,7 +221,7 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     const lines = [lineOf(product, 'Hộp', '1'), lineOf(product, 'Viên', '5')];
     const [row] = expectStatus(await available(lines, salesNoWarehouse));
     assert.deepEqual([row.productId, row.orderedBase, row.onHandBase, row.otherUseBase, row.availableBase, row.shortageBase],
-      [String(product._id), '15', '115', '3', '112', '0']);
+      [String(product._id), '15', '315', '203', '12', '3']);
     expectStatus(await available(lines, fx.worker), 403);
     expectStatus(await available(lines, fx.owner), 403);
     const invalid = await available(Array.from({ length: 101 }, () => lines[0]));

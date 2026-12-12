@@ -62,12 +62,14 @@ The `/orders/create` form submits the draft payload documented above.
 
 | Field | Meaning |
 | --- | --- |
-| `onHandBase` | Physical good, store-owned stock of verified lots of the active product at active `STAGING` or pickable `STORAGE` in active warehouses. Stocktake-locked locations are outside the calculation. |
-| `otherUseBase` | Active physical reservations for other flows, uncovered pending pick work, and defect holds in those locations. Physical locks for `SIMPLE` order issues are already represented by the sales commitment. |
+| `onHandBase` | `stagingBase + storageBase` for stock owned by the store with GOOD quality and a verified lot in active locations of active warehouses. |
+| `stagingBase`, `storageBase` | Physical quantities in STAGING and STORAGE. Each partial putaway moves only the confirmed quantity between them. |
+| `otherUseBase` | Unpickable or locked shelf stock plus other reservations, pending picks and defect holds. SIMPLE issue reservations on eligible shelves are already covered by the commitment. |
 | `committedBase` | Remaining `SIMPLE` lines in `CONFIRMED` or `PARTIAL`. Uses ordered quantity less net posted issues and quantities closed short. Net issues account for failed-delivery returns credited back to demand. |
 | `incomingBase` | Outstanding quantity on `OPEN` and `PARTIAL` POs at active warehouses. Draft receipts leave this quantity in incoming. |
 | `incomingDocs` | PO summaries with `id`, `documentNo`, `expectedOn` and outstanding `quantityBase` for the product. |
-| `availableBase` | `onHandBase − otherUseBase − committedBase + incomingBase`. May be negative. |
+| `availableBase` | `storageBase − otherUseBase − committedBase`. Confirmation fails with 409 if shelf stock is insufficient, even when purchases or staged goods cover the gap. |
+| `projectedBase`, `replenishmentShortageBase` | Projected supply adds free staged quantities and open purchases. Suggested purchase quantity is max(0, orderedBase − projectedBase). |
 | `orderedBase`, `shortageBase`, `shortageInEnteredUnit` | Requested base quantity and shortage in base and entered units. Carton shortage rounds up. Other UOMs round to six decimal places. |
 | `maxSingleLotBase`, `incomingNeededBase` | Largest free quantity of any one lot in a single warehouse, and the requested amount that cannot be supplied from positive uncommitted on-hand stock. These are estimates for the order form. |
 

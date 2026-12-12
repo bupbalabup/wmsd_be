@@ -13,7 +13,7 @@ export async function notifyCommitmentShortage(productIds, session) {
 
   for (const order of orders) for (const item of order.items) {
     const productId = String(item.productId);
-    if (!stock.get(productId)?.available.lt(0) || !remainingSalesQuantity(order, item, issued.get(String(item._id))).gt(0)) continue;
+    if (!stock.get(productId)?.projected.lt(0) || !remainingSalesQuantity(order, item, issued.get(String(item._id))).gt(0)) continue;
 
     const eventKey = `SALES_COMMITMENT_SHORTAGE:${order._id}`;
     const dedupKey = `${eventKey}:${productId}:${day}`;

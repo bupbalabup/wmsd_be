@@ -79,6 +79,15 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
   }
   const action = async (order, name, fields = {}, actor = fx.sales) =>
     post(`/sales-orders/${enc(order._id)}/${name}`, commandBody(await load(order._id), fields), actor);
+  // Historical orders could commit against staging or incoming purchases.
+  async function legacyConfirmed(lines) {
+    const order = await createOrder(lines);
+    expectStatus(await action(order, 'confirm'), 409);
+    await m.SalesOrder.updateOne({ _id: order._id }, { $set: {
+      workflowStatus: 'CONFIRMED', confirmedAt: new Date(), confirmedBy: fx.sales._id,
+    } });
+    return load(order._id);
+  }
   async function confirmedOrder(lines, actor = fx.sales) {
     const order = await createOrder(lines, actor);
     expectStatus(await action(order, 'confirm', {}, actor));
@@ -253,7 +262,7 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
     const staged = await newProduct();
     const lot = await createLot({ product: staged, owner: fx.owner, piecesPerCarton: 10 });
     await seedStock(lot, await newLocation({ locationType: 'STAGING', isPickable: false }), 10);
-    const waiting = await confirmedOrder([lineOf(staged, 10)]);
+    const waiting = await legacyConfirmed([lineOf(staged, 10)]);
     assert.equal((await progress(waiting)).pickableQtyBase, '0');
     const res = await orderIssue(waiting, 10);
     assert.equal(res.status, 409, show(res));
@@ -325,7 +334,7 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
     const { product, balance } = await shelfStock(10);
     await openPo(product, 2);
     const soA = await confirmedOrder([lineOf(product, 8)]);
-    const soB = await confirmedOrder([lineOf(product, 4)]);
+    const soB = await legacyConfirmed([lineOf(product, 4)]);
     const issueA = await createdIssue(soA, 6);
     const issueB = await createdIssue(soB, 4);
     expectStatus(await editIssue(issueA._id, [{ lineId: String(issueA.items[0]._id), qtyBase: '7' }]), 400);
@@ -487,7 +496,7 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
     const { product, balance } = await shelfStock(10);
     await openPo(product, 10);
     const soA = await confirmedOrder([lineOf(product, 10)]);
-    const soB = await confirmedOrder([lineOf(product, 10)]);
+    const soB = await legacyConfirmed([lineOf(product, 10)]);
     const results = await Promise.all([orderIssue(soA, 10), orderIssue(soB, 10)]);
     assert.equal(results.filter(ok).length, 1, results.map(show).join('\n'));
     assert.ok(!results.some((res) => res.status >= 500), results.map(show).join('\n'));
