@@ -18,7 +18,7 @@ Permissions are unchanged: `stock_transfer:read` reads put-away tasks and `stock
 | `POST /api/putaway/tasks/:id/destination-reservations/:reservationId/release` | `stock_transfer:receive` | Release one reservation with a reason. |
 | `POST /api/putaway/tasks/:id/confirm` | `stock_transfer:receive` | Confirm placement and post stock (one or several partial confirmations). |
 
-Only purchase receipts feed put-away now; the old TRANSFER receipt source and the `requestId` link to a transfer request are gone (`requestId` is `null`).
+Posted PURCHASE and current CUSTOMER_RETURN receipts feed put-away. Customer returns open their task automatically on receipt posting. Manual requirement creation remains purchase-only. Customer put-away uses GOOD receipt lines, records CUSTOMER_RETURN_PUTAWAY movements and tracks remaining quantities by source line. Receipt details expose putawayTaskId and putawayStatus for navigation. The former inter-warehouse requestId is null.
 
 ## Giữ chỗ ô đích cho lệnh cất hàng — 09/12/2026 (Phase 5E)
 

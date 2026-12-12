@@ -6,6 +6,8 @@ import {
   GoodsArrival,
   GoodsInspection,
   GoodsReceipt,
+  InternalTransferRequirement,
+  TransferOrder,
   Warehouse,
   Supplier,
   StockTransaction,
@@ -67,6 +69,18 @@ async function scopedDetail(user, receipt) {
   const value = response(receipt, user);
   const warehouse = await Warehouse.findById(receipt.header.warehouseId).select('name').lean();
   value.header.warehouseName = warehouse?.name;
+  if (receipt.documentKind === 'CUSTOMER_RETURN' && receipt.workflowStatus === 'POSTED' && hasPermission(user, 'stock_transfer:receive')) {
+    const requirement = await InternalTransferRequirement.findOne({
+      'header.sourceDocumentId': receipt._id, 'header.taskKind': 'PUTAWAY', 'header.warehouseId': receipt.header.warehouseId,
+    }).select('_id').lean();
+    const task = requirement && await TransferOrder.findOne({
+      'header.requirementId': requirement._id, 'header.taskKind': 'PUTAWAY', workflowStatus: { $ne: 'CANCELLED' },
+    }).select('_id workflowStatus').lean();
+    if (task) {
+      value.putawayTaskId = String(task._id);
+      value.putawayStatus = task.workflowStatus;
+    }
+  }
   if (['CUSTOMER_RETURN', 'FAILED_DELIVERY'].includes(receipt.documentKind) && receipt.stockTransactionId) {
     const posting = await StockTransaction.findById(receipt.stockTransactionId).select('movements').lean();
     const moves = posting?.movements.filter(row => row.toBalanceId) ?? [];
