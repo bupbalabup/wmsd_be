@@ -1,3 +1,58 @@
+## 13/12/2026 — Phân biệt hàng chờ cất và hàng khả dụng xuất bán
+
+- Theo quyết định của người dùng, nhập hàng đạt ghi nhận tồn thực tế tại Khu tập kết trong cùng kho. Cất từng phần chỉ tăng lượng ở kệ tương ứng. Không đổi schema hay di chuyển dữ liệu.
+- product-availability, sellable-stock, warehouse-stock và sales-orders tách lượng trên kệ khỏi tập kết, cam kết và đơn mua. Replenishments và cảnh báo tồn tính nguồn chờ cất tự do. FE cập nhật Tra cứu hàng tồn và Đơn bán. Xem [hợp đồng tồn](docs/08_api/INVENTORY_AVAILABILITY.md) và [đơn bán](docs/08_api/sales-orders/README.md).
+- Đạt 137 kiểm thử BE liên quan (gồm HTTP với MongoDB cục bộ biệt lập và kiểm thử đơn vị), 50 kiểm thử FE, typecheck, lint và build. Chưa kiểm tra trình duyệt thật. Repo FE thiếu scripts/ui-check.sh.
+
+## 13/12/2026 — Report 3: mô tả đủ và rà UC specification (đợt 7)
+
+- Nguồn quyết định: người dùng ngày 13/12/2026 (mô tả toàn bộ UC, rà đúng sai, giữ đúng khung bảng của template).
+- Đã làm: 139/139 UC có bảng 4 cột theo template (sửa 63, dựng lại 24 bảng 2 cột, thêm UC-93 đến UC-98); nội dung đối chiếu với code BE hiện tại, ví dụ UC-05 duyệt đúng lượng đề nghị, UC-06 có thao tác đóng đề nghị, UC-81/82 không có Warehouse Staff.
+- Mức rà: 93 UC được viết hoặc chỉnh lại; các UC còn lại đọc lướt theo quyền và quy tắc, chưa đối chiếu từng dòng.
+- Kiểm tra: đọc lại từ Drive; 139 đặc tả khớp danh mục, đúng 6 dòng 4 cột; phần ngoài mục II không đổi.
+- Còn lại: mục lục; 6 mục tóm tắt không phải UC trong mục II; ma trận quyền UC-109/111/112; code vẫn còn module giao hàng.
+
+## 13/12/2026 — Report 3: sửa mục II Use Case Specifications (đợt 6)
+
+- Nguồn quyết định: người dùng ngày 13/12/2026 ("sửa toàn bộ mục II"; xác nhận "Đúng, không giao hàng").
+- Đã làm: xoá mục chuyển kho, 4 use case đơn vị tính, các khối giao hàng và hoàn tất xuất bán trực tiếp (31 mục); đổi 177 dẫn chiếu UC theo Project Tracking; viết lại 15 câu; đánh lại số mục.
+- Kiểm tra: đọc lại từ Drive; phần ngoài mục II không đổi; 133 đặc tả UC trùng tên danh mục, không trùng mã; UC-93 đến UC-98 có trong danh mục nhưng không có đặc tả riêng.
+- Lưu ý: code BE và FE hiện vẫn còn module giao hàng (thay đổi bỏ giao hàng chưa commit đã không còn trong bản checkout), nên tài liệu đang đi trước code.
+- Còn lại: mã màn hình SC trong mục II chưa khớp bảng màn hình; chưa đối chiếu lại từng đặc tả với code; mục lục chưa cập nhật.
+- Dữ liệu và code: không đổi.
+
+## 13/12/2026 — Report 3: chỉnh thứ tự mục III theo template (đợt 5)
+
+- Nguồn quyết định: người dùng ngày 13/12/2026 ("Có, sửa giúp tôi" sau khi so với template Report 3).
+- Đã làm: chuyển mục In-App Notification Center thành III.15, trước Background Job Inventory (III.16) và External API Inventory (III.17); sửa dẫn chiếu ở bảng API và job; sửa số use case ở mục 4.2 từ 160 thành 139.
+- Kiểm tra: đọc lại từ Drive, chỉ 11 dòng liên quan thay đổi.
+- Còn lại: mục lục chưa cập nhật (người dùng chưa cần); mục II còn bản cũ.
+- Dữ liệu và code: không đổi.
+
+## 13/12/2026 — Report 3: xoá nội dung chuyển kho, đơn vị tính, giao hàng còn sót (đợt 4)
+
+- Nguồn quyết định: người dùng ngày 13/12/2026 ("Có, xoá tiếp"; mục I, III, IV, V, không sửa mục II).
+- Đã làm: xoá 3 khối (2 thực thể chuyển kho, mục danh mục đơn vị tính, mục lịch giao và đơn giao), 21 dòng (DR-08, BR-14 đến BR-16, các màn hình đã bỏ) và dòng viết tắt TR/TD; viết lại 58 câu; đánh lại mục III.15–18 thành III.14–17. Xoá một ký tự thừa "h" ở trang bìa do thao tác phím tắt trong phiên này.
+- Kiểm tra: đọc lại từ Drive và so từng dòng, mục II không đổi.
+- Còn lại: mục lục chưa cập nhật; ERD và sơ đồ là ảnh; mã SC có khoảng trống; mục II còn mã UC cũ.
+- Dữ liệu và code: không đổi.
+
+## 13/12/2026 — Report 3: đổi mã UC theo Project Tracking (đợt 3)
+
+- Nguồn quyết định: người dùng ngày 13/12/2026 ("Đổi số ngay"; không sửa mục II Use Case Specifications).
+- Đã làm: danh mục UC và ma trận quyền dùng mã theo Project Tracking; xoá UC-33–36 (đơn vị tính) và UC-105/106 (giao hàng) ở hai bảng. Đọc lại từ Drive: mỗi bảng 139 dòng, tên và mã khớp bảng đổi số, không trùng mã.
+- Đã đổi dẫn chiếu UC ở mục I, III, IV, V bằng Apps Script gắn với Report 3 (399 chỗ trên 218 dòng). Đọc lại từ Drive: khớp kết quả tính trước, các dòng khác kể cả mục II không đổi.
+- Chưa làm: mục II còn mã cũ; 12 dòng chỉ nói về chuyển kho hoặc đơn vị tính còn mã cũ, chờ xoá hoặc viết lại.
+- Dữ liệu và code: không đổi.
+
+## 13/12/2026 — Report 1, Report 3, Project Tracking: phiếu nhập và chuyển kho (đợt 2)
+
+- Nguồn quyết định: người dùng ngày 13/12/2026 (phiếu nhập không còn phân hàng đạt/hàng lỗi; mục A sửa tay, chưa sửa UC Spec).
+- Report 1: sửa FE-03 và phần xử lý của GAP-01, GAP-03. Project Tracking: sửa mô tả UC-17.
+- Report 3: xoá III.8.2, I.2.4 (BF-04), 15 dòng UC-79–93 ở danh mục UC và ma trận quyền; bỏ chuyển kho khỏi BR-07, BR-08, từ viết tắt GR và mục phân tách nhiệm vụ.
+- Chưa làm: phần chuyển kho còn lại (thực thể, BR-14–16, TR/TD, danh sách màn hình, sơ đồ), đơn vị tính, giao hàng, BF-03, UC còn thiếu, đánh số lại UC/FE; toàn bộ mục II (UC Spec).
+- Dữ liệu và code: không đổi.
+
 ## 13/12/2026 — Report 3 và Project Tracking: sửa cho khớp code (đợt 1)
 
 - Nguồn quyết định: người dùng yêu cầu ngày 13/12/2026 (chỉ Sales Staff tạo yêu cầu bổ sung; bỏ calibre; hàng chờ cất nằm ở Khu tập kết).

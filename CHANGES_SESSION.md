@@ -70,3 +70,38 @@ Chưa commit/push. BE = `building-material-management`, FE = `FE/NameUi`. Cập 
 - Project Tracking: sửa mô tả UC-01/03/04 (chỉ Sales), UC-26/27 (bỏ calibre), UC-72/73 (Khu tập kết).
 - Report 3: sửa BR-09, Quick Search, một kho mỗi tài khoản, khối lượng mỗi viên, đơn vị cố định, quyền Owner, dẫn chiếu UC.
 - Chưa làm: đánh số lại UC/FE, bỏ phần ngoài phạm vi, thêm BF-03 và UC thiếu, danh sách màn hình, mã SC.
+
+## 15. Phiếu nhập và chuyển kho trong tài liệu (13/12/2026)
+
+- Report 1 FE-03, GAP-01, GAP-03 và Tracking UC-17: bỏ phân hàng đạt/lỗi.
+- Report 3: xoá III.8.2, I.2.4, 15 UC chuyển kho ở danh mục và ma trận; sửa BR-07, BR-08.
+- Chưa làm: phần chuyển kho còn lại, đơn vị tính, giao hàng, BF-03, UC thiếu, đánh số lại; UC Spec.
+
+## 16. Đổi mã UC trong Report 3 (13/12/2026)
+
+- Danh mục UC và ma trận quyền: mã theo Project Tracking; xoá 6 dòng đơn vị tính và giao hàng.
+- Đã đổi 399 dẫn chiếu UC ở mục I, III, IV, V bằng Apps Script.
+- Chưa làm: mục II; 12 dòng chuyển kho và đơn vị tính còn mã cũ.
+
+## 17. Xoá phần thừa trong Report 3 (13/12/2026)
+
+- Mục I, III, IV, V: xoá 3 khối, 22 dòng (chuyển kho, đơn vị tính, giao hàng), viết lại 58 câu, đánh lại III.14–17.
+- Mục II không đổi. Chưa làm: mục lục, sơ đồ dạng ảnh, mã UC cũ ở mục II.
+
+## 18. Chỉnh mục III Report 3 theo template (13/12/2026)
+
+- Notification Center thành III.15; Background Job III.16; External API III.17; sửa dẫn chiếu.
+- Mục 4.2: 160 thành 139 use case.
+
+## 19. Sửa mục II Report 3 (13/12/2026)
+
+- Xoá 31 mục (chuyển kho, đơn vị tính, giao hàng), đổi mã UC theo Tracking, đánh lại số mục.
+- Code BE/FE vẫn còn module giao hàng, khác với tài liệu.
+- Chưa làm: mã màn hình SC trong mục II, mục lục.
+
+## 20. Mô tả đủ và rà UC spec mục II Report 3 (13/12/2026)
+
+- Đủ 139/139 UC theo khung bảng mẫu 4 cột: sửa 63 bảng, dựng lại 24 bảng 2 cột, thêm UC-93..98 (mục 9.28–9.33).
+- Nội dung sai đã sửa theo code: UC-04, UC-05 (duyệt phải đúng lượng đề nghị, bắt buộc lý do), UC-06 (thêm đóng đề nghị), tác nhân UC-81/82 (bỏ Warehouse Staff)...
+- Chưa làm: mục lục; 6 mục tóm tắt không phải UC (4.1, 4.3, 5.9, 8.8, 9.1, 9.2); ma trận quyền UC-109/111/112 đang ghi "—" dù code cấp quyền cho Accountant.
+- Code BE/FE không đổi trong lượt này.
