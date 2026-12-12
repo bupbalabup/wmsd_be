@@ -43,6 +43,10 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
   const action = async (order, name, fields = {}, actor = fx.sales) =>
     post(`/sales-orders/${enc(order._id)}/${name}`, commandBody(await load(order._id), fields), actor);
   const confirmOrder = async (order) => expectStatus(await action(order, 'confirm'));
+  // Simulate an existing commitment made before shelf-only confirmation.
+  const legacyCommitment = order => m.SalesOrder.updateOne({ _id: order._id }, { $set: {
+    workflowStatus: 'CONFIRMED', confirmedAt: new Date(), confirmedBy: fx.sales._id,
+  } });
   /** One availability row for `product`, ordering `qty` pieces. */
   async function availability(product, qty = 1, extra = {}) {
     const rows = expectStatus(await post('/sales-orders/availability', { lines: [lineOf(product, qty)], ...extra }));
@@ -117,7 +121,7 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
     try { await stopApi?.(); } finally { await closeDatabase(); }
   });
 
-  test('A1 SO thiếu → RR liên kết → PO → xác nhận SO → nhập STAGING → cất (không bị chặn) → xuất', async () => {
+  test('A1 SO thiếu → RR → PO → nhập tập kết → cất một phần → cất hết → xác nhận SO → xuất', async () => {
     const rfx = await createFixture({ piecesPerCarton: 10 });
     const product = rfx.product;
     const order = await createOrder([lineOf(product, 30)], rfx.sales);
@@ -156,28 +160,38 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
     assert.equal((await availability(product, 30)).incomingBase, '0', 'PO Nháp không tính Sắp nhập');
     expectOk(await api('POST', `/purchase-orders/${enc(po._id)}/confirm`, poCmd(po), rfx.accountant));
     row = await availability(product, 30);
-    assert.deepEqual([row.incomingBase, row.availableBase], ['40', '40']);
-
-    assert.equal(expectStatus(await action(order, 'confirm', {}, rfx.sales)).workflowStatus, 'CONFIRMED');
-    assert.equal(await soHolds(order).countDocuments(), 0, 'xác nhận không khóa ô tồn (G1)');
-    row = await availability(product, 1);
-    assert.deepEqual([row.committedBase, row.availableBase], ['30', '10']);
+    assert.deepEqual([row.incomingBase, row.availableBase, row.replenishmentShortageBase], ['40', '0', '0']);
+    expectStatus(await action(order, 'confirm', {}, rfx.sales), 409);
 
     po = await m.PurchaseOrder.findById(po._id).orFail();
     const inspection = await createDraft(api, rfx, po, { lines: [line(po, rfx, { enteredQty: '4' })] });
     const received = expectOk(await receive(api, inspection, rfx.worker));
     row = await availability(product, 1);
-    assert.deepEqual([row.onHandBase, row.incomingBase, row.availableBase], ['40', '0', '10'], 'nhập vào STAGING chỉ chuyển cột');
+    assert.deepEqual([row.onHandBase, row.stagingBase, row.availableBase, row.projectedBase], ['40', '40', '0', '40']);
+    expectStatus(await action(order, 'confirm', {}, rfx.sales), 409);
 
     const receiptId = received.resultRefs.find((ref) => ref.documentType === 'goods_receipts').documentId;
     const gr = await m.PurchaseReceipt.findById(receiptId).orFail();
     const requirement = await m.InternalTransferRequirement.findOne({ 'header.sourceDocumentId': gr._id, 'header.taskKind': 'PUTAWAY' }).orFail();
     const task = await m.TransferOrder.findOne({ 'header.requirementId': requirement._id, 'header.taskKind': 'PUTAWAY' }).orFail();
     const bin = await newLocation(rfx.warehouse);
-    expectStatus(await post(`/putaway/tasks/${enc(task._id)}/confirm`, commandBody(task, {
-      destinations: [{ receiptLineId: String(gr.items[0]._id), locationId: String(bin._id) }],
-    }), rfx.worker));
-    assert.equal((await availability(product, 1)).availableBase, '10', 'cất hàng không đổi khả dụng');
+    for (const stored of [20, 40]) {
+      const current = await m.TransferOrder.findById(task._id).orFail();
+      expectStatus(await post(`/putaway/tasks/${enc(task._id)}/confirm`, commandBody(current, {
+        destinations: [{ receiptLineId: String(gr.items[0]._id), locationId: String(bin._id), qtyBase: '20' }],
+      }), rfx.worker));
+      row = await availability(product, 30);
+      assert.deepEqual([row.onHandBase, row.stagingBase, row.storageBase, row.availableBase, row.projectedBase],
+        ['40', String(40 - stored), String(stored), String(stored), '40']);
+      const [lookup] = expectStatus(await api('GET', '/inventory/lookup?productIds=' + product._id, undefined, rfx.sales));
+      assert.deepEqual([lookup.onHandBase, lookup.stagingBase, lookup.availableBase], ['40', String(40 - stored), String(stored)]);
+      assert.equal(row.replenishmentShortageBase, '0');
+      if (stored === 20) expectStatus(await action(order, 'confirm', {}, rfx.sales), 409);
+    }
+    assert.equal(expectStatus(await action(order, 'confirm', {}, rfx.sales)).workflowStatus, 'CONFIRMED');
+    assert.equal(await soHolds(order).countDocuments(), 0);
+    row = await availability(product, 1);
+    assert.deepEqual([row.committedBase, row.availableBase], ['30', '10']);
 
     const shelf = await m.InventoryBalance.findOne({
       holdingPointId: (await m.StockHoldingPoint.findOne({ locationId: bin._id }).orFail())._id, batchId: rfx.lot._id,
@@ -201,13 +215,13 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
     const { product, balance } = await shelfStock(10);
     await openPo(product, 10);
     let order = await createOrder([lineOf(product, 20)]);
-    await confirmOrder(order);
+    await legacyCommitment(order);
     order = await load(order._id);
 
     const first = expectStatus(await directIssue(order, 10), 201);
     assert.equal(openQty(await issueHolds(first.id)), 10);
     let row = await availability(product, 1);
-    assert.deepEqual([row.onHandBase, row.committedBase, row.availableBase], ['10', '20', '0']);
+    assert.deepEqual([row.onHandBase, row.committedBase, row.availableBase], ['10', '20', '-10']);
 
     expectStatus(await directIssue(order, 1), 409);
     expectOk(await updateIssue(first.id, 6));
@@ -224,7 +238,7 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
     assert.equal(openQty(await issueHolds(first.id)), 0);
     assert.equal((await load(order._id)).workflowStatus, 'PARTIAL');
     row = await availability(product, 1);
-    assert.deepEqual([row.onHandBase, row.committedBase, row.incomingBase, row.availableBase], ['4', '14', '10', '0'], 'PARTIAL vẫn tính Đang giữ (G2)');
+    assert.deepEqual([row.onHandBase, row.committedBase, row.incomingBase, row.availableBase], ['4', '14', '10', '-10'], 'PARTIAL vẫn tính Đang giữ (G2)');
   });
 
   test('K1 Chuyển vị trí giữ nguyên khóa của phiếu xuất tại ô nguồn', async () => {
@@ -261,7 +275,7 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
     assert.equal((await availability(product, 1)).availableBase, '0');
   });
 
-  test('T1 Công thức: kệ + tập kết − Đang giữ + PO đang mở; loại RECEIVING, QUARANTINE, PO Nháp, SO Nháp', async () => {
+  test('T1 Xuất bán chỉ tính kệ, dự kiến tính tập kết và PO; loại RECEIVING, QUARANTINE, PO Nháp, SO Nháp', async () => {
     const { product, lot } = await shelfStock(50);
     await seedStock(lot, await staging(), 20);
     await seedStock(lot, await newLocation(fx.warehouse, { locationType: 'RECEIVING', isPickable: false }), 5);
@@ -275,12 +289,13 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
     const row = await availability(product, 171);
     assert.deepEqual(
       [row.onHandBase, row.otherUseBase, row.committedBase, row.incomingBase, row.availableBase, row.shortageBase],
-      ['70', '0', '30', '100', '140', '31'],
+      ['70', '0', '30', '100', '20', '151'],
     );
-    assert.equal((await availability(product, 140)).shortageBase, '0');
-    assert.equal((await availability(product, 141)).shortageBase, '1');
+    assert.deepEqual([row.stagingBase, row.projectedBase, row.replenishmentShortageBase], ['20', '140', '31']);
+    assert.equal((await availability(product, 20)).shortageBase, '0');
+    assert.equal((await availability(product, 21)).shortageBase, '1');
     const excluded = await availability(product, 170, { excludeOrderId: String(soB._id) });
-    assert.deepEqual([excluded.committedBase, excluded.availableBase, excluded.shortageBase], ['0', '170', '0']);
+    assert.deepEqual([excluded.committedBase, excluded.availableBase, excluded.shortageBase], ['0', '50', '120']);
   });
 
   test('T2 Lưu và sửa nháp thiếu hàng được (G3); xác nhận thiếu → 409 không tạo khóa', async () => {
@@ -318,7 +333,7 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
     const product = await newProduct();
     let po = await openPo(product, 10);
     const order = await createOrder([lineOf(product, 10)]);
-    await confirmOrder(order);
+    await legacyCommitment(order);
 
     expectOk(await api('POST', `/purchase-orders/${enc(po._id)}/close-remainder`, poCmd(po, {
       reason: 'NCC hết hàng', lines: [{ poLineId: String(po.items[0]._id), qty: '10', unit: 'Viên' }],
@@ -341,10 +356,10 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
     const first = await openPo(product, 10);
     const second = await openPo(product, 5);
     const order = await createOrder([lineOf(product, 15)]);
-    await confirmOrder(order);
+    await legacyCommitment(order);
 
     expectOk(await post(`/purchase-orders/${enc(second._id)}/cancel`, poCmd(second, { reason: 'Hủy mua' }), fx.accountant));
-    assert.equal((await availability(product)).availableBase, '-5');
+    assert.equal((await availability(product)).projectedBase, '-5');
     expectOk(await post(`/purchase-orders/${enc(first._id)}/return-to-draft`, poCmd(first, { reason: 'Thu hồi' }), fx.accountant));
     assert.equal((await availability(product)).availableBase, '-15');
     assert.equal(await m.Notification.countDocuments({ recipientId: fx.sales._id, sourceType: 'sales_orders', sourceId: order._id }), 1);
@@ -386,7 +401,7 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
 
     const incomingOnly = await newProduct();
     await openPo(incomingOnly, 50);
-    await confirmOrder(await createOrder([lineOf(incomingOnly, 30)]));
+    await legacyCommitment(await createOrder([lineOf(incomingOnly, 30)]));
     assert.equal((await availability(incomingOnly, 20)).incomingNeededBase, '20');
 
     const partial = await shelfStock(25);

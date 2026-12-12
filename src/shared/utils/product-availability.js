@@ -29,12 +29,12 @@ export async function productAvailability(productIds, session, { excludeOrderId,
     : [];
   const simpleOrders = new Set(simpleOrderIds.map(String));
   const result = new Map(ids.map(id => [id, {
-    onHand: exact(0), otherUse: exact(0), committed: committed.get(id) ?? exact(0),
+    onHand: exact(0), staging: exact(0), stagingFree: exact(0), storage: exact(0), otherUse: exact(0), committed: committed.get(id) ?? exact(0),
     incomingDocs: [...(incoming.get(id)?.values() ?? [])], lotsByWarehouse: new Map(),
     ...(includePlaces && { places: [] }),
   }]));
 
-  for (const { productId, balance, free, salesHolds, warehouseId, batch, locationCode } of balances) {
+  for (const { productId, balance, free, salesHolds, warehouseId, batch, locationCode, locationType, staging, blocked } of balances) {
     const row = result.get(productId);
     let simpleHeld = exact(0);
     for (const [orderId, quantity] of salesHolds ?? []) {
@@ -42,12 +42,20 @@ export async function productAvailability(productIds, session, { excludeOrderId,
     }
     const quantity = exact(balance.quantityBase);
     row.onHand = row.onHand.plus(quantity);
-    row.otherUse = row.otherUse.plus(quantity.minus(free).minus(simpleHeld));
+
     if (includePlaces) row.places.push({
       warehouseCode: warehouseCodes.get(String(warehouseId)), batch: batch.manufacturerLot,
-      locationCode, quantityBase: quantity.toFixed(),
+      locationCode, locationType, quantityBase: quantity.toFixed(),
     });
 
+    if (staging) {
+      row.staging = row.staging.plus(quantity);
+      if (free.gt(0)) row.stagingFree = row.stagingFree.plus(free);
+      continue;
+    }
+    row.storage = row.storage.plus(quantity);
+    row.otherUse = row.otherUse.plus(quantity.minus(free).minus(blocked ? 0 : simpleHeld));
+    if (!free.gt(0)) continue;
     const lots = row.lotsByWarehouse.get(String(warehouseId)) ?? new Map();
     addProductQuantity(lots, balance.batchId, free);
     row.lotsByWarehouse.set(String(warehouseId), lots);
@@ -55,7 +63,8 @@ export async function productAvailability(productIds, session, { excludeOrderId,
 
   for (const row of result.values()) {
     row.incoming = row.incomingDocs.reduce((total, doc) => total.plus(doc.quantityBase), exact(0));
-    row.available = row.onHand.minus(row.otherUse).minus(row.committed).plus(row.incoming);
+    row.available = row.storage.minus(row.otherUse).minus(row.committed);
+    row.projected = row.available.plus(row.stagingFree).plus(row.incoming);
   }
   return result;
 }

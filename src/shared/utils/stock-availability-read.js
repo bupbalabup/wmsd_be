@@ -6,7 +6,7 @@ import { remainingReservation, heldOnBalance } from './stock.js';
 export async function stockQuantities(balances, session, { salesSupply = false } = {}) {
   if (!balances.length) return new Map();
   const ids=balances.map(row=>row._id);
-  // Putaway keeps inbound stock in the sales supply while it waits to move to storage.
+  // Putaway does not consume projected supply. Shelf selection separately excludes staging.
   const reads=[
     ()=>StockReservation.find({balanceId:{$in:ids}}).select('balanceId reservedQty consumedQty releasedQty movedQty executionRef demandRef').session(session).lean(),
     ()=>TransferOrder.find({workflowStatus:{$in:['OPEN','DRAFT','PARTIAL']},'items.details.sourceBalanceId':{$in:ids},

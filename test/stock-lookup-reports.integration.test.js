@@ -140,7 +140,9 @@ describe('Báo cáo và tra cứu tồn', {
         { id: String(po._id), quantityBase: incomingBase },
       ]);
       assert.equal(row.onHandBase, receivedBase);
-      assert.equal(row.availableBase, String(Number(receivedBase) + Number(incomingBase)));
+      assert.equal(row.availableBase, '0');
+      assert.equal(row.stagingBase, receivedBase);
+      assert.equal(row.projectedBase, String(Number(receivedBase) + Number(incomingBase)));
     });
 
     test(`Phase 5 / Ca 1: ${label} qua Tra cứu`, async () => {
@@ -149,7 +151,7 @@ describe('Báo cáo và tra cứu tồn', {
       assert.equal(rows.length, 1);
       assert.deepEqual(
         [rows[0].onHandBase, rows[0].heldBase, rows[0].incomingBase, rows[0].availableBase],
-        [receivedBase, '0', incomingBase, String(Number(receivedBase) + Number(incomingBase))],
+        [receivedBase, '0', incomingBase, '0'],
       );
     });
   }
@@ -176,27 +178,29 @@ describe('Báo cáo và tra cứu tồn', {
     assert.equal((await salesAvailability(fx)).incomingBase, '28');
   });
 
-  test('Phase 5 / Ca 2: tồn 20, đơn bán giữ 15, đặt mua 50 → khả dụng 55', async () => {
-    const fx = await createFixture();
+  test('Phase 5 / Ca 2: tồn 20, đơn bán giữ 15, đặt mua 50 → khả dụng 5, dự kiến 55', async () => {
+    const fx = await createFixture({ locationType: 'STORAGE' });
+    await m.WarehouseLocation.updateOne({ _id: fx.locations[0]._id }, { isPickable: true });
     const balance = await seedStock(fx, 20);
     await createPurchaseOrder(fx, { pieces: [50] });
     await confirmSale(fx, 15);
     const rows = expectStatus(await lookup(id(fx.product), fx.sales), 200);
     assert.equal(rows.length, 1);
     const [row] = rows;
-    assert.deepEqual([row.onHandBase, row.heldBase, row.incomingBase, row.availableBase], ['20', '15', '50', '55']);
+    assert.deepEqual([row.onHandBase, row.heldBase, row.incomingBase, row.availableBase], ['20', '15', '50', '5']);
 
     await m.StockReservation.create({
       demandRef: { documentType: 'sales_goods_issues', documentId: key() },
       balanceId: balance._id, reservedQty: '4', creationKey: key(), createdBy: fx.worker._id,
     });
     const [withIssueHold] = expectStatus(await lookup(id(fx.product), fx.sales), 200);
-    assert.deepEqual([withIssueHold.heldBase, withIssueHold.availableBase], ['19', '51']);
+    assert.deepEqual([withIssueHold.heldBase, withIssueHold.availableBase], ['19', '1']);
     assert.deepEqual(withIssueHold.places, row.places);
   });
 
   test('Phase 5 / Ca 3: Sales được giao kho A vẫn thấy tồn và vị trí tại cả A, B', async () => {
-    const a = await createFixture();
+    const a = await createFixture({ locationType: 'STORAGE' });
+    await m.WarehouseLocation.updateOne({ _id: a.locations[0]._id }, { isPickable: true });
     const b = await createFixture();
     const inactive = await createFixture();
     await m.Warehouse.updateOne({ _id: inactive.warehouse._id }, { isActive: false });
@@ -208,7 +212,7 @@ describe('Báo cáo và tra cứu tồn', {
     const rows = expectStatus(await lookup(id(a.product), a.sales), 200);
     assert.equal(rows.length, 1);
     const [row] = rows;
-    assert.deepEqual([row.onHandBase, row.heldBase, row.incomingBase, row.availableBase], ['30', '15', '0', '15']);
+    assert.deepEqual([row.onHandBase, row.heldBase, row.incomingBase, row.availableBase], ['30', '15', '0', '5']);
     assert.deepEqual(row.places.map(({ warehouseCode, locationCode, batch, quantityBase }) => [warehouseCode, locationCode, batch, quantityBase]).sort(),
       [[a.warehouse.code, a.locations[0].code, a.lot.manufacturerLot, '20'],
        [b.warehouse.code, b.locations[0].code, a.lot.manufacturerLot, '10']].sort());

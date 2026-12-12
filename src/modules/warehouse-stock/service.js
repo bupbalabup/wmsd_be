@@ -21,7 +21,7 @@ export const warehouseScope = user => isOwner(user) ? {} : { _id: { $in: user.wa
 async function scopeContext(user, query = {}, session, scopedWarehouses) {
   if (query.warehouseId) requireWarehouseAccess(user, query.warehouseId);
   const warehouses = scopedWarehouses ?? await m.Warehouse.find({ ...warehouseScope(user), ...(query.warehouseId && { _id: query.warehouseId }) }).select('_id code name isActive clearHeightMm').session(session).lean();
-  const locations = await m.WarehouseLocation.find({ warehouseId: { $in: warehouses.map(w => w._id) }, ...(query.locationId && { _id: query.locationId }) }).select('_id warehouseId code name isActive isPickable').session(session).lean();
+  const locations = await m.WarehouseLocation.find({ warehouseId: { $in: warehouses.map(w => w._id) }, ...(query.locationId && { _id: query.locationId }) }).select('_id warehouseId code name isActive isPickable locationType').session(session).lean();
   const points = await m.StockHoldingPoint.find({ locationId: { $in: locations.map(l => l._id) } }).select('_id type locationId dispatchLineId').session(session).lean();
   return { warehouses, locations, points };
 }
@@ -629,11 +629,12 @@ async function inventoryRows(user, rows, view, session) {
   const frozenLocations=new Set(locks.map(row=>String(row.locationId)));
   const eligible=row=>row.warehouse?.isActive&&row.point?.type!=='IN_TRANSIT'&&!frozenLocations.has(String(row.location?._id))
     &&row.ownerType==='STORE'&&row.qualityStatus==='GOOD'&&row.batch.identificationStatus==='VERIFIED'&&row.product.isActive&&row.location?.isActive;
-  const quantities=await stockQuantities(summary||sales?rows.filter(row=>eligible(row)&&row.location.isPickable):rows,session);
+  const pickable=row=>eligible(row)&&row.location.locationType==='STORAGE'&&row.location.isPickable;
+  const quantities=await stockQuantities(summary||sales?rows.filter(pickable):rows,session);
   return rows.map(row=>{
     const {point,location,warehouse,batch,product}=row,transit=point?.type==='IN_TRANSIT';
     const amounts=quantities.get(String(row._id));
-    const available=eligible(row)&&location.isPickable?ExactDecimal.max(0,amounts.free).toFixed():'0';
+    const available=pickable(row)?ExactDecimal.max(0,amounts.free).toFixed():'0';
     const base={id:String(row._id),warehouse:warehouse?.name??null,location:location?.code??(transit?'Đang chuyển':null),
       product:product.name,sku:product.sku,batch:batch.manufacturerLot,unit:product.baseUnit,availableQtyBase:available,
       // 10/12/2026: base units per carton of the lot, so the stock list can show quantities in cartons (null when unknown).
@@ -662,10 +663,11 @@ export async function stockLookup(user, productIds) {
     return productIds.flatMap(productId => {
       const product = byId.get(productId);
       if (!product) return [];
-      const { onHand, otherUse, committed, incoming, available, places } = stock.get(productId);
+      const { onHand, staging, storage, projected, otherUse, committed, incoming, available, places } = stock.get(productId);
       const { sku, name, baseUnit: unit } = product;
       return [{
         productId, sku, name, unit, ...(display.get(productId) ?? { displayUnit: unit, displayFactor: '1' }),
+        stagingBase: staging.toFixed(), storageBase: storage.toFixed(), projectedBase: projected.toFixed(),
         onHandBase: onHand.toFixed(), heldBase: otherUse.plus(committed).toFixed(),
         incomingBase: incoming.toFixed(), availableBase: available.toFixed(), places,
       }];
@@ -711,7 +713,7 @@ export async function inventoryDetail(user,id) {
     const [row]=await m.InventoryBalance.aggregate([
       {$match:{_id:databaseId(id)}},{$project:inventoryFields},...inventoryJoins(),...salesInventoryFilter(user),
       lookup(m.StockHoldingPoint,'holdingPointId','_id',{_id:1,type:1,locationId:1,dispatchLineId:1},'point'),{$unwind:'$point'},
-      lookup(m.WarehouseLocation,'point.locationId','_id',{_id:1,warehouseId:1,code:1,isActive:1,isPickable:1},'locations'),
+      lookup(m.WarehouseLocation,'point.locationId','_id',{_id:1,warehouseId:1,code:1,isActive:1,isPickable:1,locationType:1},'locations'),
       {$set:{location:{$arrayElemAt:['$locations',0]},warehouseId:{$arrayElemAt:['$locations.warehouseId',0]}}},
       lookup(m.Warehouse,'warehouseId','_id',{_id:1,name:1,isActive:1},'warehouse'),{$unwind:'$warehouse'},
       {$project:{locations:0,warehouseId:0}},
