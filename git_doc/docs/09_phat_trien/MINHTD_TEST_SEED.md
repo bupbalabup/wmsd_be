@@ -55,7 +55,6 @@ Mật khẩu chung của các tài khoản tổng hợp trên database thử là
 | Kế toán | `qa_ketoan_a`, `qa_ketoan_b` | Kho A hoặc B tương ứng |
 | Sales | `qa_sales_a`, `qa_sales_b` | Kho A hoặc B tương ứng |
 | Kho vận | `qa_kho_a`, `qa_kho_b` | Kho A hoặc B tương ứng |
-| Kho vận cho ca lỗi | `qa_kho_edge` | `MTD-NO-STAGE` và `MTD-LOCK` |
 
 ## Chọn dữ liệu theo ca
 
@@ -69,9 +68,8 @@ Dùng mục `documents` của manifest bộ Hộp để tìm mã phiếu có s�
 | Sửa nháp, trùng tham chiếu và kiểm version | `INS_DRAFT_4` là PKN 4 hộp với mã giao `GIAO-01`, dùng cho ca sửa và ghi nhập hoặc kiểm trùng tham chiếu. `INS_VERSION_DRAFT_4` là nháp 4 hộp riêng để mở cùng lúc ở hai phiên. |
 | Biên quy cách hộp | System dùng `PO_CARTON_BOUNDARY_10` và `PO_CARTON_BOUNDARY_11`. Integration dùng `PO_CARTON_IT_10` và `PO_CARTON_IT_11`. Cả bốn PO đặt 10 hộp theo quy cách **6 viên/hộp**. Chọn lô **L4** của đúng SKU khi kiểm nhận. |
 | Hai phiên nhập cùng PO và màn hình nhỏ | `INS_COMPETING_DRAFTS` gồm PO 4 hộp và hai nháp độc lập cùng nhận 4 hộp L6. `PO_MOBILE` là PO 10 hộp đã mở cho ca mobile nhập nháp 2 hộp L6. |
-| Đảo nhập và ca bị chặn vì đã cất | `GR_REVERSIBLE` nhận 6/10 hộp L6 tại `STAGING-A`, lệnh cất còn trống. `PO_CLOSED_REVERSIBLE` đã nhận 6/10 và chốt 4 hộp, có PNM đủ điều kiện đảo cho ca mở lại. `GR_MOVED_TO_STORAGE` đã cất tới `STORAGE-A`. |
-| Thiếu tập kết và kiểm kê khóa | Dùng lần lượt `INS_NO_STAGING` và `INS_LOCKED_STAGING` để thử hai trạng thái kho riêng. |
-| Nhập khác | Luồng đầy đủ dùng `MTD-OTHER`, L6 và `STAGING-A`. Nhập 4 hộp khi tạo rồi sửa thành 6 hộp, với 0 viên lẻ. Ca từ chối và hủy dùng hai phiếu riêng `OTHER_REJECT_PENDING` và `OTHER_CANCEL_DRAFT`. Ca kiểm trạng thái, minh chứng và khóa dùng `OTHER_NO_EVIDENCE`, `OTHER_PENDING`, `OTHER_APPROVED`, `OTHER_APPROVED_ONE_LOCATION_LOCKED`, `OTHER_POSTED_IN_B`. |
+| Đảo nhập và ca bị chặn vì đã cất | `GR_REVERSIBLE` đã nhận 6/10 hộp L6 và có PNM đủ điều kiện đảo. `PO_CLOSED_REVERSIBLE` đã nhận 6/10 và chốt 4 hộp, có PNM đủ điều kiện đảo cho ca mở lại. `GR_MOVED_TO_STORAGE` đã cất tới `STORAGE-A`. |
+| Nhập khác | Luồng đầy đủ dùng `MTD-OTHER`, lô L6. Nhập 4 hộp khi tạo rồi sửa thành 6 hộp, với 0 viên lẻ. Ca từ chối và hủy dùng hai phiếu riêng `OTHER_REJECT_PENDING` và `OTHER_CANCEL_DRAFT`. Ca kiểm trạng thái, minh chứng và khóa dùng `OTHER_NO_EVIDENCE`, `OTHER_PENDING`, `OTHER_APPROVED`, `OTHER_APPROVED_ONE_LOCATION_LOCKED`, `OTHER_POSTED_IN_B`. |
 | `ITC-CR-005`, `ITC-CR-007` | `CR_READY_TO_INSPECT` đã duyệt đề nghị. `CR_READY_TO_POST` đã kiểm và có nháp PNKT 4 viên. |
 | `ITC-RT-002`, `ITC-RT-003` | `historyVerificationInput` dùng làm JSON trường `payload` kèm file PNG khi xác minh. `HISTORY_RECORDED_NO_EVIDENCE` là dữ liệu nguồn mơ hồ đang `RECORDED`. `resultReferenceInput` có sẵn dòng 4 viên và ID tệp đã gắn. |
 
