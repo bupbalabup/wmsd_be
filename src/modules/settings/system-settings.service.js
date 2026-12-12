@@ -10,7 +10,7 @@ import { appendAudit, changedFields } from "../../shared/utils/audit.js";
 // Stored in app_settings, versioned and audited. The defaults keep the behaviour from before this change.
 
 export const SYSTEM_SETTINGS_KEY = "SYSTEM_SETTINGS";
-export const DEFAULT_SYSTEM_SETTINGS = Object.freeze({
+export const DEFAULT_SYSTEM_SETTINGS = {
   // Minimum available quantity (in each product's base unit) for product×warehouse pairs that have stock but no
   // threshold of their own. "0" turns the default off.
   defaultMinimumQty: "0",
@@ -20,16 +20,16 @@ export const DEFAULT_SYSTEM_SETTINGS = Object.freeze({
   dashboardAgingLotRows: 10,
   dashboardApprovalItems: 5,
   dashboardRecentDecisions: 10,
-});
+};
 const FIELDS = Object.keys(DEFAULT_SYSTEM_SETTINGS);
-export const SYSTEM_SETTING_LABELS = Object.freeze({
+export const SYSTEM_SETTING_LABELS = {
   defaultMinimumQty: "Ngưỡng tồn tối thiểu mặc định",
   nearThresholdPercent: "Mức cảnh báo sắp hết (%)",
   dashboardLowStockRows: "Số mặt hàng dưới ngưỡng trên bảng điều hành",
   dashboardAgingLotRows: "Số lô tồn lâu trên bảng điều hành",
   dashboardApprovalItems: "Số chứng từ mỗi hàng đợi duyệt",
   dashboardRecentDecisions: "Số quyết định gần đây",
-});
+};
 
 const rows = (label) => z.number({ error: `${label} phải là số` }).int(`${label} phải là số nguyên`)
   .min(1, `${label} tối thiểu 1`).max(50, `${label} tối đa 50`);

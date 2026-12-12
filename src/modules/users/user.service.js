@@ -1,4 +1,4 @@
-import { ROLE } from '../../seeds/data/permissions.data.js';
+import { ROLE } from '../../config/permissions.js';
 import { guardWarehouseAccessChange, saveAccessChange } from '../../shared/utils/warehouse-work.js';
 import bcrypt from 'bcryptjs';
 import { User, Role, Warehouse } from '../../models/runtime.js';
@@ -60,7 +60,7 @@ export const listUsers = async ({ page = 1, limit = 10, search = '', role = '', 
   const [items, total] = await Promise.all([
     User.find(query)
       .populate('roleId')
-      .sort({ createdAt: -1 })
+      .sort({ createdAt: -1, _id: -1 })
       .skip(skip)
       .limit(limitNum)
       .lean(),

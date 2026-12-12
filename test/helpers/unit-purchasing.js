@@ -1,12 +1,11 @@
 import { Types } from 'mongoose';
-import { PurchaseOrder, ReplenishmentRequest, Uom } from '../../src/models/runtime.js';
-import { read } from './unit-persistence.js';
+import { PurchaseOrder, ReplenishmentRequest } from '../../src/models/runtime.js';
 
 export const id = () => new Types.ObjectId();
 export const warehouse = { _id: id(), code: 'KTEST', name: 'Kho thử', isActive: true };
 export const supplier = { _id: id(), code: 'NCC-TEST', name: 'NCC thử', status: 'ACTIVE' };
 export const product = {
-  _id: id(), sku: 'P-TEST', name: 'Gạch thử', baseUnit: 'PIECE',
+  _id: id(), sku: 'P-TEST', name: 'Gạch thử', baseUnit: 'Viên',
   isActive: true, wholeBaseUnits: true, stockThresholds: [],
   lengthMm: '600', widthMm: '600', heightMm: '10',
 };
@@ -18,8 +17,8 @@ export function actor(code = 'WAREHOUSE', warehouseIds = [warehouse._id]) {
 export function baseLine(quantity = '10', overrides = {}) {
   return {
     _id: id(), lineNo: 1, lineKind: 'STANDARD', productId: product._id, productNameSnapshot: product.name,
-    enteredUnit: 'PIECE', enteredQty: quantity, qtyBase: quantity,
-    baseUnitSnapshot: 'PIECE', baseUnitsPerUnit: '1', ...overrides,
+    enteredUnit: 'Viên', enteredQty: quantity, qtyBase: quantity,
+    baseUnitSnapshot: 'Viên', baseUnitsPerUnit: '1', ...overrides,
   };
 }
 
@@ -28,7 +27,7 @@ export function purchaseOrder(overrides = {}) {
     _id: 'ĐMH-KTEST-261211-000001', documentNo: 'ĐMH-KTEST-261211-000001',
     workflowStatus: 'OPEN', version: 1, createdBy: id(), currency: 'VND', totalAmount: '10000',
     header: { warehouseId: warehouse._id, supplierId: supplier._id },
-    items: [baseLine('10', { priceUnit: 'PIECE', priceUnitsPerBase: '1', unitPurchasePrice: '1000', lineAmount: '10000' })],
+    items: [baseLine('10', { priceUnit: 'Viên', priceUnitsPerBase: '1', unitPurchasePrice: '1000', lineAmount: '10000' })],
     ...overrides,
   });
 }
@@ -48,9 +47,4 @@ export function replenishment(requester, overrides = {}) {
     })],
     ...overrides,
   });
-}
-
-export function mockPieceCatalogue(t) {
-  read(t, Uom, 'findOne', { code: 'PIECE', name: 'Viên', isActive: true });
-  read(t, Uom, 'distinct', ['BOX']);
 }

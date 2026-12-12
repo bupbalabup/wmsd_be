@@ -13,7 +13,7 @@ import { eligible, reverseReceipt } from '../../../src/modules/stock-reversals/s
 import { cancelDraft } from '../../../src/shared/utils/purchase-core.js';
 import { purchaseReceiptAmount } from '../../../src/shared/utils/purchase-pricing.js';
 import { captureSaves, captureVersionWrites, mockCommand, mockDocumentNumbers, mockTransaction, query, read } from '../../helpers/unit-persistence.js';
-import { actor, baseLine, id, mockPieceCatalogue, product, purchaseOrder, supplier, warehouse } from '../../helpers/unit-purchasing.js';
+import { actor, baseLine, id, product, purchaseOrder, supplier, warehouse } from '../../helpers/unit-purchasing.js';
 import { lot, mockIntakeCatalogue, mockStockBalance, packagingSnapshot, staging } from '../../helpers/unit-stock.js';
 
 test('UT-MTD-GR-15 purchaseReceiptAmount lấy thành tiền đã chốt khi nhập đủ', () => {
@@ -36,7 +36,7 @@ const arrivedAt = '2026-12-11T04:59:00.000Z';
 function inspectionForm(po, line = {}, extra = {}) {
   return {
     expectedPoVersion: po.version, arrivedAt, creationKey: 'inspection-test',
-    lines: [{ poLineId: String(po.items[0]._id), lotId: String(lot._id), enteredQty: '1', enteredUnit: 'BOX', ...line }],
+    lines: [{ poLineId: String(po.items[0]._id), lotId: String(lot._id), enteredQty: '1', enteredUnit: 'Hộp', ...line }],
     ...extra,
   };
 }
@@ -178,7 +178,7 @@ for (const swapSource of [false, true]) {
     mockIntakeCatalogue(t);
     const { arrivalWrites, inspectionWrites } = mockInspectionDoc(t, docs);
     const input = inspectionForm(po, {
-      id: inspectionId, enteredQty: '4', enteredUnit: 'PIECE',
+      id: inspectionId, enteredQty: '4', enteredUnit: 'Viên',
       poLineId: String(po.items[swapSource ? 1 : 0]._id),
     }, { expectedVersion: 1, operationKey: 'inspection-edit' });
     if (swapSource) {

@@ -4,6 +4,7 @@ import { dto } from '../../shared/utils/persistence.js';
 import { addFallbackPiecesPerCarton, enrichLineItems } from '../../shared/utils/document-items.js';
 import { escapeRegex } from '../../shared/utils/domain.js';
 import { redactPrices } from '../sales-orders/sales-read.service.js';
+import { findUnit } from '../../shared/utils/units.js';
 
 const supplierCollection = m.SupplierReturn.collection.name;
 const supplierSource = { subjectCollection: supplierCollection };
@@ -46,7 +47,6 @@ export async function presentSupplierIssue(issue, session, detail = false) {
   const supplier = parent?.header.supplierId && await m.Supplier.findById(parent.header.supplierId).select('name').session(session);
   const lotIds = issue.items.map(item => item.lotId).filter(Boolean);
   const lots = await m.ProductBatch.find({ _id: { $in: lotIds } }).select('manufacturerLot').session(session);
-  const units = await m.Uom.find({ code: { $in: issue.items.map(item => item.baseUnitSnapshot) } }).select('code name').session(session);
   const sourceBalanceIds = [...issue.items.map(item => item.sourceBalanceId),
     ...(parent?.items.map(item => item.details?.sourceBalanceId) ?? [])].filter(Boolean);
   const balances = await m.InventoryBalance.find({ _id: { $in: sourceBalanceIds } })
@@ -66,7 +66,7 @@ export async function presentSupplierIssue(issue, session, detail = false) {
     baseUnitsPerPackage: item.packagingSnapshot?.baseUnitsPerPackage ?? item.fallbackPiecesPerCarton ?? undefined,
     packageUnit: item.packagingSnapshot?.packageUnit ?? item.fallbackPackageUnit ?? undefined,
     lotLabel: lots.find(lot => String(lot._id) === item.lotId)?.manufacturerLot,
-    baseUnitName: units.find(unit => unit.code === item.baseUnitSnapshot)?.name,
+    baseUnitName: findUnit(item.baseUnitSnapshot)?.name,
     sourceLocations: [sourceLocation(item)].filter(Boolean),
   })) };
 }

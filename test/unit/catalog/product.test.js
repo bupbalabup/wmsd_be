@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { AppSetting, Category, Conversion, Product, ProductBatch, Uom } from '../../../src/models/runtime.js';
+import { AppSetting, Category, Conversion, Product, ProductBatch } from '../../../src/models/runtime.js';
 import { changeProductStatus, createProduct, getProduct, listProducts, updateProduct } from '../../../src/modules/products/product.service.js';
 import { createProductSchema } from '../../../src/modules/products/product.validation.js';
 import { captureCatalogueWrites, captureSaves, mockCatalogueAudit, mockTransaction, read } from '../../helpers/unit-persistence.js';
@@ -10,7 +10,7 @@ const category = { _id: id(), name: 'Gạch ốp lát', isActive: true };
 const updatedAt = new Date('2026-12-11T05:00:00Z');
 const fields = {
   sku: product.sku, name: product.name, manufacturerCode: 'WMSD', categoryId: String(category._id),
-  baseUnit: 'PIECE', wholeBaseUnits: true, lengthMm: '600', widthMm: '600', heightMm: '10', color: 'Xám',
+  baseUnit: 'Viên', wholeBaseUnits: true, lengthMm: '600', widthMm: '600', heightMm: '10', color: 'Xám',
 };
 
 function productDoc(extra = {}) {
@@ -47,7 +47,7 @@ test('UT-MTD-CAT-02 chi tiết sản phẩm trả mã, tên và đơn vị gốc
   t.mock.method(Conversion, 'aggregate', async () => []);
   read(t, Category, 'find', [category]);
   const detail = await getProduct(actor('OWNER'), product._id);
-  assert.deepEqual([detail.id, detail.sku, detail.name, detail.baseUnit], [String(product._id), product.sku, product.name, 'PIECE']);
+  assert.deepEqual([detail.id, detail.sku, detail.name, detail.baseUnit], [String(product._id), product.sku, product.name, 'Viên']);
 });
 
 test('UT-MTD-CAT-03 trả 404 với ID sản phẩm không tồn tại', async (t) => {
@@ -60,14 +60,15 @@ test('UT-MTD-CAT-04 tạo sản phẩm với đúng công dụng, ĐVT và kích
   const owner = actor('OWNER');
   mockCatalogueAudit(t, owner);
   read(t, Category, 'findOne', category);
-  read(t, Uom, 'exists', { _id: id() });
-  read(t, Uom, 'find', []);
+  read(t, Conversion, 'findOne', null);
+  const conversions = captureSaves(t, Conversion);
   t.mock.method(AppSetting, 'findOneAndUpdate', async () => ({ value: { isActive: true } }));
   const saves = captureSaves(t, Product);
   const result = await createProduct(owner, { ...fields, unitWeightKg: '2' });
   assert.equal(saves.length, 1);
   assert.equal(result.categoryId, String(category._id));
-  assert.equal(result.baseUnit, 'PIECE');
+  assert.equal(result.baseUnit, 'Viên');
+  assert.equal(conversions[0].uomId, 'Mét vuông');
   assert.equal(result.isActive, true);
   assert.deepEqual([result.lengthMm, result.widthMm, result.heightMm], ['600', '600', '10']);
 });

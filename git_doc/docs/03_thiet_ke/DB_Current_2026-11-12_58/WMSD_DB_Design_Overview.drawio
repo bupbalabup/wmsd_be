@@ -144,14 +144,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="e_uoms_conversions_ref" value="" style="noEdgeStyle=1;rounded=0;html=1;jumpStyle=arc;jumpSize=7;strokeColor=#000000;strokeWidth=1.25;startArrow=ERmandOne;endArrow=ERzeroToMany;startFill=0;endFill=0;exitX=0;exitY=0.5;entryX=1;entryY=0.5;exitPerimeter=0;entryPerimeter=0;fontFamily=Helvetica;" edge="1" parent="1" source="t_uoms" target="t_conversions">
-          <mxGeometry relative="1" as="geometry">
-            <Array as="points">
-              <mxPoint x="2671" y="1793" />
-              <mxPoint x="2671" y="1817" />
-            </Array>
-          </mxGeometry>
-        </mxCell>
         <mxCell id="e_warehouses_warehouse_locations_ref" value="" style="noEdgeStyle=1;rounded=0;html=1;jumpStyle=arc;jumpSize=7;strokeColor=#000000;strokeWidth=1.25;startArrow=ERmandOne;endArrow=ERzeroToMany;startFill=0;endFill=0;exitX=0.75;exitY=0;entryX=0.5;entryY=1;exitPerimeter=0;entryPerimeter=0;fontFamily=Helvetica;" edge="1" parent="1" source="t_warehouses" target="t_warehouse_locations">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
@@ -913,7 +905,7 @@
         <mxCell id="line_conversions" value="" style="fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Helvetica;" vertex="1" parent="t_conversions" connectable="0">
           <mxGeometry x="0" y="30" width="223" height="1" as="geometry" />
         </mxCell>
-        <mxCell id="fields_conversions" value="&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;&lt;b&gt;PK&lt;/b&gt; _id: ObjectId&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;&lt;b&gt;FK&lt;/b&gt; productId: ObjectId&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;&lt;b&gt;FK&lt;/b&gt; productBatchId: ObjectId&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;&lt;b&gt;FK&lt;/b&gt; uomId: ObjectId&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;basePerUnit: Decimal128&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;version: Number&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;validFrom: Date&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;verificationReference: String&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;&lt;b&gt;FK&lt;/b&gt; createdBy: ObjectId&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;createdAt: Date&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;updatedAt: Date&lt;/div&gt;" style="text;html=1;align=left;verticalAlign=top;overflow=fill;whiteSpace=nowrap;fontFamily=Helvetica;fontSize=11;fontColor=#000000;spacing=0;" vertex="1" parent="t_conversions" connectable="0">
+        <mxCell id="fields_conversions" value="&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;&lt;b&gt;PK&lt;/b&gt; _id: ObjectId&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;&lt;b&gt;FK&lt;/b&gt; productId: ObjectId&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;&lt;b&gt;FK&lt;/b&gt; productBatchId: ObjectId&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;uomId: String&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;basePerUnit: Decimal128&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;version: Number&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;validFrom: Date&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;verificationReference: String&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;&lt;b&gt;FK&lt;/b&gt; createdBy: ObjectId&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;createdAt: Date&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;updatedAt: Date&lt;/div&gt;" style="text;html=1;align=left;verticalAlign=top;overflow=fill;whiteSpace=nowrap;fontFamily=Helvetica;fontSize=11;fontColor=#000000;spacing=0;" vertex="1" parent="t_conversions" connectable="0">
           <mxGeometry x="10" y="40" width="203" height="176" as="geometry" />
         </mxCell>
         <mxCell id="t_uoms" value="" style="rounded=0;container=1;collapsible=0;recursiveResize=0;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.25;fontFamily=Helvetica;" vertex="1" parent="1">
@@ -1604,14 +1596,6 @@
             </Array>
           </mxGeometry>
         </mxCell>
-        <mxCell id="danh-muc-e_uoms_conversions_ref" value="" style="noEdgeStyle=1;rounded=0;html=1;jumpStyle=arc;jumpSize=7;strokeColor=#000000;strokeWidth=1.25;startArrow=ERmandOne;endArrow=ERzeroToMany;startFill=0;endFill=0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;fontFamily=Helvetica;" edge="1" parent="1" source="danh-muc-t_uoms" target="danh-muc-t_conversions">
-          <mxGeometry relative="1" as="geometry">
-            <Array as="points">
-              <mxPoint x="553" y="749" />
-              <mxPoint x="553" y="773" />
-            </Array>
-          </mxGeometry>
-        </mxCell>
         <mxCell id="danh-muc-e_product_batches_inventory_balances_ref" value="" style="noEdgeStyle=1;rounded=0;html=1;jumpStyle=arc;jumpSize=7;strokeColor=#000000;strokeWidth=1.25;startArrow=ERmandOne;endArrow=ERzeroToMany;startFill=0;endFill=0;exitX=1;exitY=0.5;entryX=0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;fontFamily=Helvetica;" edge="1" parent="1" source="danh-muc-t_product_batches" target="danh-muc-t_inventory_balances">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
@@ -1709,7 +1693,7 @@
         <mxCell id="danh-muc-line_conversions" value="" style="fillColor=#FFFFFF;strokeColor=#000000;fontFamily=Helvetica;" vertex="1" parent="danh-muc-t_conversions" connectable="0">
           <mxGeometry x="0" y="30" width="223" height="1" as="geometry" />
         </mxCell>
-        <mxCell id="danh-muc-fields_conversions" value="&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;&lt;b&gt;PK&lt;/b&gt; _id: ObjectId&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;&lt;b&gt;FK&lt;/b&gt; productId: ObjectId&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;&lt;b&gt;FK&lt;/b&gt; productBatchId: ObjectId&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;&lt;b&gt;FK&lt;/b&gt; uomId: ObjectId&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;basePerUnit: Decimal128&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;version: Number&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;validFrom: Date&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;verificationReference: String&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;&lt;b&gt;FK&lt;/b&gt; createdBy: ObjectId&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;createdAt: Date&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;updatedAt: Date&lt;/div&gt;" style="text;html=1;align=left;verticalAlign=top;overflow=fill;whiteSpace=nowrap;fontFamily=Helvetica;fontSize=11;fontColor=#000000;spacing=0;" vertex="1" parent="danh-muc-t_conversions" connectable="0">
+        <mxCell id="danh-muc-fields_conversions" value="&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;&lt;b&gt;PK&lt;/b&gt; _id: ObjectId&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;&lt;b&gt;FK&lt;/b&gt; productId: ObjectId&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;&lt;b&gt;FK&lt;/b&gt; productBatchId: ObjectId&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;uomId: String&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;basePerUnit: Decimal128&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;version: Number&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;validFrom: Date&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;verificationReference: String&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;&lt;b&gt;FK&lt;/b&gt; createdBy: ObjectId&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;createdAt: Date&lt;/div&gt;&lt;div style=&quot;height:16px;line-height:16px;white-space:nowrap;&quot;&gt;updatedAt: Date&lt;/div&gt;" style="text;html=1;align=left;verticalAlign=top;overflow=fill;whiteSpace=nowrap;fontFamily=Helvetica;fontSize=11;fontColor=#000000;spacing=0;" vertex="1" parent="danh-muc-t_conversions" connectable="0">
           <mxGeometry x="10" y="40" width="203" height="176" as="geometry" />
         </mxCell>
       </root>

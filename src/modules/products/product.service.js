@@ -9,7 +9,6 @@ import {
   Product,
   Category,
   Warehouse,
-  Uom,
   OperationRecord,
   Conversion,
   ProductBatch,
@@ -34,6 +33,7 @@ import {
   transaction,
   updateCatalogue,
 } from "../../shared/utils/persistence.js";
+import { UNITS, findUnit } from '../../shared/utils/units.js';
 
 const dto = (row, categoryMap = null) => {
   const value = nativeDto(row);
@@ -173,23 +173,16 @@ async function currentConversions(productId, productBatchId, asOf) {
   ]);
   if (!rows.length) return [];
 
-  const [units, creators] = await Promise.all([
-    Uom.find({
-      _id: { $in: rows.map((row) => row.uomId) },
-      isActive: true,
-    }).lean(),
-    User.find({
-      _id: { $in: rows.map((row) => row.createdBy).filter(Boolean) },
-    })
-      .select("fullName username")
-      .lean(),
-  ]);
-  const unitById = new Map(units.map((unit) => [String(unit._id), unit]));
+  const creators = await User.find({
+    _id: { $in: rows.map((row) => row.createdBy).filter(Boolean) },
+  })
+    .select("fullName username")
+    .lean();
   const creatorById = new Map(
     creators.map((creator) => [String(creator._id), creator]),
   );
   return rows.flatMap((row) => {
-    const unit = unitById.get(String(row.uomId));
+    const unit = findUnit(row.uomId);
     return unit
       ? [conversionDto(row, unit, creatorById.get(String(row.createdBy)), true)]
       : [];
@@ -227,7 +220,7 @@ export async function getProductOptions(user) {
   return {
     categories: categories.map(nativeDto),
     warehouses: warehouses.map(nativeDto),
-    uoms: (await Uom.find({ isActive: true }).lean()).map(nativeDto),
+    uoms: UNITS,
   };
 }
 export async function createProduct(user, input) {
@@ -236,9 +229,7 @@ export async function createProduct(user, input) {
     return await transaction(async (session) => {
       const cat = await category(user, input, session);
       if (
-        !(await Uom.exists({ code: input.baseUnit, isActive: true }).session(
-          session,
-        ))
+        !findUnit(input.baseUnit)
       ) {
         throw validationError("Đơn vị gốc không hoạt động");
       }
@@ -573,8 +564,7 @@ export async function listConversions(user, id, query = {}) {
       },
     ]),
   );
-  const [units, creators, effective] = await Promise.all([
-    Uom.find({ _id: { $in: rows.map((row) => row.uomId) } }).lean(),
+  const [creators, effective] = await Promise.all([
     User.find({
       _id: { $in: rows.map((row) => row.createdBy).filter(Boolean) },
     })
@@ -597,7 +587,6 @@ export async function listConversions(user, id, query = {}) {
       },
     ]),
   ]);
-  const uomById = new Map(units.map((unit) => [String(unit._id), unit]));
   const creatorById = new Map(
     creators.map((creator) => [String(creator._id), creator]),
   );
@@ -606,7 +595,7 @@ export async function listConversions(user, id, query = {}) {
     items: rows.map((row) =>
       conversionDto(
         row,
-        uomById.get(String(row.uomId)),
+        findUnit(row.uomId),
         creatorById.get(String(row.createdBy)),
         currentIds.has(String(row._id)),
       ),

@@ -16,6 +16,7 @@ import { lotKey } from '../../shared/utils/lotIdentity.js';
 import { activeDestinationReservations, rowsVolume } from '../../shared/utils/location-space.js';
 import { fold, preloadProductsBySkus } from '../../shared/utils/product-lookup.js';
 import { openingRow, CLOCK_SKEW_MS } from './validation.js';
+import { UNITS } from '../../shared/utils/units.js';
 
 const ACTIVE = ['DRAFT', 'POSTED'];
 const LIMIT = '100000000000000';
@@ -34,11 +35,10 @@ const hasActiveDocuments = (warehouseId, session) =>
 
 export async function options(user) {
   allowed(user, 'opening_stock:read');
-  const [warehouses, counts, units, locations] = await Promise.all([
+  const [warehouses, counts, locations] = await Promise.all([
     m.Warehouse.find({ isActive: true }).select('_id code name openingCutoffAt openingClosedAt').lean(),
     m.OpeningStock.aggregate([{ $match: { workflowStatus: { $in: ACTIVE } } },
       { $group: { _id: { warehouseId: '$header.warehouseId', status: '$workflowStatus' }, count: { $sum: 1 } } }]),
-    m.Uom.find({ isActive: true, areaMm2: null }).select('code name isCarton').lean(),
     m.WarehouseLocation.find({ isActive: true, locationType: 'STORAGE' }).select('_id warehouseId code name').lean(),
   ]);
   const count = (warehouseId, status) => counts.find(row => same(row._id.warehouseId, warehouseId) && row._id.status === status)?.count ?? 0;
@@ -49,7 +49,7 @@ export async function options(user) {
       return { id: String(row._id), code: row.code, name: row.name, closed, draftCount, postedCount,
         cutoffAt: (draftCount + postedCount > 0 || closed) && row.openingCutoffAt ? row.openingCutoffAt.toISOString() : null };
     }),
-    units: units.map(u => ({ code: u.code, name: u.name, isCarton: Boolean(u.isCarton) })),
+    units: UNITS.filter(u => u.areaMm2 == null).map(u => ({ code: u.code, name: u.name, isCarton: u.isCarton })),
     locations: locations.filter(l => active.has(String(l.warehouseId)))
       .map(l => ({ id: String(l._id), warehouseId: String(l.warehouseId), code: l.code, name: l.name ?? null })),
   };
@@ -210,7 +210,6 @@ async function resolveRows(input, warehouse, session, { warnings = false } = {})
   const ok = parsed.filter(p => p.success).map(p => p.data);
   // Sequential: a transaction session does not support parallel operations.
   const locations = await m.WarehouseLocation.find({ warehouseId: warehouse._id }).session(session ?? null).lean();
-  const uoms = await m.Uom.find({ isActive: true }).session(session ?? null).lean();
   const cache = await preloadProductsBySkus(ok.map(r => r.sku), session);
   const productIds = [...cache.values()].flat().map(p => p._id);
   // Every lot of these SKUs' products: a stored code with double spaces would be missed by a query on the normalized code.
@@ -264,7 +263,7 @@ async function resolveRows(input, warehouse, session, { warnings = false } = {})
     else if (locks.some(lock => same(lock.locationId, location._id))) error('locationCode', 'Vị trí đang khóa kiểm kê');
     let uom;
     if (product) {
-      const unit = allowedUnit(uoms, product, row.enteredUnit);
+      const unit = allowedUnit(UNITS, product, row.enteredUnit);
       if (unit.error) error('enteredUnit', unit.error);
       uom = unit.uom;
     }

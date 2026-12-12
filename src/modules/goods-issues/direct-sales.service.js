@@ -6,6 +6,7 @@ import { addProductQuantity } from '../../shared/utils/product-availability.js';
 import { ERROR_CODES, scopeError } from '../../shared/utils/ApiError.js';
 import { canAccessWarehouse, hasPermission } from '../../shared/utils/access.js';
 import { loadCartonCodes } from '../../shared/utils/conversions.js';
+import { findUnit } from '../../shared/utils/units.js';
 import { dto } from '../../shared/utils/persistence.js';
 import { freeQuantity, guardLocations, remainingReservation, restorableDispatchBalances } from '../../shared/utils/stock.js';
 import { cartonFactor, cartonFree, lineQuantities, netIssuedByLine, remainingSalesQuantity, SIMPLE_COMMITTED_STATUSES } from '../sales-orders/sales-commitments.js';
@@ -136,7 +137,7 @@ export function create(user, input) {
 
 async function assertCartonQuantity(item, quantity, factor, session) {
   if (factor && !quantity.mod(factor).isZero()) {
-    const unit = await m.Uom.findOne({ code: item.enteredUnit }).select('name').session(session);
+    const unit = findUnit(item.enteredUnit);
     throw validationError(`Số ${unit?.name ?? item.enteredUnit} phải là số nguyên`);
   }
 }

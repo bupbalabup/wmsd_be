@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { AppSetting, AuditLog, Conversion, OperationRecord, Product, ProductBatch, Uom } from '../../models/runtime.js';
+import { AppSetting, AuditLog, Conversion, OperationRecord, Product, ProductBatch } from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
 import { isOwner, requirePermission } from '../../shared/utils/access.js';
 import { duplicateError, validationError } from '../../shared/utils/ApiError.js';
@@ -12,6 +12,7 @@ import { transaction } from '../../shared/utils/persistence.js';
 import { fold, pickProduct, preloadProductsBySkus } from '../../shared/utils/product-lookup.js';
 import { attributeUpsert, catalogName, key, loadAttributeCatalog, resolveDraftCategory } from './product-catalog.js';
 import { lotRow, productRow } from './product-import.validation.js';
+import { UNITS } from '../../shared/utils/units.js';
 
 // Attribute kind -> product field; values live in AppSetting PRODUCT_ATTRIBUTE_* (10/12/2026).
 const ATTRIBUTES = [['brand', 'manufacturerCode'], ['origin', 'origin'], ['material', 'material'], ['surface', 'surface']];
@@ -82,8 +83,7 @@ async function resolveImport(user, input, session, persist) {
   if (input.lots.length) requirePermission(user, 'product_lot:create');
   // Sequential: a transaction session does not support parallel operations.
   const catalog = await loadAttributeCatalog(session);
-  const allUoms = await Uom.find({}).session(session ?? null);
-  const uoms = allUoms.filter(u => u.isActive);
+  const uoms = UNITS;
   // C6: new products always use the piece unit, found the way the product create form finds it.
   const pieceUnit = uoms.find(u => u.code === 'Viên') ?? uoms.find(u => u.name?.toLocaleLowerCase('vi') === 'viên' || u.code === 'PIECE');
   if (input.products.length && !pieceUnit) throw validationError('Chưa có ĐVT Viên đang hoạt động. Tạo ĐVT Viên trước khi import sản phẩm.');
@@ -274,16 +274,16 @@ async function resolveImport(user, input, session, persist) {
 
   // Bulk writes keep a 1,000 + 1,000 row import inside the transaction time limit.
   const conversions = [];
-  const uomByCode = new Map(allUoms.map(u => [u.code, u]));
+  const uomByCode = new Map(UNITS.map(u => [u.code, u]));
   for (const product of newProducts) {
     for (const uom of uoms.filter(u => u.areaMm2 != null)) {
       const factor = areaFactorFor(uom, product, uomByCode.get(product.baseUnit));
-      if (factor) conversions.push(conversionRecords({ productId: product._id, productBatchId: null, uomId: uom._id }, factor.toFixed(), AREA_REFERENCE, user, now));
+      if (factor) conversions.push(conversionRecords({ productId: product._id, productBatchId: null, uomId: uom.code }, factor.toFixed(), AREA_REFERENCE, user, now));
     }
   }
   for (const { batch, product } of newBatches) {
-    for (const uom of allUoms.filter(u => u.isCarton && u.code !== product.baseUnit)) {
-      conversions.push(conversionRecords({ productId: product._id, productBatchId: batch._id, uomId: uom._id }, String(batch.piecesPerCarton),
+    for (const uom of UNITS.filter(u => u.isCarton && u.code !== product.baseUnit)) {
+      conversions.push(conversionRecords({ productId: product._id, productBatchId: batch._id, uomId: uom.code }, String(batch.piecesPerCarton),
         `Quy cách đã xác minh của lô ${batch.manufacturerLot}`, user, now));
     }
   }

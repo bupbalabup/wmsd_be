@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   ApprovalHistory, AuditLog, Product, ProductBatch, PurchaseOrder, PurchaseReceipt,
-  ReplenishmentRequest, Uom, User, Warehouse, WarehouseLocation,
+  ReplenishmentRequest, User, Warehouse, WarehouseLocation,
 } from '../../../src/models/runtime.js';
 import { canReadReplenishment } from '../../../src/modules/replenishments/replenishment.access.js';
 import {
@@ -12,7 +12,7 @@ import {
 import { listReplenishmentsSchema, reviewReplenishmentSchema } from '../../../src/modules/replenishments/replenishment.validation.js';
 import { getReplenishment } from '../../../src/modules/replenishments/replenishment.service.js';
 import { captureSaves, captureVersionWrites, mockCommand, mockDocumentNumbers, mockTransaction, read } from '../../helpers/unit-persistence.js';
-import { actor, id, mockPieceCatalogue, product, purchaseOrder, replenishment, warehouse } from '../../helpers/unit-purchasing.js';
+import { actor, id, product, purchaseOrder, replenishment, warehouse } from '../../helpers/unit-purchasing.js';
 import { packagingSnapshot } from '../../helpers/unit-stock.js';
 
 const warehouseId = '64b000000000000000000001';
@@ -71,8 +71,7 @@ test('UT-MTD-RR-05 chi tiết RR đánh dấu PO liên quan không có quyền m
   read(t, PurchaseOrder, 'find', [po]);
   read(t, User, 'find', [user]);
   read(t, Product, 'find', [product]);
-  read(t, Uom, 'distinct', ['BOX']);
-  for (const Model of [ApprovalHistory, AuditLog, PurchaseReceipt, Uom, ProductBatch]) read(t, Model, 'find', []);
+  for (const Model of [ApprovalHistory, AuditLog, PurchaseReceipt, ProductBatch]) read(t, Model, 'find', []);
   const detail = await getReplenishment(user, doc._id);
   assert.equal(detail.id, doc._id);
   assert.deepEqual(detail.purchaseOrders, [{
@@ -86,13 +85,12 @@ function rrInput(overrides = {}) {
   return {
     warehouseId: String(warehouse._id), neededOn: '2026-12-11', triggerReason: 'Bổ sung hàng',
     action: 'SAVE_DRAFT', creationKey: 'rr-create-test',
-    lines: [{ productId: String(product._id), enteredUnit: 'PIECE', enteredQty: '10', source: { triggerType: 'MANUAL_OTHER' } }],
+    lines: [{ productId: String(product._id), enteredUnit: 'Viên', enteredQty: '10', source: { triggerType: 'MANUAL_OTHER' } }],
     ...overrides,
   };
 }
 
 function mockEmptySupply(t) {
-  mockPieceCatalogue(t);
   for (const Model of [Warehouse, WarehouseLocation, ProductBatch, ReplenishmentRequest, PurchaseOrder, PurchaseReceipt]) {
     read(t, Model, 'find', []);
   }
@@ -205,7 +203,6 @@ test('UT-MTD-RR-13 người lập gửi nháp, lưu snapshot của phiên bản 
 function mockReview(t, reviewer, doc) {
   const writes = mockExisting(t, reviewer, doc);
   read(t, Product, 'find', [product]);
-  read(t, Uom, 'find', [{ code: 'PIECE' }]);
   return { writes, decisions: captureSaves(t, ApprovalHistory) };
 }
 

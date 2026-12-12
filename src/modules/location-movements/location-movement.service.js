@@ -20,7 +20,6 @@ import {
   StockReservation,
   ProductBatch,
   Product,
-  Uom,
   Conversion,
   User,
 } from "../../models/runtime.js";
@@ -62,6 +61,7 @@ import {
   splitPortions,
   stocktakeLockedLocations,
 } from "../../shared/utils/stock.js";
+import { UNITS } from '../../shared/utils/units.js';
 export { pendingTaskQuantity } from "../../shared/utils/stock.js";
 
 async function task(id, user, session) {
@@ -398,8 +398,7 @@ export async function locationMovementOptions(user, warehouseId) {
   })
     .select(optionFields.product)
     .lean();
-  const [units, conversions, committed] = await Promise.all([
-    Uom.find({ isActive: true }).select("_id code name isCarton").lean(),
+  const [conversions, committed] = await Promise.all([
     Conversion.find({
       productId: { $in: products.map((p) => p._id) },
       validFrom: { $lte: new Date() },
@@ -410,7 +409,7 @@ export async function locationMovementOptions(user, warehouseId) {
     committedQuantities(balances.map((row) => row._id)),
   ]);
   return {
-    units: units.map(dto),
+    units: UNITS.map(({ id, code, name, isCarton }) => ({ id, code, name, isCarton })),
     conversions: conversions.map(dto),
     warehouses: warehouses.map(dto),
     locations: locations.map((row) => ({

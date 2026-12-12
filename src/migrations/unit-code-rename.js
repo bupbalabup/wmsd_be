@@ -3,15 +3,15 @@
 // Pure logic only; the CLI is scripts/rename-unit-code-snapshots.mjs.
 
 // Decision 06/12/2026 (option A): purchase flow + stock. Other modules' documents keep the old code.
-export const MIGRATION_COLLECTIONS = Object.freeze([
+export const MIGRATION_COLLECTIONS = [
   'replenishment_requests', 'purchase_orders', 'goods_arrivals', 'goods_inspections', 'goods_receipts', 'inventory_balances',
-]);
+];
 // History that is never rewritten.
-export const APPEND_ONLY_COLLECTIONS = Object.freeze(['stock_transactions', 'audit_logs']);
+export const APPEND_ONLY_COLLECTIONS = ['stock_transactions', 'audit_logs'];
 // Array field holding the lines of each collection.
-export const LINE_FIELD = Object.freeze(Object.fromEntries(
+export const LINE_FIELD = Object.fromEntries(
   MIGRATION_COLLECTIONS.map(name => [name, name === 'inventory_balances' ? 'packagingPortions' : 'items']),
-));
+);
 
 function renameLines(lines, from, to, known, codeFields) {
   const manualCheck = [];

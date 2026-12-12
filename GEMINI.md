@@ -47,7 +47,6 @@ src/
   shared/utils/     Cross-module helpers: ApiError/ApiResponse, catchAsync, access scope, audit,
                     document-number (document identities), stock, conversions, transactions, mailer
   migrations/       Data migrations (rebuild/ holds the DB rebuild steps)
-  seeds/            Seed runners and data (data/, rebuild/ fixtures and scenarios)
 scripts/            One-off and maintenance .mjs scripts: local Mongo, deploy, seed, audits, docs:check
 test/               node:test suites (*.test.js, *.integration.test.js); fixtures/, archive/
 git_doc/            Canonical project documentation (PROJECT_GUIDE, MODEL_MAP, change_logs, docs/01-10, 99)

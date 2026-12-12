@@ -8,7 +8,6 @@ import {
   User,
   Product,
   ProductBatch,
-  Uom,
   SalesOrder,
   Stocktake,
 } from "../../models/runtime.js";
@@ -25,6 +24,7 @@ import { readRequest } from "./replenishment.commands.js";
 import { creationDateRange } from "./replenishment.validation.js";
 import { addFallbackPiecesPerCarton, enrichLineItems } from "../../shared/utils/document-items.js";
 import { inSimpleSalesOrderScope } from "../sales-orders/sales-read.service.js";
+import { AREA_UNITS } from '../../shared/utils/units.js';
 
 function rrLineIdOf(item) {
   return (
@@ -508,10 +508,7 @@ export async function getReplenishment(user, id) {
   const salesOrder = salesOrders.find((order) => String(order._id) === String(salesOrderId));
   const canReadSalesOrder = salesOrder?.header?.flow === "SIMPLE" &&
     hasPermission(user, "sales_order:read") && inSimpleSalesOrderScope(user, salesOrder);
-  const areaUoms = await Uom.find({ areaMm2: { $ne: null } }).select("code areaMm2").lean();
-  const areaByCode = new Map(
-    areaUoms.map((u) => [u.code, String(u.areaMm2)]),
-  );
+  const areaByCode = new Map(AREA_UNITS.map((u) => [u.code, u.areaMm2]));
   if (baseDoc.items) {
     baseDoc.items = baseDoc.items.map((item) => {
       const prod = productMap.get(String(item.productId));

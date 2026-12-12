@@ -2,6 +2,7 @@ import { catalogName } from "./product-catalog.js";
 import { z } from 'zod';
 import { calendarDateString, decimalStringSchema, normalizeCode, objectIdString as oid } from '../../shared/utils/domain.js';
 import { exact } from '../../models/model-utils.js';
+import { UNIT_CODES } from '../../shared/utils/units.js';
 
 const empty = z.object({}).strict();
 const text = max => z.string().trim().min(1).max(max);
@@ -36,8 +37,10 @@ const productImageUrlsSchema = z.array(productImageUrlSchema).max(5).refine(
   { message: 'URL ảnh sản phẩm không được trùng lặp' },
 ).optional();
 
+const unitCode = z.enum(UNIT_CODES, { error: 'Đơn vị quy đổi không hợp lệ' });
+
 const conversionItemSchema = z.object({
-  uomId: oid,
+  uomId: unitCode,
   basePerUnit: conversionFactor,
   validFrom: conversionDate.optional(),
   verificationReference,
@@ -109,7 +112,7 @@ export const listConversionsSchema = schema(
   z.object({
     page: pager(1).optional(),
     limit: pager(50, 100).optional(),
-    uomId: oid.optional(),
+    uomId: unitCode.optional(),
     productBatchId: z.union([oid, z.literal('null')]).optional(),
   }).strip(),
 );
@@ -118,7 +121,7 @@ export const createConversionSchema = schema(
     productId: oid.optional(),
     expectedProductVersion: z.number().int().optional(),
     expectedUpdatedAt: z.string().optional(),
-    uomId: oid,
+    uomId: unitCode,
     productBatchId: oid.nullable().optional(),
     basePerUnit: conversionFactor,
     validFrom: conversionDate,

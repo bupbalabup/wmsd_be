@@ -12,7 +12,7 @@ import { isRrPo, purchaseOrderQuantities } from '../../../src/modules/purchase-o
 import { createPurchaseOrderSchema, listPurchaseOrdersSchema } from '../../../src/modules/purchase-orders/purchase-order.validation.js';
 import { groupWithinApproved } from '../../../src/shared/utils/conversions.js';
 import { captureSaves, captureVersionWrites, mockCommand, mockDocumentNumbers, read } from '../../helpers/unit-persistence.js';
-import { actor, id, mockPieceCatalogue, product, purchaseOrder, replenishment, supplier, warehouse } from '../../helpers/unit-purchasing.js';
+import { actor, id, product, purchaseOrder, replenishment, supplier, warehouse } from '../../helpers/unit-purchasing.js';
 
 test('UT-MTD-PO-09 nhiều PO cùng dùng đúng lượng duyệt của một dòng RR', () => {
   const lines = [{ qtyBase: '4' }, { qtyBase: '6' }];
@@ -35,8 +35,8 @@ test('UT-MTD-PO-12 groupWithinApproved chặn mượn dung sai khi dòng lẻ đ
 });
 
 const orderLine = (overrides = {}) => ({
-  productId: String(product._id), uomCode: 'PIECE', enteredQty: '10',
-  priceUnit: 'PIECE', unitPurchasePrice: '1000', ...overrides,
+  productId: String(product._id), uomCode: 'Viên', enteredQty: '10',
+  priceUnit: 'Viên', unitPurchasePrice: '1000', ...overrides,
 });
 
 const form = (lines) => ({
@@ -44,7 +44,6 @@ const form = (lines) => ({
 });
 
 function mockCatalogue(t) {
-  mockPieceCatalogue(t);
   read(t, Warehouse, 'exists', { _id: warehouse._id });
   read(t, Supplier, 'findOne', supplier);
   read(t, Product, 'findOne', product);
@@ -65,7 +64,7 @@ function mockRrSource(t, workflowStatus = 'APPROVED') {
     rr,
     line: {
       rrLineId: String(rr.items[0]._id), approvalId: String(decisionId), enteredQty: '6',
-      priceUnit: 'PIECE', unitPurchasePrice: '1000',
+      priceUnit: 'Viên', unitPurchasePrice: '1000',
     },
   };
 }
@@ -77,7 +76,6 @@ function mockPoCommand(t, user, po) {
 }
 
 function mockReceiving(t, po, receivedQty = '6', { draft = false, arrival = false } = {}) {
-  mockPieceCatalogue(t);
   read(t, PurchaseReceipt, 'find', receivedQty === '0' ? [] : [{
     workflowStatus: 'POSTED', items: [{ purchaseOrderItemId: po.items[0]._id, qtyBase: receivedQty }],
   }]);
@@ -191,7 +189,6 @@ test('UT-MTD-PO-15 mở PO nháp khi hàng, kho và NCC còn hoạt động', as
   const user = actor('ACCOUNTANT');
   const po = purchaseOrder({ workflowStatus: 'DRAFT' });
   const writes = mockPoCommand(t, user, po);
-  mockPieceCatalogue(t);
   for (const [Model, row] of [[Product, product], [Supplier, supplier], [Warehouse, warehouse]]) {
     read(t, Model, 'exists', { _id: row._id });
   }
@@ -228,7 +225,7 @@ test('UT-MTD-PO-17 từ chối ngày giao trong quá khứ', async (t) => {
 });
 
 const closeInput = (po, qty) => commandInput(po, {
-  reason: 'NCC thiếu hàng', lines: [{ poLineId: String(po.items[0]._id), qty, unit: 'PIECE' }],
+  reason: 'NCC thiếu hàng', lines: [{ poLineId: String(po.items[0]._id), qty, unit: 'Viên' }],
 });
 
 for (const [caseId, qty, status] of [['18', '2', 'PARTIAL'], ['19', '4', 'CLOSED']]) {

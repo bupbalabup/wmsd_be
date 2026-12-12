@@ -81,7 +81,7 @@ Tất cả có tiền tố `/api` ([app.js](../../../src/app.js), [routes.js](..
 
 Các route có quyền cố định thường đi qua `authenticate → checkPermission → validate → controller → service`. Service chọn quyền theo từng trường hợp cho route RR có quyền động, route bằng chứng và route đọc phiếu nhập gộp. Ba router gắn dưới `/purchase-orders` dùng cùng cờ `AUTHENTICATED` để tránh nạp lại `User` trong tầng route. Xem 2.0 và 2B.7.
 
-Vai trò thực hiện theo seed quyền ([permissions.data.js](../../../src/seeds/data/permissions.data.js)): Sales lập, sửa và gửi RR; Owner duyệt RR; Kế toán lập, phát hành, đổi ngày, chốt thiếu, mở lại, hủy PO và quyết định xử lý hàng giữ hộ (`purchase_custody:decide`); Thủ kho kiểm nhận, ghi nhập, đảo phiếu, thực hiện xử lý giữ hộ (`purchase_custody:execute`) và chuyển vị trí.
+Vai trò thực hiện theo seed quyền ([permissions.data.js](../../../src/config/permissions.js)): Sales lập, sửa và gửi RR; Owner duyệt RR; Kế toán lập, phát hành, đổi ngày, chốt thiếu, mở lại, hủy PO và quyết định xử lý hàng giữ hộ (`purchase_custody:decide`); Thủ kho kiểm nhận, ghi nhập, đảo phiếu, thực hiện xử lý giữ hộ (`purchase_custody:execute`) và chuyển vị trí.
 
 > **Đã gỡ (17/11/2026):** `GET /goods-receipts/purchase/:id/putaway-context`, `POST /goods-receipts/purchase/:id/putaway-tasks`, toàn bộ `/api/putaway-tasks` và hàng đợi `stage=AWAITING_PUTAWAY` của `/purchase-receiving/queue`. File `purchase-putaway.service.js` (gồm `createPutaway`, `confirmPutaway`, `placementQuantities`, `linePortionIds`) không còn. Quyết định ghi tại [change_logs.md](../../change_logs.md) mục "17/11/2026 - Chuyển hàng nhập mua bằng BF03".
 
@@ -509,7 +509,7 @@ export function requirePermission(user, permission, roles = []) {
 ```
 
 - `currentRole(user)` ([userRole.js](../../../src/shared/utils/userRole.js)) chỉ nhận vai trò đã populate và `isActive !== false`.
-- `rolePermissions(user)` chỉ lấy quyền `isActive !== false` **và** có trong `PERMISSION_CATALOGUE` của [permissions.data.js](../../../src/seeds/data/permissions.data.js). Mã quyền gõ sai hoặc quyền đã tắt không bao giờ được tính.
+- `rolePermissions(user)` chỉ lấy quyền `isActive !== false` **và** có trong `PERMISSION_CATALOGUE` của [permissions.data.js](../../../src/config/permissions.js). Mã quyền gõ sai hoặc quyền đã tắt không bao giờ được tính.
 - Tham số `roles` của `hasPermission`/`requirePermission` hiện không được dùng (Phần 3, điểm 37).
 
 Vì cả hai dạng cùng gọi `hasPermission`, đổi luật quyền (vd thêm điều kiện) chỉ cần sửa một chỗ.
@@ -2893,7 +2893,7 @@ Sản phẩm giữ đơn vị gốc, kích thước một viên và định mứ
 | `POST /api/products/import/preview`, `POST /api/products/import` | `product:create`, thêm `product_lot:create` khi có dòng lô | Xem trước và tạo hàng loạt sản phẩm, lô và quy đổi mới. Chi tiết ở 2B.11. |
 | `GET /api/products/:id/conversions`, `POST /api/products/:id/conversions` | Đọc bằng `product:read`, thêm phiên bản bằng `product:update` | Xem lịch sử và thêm hệ số có hiệu lực theo sản phẩm hoặc lô. Xem 2B.15. |
 
-Các thao tác sản phẩm đi từ route qua controller đến service. Quyền mặc định cho Owner tạo và cập nhật sản phẩm. [Route](../../../src/modules/products/product.routes.js), [service](../../../src/modules/products/product.service.js), [quyền mặc định](../../../src/seeds/data/permissions.data.js).
+Các thao tác sản phẩm đi từ route qua controller đến service. Quyền mặc định cho Owner tạo và cập nhật sản phẩm. [Route](../../../src/modules/products/product.routes.js), [service](../../../src/modules/products/product.service.js), [quyền mặc định](../../../src/config/permissions.js).
 
 1. **Tạo sản phẩm.** `createProduct` kiểm ngành hàng và đơn vị gốc đang hoạt động, rồi lưu `Product` với `isActive: true`. Khóa định danh là **hãng + SKU + màu**. Mỗi quy đổi khai tay và định mức gửi kèm được xử lý trong transaction tạo sản phẩm. `syncAreaConversions` bổ sung hệ số diện tích đủ điều kiện. [Tạo sản phẩm](../../../src/modules/products/product.service.js#L220).
 2. **Sửa hoặc ngừng sử dụng.** API giữ cố định SKU, hãng, màu, `baseUnit` và `wholeBaseUnits`. Đổi chiều dài hoặc chiều rộng có thể sinh phiên bản quy đổi diện tích mới nếu bản mới nhất do hệ thống tự sinh và hệ số thay đổi. `updateCatalogue` so `expectedUpdatedAt` với bản hiện tại và trả 409 nếu lệch. Lệnh đổi trạng thái ghi lý do vào audit. PO kiểm sản phẩm đang hoạt động khi lập hoặc sửa nháp và khi phát hành. [Sửa sản phẩm](../../../src/modules/products/product.service.js#L329), [đổi trạng thái](../../../src/modules/products/product.service.js#L387), [kiểm khi phát hành PO](../../../src/modules/purchase-orders/purchase-order.commands.js#L399-L403).
@@ -2901,7 +2901,7 @@ Các thao tác sản phẩm đi từ route qua controller đến service. Quyề
 
 ## 2B.13. Nhà cung cấp
 
-Nhà cung cấp (NCC) có mã định danh, thông tin liên hệ và trạng thái `ACTIVE`, `SUSPENDED` hoặc `TERMINATED`. Kế toán có quyền mặc định tạo và sửa NCC. Owner có quyền mặc định đổi trạng thái. Cả hai vai trò có quyền đọc theo seed. [Schema](../../../src/models/supplier.model.js), [quyền mặc định](../../../src/seeds/data/permissions.data.js).
+Nhà cung cấp (NCC) có mã định danh, thông tin liên hệ và trạng thái `ACTIVE`, `SUSPENDED` hoặc `TERMINATED`. Kế toán có quyền mặc định tạo và sửa NCC. Owner có quyền mặc định đổi trạng thái. Cả hai vai trò có quyền đọc theo seed. [Schema](../../../src/models/supplier.model.js), [quyền mặc định](../../../src/config/permissions.js).
 
 | API | Quyền | Xử lý chính |
 |---|---|---|
@@ -2917,7 +2917,7 @@ Khi lập hoặc sửa PO nháp, `draftItems` chỉ nhận NCC `ACTIVE`. PO lưu
 
 ## 2B.14. Đơn vị tính
 
-`Uom` định nghĩa mã, tên, trạng thái và loại đơn vị. `Product.baseUnit` lưu **mã** UOM. Bản ghi `Conversion` dùng `uomId` để gắn hệ số cho một sản phẩm hoặc lô. `areaMm2` là số mm² trên một đơn vị diện tích. Ví dụ `1000000` cho m². `isCarton` phân biệt đơn vị thùng. Schema UOM, [schema quy đổi](../../../src/models/conversion.model.js).
+Đơn vị tính là ba mã cố định `Hộp`, `Viên`, `Mét vuông` khai báo trong [units.js](../../../src/shared/utils/units.js); không có collection đơn vị. `Product.baseUnit` và `Conversion.uomId` đều lưu **mã** đơn vị (13/12/2026). `areaMm2` là số mm² trên một đơn vị diện tích (`1000000` cho Mét vuông); `isCarton` đánh dấu đơn vị hộp. Xem [schema quy đổi](../../../src/models/conversion.model.js).
 
 | API | Quyền | Xử lý chính |
 |---|---|---|
@@ -2927,7 +2927,7 @@ Khi lập hoặc sửa PO nháp, `draftItems` chỉ nhận NCC `ACTIVE`. PO lưu
 | `PUT /api/uoms/:id` | `uom:update` | Chỉ sửa tên, theo `expectedUpdatedAt`. |
 | `PATCH /api/uoms/:id/status` | `uom:activate` | Cập nhật `isActive` với lý do và `expectedUpdatedAt`. |
 
-Các route UOM kiểm quyền trong handler sau Zod. Quyền tạo, sửa và đổi trạng thái mặc định thuộc Owner. Mã và `areaMm2` cố định sau khi tạo. API CRUD hiện không có trường thiết lập `isCarton`. Đơn vị tạo qua API lấy mặc định `false`. Danh mục seed có đơn vị thùng với cờ này. Thêm UOM diện tích chỉ tạo bản ghi UOM và audit. Sản phẩm cũ lấy hệ số khi được cấu hình riêng hoặc khi chạy cơ chế đồng bộ của sản phẩm. Route UOM, [seed đơn vị](../../../src/seeds/rebuild/data.js), [đồng bộ hệ số](../../../src/shared/utils/conversions.js).
+Các route UOM kiểm quyền trong handler sau Zod. Quyền tạo, sửa và đổi trạng thái mặc định thuộc Owner. Mã và `areaMm2` cố định sau khi tạo. API CRUD hiện không có trường thiết lập `isCarton`. Đơn vị tạo qua API lấy mặc định `false`. Danh mục seed có đơn vị thùng với cờ này. Thêm UOM diện tích chỉ tạo bản ghi UOM và audit. Sản phẩm cũ lấy hệ số khi được cấu hình riêng hoặc khi chạy cơ chế đồng bộ của sản phẩm. Route UOM, seed đơn vị, [đồng bộ hệ số](../../../src/shared/utils/conversions.js).
 
 ## 2B.15. Quy đổi và làm tròn số lượng
 
@@ -3072,7 +3072,7 @@ Ghi ngày 25/11/2026, chưa sửa. Giải thích đầy đủ ở [2.0, mục Ki
 35. **`canAccessWarehouse` có hai bản.** [replenishment.access.js:16](../../../src/modules/replenishments/replenishment.access.js#L16) viết lại hàm cùng tên của [access.js:30](../../../src/shared/utils/access.js#L30). Khác nhau một trường hợp: `warehouseId == null` thì bản RR trả `false` cho mọi vai trò, bản chung trả `true` cho Owner. Gộp về bản chung sẽ đổi kết quả của trường hợp này, nên cần quyết định trước khi gộp.
 36. **`replenishmentScope` tự kiểm quyền đọc.** [replenishment.access.js:27](../../../src/modules/replenishments/replenishment.access.js#L27) dùng `rolePermissions(user).includes(READ_PERMISSION)` thay vì `hasPermission`, nên bỏ qua điều kiện `user.isActive`. Hiện chưa thành lỗ hổng vì `authenticate` chặn tài khoản bị khóa, route `GET /` có `checkPermission(READ_PERMISSION)` và `listReplenishments` gọi `requirePermission` trước `replenishmentScope`.
 37. **Tham số `roles` thừa.** `hasPermission(user, permission, roles = [])` và `requirePermission(user, permission, roles = [])` nhận `roles` nhưng không dùng.
-38. **Quyền `replenishment_request:evaluate` không được kiểm.** Seed quyền ([permissions.data.js:43](../../../src/seeds/data/permissions.data.js#L43)) có mã này cho Owner, Thủ kho, Sales, nhưng BE không gọi nó ở đâu. `POST /evaluate` kiểm `:read` hoặc `:create`. Gỡ `:evaluate` khỏi một vai trò không làm thay đổi gì ở API.
+38. **Quyền `replenishment_request:evaluate` không được kiểm.** Seed quyền ([permissions.data.js:43](../../../src/config/permissions.js#L43)) có mã này cho Owner, Thủ kho, Sales, nhưng BE không gọi nó ở đâu. `POST /evaluate` kiểm `:read` hoặc `:create`. Gỡ `:evaluate` khỏi một vai trò không làm thay đổi gì ở API.
 
 ---
 

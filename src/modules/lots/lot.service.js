@@ -6,7 +6,6 @@ import {
   InventoryBalance,
   StockHoldingPoint,
   WarehouseLocation,
-  Uom,
   StockTransaction,
   OperationRecord,
   User,
@@ -40,6 +39,7 @@ import {
 import { syncLotConversions } from "../../shared/utils/conversions.js";
 import { stockMovementMatch } from "../../shared/utils/movement-list.js";
 import { lotMovementDocuments } from "./lot-movement-documents.js";
+import { findUnit } from '../../shared/utils/units.js';
 
 async function batch(id, session) {
   const row = await ProductBatch.findById(id).session(session);
@@ -47,15 +47,10 @@ async function batch(id, session) {
   return row;
 }
 // Product base unit as stocktake lines expose it: uomCode (Product.baseUnit) and uomName (Uom.name).
-async function baseUnits(products) {
-  const codes = [...new Set(products.map((p) => p?.baseUnit).filter(Boolean))];
-  const units = codes.length ? await Uom.find({ code: { $in: codes } }).select("code name").lean() : [];
-  const names = new Map(units.map((unit) => [unit.code, unit.name]));
-  return (product) => ({
-    uomCode: product?.baseUnit ?? null,
-    uomName: (product?.baseUnit && names.get(product.baseUnit)) ?? null,
-  });
-}
+const unitOf = (product) => ({
+  uomCode: product?.baseUnit ?? null,
+  uomName: findUnit(product?.baseUnit)?.name ?? null,
+});
 async function scopedPoints(user, warehouseId) {
   if (warehouseId) requireWarehouseAccess(user, warehouseId);
   const filter = warehouseId
@@ -101,7 +96,6 @@ export async function listLots(user, query, scopeFilter) {
       batchId: { $in: ids }, holdingPointId: { $in: scopedPointIds },
     }).select("_id batchId quantityBase").lean(),
   ]);
-  const unitOf = await baseUnits(products);
   const stockedIds = new Set(balances.filter((balance) => exact(balance.quantityBase).gt(0)).map((balance) => String(balance.batchId)));
   return {
     ...result,
@@ -175,7 +169,6 @@ export async function getLot(user, id) {
     row.verifiedBy && User.findById(row.verifiedBy).select("fullName").lean(),
     Product.findById(row.productId).select("sku name baseUnit").lean(),
   ]);
-  const unitOf = await baseUnits([product]);
   const stock = inStock.flatMap((balance) => {
     const position = positions.get(String(balance._id));
     return position ? [{ ...position, quantityBase: String(balance.quantityBase) }] : [];

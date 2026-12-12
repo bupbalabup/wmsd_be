@@ -3,6 +3,7 @@ import { serialize } from '../../shared/utils/persistence.js';
 import { isOwner, requirePermission, requireWarehouseAccess } from '../../shared/utils/access.js';
 import { idString } from '../../shared/utils/domain.js';
 import { forbiddenError, notFoundError, validationError } from '../../shared/utils/ApiError.js';
+import { UNITS } from '../../shared/utils/units.js';
 
 const ids = rows => [...new Set(rows.filter(value => value != null).map(String))];
 const byCode = (a, b) => String(a.code ?? '~').localeCompare(String(b.code ?? '~')) || a.locationId.localeCompare(b.locationId);
@@ -36,7 +37,7 @@ export async function getCountSheet(user, id) {
     supplierIds.length ? m.Supplier.find({ _id: { $in: supplierIds } }).select('_id code name').lean() : [],
   ]);
 
-  const unitNames = new Map((await m.Uom.find({ code: { $in: ids(snapshots.map(row => row.baseUnitSnapshot)) } }).select('code name').lean()).map(row => [row.code, row.name]));
+  const unitNames = new Map(UNITS.map(row => [row.code, row.name]));
   const batchById = new Map(batches.map(row => [String(row._id), row]));
   const productById = new Map(products.map(row => [String(row._id), row]));
   const locationById = new Map(locations.map(row => [String(row._id), row]));

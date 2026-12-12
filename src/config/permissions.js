@@ -15,13 +15,13 @@
  * UC đã RETIRED (UC-23–25, 42, 59–62, 74–78, 106) KHÔNG có quyền tương ứng.
  */
 
-export const ROLE = Object.freeze({
+export const ROLE = {
   OWNER: 'OWNER',
   SALES: 'SALES',
   WAREHOUSE: 'WAREHOUSE',
   ACCOUNTANT: 'ACCOUNTANT',
   ADMIN: 'ADMIN',
-});
+};
 
 const { OWNER, SALES, WAREHOUSE, ACCOUNTANT, ADMIN } = ROLE;
 const BUSINESS_ROLES = [OWNER, ACCOUNTANT, WAREHOUSE, SALES];
@@ -215,9 +215,7 @@ export const PERMISSION_CATALOGUE = permissions.map(permission => {
 export const PERMISSION_CODES = PERMISSION_CATALOGUE.map((p) => p.code);
 
 /** Ma trận cố định: { ROLE_CODE: [permissionCode, ...] } */
-export const ROLE_PERMISSIONS = Object.freeze(
-  Object.values(ROLE).reduce((acc, role) => {
-    acc[role] = Object.freeze(PERMISSION_CATALOGUE.filter((p) => p.roles.includes(role)).map((p) => p.code));
+export const ROLE_PERMISSIONS = Object.values(ROLE).reduce((acc, role) => {
+    acc[role] = PERMISSION_CATALOGUE.filter((p) => p.roles.includes(role)).map((p) => p.code);
     return acc;
-  }, {}),
-);
+  }, {});

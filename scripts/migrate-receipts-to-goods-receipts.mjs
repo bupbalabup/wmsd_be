@@ -2,12 +2,12 @@ import 'dotenv/config';
 import { MongoClient } from 'mongodb';
 
 const targetDbName = 'wmsd_database';
-const legacy = Object.freeze({
+const legacy = {
   purchase_receipts: 'PURCHASE',
   customer_return_receipts: 'CUSTOMER_RETURN',
   failed_delivery_receipts: 'FAILED_DELIVERY',
   transfer_receipts: 'TRANSFER',
-});
+};
 const replacement = 'goods_receipts';
 const apply = process.argv.includes('--apply');
 const allowAtlas = process.argv.includes('--allow-atlas');

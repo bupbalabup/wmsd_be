@@ -1,11 +1,12 @@
 import { Schema, date, decimal, integer, options, ref, text } from './model-utils.js';
+import { UNIT_CODES } from '../shared/utils/units.js';
 
 // Collection: conversions
 export function createConversionSchema() {
   const schema = new Schema({
     productId: ref('Product'),
     productBatchId: ref('ProductBatch', false, { default: null }),
-    uomId: { type: Schema.Types.ObjectId, required: true }, // one of the fixed units in shared/utils/units.js
+    uomId: { type: String, required: true, enum: UNIT_CODES }, // unit code, see shared/utils/units.js
     basePerUnit: decimal({ positive: true, precision: 24, scale: 12 }),
     version: integer(1),
     validFrom: date(),

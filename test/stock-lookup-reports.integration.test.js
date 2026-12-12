@@ -256,11 +256,10 @@ describe('Báo cáo và tra cứu tồn', {
     assert.deepEqual([base.sku, base.name, base.unit, base.displayUnit, base.displayFactor],
       [fx.product.sku, fx.product.name, 'Viên', 'Viên', '1']);
 
-    const box = await m.Uom.findOne({ code: 'Hộp' }).orFail();
     await m.Conversion.create([
       ['3', new Date(0)], ['8', new Date('2099-01-01')],
     ].map(([basePerUnit, validFrom], index) => ({
-      basePerUnit, validFrom, version: index + 1, productId: fx.product._id, productBatchId: null, uomId: box._id,
+      basePerUnit, validFrom, version: index + 1, productId: fx.product._id, productBatchId: null, uomId: 'Hộp',
       verificationReference: 'Hệ số thử cấp sản phẩm', createdBy: fx.owner._id,
     })));
     const carton = await read();
@@ -433,11 +432,10 @@ describe('Báo cáo và tra cứu tồn', {
       assert.equal(base.displayUnit, 'Viên');
       assert.ok(base.displayFactor == null || String(base.displayFactor) === '1');
     }
-    const box = await m.Uom.findOne({ code: 'Hộp' }).orFail();
     await m.Conversion.create([
       ['4', new Date(0)], ['3', new Date('2025-01-01')], ['8', new Date('2099-01-01')],
     ].map(([basePerUnit, validFrom], index) => ({
-      basePerUnit, validFrom, version: index + 1, productId: fx.product._id, productBatchId: null, uomId: box._id,
+      basePerUnit, validFrom, version: index + 1, productId: fx.product._id, productBatchId: null, uomId: 'Hộp',
       verificationReference: 'Hệ số thử cấp sản phẩm', createdBy: fx.owner._id,
     })));
     for (const group of ['stockBalance', 'stockLedger']) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { Conversion, InventoryBalance, Product, ProductBatch, StockHoldingPoint, Uom, Warehouse, WarehouseLocation } from '../../../src/models/runtime.js';
+import { Conversion, InventoryBalance, Product, ProductBatch, StockHoldingPoint, Warehouse, WarehouseLocation } from '../../../src/models/runtime.js';
 import { createLot, getLot, listLots, updateLot } from '../../../src/modules/lots/lot.service.js';
 import { createLotSchema } from '../../../src/modules/lots/lot.validation.js';
 import { captureCatalogueWrites, captureSaves, mockCatalogueAudit, mockTransaction, query, read } from '../../helpers/unit-persistence.js';
@@ -8,7 +8,6 @@ import { actor, id, product, warehouse } from '../../helpers/unit-purchasing.js'
 import { lot, staging } from '../../helpers/unit-stock.js';
 
 const pointId = id();
-const box = { _id: id(), code: 'BOX', name: 'Hộp', isCarton: true, isActive: true };
 const lotInput = {
   productId: String(product._id), manufacturerLot: lot.manufacturerLot, identificationStatus: 'VERIFIED',
   tone: 'A', piecesPerCarton: 6, cartonLengthMm: '620', cartonWidthMm: '620', cartonHeightMm: '50',
@@ -23,7 +22,6 @@ test('UT-MTD-CAT-17 lọc danh sách lô theo sản phẩm, số lô và kho', a
   read(t, StockHoldingPoint, 'find', [pointId]);
   t.mock.method(InventoryBalance, 'find', (filter) => query(filter.batchId ? [{ batchId: lot._id, quantityBase: '6' }] : [lot._id]));
   read(t, Product, 'find', [product]);
-  read(t, Uom, 'find', [{ code: 'PIECE', name: 'Viên' }]);
   const result = await listLots(user, { productId: String(product._id), manufacturerLot: 'L6', warehouseId: String(warehouse._id), page: 1, limit: 10 });
   const [filter] = batches.mock.calls[0].arguments;
   assert.equal(filter.productId, String(product._id));
@@ -44,7 +42,6 @@ test('UT-MTD-CAT-18 chi tiết lô trả quy cách và tồn trong kho được 
   read(t, InventoryBalance, 'exists', { _id: id() });
   read(t, Warehouse, 'find', [warehouse]);
   read(t, Product, 'findById', product);
-  read(t, Uom, 'find', [{ code: 'PIECE', name: 'Viên' }]);
   const result = await getLot(actor(), lot._id);
   assert.equal(result.id, String(lot._id));
   assert.equal(result.product.id, String(product._id));
@@ -59,7 +56,6 @@ test('UT-MTD-CAT-19 tạo lô VERIFIED và quy đổi hộp đúng 6 viên', asy
   mockCatalogueAudit(t, user);
   read(t, Product, 'findOne', product);
   read(t, ProductBatch, 'exists', null);
-  read(t, Uom, 'find', [box]);
   read(t, Conversion, 'findOne', null);
   const batches = captureSaves(t, ProductBatch);
   const conversions = captureSaves(t, Conversion);
@@ -94,7 +90,6 @@ test('UT-MTD-CAT-22 cập nhật ghi chú lô và giữ quy cách', async (t) =>
   mockCatalogueAudit(t, user);
   read(t, ProductBatch, 'findById', doc);
   read(t, Product, 'findById', product);
-  read(t, Uom, 'find', [box]);
   read(t, Conversion, 'findOne', { basePerUnit: '6', version: 1 });
   const conversions = captureSaves(t, Conversion);
   captureCatalogueWrites(t, doc);

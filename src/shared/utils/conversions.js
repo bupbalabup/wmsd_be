@@ -2,8 +2,8 @@ import {
   Conversion,
   OperationRecord,
   ProductBatch,
-  Uom,
 } from "../../models/runtime.js";
+import { AREA_UNITS, CARTON_CODES, UNITS, findUnit } from "./units.js";
 import { exact, ExactDecimal, sameId } from "../../models/model-utils.js";
 import {
   duplicateError,
@@ -26,14 +26,9 @@ export const lotPackaging = (batch, packageUnit) => ({
 export async function findUom(
   code,
   session,
-  { allowInactive = false, required = true } = {},
+  { required = true } = {},
 ) {
-  const uom = code
-    ? await Uom.findOne({
-        code,
-        ...(!allowInactive && { isActive: true }),
-      }).session(session)
-    : null;
+  const uom = findUnit(code);
   if (!uom && required)
     throw validationError(
       `Đơn vị ${code} không tồn tại hoặc đã ngừng hoạt động`,
@@ -48,50 +43,38 @@ export async function cartonUnitCode(
   batch,
   enteredUom,
   session = null,
-  { required = true, activeOnly = false } = {},
+  { required = true } = {},
 ) {
   if (enteredUom?.isCarton) return enteredUom.code;
-  const cartons = await Uom.find({ isCarton: true, ...(activeOnly && { isActive: true }) })
-    .select("_id code isActive")
-    .session(session)
-    .lean();
   const fromConversion = async (productBatchId) => {
     const conversion = await Conversion.findOne({
       productId: product._id,
       productBatchId,
-      uomId: { $in: cartons.map((uom) => uom._id) },
+      uomId: { $in: CARTON_CODES },
       validFrom: { $lte: new Date() },
     })
       .sort({ validFrom: -1, _id: -1 })
       .session(session);
-    return cartons.find((uom) => sameId(uom._id, conversion?.uomId))?.code;
+    return conversion?.uomId;
   };
   const code =
     (batch && (await fromConversion(batch._id))) ??
     (await fromConversion(null)) ??
-    cartons.find((uom) => uom.isActive)?.code;
+    CARTON_CODES[0];
   if (!code && required) throw validationError("Chưa cấu hình đơn vị đóng gói");
   return code;
 }
 
-export const loadCartonCodes = async (session = null) =>
-  new Set(await Uom.distinct("code", { isCarton: true }).session(session));
+export const loadCartonCodes = async () => new Set(CARTON_CODES);
 
 export async function productCartonFactors(productIds, session = null) {
   const factors = new Map();
   if (!productIds.length) return factors;
 
-  const cartons = await Uom.find({ isCarton: true })
-    .select("_id code")
-    .session(session)
-    .lean();
-  if (!cartons.length) return factors;
-  const codeById = new Map(cartons.map(({ _id, code }) => [String(_id), code]));
-
   const conversions = await Conversion.find({
     productId: { $in: productIds },
     productBatchId: null,
-    uomId: { $in: cartons.map(({ _id }) => _id) },
+    uomId: { $in: CARTON_CODES },
     validFrom: { $lte: new Date() },
   })
     .select("productId uomId basePerUnit")
@@ -103,7 +86,7 @@ export async function productCartonFactors(productIds, session = null) {
     const id = String(productId);
     if (factors.has(id)) continue;
     factors.set(id, {
-      displayUnit: codeById.get(String(uomId)),
+      displayUnit: uomId,
       displayFactor: exact(basePerUnit).toFixed(),
     });
   }
@@ -186,7 +169,7 @@ async function findConversion(
 
   const scope = {
     productId: product._id,
-    uomId: uom._id,
+    uomId: uom.code,
     validFrom: { $lte: new Date() },
   };
   const latest = (productBatchId) =>
@@ -234,7 +217,7 @@ export async function areaFactor(uom, product, session) {
   return areaFactorFor(
     uom,
     product,
-    await Uom.findOne({ code: product.baseUnit }).session(session),
+    findUnit(product.baseUnit),
   );
 }
 
@@ -279,18 +262,13 @@ export function purchasePriceFactorFor(product, uom, base, productConversion) {
 }
 
 export async function resolvePurchasePriceFactor(product, priceUnit, session) {
-  const uom = await Uom.findOne({ code: priceUnit, isActive: true }).session(
-    session,
-  );
+  const uom = findUnit(priceUnit);
   let base, conversion;
   if (uom?.areaMm2 != null && uom.code !== product.baseUnit) {
-    base = await Uom.findOne({
-      code: product.baseUnit,
-      isActive: true,
-    }).session(session);
+    base = findUnit(product.baseUnit);
     conversion = await Conversion.findOne({
       productId: product._id,
-      uomId: uom._id,
+      uomId: uom.code,
       productBatchId: null,
       validFrom: { $lte: new Date() },
     })
@@ -369,19 +347,15 @@ export async function syncAreaConversions(
   session,
   { declared = new Set() } = {},
 ) {
-  const uoms = await Uom.find({
-    areaMm2: { $ne: null },
-    isActive: true,
-  }).session(session);
   const created = [];
-  for (const uom of uoms) {
-    if (declared.has(String(uom._id))) continue;
+  for (const uom of AREA_UNITS) {
+    if (declared.has(uom.code)) continue;
     const factor = await areaFactor(uom, product, session);
     if (!factor) continue;
     const scope = {
       productId: product._id,
       productBatchId: null,
-      uomId: uom._id,
+      uomId: uom.code,
     };
     const latest = await Conversion.findOne(scope)
       .sort({ version: -1 })
@@ -417,7 +391,7 @@ export function conversionDto(row, uom, creator, isCurrent) {
     productBatchId: row.productBatchId ? String(row.productBatchId) : null,
     version: row.version,
     productVersion: 1,
-    uom: uom ? { id: String(uom._id), code: uom.code, name: uom.name } : null,
+    uom: uom ? { id: uom.code, code: uom.code, name: uom.name } : null,
     basePerUnit: exact(row.basePerUnit).toFixed(),
     validFrom: row.validFrom.toISOString(),
     verificationReference: row.verificationReference,
@@ -488,9 +462,7 @@ export async function configureConversion(product, input, user, session) {
   if (input.productId && !sameId(input.productId, product._id)) {
     throw validationError("Sản phẩm trên yêu cầu không khớp đường dẫn");
   }
-  const uom = await Uom.findOne({ _id: input.uomId, isActive: true }).session(
-    session,
-  );
+  const uom = findUnit(input.uomId);
   if (!uom)
     throw validationError(
       "Đơn vị quy đổi không tồn tại hoặc đã ngừng hoạt động",
@@ -527,7 +499,7 @@ export async function configureConversion(product, input, user, session) {
   const scope = {
     productId: product._id,
     productBatchId: input.productBatchId ?? null,
-    uomId: uom._id,
+    uomId: uom.code,
   };
   const latest = await Conversion.findOne(scope)
     .sort({ version: -1 })
@@ -554,15 +526,11 @@ export async function configureConversion(product, input, user, session) {
 
 export async function syncLotConversions(batch, product, user, session) {
   if (batch.identificationStatus !== "VERIFIED") return;
-  const cartons = await Uom.find({
-    isCarton: true,
-    code: { $ne: product.baseUnit },
-  }).session(session);
-  for (const uom of cartons) {
+  for (const uom of UNITS.filter((row) => row.isCarton && row.code !== product.baseUnit)) {
     const scope = {
       productId: product._id,
       productBatchId: batch._id,
-      uomId: uom._id,
+      uomId: uom.code,
     };
     const latest = await Conversion.findOne(scope)
       .sort({ version: -1 })

@@ -681,10 +681,9 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
 
 
   test('T2-01d Thiếu theo ĐVT diện tích giữ số lẻ, không làm tròn lên', async () => {
-    const m2 = await m.Uom.findOne({ code: 'Mét vuông' }).orFail();
     const { product } = await stockFixture(10, { lengthMm: '500', widthMm: '500' });
     await m.Conversion.create({
-      productId: product._id, uomId: m2._id, basePerUnit: '4', validFrom: new Date(0), version: 1,
+      productId: product._id, uomId: 'Mét vuông', basePerUnit: '4', validFrom: new Date(0), version: 1,
       verificationReference: 'Tự tính từ kích thước sản phẩm', createdBy: fx.owner._id,
     });
     const [row] = expectStatus(await available([lineOf(product, 'Mét vuông', '3')]));

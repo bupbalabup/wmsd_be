@@ -16,6 +16,7 @@ import { stockQuantities } from '../../shared/utils/stock-availability-read.js';
 import { orderSource, redactPrices, effectiveQuantities } from '../sales-orders/sales-read.service.js';
 import { toBaseQuantity } from '../../shared/utils/conversions.js';
 import { findSupplierIssue, presentSupplierIssue, supplierIssueQueries } from './supplier-issue.read.js';
+import { UNITS, UNIT_CODES, findUnit } from '../../shared/utils/units.js';
 
 const active = doc => !['CANCELLED', 'CLOSED', 'COMPLETED', 'DELIVERED'].includes(doc.workflowStatus);
 const ref = (doc, item) => ({ documentType: doc.constructor.collection.name, documentId: doc._id, itemId: item._id });
@@ -122,14 +123,14 @@ function createManualIssue(user, input) {
         ...(input.issueKind === 'SALE' && { customerName: input.customerName, customerPhone: input.customerPhone }) }, items: [] });
     for (const row of input.lines) {
       const product = await m.Product.findOne({ _id: row.productId, isActive: true }).session(session);
-      if (!product || !await m.Uom.exists({ code: product.baseUnit, isActive: true }).session(session)) throw validationError('Sản phẩm hoặc đơn vị không còn hoạt động');
-      let factor = exact('1'), unit = await m.Uom.findOne({ code: product.baseUnit, isActive: true }).session(session), packagingSnapshot;
+      if (!product || !findUnit(product.baseUnit)) throw validationError('Sản phẩm hoặc đơn vị không còn hoạt động');
+      let factor = exact('1'), unit = findUnit(product.baseUnit), packagingSnapshot;
       if (row.conversionId) {
         const conversion = await m.Conversion.findOne({ _id: row.conversionId, productId: product._id, validFrom: { $lte: new Date() } }).session(session);
-        unit = conversion && await m.Uom.findOne({ _id: conversion.uomId, isActive: true }).session(session);
+        unit = conversion && findUnit(conversion.uomId);
         const batch = conversion?.productBatchId && await m.ProductBatch.findOne({ _id: conversion.productBatchId, productId: product._id, identificationStatus: 'VERIFIED' }).session(session);
         if (!conversion || !unit || (conversion.productBatchId && !batch)) throw validationError('Quy đổi không còn hợp lệ');
-        const latest = await m.Conversion.findOne({ productId: product._id, productBatchId: conversion.productBatchId ?? null, uomId: unit._id, validFrom: { $lte: new Date() } }).sort({ validFrom: -1 }).session(session);
+        const latest = await m.Conversion.findOne({ productId: product._id, productBatchId: conversion.productBatchId ?? null, uomId: unit.code, validFrom: { $lte: new Date() } }).sort({ validFrom: -1 }).session(session);
         if (!same(latest?._id, conversion._id)) throw validationError('Quy đổi đã thay đổi, hãy tải lại danh mục');
         factor = exact(String(conversion.basePerUnit));
         if (unit.isCarton && batch) packagingSnapshot = { packageUnit: unit.code, baseUnitsPerPackage: factor.toFixed(), outerLengthMm: batch.cartonLengthMm, outerWidthMm: batch.cartonWidthMm, outerHeightMm: batch.cartonHeightMm };
@@ -475,7 +476,6 @@ export async function getIssue(user, id) {
     const postings = await m.StockTransaction.find({ sourceId: { $in: tasks.map(t => t._id) }, operation: 'SALES_PICK' }).session(session);
     const confirmedWithoutLedger = tasks.filter(t => t.workflowStatus === 'CONFIRMED' && !postings.some(p => same(p.sourceId, t._id))).flatMap(t => t.items);
     const issuePostings = await m.StockTransaction.find({ sourceId: issue._id, reversedTransactionId: { $exists: false } }).session(session);
-    const units = await m.Uom.find({ code: { $in: [...new Set(issue.items.flatMap(item => [item.enteredUnit, item.baseUnitSnapshot]))] } }).select('code name').session(session);
     const issued = await effectiveQuantities([issue], session);
     const lots = await m.ProductBatch.find({ _id: { $in: [...issue.items.map(i => i.lotId), ...tasks.flatMap(t => t.items.map(i => i.lotId))].filter(Boolean) } }).session(session);
     const locationIds = tasks.flatMap(t => t.items.flatMap(i => [i.details.fromLocationId, i.details.toLocationId]));
@@ -493,19 +493,18 @@ export async function getIssue(user, id) {
       // Historical full confirmations may predate SALES_PICK ledger records.
       const prepared = work.length ? picked.reduce((n, p) => n.plus(String(p.quantityBase)), exact('0'))
         .plus(confirmedWithoutLedger.filter(i => work.some(w => same(w._id, i._id))).reduce((n, i) => n.plus(String(i.qtyBase)), exact('0'))).toFixed() : issue.workflowStatus === 'POSTED' ? null : '0';
-      return { ...redactPrices(dto(item)), enteredUnitName: units.find(unit => unit.code === item.enteredUnit)?.name ?? item.enteredUnit,
-        baseUnitName: units.find(unit => unit.code === item.baseUnitSnapshot)?.name ?? item.baseUnitSnapshot,
+      return { ...redactPrices(dto(item)), enteredUnitName: findUnit(item.enteredUnit)?.name ?? item.enteredUnit,
+        baseUnitName: findUnit(item.baseUnitSnapshot)?.name ?? item.baseUnitSnapshot,
         lotLabel: [...new Set(lots.filter(l => same(l._id, item.lotId) || work.some(w => same(w.lotId, l._id))).map(l => l.manufacturerLot))].join(', ') || 'Chọn khi soạn',
         sourceLocations: labels(sourceLocations), stagingLocations: labels(work.map(i => i.details.toLocationId)), preparedQtyBase: prepared, issuedQtyBase: issued.get(String(item._id))?.toFixed() ?? '0' };
     });
     if (issue.header.fulfillmentMode === 'DIRECT') {
       // 26/11/2026: request line unit (carton) so the issue screen can show and edit quantities in cartons.
       const requestItems = context.order.items;
-      const saleUnits = await m.Uom.find({ code: { $in: [...new Set(requestItems.map(item => item.enteredUnit))] } }).select('code name').session(session).lean();
       for (const row of rows) {
         const requestItem = requestItems.find(item => same(item._id, row.salesOrderItemId));
         row.saleUnit = requestItem?.enteredUnit ?? row.baseUnitSnapshot;
-        row.saleUnitName = saleUnits.find(unit => unit.code === requestItem?.enteredUnit)?.name ?? row.saleUnit;
+        row.saleUnitName = findUnit(requestItem?.enteredUnit)?.name ?? row.saleUnit;
         row.baseUnitsPerSaleUnit = requestItem ? String(requestItem.baseUnitsPerUnit) : '1';
         row.customerReceivedQtyBase = direct.confirmedQuantity(issue, row.id || row._id).toFixed();
         row.undeliveredReturnedQtyBase = (await direct.returnedQuantity(row.id || row._id, session)).toFixed();
@@ -554,7 +553,7 @@ export async function getIssue(user, id) {
     }
     return { ...await present(issue, context, session), items: rows, stockSources, stagingLocations: stagingLocations.map(dto), tasks: tasks.map(t => ({ id: String(t._id), documentNo: t.documentNo, workflowStatus: t.workflowStatus, version: t.version, assignedTo: String(t.header.assignedTo),
       canConfirm: operate && hasPermission(user, 'picking_task:confirm') && same(t.header.assignedTo, user._id) && ['OPEN', 'PARTIAL'].includes(t.workflowStatus),
-      items: t.items.map(i => ({ ...redactPrices(dto(i)), baseUnitName: units.find(unit => unit.code === i.baseUnitSnapshot)?.name ?? i.baseUnitSnapshot,
+      items: t.items.map(i => ({ ...redactPrices(dto(i)), baseUnitName: findUnit(i.baseUnitSnapshot)?.name ?? i.baseUnitSnapshot,
         lotLabel: lots.find(l => same(l._id, i.lotId))?.manufacturerLot ?? '—',
         sourceLocation: locations.find(l => same(l._id, i.details.fromLocationId))?.code ?? '—', stagingLocation: locations.find(l => same(l._id, i.details.toLocationId))?.code ?? '—',
         actualQtyBase: confirmedWithoutLedger.some(c => same(c._id, i._id)) ? String(i.qtyBase) : postings.filter(p => same(p.sourceId, t._id)).flatMap(p => p.movements).filter(v => same(v.sourceLineId, i._id)).reduce((n, v) => n.plus(String(v.quantityBase)), exact('0')).toFixed() })) })),
@@ -594,13 +593,12 @@ export async function issueOptions(user, query) {
         && (!query.q || d.documentNo.toLocaleLowerCase().includes(query.q.toLocaleLowerCase()))).slice(0, 100);
       const warehouses = await m.Warehouse.find({ isActive: true, ...(!isOwner(user) && { _id: { $in: user.warehouseIds || [] } }) }).select('code name').session(session);
       const products = await m.Product.find({ isActive: true }).select('sku name baseUnit wholeBaseUnits').session(session);
-      const units = await m.Uom.find({ isActive: true }).select('code name isCarton areaMm2').session(session);
       const batches = await m.ProductBatch.find({ identificationStatus: 'VERIFIED' }).select('productId').session(session);
-      const conversions = await m.Conversion.find({ productId: { $in: products.map(p => p._id) }, uomId: { $in: units.map(u => u._id) }, validFrom: { $lte: new Date() }, $or: [{ productBatchId: null }, { productBatchId: { $in: batches.map(b => b._id) } }] }).sort({ validFrom: -1 }).session(session);
+      const conversions = await m.Conversion.find({ productId: { $in: products.map(p => p._id) }, uomId: { $in: UNIT_CODES }, validFrom: { $lte: new Date() }, $or: [{ productBatchId: null }, { productBatchId: { $in: batches.map(b => b._id) } }] }).sort({ validFrom: -1 }).session(session);
       const current = conversions.filter((c, index) => conversions.findIndex(r => same(r.productId, c.productId) && String(r.productBatchId || '') === String(c.productBatchId || '') && same(r.uomId, c.uomId)) === index);
       const choices = current.filter((c, index) => current.findIndex(r => same(r.productId, c.productId) && same(r.uomId, c.uomId) && exact(String(r.basePerUnit)).eq(String(c.basePerUnit))) === index);
-      return { deliveries: deliveries.map(d => ({ id: String(d._id), documentNo: d.documentNo })), warehouses: warehouses.map(dto), products: products.map(product => ({ ...dto(product), baseUnitName: units.find(unit => unit.code === product.baseUnit)?.name ?? product.baseUnit })), units: units.map(dto),
-        conversions: choices.map(c => ({ id: String(c._id), productId: String(c.productId), unit: units.find(u => same(u._id, c.uomId)).name, isArea: units.find(u => same(u._id, c.uomId)).areaMm2 != null, basePerUnit: String(c.basePerUnit) })), salesOnly: sales(user), lines: [], locations: [] };
+      return { deliveries: deliveries.map(d => ({ id: String(d._id), documentNo: d.documentNo })), warehouses: warehouses.map(dto), products: products.map(product => ({ ...dto(product), baseUnitName: findUnit(product.baseUnit)?.name ?? product.baseUnit })), units: UNITS.map(({ id, code, name, isCarton, areaMm2 }) => ({ id, code, name, isCarton, areaMm2 })),
+        conversions: choices.map(c => ({ id: String(c._id), productId: String(c.productId), unit: findUnit(c.uomId).name, isArea: findUnit(c.uomId).areaMm2 != null, basePerUnit: String(c.basePerUnit) })), salesOnly: sales(user), lines: [], locations: [] };
     }
     const context = await deliverySource(user, query.deliveryOrderId, session, true), { delivery } = context;
     const reservations = await reservationsFor(delivery._id, session);

@@ -1,6 +1,6 @@
 import { nextDocumentFields, pairedDocumentFields } from '../../shared/utils/document-number.js';
 import jwt from 'jsonwebtoken';
-import { SalesOrder, ExternalReference, Attachment, DeliverySchedule, Warehouse, Product, Uom } from '../../models/runtime.js';
+import { SalesOrder, ExternalReference, Attachment, DeliverySchedule, Warehouse, Product } from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
 import { cloudinary } from '../../config/cloudinary.js';
 import { requirePermission } from '../../shared/utils/access.js';
@@ -14,6 +14,7 @@ import { allocateAndReserve } from './sales-schedule.service.js';
 import { notifySalesShortage } from './sales-progress.service.js';
 import { createHash } from 'node:crypto';
 import { authorizeDraftReplay, buildDraftItems, draftHeader } from './sales-draft.service.js';
+import { findUnit } from '../../shared/utils/units.js';
 const secret=()=>process.env.JWT_SECRET||'wmsd_default_super_secret_jwt_key_2026';
 export async function uploadSourceEvidence(user,file){
   requirePermission(user,'sales_order:create');if(!file)throw validationError('Thiếu ảnh đơn nguồn');
@@ -74,7 +75,7 @@ export function createLegacySalesOrder(user,input){
       if(productLots.has(pair))throw validationError(item.lotId?'Hai dòng không được trùng sản phẩm và lô':'Mỗi sản phẩm chỉ nhập một dòng');
       productLots.add(pair);
       const product=await Product.findById(item.productId).select('wholeBaseUnits').session(session).lean();
-      const uom=await Uom.findOne({code:item.enteredUnit}).session(session).lean();
+      const uom=findUnit(item.enteredUnit);
       const externalLine={_id:newId(),lineKey:line.sourceLineKey,productId:item.productId,eligibleQty:item.qtyBase};reference.items.push(externalLine);
       const lineAmount=exact(line.unitSellingPrice).mul(item.enteredQty);amount=amount.plus(lineAmount);
       order.items.push({...item,unitSellingPrice:line.unitSellingPrice,lineAmount:lineAmount.toFixed(),priceRevision:1,

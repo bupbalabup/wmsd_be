@@ -10,7 +10,7 @@ import { actor, baseLine, id, product, warehouse } from '../../helpers/unit-purc
 import { lot, mockIntakeCatalogue, mockStockBalance, packagingSnapshot, staging } from '../../helpers/unit-stock.js';
 
 const line = (enteredQty = '6') => ({
-  productId: String(product._id), lotId: String(lot._id), enteredUnit: 'PIECE', enteredQty,
+  productId: String(product._id), lotId: String(lot._id), enteredUnit: 'Viên', enteredQty,
   destinationLocationId: String(staging._id), qualityCode: 'GOOD',
 });
 

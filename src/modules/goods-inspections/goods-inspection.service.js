@@ -5,12 +5,12 @@ import {
   WarehouseLocation,
   ProductBatch,
   Product,
-  Uom,
 } from "../../models/runtime.js";
 import { exact } from "../../models/model-utils.js";
 import { requirePermission } from "../../shared/utils/access.js";
 import { validationError } from "../../shared/utils/ApiError.js";
 import { findUom, loadCartonCodes } from "../../shared/utils/conversions.js";
+import { UNITS } from "../../shared/utils/units.js";
 import { escapeRegex, saigonDateOnly } from "../../shared/utils/domain.js";
 import {
   command,
@@ -390,14 +390,7 @@ export async function inspectionContext(user, id) {
     { _id: { $in: po.items.map((row) => row.productId) } },
     "sku name manufacturerCode material surface color description baseUnit lengthMm widthMm heightMm wholeBaseUnits",
   ).lean();
-  const units = await Uom.find(
-    { $or: [
-      { isCarton: true },
-      { code: { $in: [...products.map((row) => row.baseUnit), ...po.items.map((row) => row.enteredUnit).filter(Boolean)] } },
-    ] },
-    "code isActive isCarton",
-  ).lean();
-  const unitByCode = new Map(units.map((unit) => [unit.code, unit]));
+  const unitByCode = new Map(UNITS.map((unit) => [unit.code, unit]));
   const productById = new Map(products.map((product) => [String(product._id), product]));
   const poDto = redactPrices(dto(po));
   if (["OPEN", "PARTIAL"].includes(po.workflowStatus)) {
@@ -433,7 +426,7 @@ export async function inspectionContext(user, id) {
       widthMm: row.widthMm == null ? null : exact(row.widthMm).toFixed(),
       heightMm: row.heightMm == null ? null : exact(row.heightMm).toFixed(),
     })),
-    cartonUnits: units.filter((row) => row.isCarton && row.isActive).map((row) => row.code),
-    inactiveCartonUnits: units.filter((row) => row.isCarton && !row.isActive).map((row) => row.code),
+    cartonUnits: UNITS.filter((row) => row.isCarton && row.isActive).map((row) => row.code),
+    inactiveCartonUnits: UNITS.filter((row) => row.isCarton && !row.isActive).map((row) => row.code),
   };
 }

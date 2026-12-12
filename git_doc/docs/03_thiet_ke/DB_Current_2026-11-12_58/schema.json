@@ -83,7 +83,7 @@
       },
       {
         "path": "uomId",
-        "type": "ObjectId",
+        "type": "String",
         "required": true,
         "target": "Uom"
       },

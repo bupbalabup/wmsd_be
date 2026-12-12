@@ -227,7 +227,7 @@ This group manages tile product master data, categories, manufacturer batches (l
 | 14 | `products` | Stores tile products (manufacturer, SKU, colour, dimensions in mm, base unit, images) and per-warehouse stock thresholds.<br>- Primary keys: `_id` (ObjectId)<br>- Foreign keys: `categoryId` (`categories`), `stockThresholds[].warehouseId` (`warehouses`), logical `baseUnit` (`uoms.code`) |
 | 15 | `product_batches` | Stores manufacturer lots per product with fixed pieces per carton, carton dimensions, optional tone/calibre, and `VERIFIED`/`UNKNOWN` status.<br>- Primary keys: `_id` (ObjectId)<br>- Foreign keys: `productId` (`products`), `verifiedBy` (`users`) |
 | 16 | `uoms` | Stores the unit-of-measure catalogue with immutable code, carton flag, and optional area (`areaMm2`) for automatic tile conversion.<br>- Primary keys: `_id` (ObjectId)<br>- Foreign keys: None |
-| 17 | `conversions` | Stores versioned `Decimal128` base-unit conversion factors per product, optional batch, and UOM, valid from a specified date.<br>- Primary keys: `_id` (ObjectId)<br>- Foreign keys: `productId` (`products`), `productBatchId` (`product_batches`), `uomId` (`uoms`), `createdBy` (`users`) |
+| 17 | `conversions` | Stores versioned `Decimal128` base-unit conversion factors per product, optional batch, and unit code (`uomId`: `Hộp`, `Viên` or `Mét vuông`), valid from a specified date.<br>- Primary keys: `_id` (ObjectId)<br>- Foreign keys: `productId` (`products`), `productBatchId` (`product_batches`), `createdBy` (`users`) |
 
 #### 3.4 Warehouse & Inventory Ledger
 

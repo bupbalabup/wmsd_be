@@ -11,7 +11,7 @@ import { createDeliveryDemandReopeningSchema } from './delivery-demand-reopening
 import { createDeliveryCommitmentTransferSchema } from './delivery-commitment-transfer.schema.js';
 import { attachDocumentItems, addDocumentIndexesAndRules } from './document-helpers.js';
 
-export const GOODS_RECEIPT_KINDS = Object.freeze(['PURCHASE', 'CUSTOMER_RETURN', 'FAILED_DELIVERY', 'OTHER']);
+export const GOODS_RECEIPT_KINDS = ['PURCHASE', 'CUSTOMER_RETURN', 'FAILED_DELIVERY', 'OTHER'];
 
 // All receipt variants share document and line IDs, quantity precision, source links,
 // packaging snapshots, evidence and posting history in a single collection.

@@ -11,6 +11,7 @@ import { guardLocations, fifoCandidates, remainingReservation, sourceContext } f
 import { resolveActiveReservations, releaseReservationTree } from './reservation-tree.js';
 import { createInAppNotification } from '../delivery-orders/delivery-notifications.js';
 import { assertNoReferences, notifySalesShortage } from './sales-progress.service.js';
+import { findUnit } from '../../shared/utils/units.js';
 
 export const lotLabel = async (lotId, session) => (await m.ProductBatch.findById(lotId).select('manufacturerLot').session(session).lean())?.manufacturerLot ?? String(lotId);
 
@@ -187,7 +188,6 @@ export function updateSalesOrderSchedule(user, id, input) {
     // 4. Resolve the wanted deliveries
     const warehouses = new Map((await m.Warehouse.find({ _id: { $in: input.deliveries.map(d => d.warehouseId) }, isActive: true }).session(session).lean()).map(w => [String(w._id), w]));
     const products = new Map((await m.Product.find({ _id: { $in: remaining.map(item => item.productId) } }).select('wholeBaseUnits').session(session).lean()).map(product => [String(product._id), product]));
-    const uoms = new Map((await m.Uom.find({ code: { $in: remaining.map(item => item.enteredUnit) } }).session(session).lean()).map(uom => [uom.code, uom]));
     const ids = input.deliveries.map(d => d.id).filter(Boolean);
     if (new Set(ids).size !== ids.length) throw validationError('Lần giao bị lặp');
     for (const did of ids) if (!editable.some(d => same(d._id, did))) throw validationError('Lần giao đã có DO đang chạy, đã xong hoặc đã hủy, không sửa được');
@@ -207,7 +207,7 @@ export function updateSalesOrderSchedule(user, id, input) {
         if (!soLine) throw validationError(`Lần giao ${index + 1}: dòng ${l.lineKey} không có trong SO`);
         const product = products.get(String(soLine.productId));
         if (!product) throw validationError(`Dòng ${soLine.lineNo}: không tìm thấy sản phẩm`);
-        const qtyBase = toBaseQuantity(l.quantity, String(soLine.baseUnitsPerUnit), product, uoms.get(soLine.enteredUnit));
+        const qtyBase = toBaseQuantity(l.quantity, String(soLine.baseUnitsPerUnit), product, findUnit(soLine.enteredUnit));
         if (!qtyBase.gt(0) || qtyBase.decimalPlaces() > 6 || (product.wholeBaseUnits && !qtyBase.isInteger())) throw validationError(`Lần giao ${index + 1}: số lượng không quy đổi chính xác sang đơn vị gốc`);
         sums.set(String(soLine._id), (sums.get(String(soLine._id)) ?? zero()).plus(qtyBase));
         lines.push({ soLine, qtyBase });
