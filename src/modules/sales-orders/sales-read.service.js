@@ -165,7 +165,7 @@ async function simpleSalesDetail(user, order, session) {
   if (committed || order.workflowStatus === 'COMPLETED') {
     const quantities = await lineQuantities(order, session, { issues });
     const stock = committed ? await productAvailability(order.items.map(item => item.productId), session, { excludeOrderId: order._id }) : null;
-    const { pickable, warehouseError } = committed ? await salesIssueAvailability(user, order, session) : {};
+    const { pickable, lots, warehouseError } = committed ? await salesIssueAvailability(user, order, session) : {};
     if (warehouseError) result.goodsIssueWarehouseError = warehouseError;
     result.lineProgress = order.items.map(item => {
       const lineId = String(item._id), productId = String(item.productId);
@@ -179,7 +179,7 @@ async function simpleSalesDetail(user, order, session) {
       const { available } = stock.get(productId);
       const shortage = remaining.minus(available);
       return { ...progress, availableQtyBase: available.toFixed(), shortageQtyBase: remaining.gt(0) && shortage.gt(0) ? shortage.toFixed() : '0',
-        ...(pickable && { pickableQtyBase: pickable.get(lineId).toFixed() }) };
+        ...(pickable && { pickableQtyBase: pickable.get(lineId).toFixed(), pickLots: lots.get(lineId) }) };
     });
   }
   const replenishment = await ReplenishmentRequest.findOne(currentSalesReplenishmentFilter(order._id))

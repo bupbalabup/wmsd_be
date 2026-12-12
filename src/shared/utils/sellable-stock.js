@@ -12,7 +12,7 @@ export async function sellableBalances({ productIds, warehouseIds, lotId, includ
   }).select('warehouseId code').session(session).lean();
   const batchQuery = ProductBatch.find({
     productId: { $in: productIds }, identificationStatus: 'VERIFIED', ...(lotId && { _id: lotId }),
-  }).select('productId createdAt manufacturerLot').session(session).lean();
+  }).select('productId createdAt manufacturerLot piecesPerCarton').session(session).lean();
   const [locations, batches] = session
     ? [await locationQuery, await batchQuery]
     : await Promise.all([locationQuery, batchQuery]);
@@ -32,7 +32,7 @@ export async function sellableBalances({ productIds, warehouseIds, lotId, includ
     holdingPointId: { $in: eligiblePoints.map(point => point._id) },
     batchId: { $in: batches.map(batch => batch._id) },
     qualityStatus: 'GOOD', ownerType: 'STORE', quantityBase: { $gt: 0 },
-  }).select('holdingPointId batchId quantityBase').session(session).lean();
+  }).select('holdingPointId batchId quantityBase packagingPortions').session(session).lean();
   const stock = await stockQuantities(balances, session, { salesSupply: includeInbound });
   const batchById = new Map(batches.map(batch => [String(batch._id), batch]));
   const pointById = new Map(eligiblePoints.map(point => [String(point._id), point]));

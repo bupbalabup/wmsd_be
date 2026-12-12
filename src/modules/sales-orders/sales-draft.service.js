@@ -22,7 +22,7 @@ export function draftHeader(input, saved) {
 export async function resolveDraftItem(line, lineNo, session, previous, cartonCodes) {
   // Match RR carton validation even when a saved UOM has left the catalogue.
   const kept = keepsItemConversion(line, previous);
-  const enteredUom = await findUom(line.enteredUnit, session, kept ? { allowInactive: true, required: false } : {});
+  const enteredUom = await findUom(line.enteredUnit, session, kept ? { required: false } : {});
   const carton = kept ? isCartonLine(previous, cartonCodes) : enteredUom.isCarton;
   if (carton && !exact(line.enteredQty).isInteger()) {
     const label = enteredUom?.name?.toLocaleLowerCase('vi-VN');
