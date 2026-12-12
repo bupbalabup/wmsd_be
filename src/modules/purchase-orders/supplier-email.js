@@ -1,11 +1,12 @@
 import { z } from 'zod';
-import { Supplier, Warehouse, Product, Uom, SystemEvent } from '../../models/runtime.js';
+import { Supplier, Warehouse, Product, SystemEvent } from '../../models/runtime.js';
 import { findPurchase } from '../../shared/utils/purchase-core.js';
 import { requirePermission } from '../../shared/utils/access.js';
 import { ApiError, validationError } from '../../shared/utils/ApiError.js';
 import { hash } from '../../shared/utils/document-command.js';
 import { sendMail } from '../../shared/utils/mailer.js';
 import { poPermission } from './purchase-order.service.js';
+import { UNITS } from '../../shared/utils/units.js';
 
 const esc = value => String(value).replace(/[&<>"']/g, ch => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -58,16 +59,15 @@ export async function previewSupplierEmail(user, id) {
   const po = await findPurchase(id, user, null, { kind: 'PO' });
   requirePermission(user, poPermission(po));
   if (!['DRAFT', 'OPEN', 'PARTIAL'].includes(po.workflowStatus)) throw validationError('Trạng thái đơn không cho phép gửi email');
-  const [supplier, warehouse, products, units] = await Promise.all([
+  const [supplier, warehouse, products] = await Promise.all([
     Supplier.findById(po.header.supplierId).select('name email status').lean(),
     Warehouse.findById(po.header.warehouseId).select('name address').lean(),
     Product.find({ _id: { $in: po.items.map(item => item.productId) } }).select('sku').lean(),
-    Uom.find({ code: { $in: po.items.flatMap(item => [item.enteredUnit, item.priceUnit]) } }).select('code name').lean(),
   ]);
   if (supplier?.status !== 'ACTIVE' || !warehouse) throw validationError('Kiểm tra lại nhà cung cấp và kho nhận của đơn');
   const to = supplier.email?.trim();
   if (!z.string().email().safeParse(to).success || /[,;\r\n]/.test(to)) throw validationError('Hãy cập nhật địa chỉ email hợp lệ trong hồ sơ nhà cung cấp.');
-  const mail = supplierOrderMail(po, supplier, warehouse, new Map(products.map(p => [String(p._id), p.sku])), new Map(units.map(u => [u.code,u.name])));
+  const mail = supplierOrderMail(po, supplier, warehouse, new Map(products.map(p => [String(p._id), p.sku])), new Map(UNITS.map(u => [u.code,u.name])));
   return { to, ...mail, version: po.version, fingerprint: hash([po._id, po.version, to, mail]) };
 }
 

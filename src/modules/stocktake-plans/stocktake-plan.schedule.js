@@ -3,7 +3,7 @@
 // with the local day clamped to the target month's length, so a plan that starts on 31 Jan falls on 28/29 Feb and
 // 31 Mar and never drifts. The local time of day is kept. Implementation: shift the instant by +7 h, do the calendar
 // arithmetic with UTC getters, shift back.
-export const FREQUENCY_MONTHS = Object.freeze({ MONTHLY: 1, QUARTERLY: 3, YEARLY: 12 });
+export const FREQUENCY_MONTHS = { MONTHLY: 1, QUARTERLY: 3, YEARLY: 12 };
 const DAY_MS = 86_400_000;
 export const LOCAL_UTC_OFFSET_MS = 7 * 3_600_000;
 

@@ -5,7 +5,6 @@ import {
   Product,
   PurchaseOrder,
   ApprovalHistory,
-  Uom,
   ProductBatch,
   SalesOrder,
 } from "../../models/runtime.js";
@@ -18,7 +17,8 @@ import {
   normalizedEnteredQty,
 } from "../../shared/utils/conversions.js";
 import { saigonDateOnly } from "../../shared/utils/domain.js";
-import { activeOptionUnits, buildProductOptions, productOptionFields } from "../../shared/utils/product-options.js";
+import { buildProductOptions, productOptionFields } from "../../shared/utils/product-options.js";
+import { UNITS } from "../../shared/utils/units.js";
 import {
   hasPermission,
   requirePermission,
@@ -364,14 +364,13 @@ export async function getReplenishmentOptions(
     .lean();
   if (warehousesOnly) return { warehouses: (await warehouseQuery).map(dto) };
 
-  const [warehouses, products, units] = await Promise.all([
+  const [warehouses, products] = await Promise.all([
     warehouseQuery,
     Product.find({ isActive: true }).select(productOptionFields).lean(),
-    activeOptionUnits(),
   ]);
   return {
     warehouses: warehouses.map(dto),
-    products: await buildProductOptions(products, units, includePriceUnits),
+    products: await buildProductOptions(products, includePriceUnits),
     sources: [],
   };
 }
@@ -587,10 +586,7 @@ export function reviewReplenishment(user, id, input) {
       const products = await Product.find({
         _id: { $in: document.items.map((item) => item.productId) },
       }).session(session);
-      const uoms = await Uom.find({
-        code: { $in: document.items.map((item) => item.enteredUnit) },
-      }).session(session);
-      const cartonCodes = new Set(uoms.filter((row) => row.isCarton).map((row) => row.code));
+      const cartonCodes = new Set(UNITS.filter((row) => row.isCarton).map((row) => row.code));
       const itemDecisions = (revise ? [] : document.items).map((item) => {
         const decision = input.lines.find((row) => same(row.lineId, item._id));
         const product = products.find((row) => same(row._id, item.productId));
@@ -606,7 +602,7 @@ export function reviewReplenishment(user, id, input) {
           throw validationError(
             "Lượng duyệt phải đúng đơn vị gốc của sản phẩm",
           );
-        const uom = uoms.find((row) => row.code === item.enteredUnit);
+        const uom = UNITS.find((row) => row.code === item.enteredUnit);
         const factor = String(item.baseUnitsPerUnit);
         if (isCartonLine(item, cartonCodes) && !quantity.mod(factor).isZero()) {
           const label = uom?.name?.toLocaleLowerCase("vi-VN");

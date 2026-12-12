@@ -7,7 +7,6 @@ import {
   ApprovalHistory,
   Warehouse,
   ReplenishmentRequest,
-  Uom,
 } from "../../models/runtime.js";
 import { exact } from "../../models/model-utils.js";
 import {
@@ -29,6 +28,7 @@ import { findPurchase } from "../../shared/utils/purchase-core.js";
 import { canSeePrices, PO_DIRECT_PERMISSION } from "../../shared/utils/purchase-permissions.js";
 import { getProductOptionsByIds } from "../../shared/utils/product-options.js";
 import { redactPrices } from "../sales-orders/sales-read.service.js";
+import { AREA_UNITS } from '../../shared/utils/units.js';
 
 const linksToRr = (link) => link.subjectCollection === "replenishment_requests";
 
@@ -297,10 +297,8 @@ export async function getPurchaseOrder(user, id) {
         if (appr) approvalId = String(appr._id);
       }
     }
-    const [cartonCodes, areaUoms, products] = await Promise.all([
+    const [cartonCodes, products] = await Promise.all([
       loadCartonCodes(),
-      Uom.find({ code: { $in: po.items.map((item) => item.enteredUnit).filter(Boolean) }, areaMm2: { $ne: null } })
-        .select("code areaMm2").lean(),
       sourceMode === "DIRECT"
         ? getProductOptionsByIds(po.items.map((item) => item.productId), {
             includePriceUnits: true,
@@ -308,7 +306,7 @@ export async function getPurchaseOrder(user, id) {
           })
         : null,
     ]);
-    const areaByCode = new Map(areaUoms.map((unit) => [unit.code, String(unit.areaMm2)]));
+    const areaByCode = new Map(AREA_UNITS.map((unit) => [unit.code, unit.areaMm2]));
     draftEdit = {
       sourceMode,
       ...(products && { products }),
