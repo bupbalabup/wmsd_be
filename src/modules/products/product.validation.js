@@ -10,10 +10,10 @@ const decimal = decimalStringSchema({ positive: true, scale: 3 });
 const fields = {
   name: text(200), manufacturerCode: text(100), categoryId: oid.optional(), categoryName: text(160).optional(), material: text(160).nullable().optional(),
   surface: text(100).nullable().optional(), origin: text(100).transform(value => catalogName("origin", value)).nullable().optional(), description: text(2000).nullable().optional(),
-  baseUnit: text(60), wholeBaseUnits: z.boolean().default(true),
+  baseUnit: z.enum(UNIT_CODES, { error: 'Đơn vị gốc không hợp lệ' }), wholeBaseUnits: z.boolean().default(true),
   lengthMm: decimal, widthMm: decimal, heightMm: decimal, color: text(160),
-  // 09/12/2026 (Phase 5D): kg per base unit, at most 3 decimals; null clears it, absent keeps it on update.
-  unitWeightKg: decimal.nullable().optional(),
+  // 13/12/2026: length, width, thickness and unit weight (kg per piece, at most 3 decimals) are all required.
+  unitWeightKg: decimal,
 };
 const hasOneCategory = body => Boolean(body.categoryId) !== Boolean(body.categoryName);
 const categoryIssue = { path: ['categoryId'], message: 'Chọn công dụng hoặc nhập tên công dụng mới' };
@@ -69,7 +69,6 @@ export const createProductSchema = schema(
     stockThresholds: z.array(stockThresholdItemSchema).optional().default([]),
     imageUrls: productImageUrlsSchema,
     ...fields,
-    unitWeightKg: decimal,
     manufacturerCode: fields.manufacturerCode.transform(value => catalogName("brand", value)),
   })
     .strict().refine(hasOneCategory, categoryIssue)
