@@ -242,7 +242,7 @@ Model lấy từ [src/models/runtime.js](../../../src/models/runtime.js). Mỗi 
 
 ## 6. Kiểm thử liên quan
 
-- BE (`test/`): `LocationMovement.unit.test.js`, `LocationMovement.integration.test.js`, `LocationMovement.system.test.js`, `location-movement-partial.integration.test.js`, `location-movements.test.js`; kịch bản local `check-bf03-local.mjs`. Cách chạy cơ sở dữ liệu thử ở [HIEUDT_LOCAL_TESTS.md](HIEUDT_LOCAL_TESTS.md) và dữ liệu mẫu ở [BF03_SEED.md](BF03_SEED.md).
+- BE (`test/`): `LocationMovement.unit.test.js`, `LocationMovement.integration.test.js`, `LocationMovement.system.test.js`, `location-movement-partial.integration.test.js`, `location-movements.test.js`; kịch bản local `check-bf03-local.mjs`. Cách chạy cơ sở dữ liệu thử ở [HIEUDT_LOCAL_TESTS.md](HIEUDT_LOCAL_TESTS.md) và dữ liệu mẫu ở BF03_SEED.md.
 - FE: `test/features/location-moves/live/MoveForm.test.tsx`, `test/features/location-moves/live/MoveActions.test.tsx` (thư mục `test/` ở gốc repo frontend).
 
 Tài liệu này chỉ mô tả code hiện có. Khi viết, chưa có test nào được chạy riêng cho nó.

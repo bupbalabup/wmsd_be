@@ -1,8 +1,11 @@
 # Quyền mua và bán hàng
 
+> Cập nhật 12/12/2026: bộ seed và các lệnh `npm run seed`, `db:demo`, `db:local:seed`, `db:local:verify`, `db:deploy`, `db:categories` đã bị gỡ (dự án chạy bằng dữ liệu thật). Nội dung dưới đây chỉ còn là lịch sử.
+
+
 - Nguồn quyết định: người dùng chốt ngày 07/12/2026 trong `PLAN_doi_luong_mua_nhap_hang_2026-12-07.md` (thư mục gốc workspace): D2 chỉ Sales lập RR, D25 Thủ kho không còn xem RR, D16 Owner và Kế toán quản lý PO không tham chiếu RR.
 - Quyền đơn bán áp dụng quyết định S13 trong `PLAN_ban_hang_2026-12-08.md` (bản 11).
-- Nguồn quyền thực thi là [catalogue quyền cố định](../../../src/seeds/data/permissions.data.js) và [hàm đọc quyền](../../../src/shared/utils/userRole.js).
+- Nguồn quyền thực thi là [catalogue quyền cố định](../../../src/config/permissions.js) và [hàm đọc quyền](../../../src/shared/utils/userRole.js).
 
 ## Quyền có hiệu lực
 

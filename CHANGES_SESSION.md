@@ -1,0 +1,50 @@
+# Tóm tắt thay đổi (cập nhật liên tục)
+
+Chưa commit/push. BE = `building-material-management`, FE = `FE/NameUi`. Cập nhật lần cuối: 12/12/2026.
+
+## 1. Nghiệp vụ / code
+- Một kho duy nhất; gỡ BF04 (chuyển kho). Code cũ ở nhánh `backup/warehouse-transfer-bf04`.
+- 3 đơn vị cố định Hộp/Viên/Mét vuông (shim `src/shared/utils/units.js`); bỏ collection units.
+- Bỏ collection customers và `customerId` (khách nhập tay trên đơn bán).
+- Role cố định 5 vai trò: **giữ** collection `roles` (users trỏ `roleId`); không có API tạo role.
+- `listUsers` sắp xếp `createdAt` + `_id` → danh sách tài khoản không còn mất dòng khi phân trang.
+- Admin không tự khoá mình: đã có sẵn (BE 400 + FE vô hiệu nút), không sửa.
+
+## 2. Seed — đã xoá
+- `src/seeds/` toàn bộ; `src/migrations/rebuild/deploy.js`, `product-categories.js`.
+- Scripts: add-product-categories, demo-return-workflows, deploy-reviewed-db, generate-fe06-thunder, migrate-seed-passwords, prepare-trung-demo, seed-bf03, start-fe06-thunder, start-trung-demo (.mjs/.ps1).
+- npm scripts: seed, seed:goods-receipts, test:fe06:pack, test:fe06:server, db:demo, db:local:seed, db:local:verify, db:deploy, db:categories, demo:returns, test:db-rebuild.
+- `local-mongo.mjs`: bỏ demo/seed/verify, dọn import thừa.
+- Test: 2 test tích hợp trả hàng (phụ thuộc seed) và 8 test của hieudt.
+- Docs: 3 tài liệu seed, 3 file JSON dữ liệu mẫu, `docs/api/fe06-iteration1/seed-ids.json`.
+- Chuyển chỗ (không xoá): `src/seeds/data/permissions.data.js` → `src/config/permissions.js`.
+
+## 3. Tài liệu
+- Sửa: README, AGENTS/CLAUDE/GEMINI (giống hệt nhau), git_doc README/MODEL_MAP/5 tài liệu 09_phat_trien (ghi chú "chỉ còn là lịch sử"), changelog (`git_doc/change_logs.md`, `src/models/CHANGELOG.md`).
+- Còn nhắc seed ở dạng lịch sử: context.md, docs/rtm.md, docs/ai-log.md, một số tài liệu git_doc cũ. Thư mục `.local/` (git ignore) giữ nguyên.
+
+## 4. Sheet Project_Tracking (Drive)
+- Xoá toàn bộ UC Cancelled; đánh lại UC-01..UC-161; sửa In-Charge theo lịch sử code.
+
+## 5. Report 1 (Google Doc)
+- Thêm LI-12..LI-18; sửa LI-04, LI-10, FE-08 (role cố định); thêm dòng Change Log 12/12/2026.
+- Chưa sửa: Section IV (hình quy trình bán hàng cũ) — user hoãn.
+
+## 6. Kiểm tra gần nhất
+- `app.js` nạp được; `npm test` 2/2 pass; `docs:check` pass (trước đợt dọn file cuối).
+
+## 7. Lỗi "Unsupported unit filter operator 0" (đã sửa)
+- `src/shared/utils/units.js`: thiếu `$or` (ngữ cảnh kiểm hàng theo PO dùng) → thêm `$or/$and/$eq`, mảng.
+- GET 145 route trên bản sao DB local: không có 500. Chưa thử thao tác ghi / giao diện. FE không đổi.
+
+## 8. Rà toàn bộ đơn vị tính (12/12/2026)
+- `units.js`: truy vấn chọn trường bị mất `_id` → phiếu xuất không có lựa chọn quy đổi. Đã sửa.
+- FE `inspectionQuantities.ts`: `"M2"` → `"Mét vuông"`; sửa chú thích trong `products/types.ts`.
+- Chạy thử luồng ghi trên DB tạm: sản phẩm → xuất kho OK. Chưa thử trả hàng, duyệt kiểm kê, giao diện, dữ liệu Atlas.
+
+## 9. Đơn vị là const, bỏ ObjectId (13/12/2026)
+- `units.js`: chỉ còn const `UNITS` + `findUnit`; bỏ `Uom` giả lập và ObjectId. `conversions.uomId` lưu mã.
+- Gỡ toàn bộ `Object.freeze` trong `src/`, `scripts/`.
+- Script mới `scripts/migrate-conversion-unit-codes.mjs`; **đã ghi vào Atlas**: 770 quy đổi. Sao lưu: `E:\Doan\db-backups\conversions-uomId-2026-12-13.json`.
+- Đã chạy thử luồng nghiệp vụ trên DB tạm; FE không đổi.
+- **Cần làm:** commit/push để máy khác đọc được dữ liệu mới. Nhánh `HieuDT` sau `origin/main` 4 commit (trùng `change_logs.md`).

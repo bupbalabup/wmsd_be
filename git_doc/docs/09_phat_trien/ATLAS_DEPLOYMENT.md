@@ -1,5 +1,8 @@
 # Lịch sử triển khai v7 — 06/11/2026
 
+> Cập nhật 12/12/2026: bộ seed và các lệnh `npm run seed`, `db:demo`, `db:local:seed`, `db:local:verify`, `db:deploy`, `db:categories` đã bị gỡ (dự án chạy bằng dữ liệu thật). Nội dung dưới đây chỉ còn là lịch sử.
+
+
 **Bản hiện hành là [v8 có category](CATEGORIES_V8.md): 59 collection/638 bản ghi.** Các số liệu và lệnh v7 dưới đây được giữ theo mốc trước; không dùng chúng làm trạng thái hiện tại.
 
 Theo yêu cầu trực tiếp của người dùng, đã tạo database **wmsd_database** trên cluster **bmm-dev.xp3xmga.mongodb.net**. Đích trước khi ghi không có collection. Không lưu URI có mật khẩu trong mã nguồn, tài liệu hoặc báo cáo.

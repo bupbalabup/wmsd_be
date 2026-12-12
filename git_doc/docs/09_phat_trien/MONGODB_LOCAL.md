@@ -1,5 +1,8 @@
 # MongoDB local hiện hành
 
+> Cập nhật 12/12/2026: bộ seed và các lệnh `npm run seed`, `db:demo`, `db:local:seed`, `db:local:verify`, `db:deploy`, `db:categories` đã bị gỡ (dự án chạy bằng dữ liệu thật). Nội dung dưới đây chỉ còn là lịch sử.
+
+
 Ngày 06/11/2026: local v8 có 59 collection / 638 bản ghi, gồm 18 product gạch và 5 categories. Trong Compass dùng:
 
 ```text
@@ -17,7 +20,7 @@ npm run test:db-rebuild
 
 Lúc kiểm tra lần này, local v7 và Atlas wmsd_database đều trống; đã tạo lại bộ mẫu v8, không ghi đè dữ liệu. Báo cáo cũ là lịch sử, không khẳng định DB cũ còn trên máy. Seed chỉ ghi DB demo local riêng hoặc kiểm target đã có; không drop DB để chạy lại. API legacy và kết nối ứng dụng chưa chuyển.
 
-[Bộ mẫu](SEED_CUA_HANG_GACH.md) · [Category và triển khai v8](CATEGORIES_V8.md) · [Báo cáo local](../../outputs/categories_v8_local_seed_2026-11-06.json).
+Bộ mẫu · [Category và triển khai v8](CATEGORIES_V8.md) · Báo cáo local.
 
 ## Ngừng lệnh cất hàng mua
 

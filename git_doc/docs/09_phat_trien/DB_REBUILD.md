@@ -1,5 +1,8 @@
 # Model runtime và dữ liệu thử
 
+> Cập nhật 12/12/2026: bộ seed và các lệnh `npm run seed`, `db:demo`, `db:local:seed`, `db:local:verify`, `db:deploy`, `db:categories` đã bị gỡ (dự án chạy bằng dữ liệu thật). Nội dung dưới đây chỉ còn là lịch sử.
+
+
 The runtime uses one registry: `src/models/index.js` exports `registerModels(connection)`; `runtime.js` supplies API models. There are 59 collection schemas (`*.model.js`) and 96 nested schemas (`*.schema.js`) directly under `src/models`. Nested schemas do not create collections. `registerReviewedModels` is a compatibility alias. No legacy profile or migration-model registration remains. Pure historical transforms and synthetic fixtures under `src/migrations/rebuild` and `src/seeds/rebuild` remain for regression checks.
 
 Bộ mẫu mới mang seedVersion wmsd-tile-shop-20261106-v9, 59 collection/642 bản ghi; mặc định local là wmsd_demo_tile_shop_v9. V9 cập nhật catalogue quyền và role theo runtime mới. Không tự ghi đè v8 hoặc Atlas. Dữ liệu đã triển khai trước đây giữ nguyên trạng thái lịch sử trong báo cáo tương ứng.

@@ -1,3 +1,37 @@
+## 13/12/2026 — Đơn vị tính là const, bỏ ObjectId; đã chuyển dữ liệu Atlas
+
+Theo yêu cầu người dùng (dùng const thuần, không `Object.freeze`; chạy thẳng trên DB dev).
+
+- **Mã.** `src/shared/utils/units.js` còn là danh sách const `UNITS` và `findUnit`; bỏ lớp giả lập truy vấn `Uom` và ba ObjectId cố định. `conversions.uomId` là chuỗi mã đơn vị (giữ tên trường và index). API trả `id` đơn vị bằng chính mã; FE không phải sửa.
+- **Object.freeze.** Gỡ khỏi toàn bộ `src/` và `scripts/` (quyền, mã lỗi, số chứng từ, tên collection, thiết lập...). Chỉ mất lớp chặn ghi đè, hành vi không đổi.
+- **Dữ liệu.** `scripts/migrate-conversion-unit-codes.mjs` (mặc định xem trước) đã chạy `--apply` trên Atlas `wmsd_database`: 770/770 quy đổi (517 Hộp, 253 Mét vuông), không còn ObjectId, không bản ghi lạ hay trùng khóa. Bản sao giá trị cũ lưu ngoài repo ở máy chạy: `E:/Doan/db-backups/conversions-uomId-2026-12-13.json`.
+- **Tương thích.** Mã cũ (kể cả `origin/main` hiện tại) không đọc được quy đổi đã chuyển: mọi máy/bản triển khai dùng DB này phải cập nhật mã.
+- **Kiểm tra.** Trên bản sao DB local (replica set tạm): chạy script xem trước/áp dụng/chạy lại; GET toàn bộ route không lỗi 500; tạo sản phẩm, thêm quy đổi, import, đơn mua theo m², kiểm và nhập hàng, chuyển vị trí, đơn bán, soạn và ghi xuất đều chạy. Trên Atlas: 770 bản ghi qua kiểm tra model; 4 sản phẩm hiện có đọc đủ Hộp và Mét vuông.
+- **Còn lại.** Atlas có quy đổi của 267 sản phẩm không còn tồn tại và nhiều chứng từ vẫn mang mã cũ `Thùng` (có từ trước, không đổi). Sơ đồ drawio chỉ sửa kiểu của `uomId`, chưa vẽ lại thực thể `uoms` cũ.
+
+## 12/12/2026 — Rà toàn bộ phần đơn vị tính sau khi bỏ collection uoms
+
+- Lỗi tìm thấy: danh mục đơn vị cố định bỏ mất `_id` khi truy vấn chọn trường (`select('code name')`); `GET /api/goods-issues/options` trả `conversions` rỗng (không chọn được Hộp/m² trên phiếu xuất), tìm lô kiểm kê cũng mất quy đổi. Đã giữ `_id` như MongoDB.
+- FE: phiếu kiểm tính m² khi đơn vị gốc là `Mét vuông` (trước đó so theo mã cũ `M2`).
+- Đã chạy thử trên bản sao DB local (MongoDB replica set tạm): tạo/sửa sản phẩm, quy đổi Hộp/m², lô, import, đề nghị bổ sung, đơn mua tính giá theo m², kiểm hàng, nhập, cất hàng, chuyển vị trí theo Hộp, đếm kiểm kê nhiều đơn vị, đơn bán, soạn và ghi xuất, tồn đầu; quét GET 145 route không lỗi 500.
+- Chưa thử: phiếu trả hàng khách/NCC (thao tác ghi), duyệt chênh lệch kiểm kê, giao diện. Chưa kiểm dữ liệu Atlas: chứng từ còn mã cũ `Thùng` ngoài RR/PO/kiểm/nhập/tồn (đã đổi 06/12) sẽ không khớp danh mục.
+
+## 12/12/2026 — Sửa lỗi "Unsupported unit filter operator 0"
+
+- Nguyên nhân: danh mục đơn vị cố định (`src/shared/utils/units.js`) không hiểu `$or`; ngữ cảnh kiểm hàng theo PO (`GET /api/purchase-orders/:id/inspection-context`, dùng chung khi tạo/sửa phiếu kiểm) lọc đơn vị bằng `$or`.
+- Sửa: bộ lọc hỗ trợ bằng nhau, mảng (ngầm `$in`), `$eq`, `$in`, `$nin`, `$ne`, `$or`, `$and`; toán tử khác vẫn báo lỗi rõ.
+- Kiểm tra: gọi GET 145 route trên bản sao DB local (MongoDB replica set tạm) không có lỗi 500; chưa kiểm tra các thao tác ghi và giao diện. Không đổi dữ liệu, không đổi hợp đồng API.
+
+## 12/12/2026 - Bỏ toàn bộ seed, sửa danh sách tài khoản
+
+Theo yêu cầu người dùng (dự án đã chạy bằng dữ liệu thật):
+
+- **Gỡ seed.** Xóa `src/seeds/` (bộ dựng dữ liệu mẫu, fixture), `src/migrations/rebuild/deploy.js` và `product-categories.js`, các script `add-product-categories`, `demo-return-workflows`, `deploy-reviewed-db`, `generate-fe06-thunder`, `migrate-seed-passwords`, `prepare-trung-demo`, `seed-bf03`, lệnh `seed`, `seed:goods-receipts`, `db:demo`, `db:local:seed`, `db:local:verify`, `db:deploy`, `db:categories`, `demo:returns`, `test:fe06:pack`, `test:db-rebuild`, các tài liệu và file kết quả seed trong git_doc, và hai test tích hợp dựng dữ liệu từ seed (`customer-return-accepted-quantity`, `supplier-return-regressions`).
+- **Giữ lại.** Danh mục quyền và vai trò cố định là mã chạy thật nên chuyển từ `src/seeds/data/permissions.data.js` sang `src/config/permissions.js` (không đổi nội dung). Collection `roles` vẫn còn: lưu năm vai trò cố định mà tài khoản tham chiếu.
+- **Danh sách tài khoản.** Sắp xếp theo `createdAt` rồi `_id`. Trước đây các tài khoản tạo cùng một thời điểm có thứ tự không ổn định khi phân trang nên một số tài khoản không hiện ở bảng, chỉ hiện khi tìm kiếm.
+- **Tự khóa.** Quản trị viên không thể khóa tài khoản của chính mình: máy chủ trả 400 ở `PATCH /users/:id/status`, giao diện vô hiệu nút ở danh sách và trang chi tiết (đã có từ trước, không đổi).
+- **Kiểm tra đã chạy.** Nạp `app.js`, `npm test`, `npm run docs:check`. Không chạy được test tích hợp (cần replica set).
+
 ## 12/12/2026 - Xóa test do hieudt tạo (mã sinh bởi AI)
 
 Theo yêu cầu người dùng: xóa các file test do hieudt tạo vì là mã AI sinh ra; kế hoạch kiểm thử sẽ lập lại sau. Backend: `test/putaway-capacity.test.js`, `test/putaway-mixed-partial.integration.test.js`, `test/phase5-capacity.integration.test.js`, `test/other-receipt-evidence.integration.test.js`, `test/helpers/putaway-fixture.js`. Frontend: `test/app/putawayRouteAccess.test.ts`, `test/features/putaway/putawayAllocation.test.ts`, `test/features/warehouse-3d/rackMixedSku.test.tsx`. Không đổi mã nguồn nghiệp vụ. Các tài liệu cũ vẫn nhắc các file này là bằng chứng kiểm tra có ngày (lịch sử, không còn file). Test của người khác tạo (kể cả file hieudt từng sửa) giữ nguyên.
