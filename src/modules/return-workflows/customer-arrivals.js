@@ -76,6 +76,25 @@ function resizeArrivalLine(item, quantity) {
   for (const link of item.sources) link.linkedQty = quantity;
 }
 
+export function combineAcceptedCartonsAndPieces(lines) {
+  const candidates = lines.filter(row => row.qualityCode === 'GOOD' &&
+    ['SEALED', 'LOOSE'].includes(row.packagingCondition) && s.exact(row.qtyReceived).gt(0));
+  const groups = Map.groupBy(candidates, row => JSON.stringify([row.returnLineId, row.assessmentReason]));
+  const replacements = new Map();
+  for (const rows of groups.values()) {
+    if (new Set(rows.map(row => row.packagingCondition)).size < 2) continue;
+    const portions = rows.flatMap(row => row.portions ?? [{ packagingState: row.packagingCondition, quantityBase: row.qtyReceived }]);
+    if (portions.length > 50 || rows.some(row => row.portions && (
+      !s.sum(row.portions, 'quantityBase').eq(row.qtyReceived) ||
+      row.portions.some(portion => portion.packagingState !== row.packagingCondition)
+    ))) continue;
+    const [first, ...rest] = rows;
+    replacements.set(first, { ...first, packagingCondition: 'UNKNOWN', qtyReceived: s.sum(rows, 'qtyReceived').toFixed(), portions });
+    for (const row of rest) replacements.set(row, null);
+  }
+  return lines.flatMap(row => replacements.has(row) ? replacements.get(row) ?? [] : row);
+}
+
 export async function allocateArrival(doc, actor, session, operationId, lines) {
   const unarrived = new Map(unarrivedLines(doc).map(item => [String(item._id), item]));
   const processed = [];

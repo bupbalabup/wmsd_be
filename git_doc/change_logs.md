@@ -32,6 +32,14 @@ Theo yêu cầu người dùng (dự án đã chạy bằng dữ liệu thật):
 - **Tự khóa.** Quản trị viên không thể khóa tài khoản của chính mình: máy chủ trả 400 ở `PATCH /users/:id/status`, giao diện vô hiệu nút ở danh sách và trang chi tiết (đã có từ trước, không đổi).
 - **Kiểm tra đã chạy.** Nạp `app.js`, `npm test`, `npm run docs:check`. Không chạy được test tích hợp (cần replica set).
 
+## 12/12/2026 - Ghi nhận một dòng nhập có hộp nguyên và viên lẻ
+
+Kiểm tra số lượng nguyên hộp đọc đúng quy cách Decimal128 trên phiếu xuất bán gốc. Hộp thoại chốt kiểm hiển thị chung phần nguyên hộp và phần lẻ. Hệ thống gộp các phần được chấp nhận của cùng dòng và ghi chú trước khi ghi nhập kho. Các phần bao bì và thể tích thực đo vẫn được lưu theo phần. Kiểm thử backend bao phủ quy cách đã lưu từ phiếu xuất và việc giữ riêng dòng nguồn hoặc ghi chú khác nhau. [Luồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#phone-search-and-direct-receiving)
+
+## 12/12/2026 - Hiển thị hộp và viên trên chứng từ trả hàng
+
+Tab **Chứng từ liên quan** và phiếu kiểm hiển thị phần nguyên hộp và phần lẻ trên cùng dòng khi cùng dòng nguồn, lô, chất lượng và ghi chú. Phiếu kiểm dùng thẻ hàng ở màn hình nhỏ. Kiểm tra trình duyệt trên Atlas và thêm kiểm thử hồi quy cho lượng hỗn hợp, lô khác và chất lượng khác. [Cách hiển thị](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-inspection-and-stock-screens) · [Kết quả kiểm tra](docs/08_api/RETURN_WORKFLOWS_VERIFICATION.md#12-december-2026-atlas-related-documents)
+
 ## 12/12/2026 - Xóa test do hieudt tạo (mã sinh bởi AI)
 
 Theo yêu cầu người dùng: xóa các file test do hieudt tạo vì là mã AI sinh ra; kế hoạch kiểm thử sẽ lập lại sau. Backend: `test/putaway-capacity.test.js`, `test/putaway-mixed-partial.integration.test.js`, `test/phase5-capacity.integration.test.js`, `test/other-receipt-evidence.integration.test.js`, `test/helpers/putaway-fixture.js`. Frontend: `test/app/putawayRouteAccess.test.ts`, `test/features/putaway/putawayAllocation.test.ts`, `test/features/warehouse-3d/rackMixedSku.test.tsx`. Không đổi mã nguồn nghiệp vụ. Các tài liệu cũ vẫn nhắc các file này là bằng chứng kiểm tra có ngày (lịch sử, không còn file). Test của người khác tạo (kể cả file hieudt từng sửa) giữ nguyên.
