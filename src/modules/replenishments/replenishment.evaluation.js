@@ -279,8 +279,8 @@ async function incomingPurchaseOrders(
 }
 
 export async function availableStock(productId, warehouseId, lotId, session) {
-  const balances = await sellableBalances({ productIds: [productId], warehouseIds: [warehouseId], lotId }, session);
-  return balances.reduce((total, { free }) => total.plus(free), exact("0"));
+  const balances = await sellableBalances({ productIds: [productId], warehouseIds: [warehouseId], lotId, includeInbound: true }, session);
+  return balances.reduce((total, { free }) => free.gt(0) ? total.plus(free) : total, exact("0"));
 }
 
 /** Returns a Decimal for every requested product and warehouse pair, including zero. */
@@ -290,10 +290,10 @@ export async function availableStocks(pairs, session) {
   const result = new Map(pairs.map(({ productId, warehouseId }) => [key(productId, warehouseId), exact("0")]));
   const productIds = [...new Set(pairs.map(({ productId }) => String(productId)))];
   const warehouseIds = [...new Set(pairs.map(({ warehouseId }) => String(warehouseId)))];
-  const balances = await sellableBalances({ productIds, warehouseIds }, session);
+  const balances = await sellableBalances({ productIds, warehouseIds, includeInbound: true }, session);
   for (const { productId, warehouseId, free } of balances) {
     const pairKey = key(productId, warehouseId);
-    if (result.has(pairKey)) result.set(pairKey, result.get(pairKey).plus(free));
+    if (free.gt(0) && result.has(pairKey)) result.set(pairKey, result.get(pairKey).plus(free));
   }
   return result;
 }
