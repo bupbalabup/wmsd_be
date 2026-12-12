@@ -111,26 +111,6 @@ export async function validateReviewedDemo(data,models) {
     ensure(ROLE_PERMISSIONS[role.code]?.includes(decision.authoritySnapshot.permissionCode),'decision permission');
     for(const line of decision.itemDecisions) ensure(same(itemParents.get(String(line.itemId))?._id,decision.subjectId),'decision item owner');
   }
-  for(const req of data.warehouse_transfer_requests) {
-    const dispatches=data.transfer_dispatches.filter(row=>same(row.header.requestId,req._id));
-    for(const line of req.items) {
-      const issued=dispatches.flatMap(row=>row.items).filter(row=>same(row.details.requestLineId,line._id));
-      ensure(sum(issued,'qtyBase').lte(String(line.approvedQtyBase??0)),'TR approved quantity exceeded');
-      if(req.workflowStatus==='COMPLETED') ensure(sum(issued,'qtyBase').eq(String(line.approvedQtyBase)),'TR closed before dispatch');
-    }
-    for(const dispatch of dispatches) {
-      for(const line of dispatch.items) {
-        const receipts=data.goods_receipts.filter(row=>row.documentKind==='TRANSFER'&&same(row.header.dispatchId,dispatch._id));
-        const received=receipts.flatMap(row=>row.items).filter(row=>same(row.details.dispatchLineId,line._id));
-        ensure(sum(received,'qtyBase').lte(String(line.qtyBase)),'receipt exceeds dispatch');
-        for(const receipt of receipts) ensure(!same(receipt.header.receivedBy,dispatch.header.dispatchedBy),'dispatcher cannot receive');
-        if(req.workflowStatus==='COMPLETED') {
-          ensure(sum(received,'qtyBase').eq(String(line.qtyBase)),'TR closed before receipt');
-          ensure(receipts.every(row=>row.header.putawayStatus==='COMPLETED'||row.header.putawayStatus==='NOT_APPLICABLE'),'TR putaway incomplete');
-        }
-      }
-    }
-  }
   for(const task of data.transfer_orders) {
     for(const row of task.items) if(row.details?.fromLocationId&&row.details?.toLocationId) {
       const source=byId('warehouse_locations',row.details.fromLocationId),target=byId('warehouse_locations',row.details.toLocationId);
@@ -170,5 +150,5 @@ export async function validateReviewedDemo(data,models) {
   return {collections:collectionCount,records:recordCount,
     businessDocuments:documents.size,embeddedItems:items.size,balances:data.inventory_balances.length,
     stockTransactions:data.stock_transactions.length,stockMovements:data.stock_movements.length,
-    checks:['schemas','references','stock ledger','reservations','approval permissions','BF03/BF04 quantities','bin capacities','outbound messages disabled']};
+    checks:['schemas','references','stock ledger','reservations','approval permissions','BF03 quantities','bin capacities','outbound messages disabled']};
 }

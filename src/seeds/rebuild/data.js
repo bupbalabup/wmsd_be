@@ -1,12 +1,14 @@
 import { createHash } from 'node:crypto';
 import mongoose from 'mongoose';
+import { FIXED_UNITS } from '../../shared/utils/units.js';
 import { buildHistoricalSource } from './historical-source.js';
+import { dropTransferScenario } from './drop-transfers.js';
 import { transformSnapshot } from '../../migrations/rebuild/transform.js';
 import { exact } from '../../models/model-utils.js';
 import { documentCollections } from '../../models/collections.js';
 import { upgradeSupportingData } from './support-data.js';
-import { addTransferExamples, addStorageExamples, convertPurchasePutawayExamples } from './workflow-data.js';
-import { splitCompletedSale, addOperationalExamples, addHandoverExamples } from './scenarios.js';
+import { addRelocationExample, addStorageExamples, convertPurchasePutawayExamples } from './workflow-data.js';
+import { splitCompletedSale, addOperationalExamples } from './scenarios.js';
 import { buildTileShopScenario } from './tile-shop.js';
 import { consolidateData } from '../../models/consolidation.js';
 import { addTileCategories } from './categories.js';
@@ -89,8 +91,26 @@ export function dataContext(data) {
   return { data, documents, items, itemParents, byId, document, sourceRef, ancestor };
 }
 
+// 12/12/2026: no customer directory and no customerId. Customer-owned custody is owned by the customer return that
+// received the goods, so balances and custody headers keep an owner id that points at that return.
+function dropCustomerIds(data) {
+  const ownerByCustomer = new Map();
+  for (const row of data.customer_returns ?? []) if (row.header?.customerId) ownerByCustomer.set(String(row.header.customerId), row._id);
+  const walk = value => {
+    if (!value || typeof value !== 'object' || value._bsontype || value instanceof Date) return;
+    if (Array.isArray(value)) return value.forEach(walk);
+    delete value.customerId;
+    if (value.ownerId && value.ownerType === 'CUSTOMER') value.ownerId = ownerByCustomer.get(String(value.ownerId)) ?? value.ownerId;
+    Object.values(value).forEach(walk);
+  };
+  for (const [name, rows] of Object.entries(data)) if (Array.isArray(rows)) rows.forEach(row => {
+    if (row.header?.customerId && row.header.ownerType === 'CUSTOMER') row.header.ownerId = ownerByCustomer.get(String(row.header.customerId)) ?? row.header.ownerId;
+    walk(row);
+  });
+}
+
 export async function buildReviewedDemo({ consolidate = true } = {}) {
-  const source = buildHistoricalSource();
+  const source = dropTransferScenario(buildHistoricalSource());
   for (const unit of source.uoms ?? []) if (unit.name === 'Thùng') unit.name = 'Hộp';
   const data = transformSnapshot(source).target;
   for (const rows of Object.values(data)) for (const row of rows) {
@@ -105,7 +125,6 @@ export async function buildReviewedDemo({ consolidate = true } = {}) {
   context.actor = actor;
   const owner = actor('OWNER'), warehouse = actor('WAREHOUSE'), accountant = actor('ACCOUNTANT');
   for (const row of data.products) { row.manufacturerCode='NM-TANTHUONG'; row.material='Gạch porcelain'; }
-  data.customers.forEach((row,index) => { row.phone='09000000' + String(index+1).padStart(2,'0'); });
   data.warehouses.forEach(row => {
     Object.assign(row,{lengthMm:30000,widthMm:20000,clearHeightMm:6000,description:'Kho gạch có kệ lưu trữ theo dãy'});
   });
@@ -182,21 +201,12 @@ export async function buildReviewedDemo({ consolidate = true } = {}) {
     });
   }
   await upgradeSupportingData(context);
-  addTransferExamples(context);
+  addRelocationExample(context);
   splitCompletedSale(data);
   addOperationalExamples(data);
-  addHandoverExamples(data);
   addStorageExamples(dataContext(data),warehouse);
   buildTileShopScenario(data);
   const categorized=addTileCategories(data);
-  const areaCode='Mét vuông';
-  const codes=new Set(['Viên','Hộp',areaCode,...categorized.products.map(p=>p.baseUnit)]);
-  for(const rows of Object.values(categorized))for(const row of rows)for(const item of row.items||[])if(item.enteredUnit)codes.add(item.enteredUnit);
-  categorized.uoms=[...codes].map(code=>({
-    // Keep the existing area UOM ID so conversion references stay valid.
-    _id:fixtureId('uom:'+(code===areaCode?'M2':code==='Hộp'?'Thùng':code)),code,name:code,
-    isActive:true,isCarton:code==='Hộp',areaMm2:code===areaCode?decimalValue('1000000'):null,createdAt:demoDate(1),updatedAt:demoDate(1),
-  }));
   for(const supplier of categorized.suppliers){if(supplier.status!=='ACTIVE')supplier.status='SUSPENDED';}
   convertPurchasePutawayExamples(categorized);
 
@@ -204,7 +214,7 @@ export async function buildReviewedDemo({ consolidate = true } = {}) {
   const result = consolidateData(categorized);
   result.delivery_schedules = [];
   const kinds = { purchase_receipts: 'PURCHASE', customer_return_receipts: 'CUSTOMER_RETURN',
-    failed_delivery_receipts: 'FAILED_DELIVERY', transfer_receipts: 'TRANSFER' };
+    failed_delivery_receipts: 'FAILED_DELIVERY' };
   result.goods_receipts = [];
   for (const [collection, kind] of Object.entries(kinds)) {
     for (const receipt of result[collection] ?? []) {
@@ -264,7 +274,7 @@ export async function buildReviewedDemo({ consolidate = true } = {}) {
   };
   for (const rows of Object.values(result)) rows.forEach(rewrite);
   const conversionPlan = planConversionBackfill({
-    products: result.products, batches: result.product_batches, uoms: result.uoms,
+    products: result.products, batches: result.product_batches, uoms: FIXED_UNITS,
   });
   result.conversions = conversionPlan.candidates.map(row => ({
     ...row,
@@ -277,6 +287,7 @@ export async function buildReviewedDemo({ consolidate = true } = {}) {
   // System administration collections start empty.
   result.app_settings = [];
   result.error_logs = [];
+  dropCustomerIds(result);
   vietnameseDemoText(result);
   return result;
 }

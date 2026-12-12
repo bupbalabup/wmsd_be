@@ -19,7 +19,7 @@ const data = (res) => res.body?.data;
 const show = (res) => `${res.status} ${JSON.stringify(res.body)}`;
 const ok = (res) => res.status >= 200 && res.status < 300;
 const openQty = (rows) => rows.reduce((total, row) => total + Number(String(remainingReservation(row))), 0);
-const lineOf = (product, enteredQty, enteredUnit = 'PIECE') => ({ productId: String(product._id), enteredUnit, enteredQty: String(enteredQty) });
+const lineOf = (product, enteredQty, enteredUnit = 'Viên') => ({ productId: String(product._id), enteredUnit, enteredQty: String(enteredQty) });
 const orderBody = (lines) => ({
   idempotencyKey: key(), customerName: 'Khách thử', customerPhone: '0900000000',
   deliveryAddress: '1 Lê Lợi, Quận 1', neededOn: today(), note: 'Khả dụng', lines,
@@ -54,7 +54,7 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
   async function newProduct(fields = {}) {
     return m.Product.create({
       sku: `SKU-${key()}`, name: 'Gạch khả dụng', manufacturerCode: 'TEST', categoryId: fx.product.categoryId, color: 'Grey',
-      baseUnit: 'PIECE', wholeBaseUnits: true, lengthMm: '300', widthMm: '300', heightMm: '10', ...fields,
+      baseUnit: 'Viên', wholeBaseUnits: true, lengthMm: '300', widthMm: '300', heightMm: '10', ...fields,
     });
   }
   function newLocation(warehouse = fx.warehouse, fields = {}) {
@@ -108,26 +108,6 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
     }), fx.worker);
   }
 
-  /** Approved transfer request of `qty`; returns the call that creates its DRAFT dispatch from `balance`. */
-  async function approvedTransfer({ product, lot, balance }, qty, destination, dispatchQty = qty) {
-    destination ??= await createFixture();
-    const target = await staging();
-    const created = expectOk(await post('/warehouse-transfers', {
-      idempotencyKey: key(), sourceWarehouseId: String(fx.warehouse._id), destinationWarehouseId: String(destination.warehouse._id),
-      reason: 'Chuyển kho thử', lines: [{ productId: String(product._id), lotId: String(lot._id), enteredUnit: 'PIECE', enteredQty: String(qty) }],
-    }, fx.worker));
-    const reviewed = expectOk(await post(`/warehouse-transfers/${enc(created.id)}/review`, {
-      idempotencyKey: key(), expectedVersion: created.version, decision: 'APPROVE', reason: 'Duyệt',
-    }, fx.owner));
-    const request = expectOk(await api('GET', `/warehouse-transfers/${enc(created.id)}`, undefined, fx.owner));
-    const requestLine = request.items[0];
-    return () => post(`/warehouse-transfers/${enc(created.id)}/outbound-deliveries`, {
-      idempotencyKey: key(), expectedVersion: reviewed.version,
-      lines: [{ requestLineId: String(requestLine._id ?? requestLine.id), sourceBalanceId: String(balance._id),
-        stagingLocationId: String(target._id), qtyBase: String(dispatchQty) }],
-    }, fx.worker);
-  }
-
   before(async () => { await openDatabase(); });
   before(async () => {
     ({ api, close: stopApi } = await startApi());
@@ -155,7 +135,7 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
     const rr = expectStatus(await salesPost('/replenishments', {
       warehouseId: String(rfx.warehouse._id), neededOn: today(), triggerReason: 'Bổ sung cho đơn bán', action: 'SUBMIT', creationKey: key(),
       salesOrderId: String(order._id),
-      lines: [{ productId: String(product._id), enteredUnit: 'PIECE', enteredQty: '40', independentNeedConfirmed: true, independentNeedReason: 'Thiếu cho đơn bán' }],
+      lines: [{ productId: String(product._id), enteredUnit: 'Viên', enteredQty: '40', independentNeedConfirmed: true, independentNeedReason: 'Thiếu cho đơn bán' }],
     }), 201);
     const request = await m.ReplenishmentRequest.findById(rr.id).orFail();
     assert.equal(String(request.header.salesOrderId), String(order._id));
@@ -169,7 +149,7 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
       warehouseId: String(rfx.warehouse._id), supplierId: String(rfx.supplier._id), currency: 'VND',
       expectedOn: new Date(`${today()}T12:00:00+07:00`).toISOString(), creationKey: key(),
       lines: [{ rrLineId: String(approved.items[0]._id), approvalId: String(approved.header.latestDecisionId),
-        enteredQty: '40', uomCode: 'PIECE', priceUnit: 'PIECE', unitPurchasePrice: '1000' }],
+        enteredQty: '40', uomCode: 'Viên', priceUnit: 'Viên', unitPurchasePrice: '1000' }],
     }, rfx.accountant));
     let po = await m.PurchaseOrder.findById(newPo.id).orFail();
     assert.equal(String(po.replenishmentRequestId), String(rr.id));
@@ -194,7 +174,7 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
     const requirement = await m.InternalTransferRequirement.findOne({ 'header.sourceDocumentId': gr._id, 'header.taskKind': 'PUTAWAY' }).orFail();
     const task = await m.TransferOrder.findOne({ 'header.requirementId': requirement._id, 'header.taskKind': 'PUTAWAY' }).orFail();
     const bin = await newLocation(rfx.warehouse);
-    expectStatus(await post(`/warehouse-transfers/tasks/${enc(task._id)}/confirm`, commandBody(task, {
+    expectStatus(await post(`/putaway/tasks/${enc(task._id)}/confirm`, commandBody(task, {
       destinations: [{ receiptLineId: String(gr.items[0]._id), locationId: String(bin._id) }],
     }), rfx.worker));
     assert.equal((await availability(product, 1)).availableBase, '10', 'cất hàng không đổi khả dụng');
@@ -257,7 +237,7 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
     const move = await post('/location-movements', {
       idempotencyKey: key(), warehouseId: String(fx.warehouse._id), reason: 'Chuyển ô',
       lines: [{ sourceBalanceId: String(balance._id), sourceBalanceVersion: current.version,
-        toLocationId: String(destination._id), enteredUnit: 'PIECE', enteredQty: '1', packagingState: 'LOOSE' }],
+        toLocationId: String(destination._id), enteredUnit: 'Viên', enteredQty: '1', packagingState: 'LOOSE' }],
     }, fx.worker);
     if (ok(move)) {
       const task = await m.TransferOrder.findById(data(move).id).orFail();
@@ -279,17 +259,6 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
     assert.equal(won.length, 1, `${show(confirm)}\n${show(pick)}`);
     assert.ok(![confirm, pick].some((res) => res.status >= 500), 'bên thua không được 500');
     assert.equal((await availability(product, 1)).availableBase, '0');
-  });
-
-  test('A3.2 Xác nhận SO song song với tạo phiếu chuyển kho trên cùng tồn: không bán vượt', async () => {
-    const stock = await shelfStock(10);
-    const order = await createOrder([lineOf(stock.product, 10)]);
-    const createDispatch = await approvedTransfer(stock, 10);
-    const [confirm, dispatch] = await Promise.all([action(order, 'confirm'), createDispatch()]);
-    const won = [confirm, dispatch].filter(ok);
-    assert.equal(won.length, 1, `${show(confirm)}\n${show(dispatch)}`);
-    assert.ok(![confirm, dispatch].some((res) => res.status >= 500), 'bên thua không được 500');
-    assert.equal((await availability(stock.product, 1)).availableBase, '0');
   });
 
   test('T1 Công thức: kệ + tập kết − Đang giữ + PO đang mở; loại RECEIVING, QUARANTINE, PO Nháp, SO Nháp', async () => {
@@ -352,7 +321,7 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
     await confirmOrder(order);
 
     expectOk(await api('POST', `/purchase-orders/${enc(po._id)}/close-remainder`, poCmd(po, {
-      reason: 'NCC hết hàng', lines: [{ poLineId: String(po.items[0]._id), qty: '10', unit: 'PIECE' }],
+      reason: 'NCC hết hàng', lines: [{ poLineId: String(po.items[0]._id), qty: '10', unit: 'Viên' }],
     }), fx.accountant));
     po = await m.PurchaseOrder.findById(po._id).orFail();
     assert.equal(po.workflowStatus, 'CLOSED');
@@ -488,55 +457,5 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
     assert.equal((await releaseLegacySoHolds()).processedOrders, 0);
     assert.equal((await availability(product, 1)).availableBase, '0');
     expectOk(await issueAction(issue._id, 'post', { recipientName: 'Người nhận' }));
-  });
-
-  test('T11 Chuyển kho làm khả dụng âm → 409; đúng bằng khả dụng thì tạo được', async () => {
-    const stock = await shelfStock(10);
-    await confirmOrder(await createOrder([lineOf(stock.product, 8)]));
-    expectStatus(await (await approvedTransfer(stock, 3))(), 409);
-    const destination = await createFixture();
-    await newLocation(destination.warehouse);
-    let dispatch = await m.TransferDispatch.findById(expectOk(await (await approvedTransfer(stock, 3, destination, 2))()).id).orFail();
-    assert.equal((await availability(stock.product, 1)).availableBase, '0');
-    const edit = (qtyBase) => api('PUT', `/warehouse-transfers/dispatches/${enc(dispatch._id)}`, commandBody(dispatch, {
-      lines: [{ lineId: String(dispatch.items[0]._id), qtyBase }],
-    }), fx.worker);
-    expectStatus(await edit('3'), 409);
-    expectOk(await edit('2'));
-    dispatch = await m.TransferDispatch.findById(dispatch._id).orFail();
-    const pick = expectOk(await post(`/warehouse-transfers/documents/${enc(dispatch._id)}/internal-requirements`,
-      commandBody(dispatch), fx.worker));
-    assert.equal((await availability(stock.product, 1)).availableBase, '0');
-    expectOk(await post(`/warehouse-transfers/tasks/${enc(pick.id)}/confirm`,
-      commandBody(pick, { recipientName: 'Người nhận' }), fx.worker));
-    assert.equal((await availability(stock.product, 1)).availableBase, '0');
-    dispatch = await m.TransferDispatch.findById(dispatch._id).orFail();
-    expectOk(await post(`/warehouse-transfers/dispatches/${enc(dispatch._id)}/receipts`, commandBody(dispatch, {
-      lines: [{ dispatchLineId: String(dispatch.items[0]._id), locationId: String(destination.locations[0]._id),
-        qtyBase: '2', qualityCode: 'GOOD' }],
-    }), destination.worker));
-    assert.equal((await availability(stock.product, 1)).availableBase, '2');
-  });
-
-  test('T11.4 Đổi ô soạn chỉ kiểm phần tăng ròng trong tập tồn bán được', async () => {
-    const shelf = await shelfStock(10);
-    const reserveBin = await newLocation(fx.warehouse, { isPickable: false });
-    const reserveBalance = await seedStock(shelf.lot, reserveBin, 10);
-    const order = await createOrder([lineOf(shelf.product, 8)]);
-    await confirmOrder(order);
-    const destination = await createFixture();
-    await newLocation(destination.warehouse);
-    const dispatch = await m.TransferDispatch.findById(expectOk(
-      await (await approvedTransfer({ ...shelf, balance: reserveBalance }, 4, destination))()).id).orFail();
-    const pick = expectOk(await post(`/warehouse-transfers/documents/${enc(dispatch._id)}/internal-requirements`,
-      commandBody(dispatch), fx.worker));
-    const reallocate = (qtyBase, extra = {}) => post(`/warehouse-transfers/tasks/${enc(pick.id)}/confirm`, commandBody(pick, {
-      recipientName: 'Người nhận',
-      allocations: [{ requestLineId: String(dispatch.items[0].details.requestLineId), sourceBalanceId: String(shelf.balance._id), qtyBase }],
-      ...extra,
-    }), fx.worker);
-    expectStatus(await reallocate('4'), 409);
-    expectOk(await reallocate('2', { shortReason: 'Kho lấy một phần trước' }));
-    assert.equal((await availability(shelf.product)).availableBase, '0');
   });
 });

@@ -3,8 +3,8 @@ import { productVolume } from '../../models/capacity.js';
 import { exact } from '../../models/model-utils.js';
 import { requirePermission, requireWarehouseAccess } from '../../shared/utils/access.js';
 import { notFoundError } from '../../shared/utils/ApiError.js';
-import { storageBins } from '../transfers/destination-capacity.js';
-import { binCandidates, loadOf } from '../transfers/bin-candidates.js';
+import { storageBins } from '../putaway/destination-capacity.js';
+import { binCandidates, loadOf } from '../putaway/bin-candidates.js';
 
 /**
  * 11/12/2026 (user request "làm gợi ý giống bên cất hàng"): read-only destination recommendation for the

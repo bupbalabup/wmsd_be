@@ -32,7 +32,6 @@ export async function upgradeSupportingData(context) {
       for (const line of row.lines) items.get(String(line.lineId)).approvedQtyBase = line.approvedQty;
     }
     const permission=row.decisionKind==='STANDARD_ACCEPTANCE'?'customer_return:accept':
-      subject.documentKind==='TRANSFER_REQUEST'?'stock_transfer:approve':
       subject.documentKind==='REPLENISHMENT'?'replenishment_request:approve':'defect:approve';
     return {...stamp(row),decisionKey:'demo-decision:'+row._id,subjectType:context.documents.get(String(row.documentId)).collection,
       subjectId:row.documentId,subjectRevision:row.documentVersion,decisionScope:row.decisionKind,

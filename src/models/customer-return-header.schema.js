@@ -6,7 +6,6 @@ export function createCustomerReturnHeaderSchema() {
   const schema = new Schema(
     {
       ...warehouse(),
-      customerId: ref("Party", false),
       customerName: opt(160),
       customerPhone: opt(30),
       customerAddress: opt(500),

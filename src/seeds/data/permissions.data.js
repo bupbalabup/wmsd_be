@@ -35,7 +35,6 @@ const permissions = [
   { code: 'opening_stock:read', description: 'Xem tồn đầu kỳ', uc: [], roles: [OWNER] },
   { code: 'opening_stock:create', description: 'Nhập và lập tồn đầu kỳ', uc: [], roles: [OWNER] },
   { code: 'opening_stock:post', description: 'Chủ cửa hàng xác nhận ghi tồn đầu kỳ và chốt kho', uc: [], roles: [OWNER] },
- ...['read','create','update','activate'].map(action=>({code:'uom:'+action,description:{read:'Xem đơn vị tính',create:'Tạo đơn vị tính',update:'Sửa đơn vị tính',activate:'Ngừng/kích hoạt đơn vị tính'}[action],uc:[],roles:action==='read'?BUSINESS_ROLES:[OWNER]})),
  {code:'purchase_custody:decide',description:'Chốt thỏa thuận hàng giữ hộ NCC',uc:[],roles:[ACCOUNTANT]},
  {code:'purchase_custody:execute',description:'Thực hiện xử lý giữ hộ NCC',uc:[],roles:[WAREHOUSE]},
 
@@ -76,9 +75,6 @@ const permissions = [
   { code: 'supplier:update', description: 'Cập nhật thông tin nhà cung cấp', uc: ['UC-31'], roles: [ACCOUNTANT] },
   { code: 'supplier:activate', description: 'Kích hoạt/ngừng nhà cung cấp', uc: ['UC-32'], roles: [OWNER] },
 
-  { code: 'customer:read', description: 'Xem khách hàng (theo phạm vi)', uc: ['UC-20', 'UC-21'], roles: BUSINESS_ROLES },
-  { code: 'customer:create', description: 'Tạo khách hàng (liên hệ/địa chỉ giao)', uc: ['UC-22'], roles: [SALES] },
-  { code: 'customer:update', description: 'Cập nhật liên hệ/địa chỉ giao', uc: ['UC-22'], roles: [SALES] },
 
   // ---------- FE-04: Kho, vị trí, tồn kho, chuyển vị trí (BF-03) ----------
   { code: 'warehouse_location:read', description: 'Xem kho và vị trí', uc: ['UC-27', 'UC-28'], roles: [OWNER, WAREHOUSE] },
@@ -91,14 +87,9 @@ const permissions = [
   { code: 'stock_relocation:create', description: 'Tạo lệnh chuyển vị trí', uc: ['UC-36'], roles: [WAREHOUSE] },
   { code: 'stock_relocation:confirm', description: 'Xác nhận chuyển vị trí thực tế', uc: ['UC-37'], roles: [WAREHOUSE] },
 
-  // ---------- FE-05: Điều chuyển liên kho (BF-04) ----------
-  { code: 'stock_transfer:read', description: 'Xem điều chuyển liên kho (theo phạm vi)', uc: ['UC-38', 'UC-39'], roles: BUSINESS_ROLES },
-  { code: 'stock_transfer:create', description: 'Tạo yêu cầu điều chuyển (TR)', uc: ['UC-40'], roles: [WAREHOUSE] },
-  { code: 'stock_transfer:update', description: 'Sửa TR nháp / đề xuất xử lý chênh lệch', uc: ['UC-40', 'UC-44'], roles: [WAREHOUSE] },
-  { code: 'stock_transfer:approve', description: 'Duyệt/từ chối/trả lại TR (không phải người lập)', uc: ['UC-41'], roles: [OWNER] },
-  { code: 'stock_transfer:dispatch', description: 'Ghi xuất điều chuyển tại kho nguồn', uc: ['UC-43'], roles: [WAREHOUSE] },
-  { code: 'stock_transfer:receive', description: 'Kiểm nhận và ghi sổ nhập tại kho đích (khác người xuất)', uc: ['UC-104'], roles: [WAREHOUSE] },
-  { code: 'stock_transfer:approve_variance', description: 'Duyệt phương án xử lý chênh lệch điều chuyển', uc: ['UC-44'], roles: [OWNER] },
+  // ---------- FE-05: Cất hàng (putaway). Điều chuyển liên kho (BF-04) đã gỡ 12/12/2026, xem nhánh backup/warehouse-transfer-bf04 ----------
+  { code: 'stock_transfer:read', description: 'Xem lệnh cất hàng (putaway) theo phạm vi', uc: ['UC-38'], roles: BUSINESS_ROLES },
+  { code: 'stock_transfer:receive', description: 'Xác nhận cất hàng từ khu tập kết vào ô lưu trữ', uc: ['UC-104'], roles: [WAREHOUSE] },
 
   // ---------- FE-06: Bán hàng, xuất kho, giao hàng (BF-06) ----------
   { code: 'sales_order:read', description: 'Xem đơn bán theo phạm vi', uc: ['UC-45', 'UC-46'], roles: [OWNER, ACCOUNTANT, SALES] },

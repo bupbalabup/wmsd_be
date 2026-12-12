@@ -96,6 +96,51 @@ Người dùng xác nhận giữ gửi thủ công cho PO nháp, đang mở và 
 - Đã đối chiếu XML và xuất ảnh 16 trang BF01, 11 trang CSDL. Generator `--check` và `npm run docs:check` đạt. Đã chạy 39 ca tích hợp nhập mua, 12 ca cất hàng và 8 ca FE. Các bộ kiểm thử đều đạt. Thay đổi giới hạn ở tài liệu và generator sơ đồ.
 - Đã sao lưu hai sơ đồ trước khi chỉnh, ghi nhận phiên bản Google Docs nguồn và làm mới hai mục lục. Kiểm bản PDF Report 4 gồm 62 trang, đủ 16 hình BF01 cùng trang với tiêu đề. Đã xem Figure 1 và minh họa màn nhập mua trên Google Docs. Chưa kiểm bản PDF Report 3 vì thao tác xuất hết thời gian chờ.
 
+## 12/12/2026 - Ghi nhận một dòng nhập có hộp nguyên và viên lẻ
+
+Kiểm tra số lượng nguyên hộp đọc đúng quy cách Decimal128 trên phiếu xuất bán gốc. Hộp thoại chốt kiểm hiển thị chung phần nguyên hộp và phần lẻ. Hệ thống gộp các phần được chấp nhận của cùng dòng và ghi chú trước khi ghi nhập kho. Các phần bao bì và thể tích thực đo vẫn được lưu theo phần. Kiểm thử backend bao phủ quy cách đã lưu từ phiếu xuất và việc giữ riêng dòng nguồn hoặc ghi chú khác nhau. [Luồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#phone-search-and-direct-receiving)
+
+## 12/12/2026 - Hiển thị hộp và viên trên chứng từ trả hàng
+
+Tab **Chứng từ liên quan** và phiếu kiểm hiển thị phần nguyên hộp và phần lẻ trên cùng dòng khi cùng dòng nguồn, lô, chất lượng và ghi chú. Phiếu kiểm dùng thẻ hàng ở màn hình nhỏ. Kiểm tra trình duyệt trên Atlas và thêm kiểm thử hồi quy cho lượng hỗn hợp, lô khác và chất lượng khác. [Cách hiển thị](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-inspection-and-stock-screens) · [Kết quả kiểm tra](docs/08_api/RETURN_WORKFLOWS_VERIFICATION.md#12-december-2026-atlas-related-documents)
+
+## 12/12/2026 - Xóa test do hieudt tạo (mã sinh bởi AI)
+
+Theo yêu cầu người dùng: xóa các file test do hieudt tạo vì là mã AI sinh ra; kế hoạch kiểm thử sẽ lập lại sau. Backend: `test/putaway-capacity.test.js`, `test/putaway-mixed-partial.integration.test.js`, `test/phase5-capacity.integration.test.js`, `test/other-receipt-evidence.integration.test.js`, `test/helpers/putaway-fixture.js`. Frontend: `test/app/putawayRouteAccess.test.ts`, `test/features/putaway/putawayAllocation.test.ts`, `test/features/warehouse-3d/rackMixedSku.test.tsx`. Không đổi mã nguồn nghiệp vụ. Các tài liệu cũ vẫn nhắc các file này là bằng chứng kiểm tra có ngày (lịch sử, không còn file). Test của người khác tạo (kể cả file hieudt từng sửa) giữ nguyên.
+
+## 12/12/2026 - Gỡ khách hàng và quản lý đơn vị tính, một kho hoạt động
+
+Theo yêu cầu người dùng:
+
+- **Khách hàng.** Gỡ collection `customers`, API `/api/customers`, quyền `customer:*`, trang `/customers`, bộ chọn khách ở đơn bán và mọi trường `customerId`. Đơn bán chỉ nhập tên, điện thoại và địa chỉ giao ngay trên đơn. Hàng khách gửi giữ hộ có chủ sở hữu là yêu cầu trả hàng nhận hàng đó. Còn 57 collection (54 nghiệp vụ, 3 hệ thống).
+- **Đơn vị tính.** Chỉ dùng Hộp, Viên, Mét vuông, là hằng số trong code (`src/shared/utils/units.js`, frontend `fixedUnits.ts`). Gỡ collection `uoms`, mọi API `/api/uoms/*`, quyền `uom:*`, màn hình quản lý và script đổi mã đơn vị cũ.
+- **Kho.** Vẫn tạo và sửa được nhiều kho (vẽ lại sơ đồ, đổi quy mô) nhưng chỉ một kho hoạt động tại một thời điểm; tài khoản chỉ gán một kho.
+- **Kiểm tra đã chạy.** Backend `npm test` (36 ca, 32 đạt, 4 bỏ qua; mã đơn vị trong test tích hợp đổi sang Hộp/Viên/Mét vuông nhưng chưa chạy được), xem trước dữ liệu mẫu (55 collection nghiệp vụ), frontend `tsc --noEmit` và test route/đơn bán/phiếu xuất. Chưa chạy test tích hợp vì máy không có MongoDB replica set.
+
+## 12/12/2026 - Gỡ chuyển kho liên kho (BF04), tách module cất hàng
+
+Theo yêu cầu người dùng (cửa hàng chỉ có một kho): xóa BF04 khỏi code, dữ liệu mẫu, giao diện và tài liệu hiện hành; giữ cất hàng mua và BF03. Toàn bộ mã cũ nằm ở nhánh `backup/warehouse-transfer-bf04` của cả hai kho mã (tạo từ HEAD của HieuDT trước khi gỡ) để mở lại khi cần.
+
+**Gỡ.** Module `src/modules/transfers`; model `WarehouseTransferRequest`, `TransferDispatch`, `StockDiscrepancy` và các schema lồng liên quan (còn 56 collection nghiệp vụ, 59 gồm hệ thống); loại `TRANSFER` của phiếu nhập (`GoodsReceipt`) và phiếu xuất (`issueKind`); nguồn `TRANSFER_REQUEST` ở đề nghị bổ sung và trả hàng; hàng đợi chuyển kho và chênh lệch ở dashboard; thông báo chuyển kho; số tài liệu TR, TD, MWTR, DISC, YCĐC, PXĐC, PNĐC, CLCK; quyền `stock_transfer:create/update/approve/dispatch/approve_variance` (106 xuống 101 mục). Giữ `stock_transfer:read` và `stock_transfer:receive` (nay là đọc và xác nhận cất hàng), cùng tên lệnh `CREATE_TRANSFER_REQUIREMENT` và `CONFIRM_TRANSFER_TASK`.
+
+**Tách.** Module mới `src/modules/putaway` (gắn tại `/api/putaway`) chứa dịch vụ, route, validation, gợi ý vị trí, giữ chỗ ô đích, tiến độ và nhật ký cất hàng, cùng `destination-capacity.js` và `bin-candidates.js` mà chuyển vị trí và khách trả trực tiếp dùng chung. Thêm `GET /api/putaway/locations` cho ô chọn vị trí. `TransferOrder` và `InternalTransferRequirement` giữ lại vì cất hàng mua, BF03 và lấy hàng bán dùng chung. Phía giao diện: `src/features/putaway`, không còn trang `/transfers`.
+
+**Dữ liệu mẫu.** `drop-transfers.js` loại phần chuyển kho khỏi bộ mẫu lịch sử; ví dụ chuyển vị trí thay cho ví dụ chuyển kho.
+
+**Tài liệu.** MODEL_MAP, PROJECT_GUIDE, README, ba file luật, context; hợp đồng mới [PUTAWAY_API](docs/08_api/putaway/PUTAWAY_API.md); tài liệu BF04 cũ chuyển sang `docs/99_lich_su/transfers_BF04`. Các ảnh chụp từ điển dữ liệu theo ngày giữ nguyên làm lịch sử.
+
+**Kiểm tra đã chạy.** `npm test` (36 test, 32 đạt, 4 bỏ qua), kiểm cú pháp, nạp `app.js`, `node src/seeds/rebuild/run.js` (xem trước, kiểm tham chiếu, sổ kho, giữ chỗ), `npm run docs:check`. Frontend: `tsc --noEmit`, các test `putawayAllocation`, `putawayRouteAccess`, `PurchasingLists`, `LotDetailPage`, nhóm receipts và goods-issues. **Chưa chạy**: các test tích hợp cần MongoDB replica set (không có trên máy này); một số test tích hợp đã bỏ ca chuyển kho nên cần chạy lại khi có DB.
+
+## 12/12/2026 - Đồng bộ màn trả hàng với mua, nhập và xuất kho
+
+Màn trả hàng dùng bảng, thẻ di động và màu trạng thái như màn mua và nhập. Đề nghị khách trả và xác nhận lấy hàng NCC giữ phần nguyên hộp và phần lẻ người dùng nhập. Phiếu nhập khách trả và phiếu xuất NCC đã ghi sổ hiển thị theo bao bì thực tế. Hạn mức và tồn kho tiếp tục tính theo đơn vị gốc.
+
+Atlas ở 1440 và 390 px hiển thị `4 Viên`, `1 Hộp` và `1 Hộp + 4 Viên` trên đề nghị khách trả và phiếu nhập. Atlas từ chối phần nguyên hộp không khớp quy cách lô. Đơn `ĐTNCC-8C071E31-261212-000002` giữ 4 viên lẻ khi xác nhận lấy hàng. Kho bấm **Xuất kho** một lần, phiếu xuất `PXNCC-8C071E31-261212-000002` hoàn tất với 4 viên lẻ và màn Kế toán hết thao tác nghiệp vụ. [Chi tiết kiểm thử](docs/08_api/RETURN_WORKFLOWS_VERIFICATION.md#12-december-2026-atlas-unit-display)
+
+Chọn đơn bán để điền tên, điện thoại và địa chỉ gốc. Tìm được đơn bằng số trên đơn hoặc số hiện tại trong danh mục. Màn lập đơn trả NCC dùng bảng và thẻ di động theo bố cục đơn mua. Màn picking dùng quy cách lô để nhập theo hộp và viên, rồi gửi số lượng theo đơn vị gốc. Phiếu tạm giữ nhà cung cấp vẫn có thao tác trả NCC trong mã trên main. [Luồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md)
+
+Kiểm trên Atlas ở 1440 và 390 px. Đơn `ĐTNCC-8C071E31-261212-000001` chọn một hộp, ghi lấy bốn viên và hoàn tất khi Kho bấm **Xuất kho** một lần. Kế toán xem kết quả. Build, lint tập tin sửa, ba ca giao diện và 32 ca backend mặc định đạt.
+
 ## 11/12/2026 - Tạo dữ liệu kiểm thử tích hợp và hệ thống cho MinhTD
 
 - Thêm seed tổng hợp dành cho database riêng `wmsd_test_minhtd_v2` trên MongoDB local `rs0`. Tạo 8 tài khoản, 21 sản phẩm, 42 lô và 28 mục dữ liệu theo ca, gồm mua và nhập hàng, khóa kiểm kê, Nhập khác và phối hợp trả hàng. Các chứng từ do API tạo, tệp minh chứng lưu local. [Cách nạp dữ liệu và tra mã phiếu](docs/09_phat_trien/MINHTD_TEST_SEED.md)

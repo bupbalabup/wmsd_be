@@ -18,7 +18,7 @@ const data = (res) => res.body?.data;
 const show = (res) => `${res.status} ${JSON.stringify(res.body)}`;
 const ok = (res) => res.status >= 200 && res.status < 300;
 const openQty = (rows) => rows.reduce((total, row) => total + Number(String(remainingReservation(row))), 0);
-const lineOf = (product, enteredQty, enteredUnit = 'PIECE') => ({ productId: String(product._id), enteredUnit, enteredQty: String(enteredQty) });
+const lineOf = (product, enteredQty, enteredUnit = 'Viên') => ({ productId: String(product._id), enteredUnit, enteredQty: String(enteredQty) });
 const orderBody = (lines) => ({
   idempotencyKey: key(), customerName: 'Khách lệnh xuất', customerPhone: '0900000000',
   deliveryAddress: '1 Lê Lợi, Quận 1', neededOn: today(), note: 'Lệnh xuất kho', lines,
@@ -40,7 +40,7 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
   async function newProduct() {
     return m.Product.create({
       sku: `SKU-${key()}`, name: 'Gạch lệnh xuất', manufacturerCode: 'TEST', categoryId: fx.product.categoryId, color: 'Grey',
-      baseUnit: 'PIECE', wholeBaseUnits: true, lengthMm: '300', widthMm: '300', heightMm: '10',
+      baseUnit: 'Viên', wholeBaseUnits: true, lengthMm: '300', widthMm: '300', heightMm: '10',
     });
   }
   function newLocation(fields = {}) {
@@ -123,7 +123,7 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
     const move = await post('/location-movements', {
       idempotencyKey: key(), warehouseId: String(fx.warehouse._id), reason: 'Dời ô',
       lines: [{ sourceBalanceId: String(balance._id), sourceBalanceVersion: current.version,
-        toLocationId: String(destination._id), enteredUnit: 'PIECE', enteredQty: String(qty), packagingState: 'LOOSE' }],
+        toLocationId: String(destination._id), enteredUnit: 'Viên', enteredQty: String(qty), packagingState: 'LOOSE' }],
     }, fx.worker);
     if (!ok(move)) return move;
     const task = await m.TransferOrder.findById(data(move).id).orFail();
@@ -178,7 +178,7 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
     const newer = await createLot({ product, owner: fx.owner, piecesPerCarton: 12 });
     const twelve = await seedStock(newer, await newLocation(), 12);
 
-    const order = await confirmedOrder([lineOf(product, 1, 'BOX')]);
+    const order = await confirmedOrder([lineOf(product, 1, 'Hộp')]);
     assert.equal(String(order.items[0].qtyBase), '12');
     assert.equal((await progress(order)).pickableQtyBase, '12', 'ô 5 và ô 7 làm tròn xuống 0 thùng');
     const issue = await createdIssue(order, 12);
@@ -186,7 +186,7 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
     assert.equal(openQty(await holdsOn(five)) + openQty(await holdsOn(seven)), 0);
 
     const looseOnly = await shelfStock([5, 7], 12);
-    const stuck = await confirmedOrder([lineOf(looseOnly.product, 1, 'BOX')]);
+    const stuck = await confirmedOrder([lineOf(looseOnly.product, 1, 'Hộp')]);
     assert.equal((await progress(stuck)).pickableQtyBase, '0');
     const res = await orderIssue(stuck, 12);
     assert.equal(res.status, 409, show(res));
@@ -196,7 +196,7 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
 
   test('X-01c Số lẻ thùng bị chặn khi Sales tạo lệnh và khi Kho sửa SL (Y7)', async () => {
     const { product } = await shelfStock(30, 12);
-    const order = await confirmedOrder([lineOf(product, 2, 'BOX')]);
+    const order = await confirmedOrder([lineOf(product, 2, 'Hộp')]);
     expectStatus(await orderIssue(order, 13), 400);
     const issue = await createdIssue(order, 12);
     expectStatus(await editIssue(issue._id, [{ lineId: String(issue.items[0]._id), qtyBase: '13' }]), 400);
@@ -561,7 +561,7 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
     const code = `WH-${key().slice(-8)}`;
     const other = await m.Warehouse.create({ code, name: code, lengthMm: '1000', widthMm: '1000', clearHeightMm: '1000' });
     const actor = await salesUser([fx.warehouse._id, other._id]);
-    const order = await confirmedOrder([lineOf(product, 1, 'BOX')], actor);
+    const order = await confirmedOrder([lineOf(product, 1, 'Hộp')], actor);
 
     const blocked = await soDetail(order, actor);
     assert.match(blocked.goodsIssueWarehouseError, /nhiều kho hoạt động/);

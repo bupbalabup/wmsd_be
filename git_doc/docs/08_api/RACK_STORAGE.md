@@ -33,7 +33,7 @@ fitsDimensions so sánh ba cạnh đã sắp xếp của một đơn vị cơ s�
 
 ## Gợi ý vị trí cất hàng (09/12/2026)
 
-GET /api/warehouse-transfers/tasks/:id/putaway-suggestions chỉ đọc, không ghi và không giữ chỗ; (09/12/2026: kho `ENFORCED` mà sản phẩm chưa có `unitWeightKg` thì mọi ô có giới hạn tải báo `PRODUCT_WEIGHT_MISSING` thay vì `NO_ROOM`, và dòng hàng có `reason: PRODUCT_WEIGHT_MISSING`) lệnh xác nhận vẫn kiểm tra lại mọi ô trong giao dịch. Thứ tự ưu tiên (Existing SKU First): 1 ô có cùng mã hàng cùng lô, 2 cùng mã hàng lô khác, 3 ô trống, 4 ô đang có mã hàng khác (ô ghép). Thứ tự 3 và 4 đổi ngày 10/12/2026 theo yêu cầu người dùng; trước đó ô ghép đứng trước ô trống. Trong mỗi nhóm dùng Best Fit: ô có sức chứa nhỏ nhất mà nhận đủ toàn bộ lượng còn lại; hòa thì theo mã dãy kệ, tầng, khoang, mã ô. Không ô nào nhận đủ thì chia nhiều ô (lấp ô lớn nhất trong nhóm rồi tiếp tục) và báo unplacedQtyBase. Ô một đơn vị không lọt (fitsDimensions = false) bị loại và đếm vào dimensionMismatchCount. Ô thiếu kích thước, ô có tồn mà sản phẩm thiếu kích thước, ô đang khóa kiểm kê không được gợi ý (đếm trong excluded). Hợp đồng chi tiết trong [BF04_API.md](transfers/BF04_API.md). Màn cất hàng: nút "Gợi ý vị trí" điền sẵn các ô; mỗi ô có nhãn P1–P4 theo nhóm ưu tiên, nhãn mất khi người dùng đổi ô; lượng chưa có chỗ báo bằng hộp và tên đơn vị trong danh mục.
+GET /api/warehouse-transfers/tasks/:id/putaway-suggestions chỉ đọc, không ghi và không giữ chỗ; (09/12/2026: kho `ENFORCED` mà sản phẩm chưa có `unitWeightKg` thì mọi ô có giới hạn tải báo `PRODUCT_WEIGHT_MISSING` thay vì `NO_ROOM`, và dòng hàng có `reason: PRODUCT_WEIGHT_MISSING`) lệnh xác nhận vẫn kiểm tra lại mọi ô trong giao dịch. Thứ tự ưu tiên (Existing SKU First): 1 ô có cùng mã hàng cùng lô, 2 cùng mã hàng lô khác, 3 ô trống, 4 ô đang có mã hàng khác (ô ghép). Thứ tự 3 và 4 đổi ngày 10/12/2026 theo yêu cầu người dùng; trước đó ô ghép đứng trước ô trống. Trong mỗi nhóm dùng Best Fit: ô có sức chứa nhỏ nhất mà nhận đủ toàn bộ lượng còn lại; hòa thì theo mã dãy kệ, tầng, khoang, mã ô. Không ô nào nhận đủ thì chia nhiều ô (lấp ô lớn nhất trong nhóm rồi tiếp tục) và báo unplacedQtyBase. Ô một đơn vị không lọt (fitsDimensions = false) bị loại và đếm vào dimensionMismatchCount. Ô thiếu kích thước, ô có tồn mà sản phẩm thiếu kích thước, ô đang khóa kiểm kê không được gợi ý (đếm trong excluded). Hợp đồng chi tiết trong [BF04_API.md](putaway/PUTAWAY_API.md). Màn cất hàng: nút "Gợi ý vị trí" điền sẵn các ô; mỗi ô có nhãn P1–P4 theo nhóm ưu tiên, nhãn mất khi người dùng đổi ô; lượng chưa có chỗ báo bằng hộp và tên đơn vị trong danh mục.
 
 ## Giao diện và dữ liệu
 
@@ -117,7 +117,7 @@ Màn Thêm sản phẩm và API tạo sản phẩm yêu cầu khối lượng m�
 - Trang chi tiết vị trí hiện ô của khoang ở mục "Ô trên bản vẽ kho", kèm câu "Tầng N dùng chung ô mặt bằng với khoang B của kệ K".
 - Thống kê "Vị trí gán ô" và danh sách vị trí trên màn thiết kế cũng tính các tầng này là đã gán ô. Khi bản nháp trùng bản đã áp dụng, trang vị trí chỉ hiện một dòng "Đang dùng"; màn thiết kế ghi "Đã áp dụng" hoặc "Đã lưu nháp, chưa áp dụng".
 
-Giữ chỗ ô đích cho lệnh cất hàng: xem [BF04_API.md](transfers/BF04_API.md#giữ-chỗ-ô-đích-cho-lệnh-cất-hàng--09122026-phase-5e).
+Giữ chỗ ô đích cho lệnh cất hàng: xem [BF04_API.md](putaway/PUTAWAY_API.md).
 
 ## Điểm mã nguồn
 

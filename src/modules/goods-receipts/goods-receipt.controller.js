@@ -6,7 +6,6 @@ export const listUnified = respondWithData(req => service.listGoodsReceipts(req.
 export const exportUnified = respondWithData(req => service.exportGoodsReceipts(req.user, req.validated.query));
 export const getUnified = respondWithData(req => service.getGoodsReceipt(req.user, req.validated.params.id));
 
-export const listTransfer = respondWithData(req => service.listTransferReceipts(req.user, req.validated.query));
 export const listByKind = path => respondWithData(req => service.listReceiptsByKind(req.user, path, req.validated.query));
 export const getByKind = path => respondWithData(req => service.getReceiptByKind(req.user, path, req.validated.params.id));
 

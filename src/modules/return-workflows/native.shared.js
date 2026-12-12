@@ -49,6 +49,15 @@ export async function copyReturnLine(sourceItem, quantity, lineNo, extra, sessio
  return { ...line, ...await returnDocumentUnits(line, session) };
 }
 
+export function validateCartonQuantity(cartonQtyBase, qtyBase, perCarton) {
+ const cartonQuantity = exact(cartonQtyBase ?? 0);
+ if (cartonQuantity.isZero()) return;
+ const cartonSize = exact(perCarton ?? 0);
+ if (!cartonSize.gt(0) || cartonQuantity.gt(exact(qtyBase)) || !cartonQuantity.mod(cartonSize).isZero()) {
+  throw validationError('Số lượng nguyên kiện không khớp với quy cách lô hoặc tổng số lượng');
+ }
+}
+
 export async function fromBalance(balance,quantity,session,extra={}) {
  const batch=await m.ProductBatch.findById(balance.batchId).session(session),product=batch&&await m.Product.findById(batch.productId).session(session);
  if(!batch||!product?.isActive||batch.identificationStatus!=='VERIFIED'||(product.wholeBaseUnits&&!exact(quantity).isInteger()))throw validationError('Lô hoặc số lượng không hợp lệ');

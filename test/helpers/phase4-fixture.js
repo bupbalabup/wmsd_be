@@ -56,10 +56,8 @@ async function catalogue() {
       code, name: code,
     });
   }
-  const [piece, box] = await m.Uom.create([
-    { code: 'PIECE', name: 'Viên' },
-    { code: 'BOX', name: 'Hộp', isCarton: true },
-  ]);
+  const piece = await m.Uom.findOne({ code: 'Viên' }).orFail();
+  const box = await m.Uom.findOne({ code: 'Hộp' }).orFail();
   const category = await m.Category.create({ code: 'TILE', name: 'Tile' });
   shared = { roles, piece, box, category };
   return shared;
@@ -86,7 +84,7 @@ export async function createFixture({ piecesPerCarton = 10, locationCodes = ['IN
   const [owner, worker, accountant, sales] = await Promise.all(['OWNER', 'WAREHOUSE', 'ACCOUNTANT', 'SALES'].map((c) => user(c, warehouse)));
   const product = await m.Product.create({
     sku: `SKU-${key()}`, name: 'Gạch thử', manufacturerCode: 'TEST', categoryId: category._id, color: 'White',
-    baseUnit: 'PIECE', wholeBaseUnits: true, lengthMm: '600', widthMm: '600', heightMm: '10',
+    baseUnit: 'Viên', wholeBaseUnits: true, lengthMm: '600', widthMm: '600', heightMm: '10',
   });
   const supplier = await m.Supplier.create({ code: `SUP${key().slice(-6).toUpperCase()}`, name: 'NCC thử', status: 'ACTIVE' });
   const lot = await createLot({ product, owner, box, piecesPerCarton, cartonSize });
@@ -122,9 +120,9 @@ export async function createPurchaseOrder(fx, { pieces = [40], status = 'OPEN' }
   const items = pieces.map((qty, index) => ({
     _id: new mongoose.Types.ObjectId(),
     lineNo: index + 1, lineKind: 'STANDARD', productId: fx.product._id,
-    enteredUnit: 'PIECE', baseUnitSnapshot: 'PIECE', baseUnitsPerUnit: '1',
+    enteredUnit: 'Viên', baseUnitSnapshot: 'Viên', baseUnitsPerUnit: '1',
     enteredQty: String(qty), qtyBase: String(qty), productNameSnapshot: fx.product.name,
-    priceUnit: 'PIECE', priceUnitsPerBase: '1', unitPurchasePrice: '1000', lineAmount: String(qty * 1000),
+    priceUnit: 'Viên', priceUnitsPerBase: '1', unitPurchasePrice: '1000', lineAmount: String(qty * 1000),
   }));
   const po = await m.PurchaseOrder.create({
     documentNo: `PO-FIXTURE-${key()}`, workflowStatus: status, version: 1, createdBy: fx.accountant._id,
@@ -161,7 +159,7 @@ export async function startApi() {
 export const arrivedAt = () => new Date(Date.now() - 60_000).toISOString();
 
 export const line = (po, fx, fields = {}) => ({
-  poLineId: String(po.items[0]._id), lotId: String(fx.lot._id), enteredUnit: 'BOX', enteredQty: '2', ...fields,
+  poLineId: String(po.items[0]._id), lotId: String(fx.lot._id), enteredUnit: 'Hộp', enteredQty: '2', ...fields,
 });
 
 /** POST /purchase-orders/:id/inspections → saved draft (re-read from DB). */

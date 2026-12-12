@@ -4,13 +4,13 @@ import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { isLoopbackMongoUri } from '../src/config/local-mongo.js';
-import { Product, PurchaseOrder, PurchaseReceipt, Uom } from '../src/models/runtime.js';
+import { Product, PurchaseOrder, PurchaseReceipt } from '../src/models/runtime.js';
 import { reconcilePurchasing } from '../src/modules/po-receiving/purchase-reconciliation.js';
 import { planPoPriceUnits, writePoPriceUnits } from '../src/migrations/po-price-unit.js';
 import { transactionOptions } from '../src/shared/utils/persistence.js';
 
 const { EJSON } = mongoose.mongo.BSON;
-const models = { Product, PurchaseOrder, PurchaseReceipt, Uom };
+const models = { Product, PurchaseOrder, PurchaseReceipt };
 
 function parseArgs(args) {
   const options = { mode: 'DRY_RUN', allowRemote: false };

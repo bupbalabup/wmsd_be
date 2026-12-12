@@ -1,5 +1,7 @@
 ## Danh mục khách và đơn trả hàng tồn kho
 
+Đề nghị khách trả có thể lưu tổng lượng nguyên hộp theo đơn vị gốc tại `items[].details.cartonQtyBase`. Phiếu nhập trả khách và phiếu xuất NCC có thể lưu số lượng này tại `items[].cartonQtyBase`. Giá trị 0 ghi nhận hàng lẻ. Trường vắng mặt trên chứng từ chưa có thông tin tách quy cách.
+
 Đơn bán SIMPLE dùng customerId tùy chọn trỏ đến Customer và lưu thông tin liên hệ riêng theo chứng từ. CustomerReturn lưu địa chỉ tùy chọn và giá theo đơn vị bán nếu nguồn có giá. SupplierReturn dùng stockOrder để chọn luồng độc lập, với giá trả theo đơn vị gốc. SupplierReturnIssue lưu tồn nguồn lấy hàng, tồn tập kết và ô tập kết. Xem [từ điển dữ liệu](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_Data_Dictionary.md) và [hợp đồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
 
 ## Stocktake plan and simplified reconciliation — 22 November 2026
@@ -54,7 +56,7 @@ Chứng từ và chứng từ nhúng không còn `tenLoaiPhieu`, `maDonVi`, `kyD
 
 `SalesOrder` lưu đơn `SIMPLE` cùng tham chiếu `PAPER` nội bộ. Khi lập phiếu xuất trực tiếp, `StockReservation.demandRef` trỏ về đơn và dòng hàng, còn `executionRef` trỏ về phiếu và dòng xuất. Chứng từ đã có lịch giao đọc theo [hợp đồng lịch giao](docs/08_api/SALES_DELIVERY_SCHEDULE.md).
 
-The runtime uses one registry. `src/models/index.js` exports `registerModels(connection)` and `runtime.js` supplies API models. The 59 collection schemas include one `GoodsReceipt` collection with five discriminators. `registerReviewedModels` is a compatibility alias. Pure historical transforms and synthetic fixtures under `src/migrations/rebuild` and `src/seeds/rebuild` remain for regression checks.
+The runtime uses one registry. `src/models/index.js` exports `registerModels(connection)` and `runtime.js` supplies API models. The 56 collection schemas (12/12/2026: `warehouse_transfer_requests`, `transfer_dispatches` and `stock_discrepancies` were removed with BF04; backup branch `backup/warehouse-transfer-bf04`) include one `GoodsReceipt` collection with five discriminators. `registerReviewedModels` is a compatibility alias. Pure historical transforms and synthetic fixtures under `src/migrations/rebuild` and `src/seeds/rebuild` remain for regression checks.
 
 [Hợp đồng API hiện hành](docs/08_api/GOODS_RECEIPTS.md). Các bản v8/Atlas trước đây là bằng chứng triển khai có ngày; lượt đồng bộ này không ghi lên Atlas.
 
@@ -62,20 +64,7 @@ Các model có `documentNo` dùng `DocumentIdentity` cho `_id`. Kiểu này hỗ
 
 ## Toàn bộ collection
 
-BF04 (07/11/2026): `internal_transfer_requirements.header.sourceDocumentId` có
-unique partial index cho DocumentIdentity chuỗi/ObjectId; `transfer_orders.header.requirementId`
-có cùng ràng buộc. Một nguồn sinh một ITR, một ITR sinh một TO. RELOCATE không
-có requirementId. Trước triển khai index lên DB đã có dữ liệu, rà và xử lý
-nguồn/requirement trùng; không tự xóa bản ghi hoặc dựng lại DB.
-
-BF04 lifecycle (17/11/2026): posting a GOOD transfer receipt automatically creates
-an OPEN ITR/PUTAWAY TO with header source links and empty items while destinations
-are unplanned. Receipt lines remain authoritative for product/lot/quantity and
-receiving balances. Confirmation fills the existing item/source/detail fields after
-destination selection and posts stock atomically, then completes the request when
-ready. No fake/null required location, new field, model, collection, index or schema
-migration is introduced. Existing planned TOs remain readable/confirmable; historical
-receipts without an ITR use the explicit legacy open-task command. See [BF04 API](docs/08_api/transfers/BF04_API.md).
+Put-away (12/12/2026): `internal_transfer_requirements` and `transfer_orders` (kind PUTAWAY) now serve purchase put-away only, through the module `src/modules/putaway` ([Put-away API](docs/08_api/putaway/PUTAWAY_API.md)). `internal_transfer_requirements.header.sourceDocumentId` and `transfer_orders.header.requirementId` keep their unique partial indexes: one purchase receipt opens one requirement and one requirement opens one TO. RELOCATE has no requirementId. Posting a purchase receipt creates an OPEN requirement/PUTAWAY TO with empty items; confirmation fills the item/source/detail fields and posts stock atomically. The inter-warehouse transfer (BF04) was removed; its old description is in [99_lich_su/transfers_BF04](docs/99_lich_su/transfers_BF04/BF04_API.md).
 
 | Collection | Một bản ghi dùng để làm gì | Nơi bắt đầu đọc trong src/models |
 |---|---|---|
@@ -84,10 +73,8 @@ receipts without an ITR use the explicit legacy open-task command. See [BF04 API
 | `warehouses` | Kho vật lý, kích thước; `layout3d` nháp gồm mặt bằng/khu vực/ô, `layout3dApplied` snapshot áp dụng và `layout3dAppliedAt`; `openingCutoffAt`/`openingClosedAt`/`openingClosedBy` là mốc và trạng thái chốt tồn đầu ([hợp đồng](docs/08_api/EXCEL_AND_OPENING_STOCK.md)). Ô thiết kế có thể giữ `locationId` của vị trí nghiệp vụ cùng kho; [hợp đồng chặng 2](docs/10_Kho3D/STAGE2_ZONES.md), [lớp hàng pallet](docs/10_Kho3D/STAGE3_PALLET_LAYERS.md) chỉ là phương án, không ghi tồn. Từ 09/12/2026 `weightEnforcement` (MONITOR mặc định / ENFORCED), `weightEnforcementChangedAt`, `weightEnforcementChangedBy` là chế độ [kiểm tải trọng theo kho](docs/08_api/RACK_STORAGE.md). | [warehouse.model.js](../src/models/warehouse.model.js) |
 | `warehouse_locations` | Ô/vị trí thuộc một kho, loại ô, kích thước sử dụng và khoảng nâng phục vụ [kiểm sức chứa lúc xuất, cất và hoàn hàng](docs/08_api/RACK_STORAGE.md) (ô STAGING không giới hạn thể tích và nhận được hàng nhập, 09/12/2026); từ 09/12/2026 có `maxLoadKg` (tải trọng tối đa; tùy chọn; chặn cứng khi tăng tải ở kho `weightEnforcement = ENFORCED`, kho đó bắt buộc ô STORAGE khai báo). | [warehouse-location.model.js](../src/models/warehouse-location.model.js) |
 | `categories` | Nhóm phân loại sản phẩm: 5 nhóm đã duyệt, mỗi sản phẩm thuộc một category. | [category.model.js](../src/models/category.model.js) |
-| `uoms` | Danh mục đơn vị. Mã bất biến và `isCarton` đánh dấu đơn vị thùng. `areaMm2` (mm² của một đơn vị, bất biến, null = không phải đơn vị diện tích; M2 = 1000000) bật quy đổi tự sinh và làm tròn lên tới viên. `Product.baseUnit` tham chiếu mã qua service. | [uom.model.js](../src/models/uom.model.js) |
 | `conversions` | Hệ số Decimal128 có phiên bản theo sản phẩm, lô tùy chọn và UOM. Dòng chứng từ giữ hệ số tại thời điểm lập. | [conversion.model.js](../src/models/conversion.model.js) |
 | `products` | Hãng + SKU + màu; categoryId thuộc một nhóm; dài/rộng/cao từng viên (mm), `unitWeightKg` tùy chọn (kg/đơn vị gốc, 09/12/2026), đơn vị gốc lưu trực tiếp; imageUrls lưu tối đa 5 URL HTTPS theo thứ tự. `stockLockSeq` là bộ đếm kỹ thuật để giao dịch cùng sản phẩm được kiểm tra tuần tự. | [product.model.js](../src/models/product.model.js) |
-| `customers` | Khách hàng gồm mã WMSD, tên, điện thoại và địa chỉ mặc định tùy chọn. | [customer.model.js](../src/models/customer.model.js) |
 | `suppliers` | Nhà cung cấp và thông tin liên hệ; theo dõi trạng thái chờ/kích hoạt/ngừng. | [supplier.model.js](../src/models/supplier.model.js) |
 | `stock_holding_points` | Điểm theo dõi tồn: một ô kho hoặc phần hàng đang chuyển theo dòng xuất. | [stock-holding-point.model.js](../src/models/stock-holding-point.model.js) |
 | `inventory_balances` | Số dư theo điểm tồn, lô, chất lượng và chủ sở hữu; lượng dùng đơn vị gốc. OPEN/LOOSE parts retain measurements or use the existing estimate. Splits of known-volume stock, including partially received direct returns, can use a conservative `volumeUpperBoundMm3` instead of a fabricated measurement. | [inventory-balance.model.js](../src/models/inventory-balance.model.js) |
@@ -113,9 +100,7 @@ receipts without an ITR use the explicit legacy open-task command. See [BF04 API
 | `goods_inspections` | Phiếu nhập kho theo từng phần hàng đến. Phiếu mới lưu `GOOD`, `ACCEPT` và nguyên/lẻ theo đơn vị nhập. Vị trí tiếp nhận do BE gán lúc nhập kho. Thông tin kiểm nhận cũ còn nằm trên chứng từ lịch sử. | [goods-inspection.model.js](../src/models/goods-inspection.model.js) |
 | `goods_receipts` | Phiếu nhập PURCHASE, CUSTOMER_RETURN, FAILED_DELIVERY, TRANSFER, OTHER; `documentKind` chọn header và ràng buộc dòng, ghi tồn theo luồng nguồn. | [goods-receipt.model.js](../src/models/goods-receipt.model.js) |
 | `transfer_orders` | TO dùng chung cho chuyển ô, lấy hàng và xếp hàng; ghi nguồn/đích. PICK xác nhận trọn lệnh một lần. BF03 và từ 09/12/2026 cả PUTAWAY hỗ trợ nhiều lần OPEN/PARTIAL→CONFIRMED (PUTAWAY: lượng còn lại tính từ stock_transactions của TO, không đổi schema); mỗi chuyến là StockTransaction, hủy chỉ phần còn lại. Từ 09/12/2026 TO PUTAWAY có `destinationReservations[]` ([destination-reservation.schema.js](../src/models/destination-reservation.schema.js)) giữ chỗ ô đích ACTIVE→CONSUMED/RELEASED/EXPIRED; bỏ từng giữ chỗ ghi `releaseReasonCode`, `releaseNote`, `releasedBy`. Gợi ý ô cất xếp theo `putawayPriority` trong `capacity.js`: cùng lô, cùng mã hàng, ô trống, ô ghép (ô trống trước ô ghép từ 10/12/2026). | [transfer-order.model.js](../src/models/transfer-order.model.js) |
-| `warehouse_transfer_requests` | TR chuyển giữa hai kho: lượng đề nghị/duyệt, lô và phân bổ ô nguồn tùy chọn trên mỗi dòng (`sourceLocations[]`). Một TR có nhiều phiếu xuất; lượng chưa phân bổ có thể lấy từ tồn khả dụng của cùng lô khi xuất. | [warehouse-transfer-request.model.js](../src/models/warehouse-transfer-request.model.js), [transfer-source-location.schema.js](../src/models/transfer-source-location.schema.js) |
 | `internal_transfer_requirements` | Yêu cầu lấy/xếp hàng theo phiếu xuất hoặc nhận, là căn cứ tự sinh TO. | [internal-transfer-requirement.model.js](../src/models/internal-transfer-requirement.model.js) |
-| `transfer_dispatches` | Phiếu xuất điều chuyển từng đợt theo TR; chứa bàn giao và lượng thực xuất sang đang chuyển. | [transfer-dispatch.model.js](../src/models/transfer-dispatch.model.js) |
 | `sales_orders` | `header.flow` phân biệt đơn `SIMPLE`. Lưu khách, ngày giao và hệ số quy đổi theo từng dòng. `confirmedAt` (Date) và `confirmedBy` (User) ghi lúc xác nhận. Khi chốt thiếu, ghi `shortClosedAt` (Date), `shortClosedBy` (User), `shortCloseReason` (String) và `items[].closedShortQtyBase` (Decimal128) theo đơn vị gốc. Các trường chốt thiếu là tùy chọn. Đơn cũ giữ giá, tham chiếu nguồn và quy trình lịch giao. | [sales-order.model.js](../src/models/sales-order.model.js) |
 | `delivery_schedules` | One schedule per scheduled SalesOrder, with planned deliveries, quantities per line, and FIFO reservation links. | [delivery-schedule.model.js](../src/models/delivery-schedule.model.js) |
 | `warehouse_issue_requests` | Yêu cầu xuất do Sales chia từ đơn bán; mới lập chưa giữ hoặc trừ tồn. | [warehouse-issue-request.model.js](../src/models/warehouse-issue-request.model.js) |
@@ -133,7 +118,6 @@ receipts without an ITR use the explicit legacy open-task command. See [BF04 API
 | `customer_returns` | Yêu cầu trả sau khi khách đã nhận. `header.arrivalMode` bật xử lý nhiều đợt cho đề nghị trả trực tiếp. `header.inspectionMode=ACCEPTED_ONLY` ghi nhận lượng chấp nhận theo đợt cho đề nghị mới. Phiếu cũ giữ quy trình bàn giao đã có. Dòng kiểm và phần chưa đến giữ các hạn mức liên kết với nguồn. `items[].details.plannedDate` lưu ngày dự kiến theo từng dòng. Ngày cấp phiếu cũ dùng khi dòng chưa có giá trị. Phần hàng đã kiểm có thể lưu `qualityCode` và bao bì. Điều kiện thời hạn và tình trạng sử dụng chỉ có trên các bản ghi từ hợp đồng cũ. `shortClosure` lưu người chốt, thời điểm, lý do và số lượng theo dòng. `inspectionCorrections` liên kết kết quả kiểm đã thay và giữ dấu vết những dòng tách đã hoàn trả hạn mức. | [customer-return.model.js](../src/models/customer-return.model.js), [return-inspection-portions.schema.js](../src/models/return-inspection-portions.schema.js) |
 | `supplier_returns` | Đề nghị trả NCC do chủ cửa hàng duyệt toàn bộ trước khi kế toán xác minh thỏa thuận theo dòng. Quyết định duyệt lưu trong `approval_history` với phạm vi `SUPPLIER_RETURN_REQUEST`. Mã tệp chứng cứ của thỏa thuận là tùy chọn. Các phần kiểm trong một dòng nguồn lưu số lượng, ghi chú và các trường chất lượng, bao bì tùy chọn. Phiếu xuất lấy số lượng và ghi chú từ phần tương ứng. `header.relatedStocktakeId` lưu chứng từ kiểm kê cùng kho khi có liên kết. | [supplier-return.model.js](../src/models/supplier-return.model.js), [supplier-return-inspection.schema.js](../src/models/supplier-return-inspection.schema.js) |
 | `supplier_return_issues` | Phiếu thực xuất trả phần thuộc cửa hàng theo lượng đã thống nhất với NCC. | [supplier-return-issue.model.js](../src/models/supplier-return-issue.model.js) |
-| `stock_discrepancies` | Hồ sơ thiếu/thừa/sai/hỏng và chứng từ giải quyết; không tự xóa lượng chưa rõ. | [stock-discrepancy.model.js](../src/models/stock-discrepancy.model.js) |
 | `custody_receipts` | Nhận vật lý hàng thuộc khách/NCC; chiếm chỗ nhưng chưa thuộc cửa hàng. | [custody-receipt.model.js](../src/models/custody-receipt.model.js) |
 | `custody_releases` | Bàn giao lại hàng giữ hộ chưa chuyển sang sở hữu cửa hàng. | [custody-release.model.js](../src/models/custody-release.model.js) |
 | `stock_reversals` | Phiếu đề nghị/duyệt đảo toàn bộ lần ghi tồn sai đủ điều kiện, giữ liên kết giao dịch gốc. | [stock-reversal.model.js](../src/models/stock-reversal.model.js) |

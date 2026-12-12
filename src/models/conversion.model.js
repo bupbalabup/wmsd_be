@@ -5,7 +5,7 @@ export function createConversionSchema() {
   const schema = new Schema({
     productId: ref('Product'),
     productBatchId: ref('ProductBatch', false, { default: null }),
-    uomId: ref('Uom'),
+    uomId: { type: Schema.Types.ObjectId, required: true }, // one of the fixed units in shared/utils/units.js
     basePerUnit: decimal({ positive: true, precision: 24, scale: 12 }),
     version: integer(1),
     validFrom: date(),

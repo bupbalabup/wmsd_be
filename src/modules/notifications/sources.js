@@ -4,7 +4,7 @@ import { getReceiptByKind } from '../goods-receipts/goods-receipt.service.js';
 import { getIssue } from '../goods-issues/goods-issue.service.js';
 import { getPurchaseOrder } from '../purchase-orders/purchase-order.service.js';
 import { readRequest } from '../replenishments/replenishment.commands.js';
-import { getPutawayTask, getTransfer } from '../transfers/transfer.service.js';
+import { getPutawayTask } from '../putaway/putaway.service.js';
 import { getStocktake } from '../stocktake-closure/stocktake-closure.service.js';
 import { getDocument } from '../po-receiving/purchase-read.service.js';
 
@@ -22,7 +22,6 @@ export const sources = {
   custody_receipts: ['/custody-receipts', (user, id) => getDocument(user, id, 'CUSTODY_RECEIPT')],
   goods_receipts: ['/receipts', scoped('goods_receipt_other:read', m.GoodsReceipt)],
   transfer_orders: ['/transfer-tasks', getPutawayTask],
-  warehouse_transfer_requests: ['/transfers', getTransfer],
   stocktakes: ['/stocktakes', getStocktake],
   customer_returns: ['/returns', scoped('customer_return:read', m.CustomerReturn)],
   supplier_returns: ['/supplier-returns', scoped('supplier_return:read', m.SupplierReturn)],
@@ -45,9 +44,9 @@ export function notificationHref(item) {
   return href;
 }
 
-export function isOperationalNotification(item, showTransfers = false) {
+export function isOperationalNotification(item) {
   const href = notificationHref(item);
-  if (!href || (!showTransfers && item.sourceType === 'warehouse_transfer_requests')) return false;
+  if (!href) return false;
   const id = href.split(/[/?#]/)[2] ?? '';
   if (item.sourceType === 'sales_goods_issues') return /^(PXK|PXB|PXNCC|PXGH)-/i.test(id);
   if (item.sourceType === 'goods_receipts' && !isReturnReceipt(item)) return /^(PNM|PNK|PNKT|PNGHTB|PN%C4%90C|PNĐC)-/i.test(id);

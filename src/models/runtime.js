@@ -1,7 +1,8 @@
 import mongoose from "mongoose";
 import { registerModels } from "./registry.js";
 export const models = registerModels(mongoose.connection);
-export const Uom = models.get("uoms");
+// 12/12/2026: units of measure are a fixed list, not a collection (see shared/utils/units.js).
+export { Uom } from "../shared/utils/units.js";
 export const Conversion = models.get('conversions');
 export const Category = models.get("categories");
 export const User = models.get("users");
@@ -9,7 +10,6 @@ export const Role = models.get("roles");
 export const Warehouse = models.get("warehouses");
 export const WarehouseLocation = models.get("warehouse_locations");
 export const Product = models.get("products");
-export const Customer = models.get("customers");
 export const Supplier = models.get("suppliers");
 export const StockHoldingPoint = models.get("stock_holding_points");
 export const InventoryBalance = models.get("inventory_balances");
@@ -36,10 +36,7 @@ export const GoodsInspection = models.get("goods_inspections");
 export const GoodsReceipt = models.get('goods_receipts');
 export const PurchaseReceipt = mongoose.connection.model('PurchaseReceipt');
 export const TransferOrder = models.get("transfer_orders");
-export const WarehouseTransferRequest = models.get("warehouse_transfer_requests");
 export const InternalTransferRequirement = models.get("internal_transfer_requirements");
-export const TransferDispatch = models.get("transfer_dispatches");
-export const TransferReceipt = mongoose.connection.model('TransferReceipt');
 export const SalesOrder = models.get("sales_orders");
 export const WarehouseIssueRequest = models.get("warehouse_issue_requests");
 export const DeliveryOrder = models.get("delivery_orders");
@@ -58,7 +55,6 @@ export const CustomerReturnReceipt = mongoose.connection.model('CustomerReturnRe
 export const OtherGoodsReceipt = mongoose.connection.model('OtherGoodsReceipt');
 export const SupplierReturn = models.get("supplier_returns");
 export const SupplierReturnIssue = models.get("supplier_return_issues");
-export const StockDiscrepancy = models.get("stock_discrepancies");
 export const CustodyReceipt = models.get("custody_receipts");
 export const CustodyRelease = models.get("custody_releases");
 export const StockReversal = models.get("stock_reversals");

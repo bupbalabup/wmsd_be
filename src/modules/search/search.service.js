@@ -18,7 +18,6 @@ const DOCUMENT_GROUPS = [
   { key: "sales_orders", label: "Yêu cầu mua hàng của khách", model: "SalesOrder", permission: "sales_order:read", path: "/orders" },
   { key: "goods_receipts", label: "Phiếu nhập kho", model: "GoodsReceipt", permission: "goods_receipt_other:read", path: "/receipts" },
   { key: "sales_goods_issues", label: "Phiếu xuất kho", model: "SalesGoodsIssue", permission: "goods_issue:read", path: "/goods-issues" },
-  { key: "warehouse_transfer_requests", label: "Chuyển kho", model: "WarehouseTransferRequest", permission: "stock_transfer:read", path: "/transfers" },
   { key: "stocktakes", label: "Kiểm kê", model: "Stocktake", permission: "stocktake:read", path: "/stocktakes" },
   { key: "customer_returns", label: "Hàng khách trả", model: "CustomerReturn", permission: "customer_return:read", path: "/returns" },
   { key: "supplier_returns", label: "Trả hàng NCC", model: "SupplierReturn", permission: "supplier_return:read", path: "/supplier-returns" },

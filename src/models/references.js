@@ -42,7 +42,7 @@ export function configureReferences(schema, seen = new Set()) {
         continue;
       }
       if (value.ref === 'Party') {
-        const typed = { supplierId:'Supplier', customerId:'Customer' }[name];
+        const typed = { supplierId:'Supplier' }[name];
         if (typed) value.ref = typed;
         else if (name !== 'ownerPartyId') throw new Error('Unmapped party reference: ' + name);
       }

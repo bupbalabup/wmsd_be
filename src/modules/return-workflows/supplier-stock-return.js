@@ -181,13 +181,14 @@ export async function executeStockOrder(step, doc, actor, session, input) {
           || !same(ctx.location?.warehouseId, warehouseId) || ctx.location.locationType !== 'STORAGE'
           || !ctx.location.isPickable || !ctx.location.isActive || ctx.balance.ownerType !== 'STORE' || ctx.balance.qualityStatus !== 'GOOD')
         throw validationError('Chọn đúng lô hàng tốt tại ô lưu trữ của kho xuất');
-      contexts.push({ ...ctx, item, qtyBase: row.qtyBase });
+      s.validateCartonQuantity(row.cartonQtyBase, row.qtyBase, ctx.batch.piecesPerCarton);
+      contexts.push({ ...ctx, item, qtyBase: row.qtyBase, cartonQtyBase: row.cartonQtyBase });
     }
     await guardLocations(contexts.map(ctx => ctx.location._id), session);
-    for (const { item, balance, qtyBase } of contexts) {
+    for (const { item, balance, qtyBase, cartonQtyBase } of contexts) {
       if (exact(qtyBase).gt(await freeQuantity(balance, session))) throw validationError('Tồn khả dụng tại ô đã thay đổi');
       const issueLine = await s.fromBalance(balance, qtyBase, session, {
-        lineNo: issue.items.length + 1, sourceBalanceId: balance._id, sources: [source(doc, item, 'SUPPLIER_DISPATCH', qtyBase)],
+        lineNo: issue.items.length + 1, sourceBalanceId: balance._id, cartonQtyBase, sources: [source(doc, item, 'SUPPLIER_DISPATCH', qtyBase)],
       });
       issue.items.push(issueLine);
       await reserve(issue, issueLine, balance._id, actor, session, 'PICK');
@@ -225,9 +226,12 @@ export async function executeStockOrder(step, doc, actor, session, input) {
   for (const item of issue.items) {
     const staged = await m.StockReservation.findOne({ creationKey: reservationKey(issue, item, 'PACK') }).session(session);
     if (!staged || !s.remainingReservation(staged).eq(String(item.qtyBase))) throw validationError('Lượng hàng tập kết đã thay đổi');
-    await takeStock(item.stagedBalanceId, item.qtyBase, item._id, posting, actor, session, {
+    const { portions } = await takeStock(item.stagedBalanceId, item.qtyBase, item._id, posting, actor, session, {
       reservationDocumentId: issue._id, allowOpening: true, captureReversal: true,
     });
+    const sealed = portions.filter(portion => portion.packagingState === 'SEALED');
+    item.cartonQtyBase = sum(sealed, 'quantityBase').toFixed();
+    if (sealed[0]?.packagingSnapshot) item.packagingSnapshot = sealed[0].packagingSnapshot;
   }
   const now = new Date();
   issue.header.issuedAt = now;

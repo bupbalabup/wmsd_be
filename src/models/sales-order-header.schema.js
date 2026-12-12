@@ -7,7 +7,6 @@ export function createSalesOrderHeaderSchema() {
     {
       externalReferenceId: ref("ExternalReference"),
       flow: code(["SIMPLE"], { required: false }),
-      customerId: ref("Party", false),
       customerName: opt(160),
       customerPhone: opt(30),
       neededOn: date(),

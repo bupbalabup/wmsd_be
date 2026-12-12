@@ -1,6 +1,6 @@
 ## Phạm vi hiện hành
 
-**Nghiệp vụ kho của HieuDT** — [Luồng chính BF04 TransferWarehouse và luồng hỗ trợ BF03 LocationMove](docs/02_nghiep_vu/LocationMove_TransferWarehouse.md).
+**Nghiệp vụ kho của HieuDT** — [Luồng BF03 LocationMove và cất hàng mua; BF04 chuyển kho đã gỡ ngày 12/12/2026](docs/99_lich_su/transfers_BF04/LocationMove_TransferWarehouse.md).
 
 Phạm vi hiện hành ngày 26/11/2026 gồm đơn bán mới theo lịch giao và giữ tồn FIFO, cùng phiếu SALE độc lập theo mã ngoài (Sales gửi chờ duyệt, Owner khác duyệt, Kho vận chọn lô và ghi xuất). Khách trả bắt đầu từ phiếu xuất đã ghi sổ, hiển thị lô thực xuất và hạn mức còn lại; kiểm hàng không đổi tồn, chỉ phần được Sales chấp nhận mới ghi nhập. Trả NCC dùng thỏa thuận theo nguồn; Accountant ghi ACK riêng rồi đối chiếu/đóng, không ghi tồn lần hai. Không có danh mục khách hàng; thông tin khách là snapshot trên chứng từ. Xem [phạm vi và nguồn yêu cầu](PROJECT_GUIDE.md#phạm-vi-chức-năng-hiện-hành).
 
@@ -54,16 +54,14 @@ Tables use native draw.io ER table shapes with the name and PK/FK markers only (
 | [Stocktake end-to-end walkthrough](docs/09_phat_trien/STOCKTAKE_E2E_WALKTHROUGH.md) | Luồng kế hoạch → phiếu → đếm → đếm lại → duyệt, có ảnh từng bước (22/11/2026) |
 | [Docker](docs/09_phat_trien/DOCKER.md) | Dockerfile backend, compose ở thư mục gốc workspace |
 | [Import đá và gạch cầu thang demo](docs/09_phat_trien/VUADADEP_DEMO_IMPORT.md) | Lịch sử import và dọn dữ liệu demo |
-| [Đổi mã đơn vị cũ](docs/09_phat_trien/UNIT_CODE_RENAME.md) | Migration "Thùng" → "Hộp" trên chứng từ mua và tồn kho, lệnh chạy và kết quả trên Atlas 06/12/2026 |
 | [Bỏ calibre khỏi lô](docs/09_phat_trien/LOT_CALIBRE_MIGRATION.md) | Dry-run, backup EJSON, apply và rollback từng trường trên `product_batches` |
 | [DB rebuild](docs/09_phat_trien/DB_REBUILD.md) | Registry mới, migration lịch sử và giới hạn runtime |
 | [Đọc code RR → nhập → cất hàng](docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md) | Từng hàm, biến, truy vấn MongoDB và rủi ro của luồng mua hàng |
 | [Đọc code Chuyển vị trí BF03](docs/09_phat_trien/HUONG_DAN_CODE_BF03_CHUYEN_VI_TRI.md) | Trang `/location-moves` từ component FE, hook RTK Query tới route, controller, service, model và collection BE |
-| [Đọc code Chuyển kho BF04](docs/09_phat_trien/HUONG_DAN_CODE_BF04_CHUYEN_KHO.md) | Trang `/transfers`, tạo/sửa đơn, cất hàng và các form mượn từ goods-issues/receipts, từ hook RTK Query tới route, controller, service, model và collection BE |
 | [Quy tắc nghiệp vụ mua và nhập hàng](docs/02_nghiep_vu/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md) · [Quyết định sau review 02/12/2026](docs/02_nghiep_vu/WMSD_Quyet_dinh_mua_nhap_hang_2026-12-02.md) | Quy tắc BR-RR, BR-PO, BR-KH, BR-GR theo code và các quyết định chốt sau buổi review (modal lô, thùng + viên, yêu cầu sửa RR, đưa PO về nháp, mở lại phiếu kiểm) |
 | [Hướng dẫn đọc sơ đồ BF-01](docs/04_so_do/WMSD_BF01_Diagrams_Review.md) | 3 sơ đồ lớp, 13 sơ đồ tuần tự và ghi chú đối chiếu mã nguồn cho từng trang |
 | [BF03](docs/08_api/location-movements/README.md) | API chuyển vị trí cùng kho trên runtime hiện có |
-| [BF04](docs/08_api/transfers/BF04_API.md) / [quyền đọc TR](docs/08_api/transfers/README.md) | API chuyển giữa kho và phạm vi xem |
+| [Cất hàng](docs/08_api/putaway/PUTAWAY_API.md) | API cất hàng mua tại `/api/putaway` (tách từ BF04) |
 | [RR](docs/08_api/replenishments/README.md) | Bổ sung hàng |
 | [Notification inbox](docs/08_api/NOTIFICATIONS.md) | Notification bell and bulk read API |
 | [SO / giao hàng](docs/08_api/sales-orders/README.md) | Hợp đồng API bán hàng hiện có |
@@ -89,7 +87,7 @@ Phiếu duyệt, thiết kế, hướng dẫn chuyển DB và API đã tập tru
 - Các file `docs/01_bao_cao` là bản so sánh/nộp bài, sửa trong mục hiện có và bảo toàn format.
 - Khảo sát ở `docs/05_khao_sat`, SAP tham khảo ở `docs/06_tham_khao`, rà soát theo ngày ở `docs/07_ra_soat`.
 
-Model runtime hiện hành dùng 59 file collection `src/models/*.model.js` và 101 schema nhúng `src/models/*.schema.js`, cùng một registry. Ba thư mục model cũ đã được bỏ theo quyết định ngày 06/11/2026. DB Atlas/v8 là bằng chứng có ngày, không phải đích runtime hiện tại. Xem [hợp đồng runtime](docs/08_api/NATIVE_MODEL_RUNTIME.md) và [hướng dẫn local](docs/09_phat_trien/DB_REBUILD.md).
+Model runtime hiện hành dùng 57 file collection `src/models/*.model.js` và 101 schema nhúng `src/models/*.schema.js`, cùng một registry. Ba thư mục model cũ đã được bỏ theo quyết định ngày 06/11/2026. DB Atlas/v8 là bằng chứng có ngày, không phải đích runtime hiện tại. Xem [hợp đồng runtime](docs/08_api/NATIVE_MODEL_RUNTIME.md) và [hướng dẫn local](docs/09_phat_trien/DB_REBUILD.md).
 
 [Category v8: phân loại, dọn model và triển khai](docs/09_phat_trien/CATEGORIES_V8.md). Bản v7 trước là mốc lịch sử.
 

@@ -2867,7 +2867,7 @@ PNGH DRAFT ─post (2B.8.1)─► PNGH POSTED ─┬─ tái kiểm (2B.8.2, tù
 | Báo cáo vận hành ([operational-reports.service.js](../../../src/modules/operational-reports/operational-reports.service.js)) | Nhóm `purchases` (PO + phiếu nhập `POSTED`), `receipts` | Owner và Kế toán. Từ 23/11/2026 lượng chưa nhận trừ thêm lượng chốt thiếu và không ép PO `CLOSED` về 0 ([OPERATIONAL_REPORTS](../08_api/OPERATIONAL_REPORTS.md)). |
 | Nhà cung cấp ([supplier.service.js](../../../src/modules/suppliers/supplier.service.js)) | Danh sách PO, phiếu nhập mua, trả NCC của một NCC | |
 | Tồn kho và lịch sử movement ([warehouse-stock/service.js](../../../src/modules/warehouse-stock/service.js)) | Mọi `stock_transactions` của kho, gồm bút toán luồng này sinh ra: `PURCHASE_RECEIPT`, `CUSTODY_RECEIPT`, `CUSTODY_RELEASE`, `REVERSAL`, `RELOCATE` | Liên kết ngược về chứng từ nguồn khi người xem có quyền đọc loại chứng từ đó. |
-| Chuyển liên kho BF04 ([transfer.service.js](../../../src/modules/transfers/transfer.service.js)) | Tồn theo lô tại kho nguồn, các phần giữ hàng và vị trí khả dụng | Có hồ sơ điều chuyển và luồng nhận riêng. Dùng chung số dư, sổ cái và điều kiện khóa kiểm kê với luồng nhập mua. |
+| Cất hàng ([putaway.service.js](../../../src/modules/putaway/putaway.service.js)) | Tồn theo lô tại kho nguồn, các phần giữ hàng và vị trí khả dụng | Có hồ sơ điều chuyển và luồng nhận riêng. Dùng chung số dư, sổ cái và điều kiện khóa kiểm kê với luồng nhập mua. |
 | Truy vết theo lô ([native.trace.js](../../../src/modules/return-workflows/native.trace.js)) | Phiếu có `items.lotId` trùng và bút toán có dòng nguồn tương ứng | `GET /api/lots/:id/trace/records` kiểm `stock_movement:read` và phạm vi dữ liệu. Với Kế toán, danh sách model chỉ gồm chứng từ mua, nhập, giữ hộ và trả NCC. Kết quả theo lô có thể gồm nhiều phiếu cùng lô. |
 | Đánh giá RR | `incomingPurchaseOrders`, `openRequests` đọc PO và phiếu nhập `POSTED` | Mục 2.1. |
 
@@ -2917,7 +2917,7 @@ Khi lập hoặc sửa PO nháp, `draftItems` chỉ nhận NCC `ACTIVE`. PO lưu
 
 ## 2B.14. Đơn vị tính
 
-`Uom` định nghĩa mã, tên, trạng thái và loại đơn vị. `Product.baseUnit` lưu **mã** UOM. Bản ghi `Conversion` dùng `uomId` để gắn hệ số cho một sản phẩm hoặc lô. `areaMm2` là số mm² trên một đơn vị diện tích. Ví dụ `1000000` cho m². `isCarton` phân biệt đơn vị thùng. [Schema UOM](../../../src/models/uom.model.js), [schema quy đổi](../../../src/models/conversion.model.js).
+`Uom` định nghĩa mã, tên, trạng thái và loại đơn vị. `Product.baseUnit` lưu **mã** UOM. Bản ghi `Conversion` dùng `uomId` để gắn hệ số cho một sản phẩm hoặc lô. `areaMm2` là số mm² trên một đơn vị diện tích. Ví dụ `1000000` cho m². `isCarton` phân biệt đơn vị thùng. Schema UOM, [schema quy đổi](../../../src/models/conversion.model.js).
 
 | API | Quyền | Xử lý chính |
 |---|---|---|
@@ -2927,7 +2927,7 @@ Khi lập hoặc sửa PO nháp, `draftItems` chỉ nhận NCC `ACTIVE`. PO lưu
 | `PUT /api/uoms/:id` | `uom:update` | Chỉ sửa tên, theo `expectedUpdatedAt`. |
 | `PATCH /api/uoms/:id/status` | `uom:activate` | Cập nhật `isActive` với lý do và `expectedUpdatedAt`. |
 
-Các route UOM kiểm quyền trong handler sau Zod. Quyền tạo, sửa và đổi trạng thái mặc định thuộc Owner. Mã và `areaMm2` cố định sau khi tạo. API CRUD hiện không có trường thiết lập `isCarton`. Đơn vị tạo qua API lấy mặc định `false`. Danh mục seed có đơn vị thùng với cờ này. Thêm UOM diện tích chỉ tạo bản ghi UOM và audit. Sản phẩm cũ lấy hệ số khi được cấu hình riêng hoặc khi chạy cơ chế đồng bộ của sản phẩm. [Route UOM](../../../src/modules/uoms/uom.routes.js), [seed đơn vị](../../../src/seeds/rebuild/data.js), [đồng bộ hệ số](../../../src/shared/utils/conversions.js).
+Các route UOM kiểm quyền trong handler sau Zod. Quyền tạo, sửa và đổi trạng thái mặc định thuộc Owner. Mã và `areaMm2` cố định sau khi tạo. API CRUD hiện không có trường thiết lập `isCarton`. Đơn vị tạo qua API lấy mặc định `false`. Danh mục seed có đơn vị thùng với cờ này. Thêm UOM diện tích chỉ tạo bản ghi UOM và audit. Sản phẩm cũ lấy hệ số khi được cấu hình riêng hoặc khi chạy cơ chế đồng bộ của sản phẩm. Route UOM, [seed đơn vị](../../../src/seeds/rebuild/data.js), [đồng bộ hệ số](../../../src/shared/utils/conversions.js).
 
 ## 2B.15. Quy đổi và làm tròn số lượng
 

@@ -1,20 +1,8 @@
 # Customer details on sales and return documents
 
-## Customer directory
+## No customer directory (12/12/2026)
 
-Sales can add and edit contact records under **Bán hàng → Khách hàng**. A contact stores a generated code, name, phone and optional default address. A shared phone may identify multiple records. Editing a contact leaves the name, phone and address saved on prior sales orders intact. [Customer routes](../../../src/modules/customers/customer.routes.js) · [Customer service](../../../src/modules/customers/customer.service.js)
-
-| Method | Route | Permission | Request | Success |
-|---|---|---|---|---|
-| GET | /api/customers | customer:read | Optional search up to 100 characters, page 1 to 10000 and limit 1 to 50. Defaults are page 1 and limit 20. | 200 with data.items, data.total, data.page and data.limit. |
-| POST | /api/customers | customer:create | Contact fields. | 201 with the contact in data. |
-| PUT | /api/customers/:id | customer:update | Contact fields and expectedUpdatedAt, the ISO timestamp from the last read. | 200 with the updated contact in data. |
-
-The contact write body requires a trimmed name of 1 to 160 characters and a phone with up to 30 input characters. The backend strips phone separators and normalizes Vietnamese +84 and 0084 forms. The result must have 8 to 15 digits. Omit address, send null, or send a blank address to clear it. A supplied address accepts up to 500 characters. Each contact response includes id, _id, code, name, phone, address and updatedAt. Create and update responses also include createdAt. Older records may omit address. Invalid fields return 400, missing authentication returns 401, missing permission returns 403, and update returns 404 for a missing ID or 409 for a stale timestamp.
-
-The SIMPLE order form can select or add a customer inline. SIMPLE create and draft update accept optional customerId and continue to accept the order's contact details as snapshots. Omission preserves the draft's existing customer link. Sending null clears the link. The server validates a newly selected ID. Orders entered with contact text alone remain supported. [Sales order input](../../../src/modules/sales-orders/sales.validation.js) · [Draft snapshots](../../../src/modules/sales-orders/sales-draft.service.js)
-
-See the [customer return source and receipt contract](RETURN_WORKFLOWS_NATIVE.md#phone-search-and-direct-receiving) for phone lookup, handling of older sales, and the stock posting step.
+User decision: there is no customer catalogue. The `customers` collection, the `/api/customers` routes, the `customer:*` permissions, the Customers page and the customer picker on the order form were removed. The sales order form takes the customer name, phone and delivery address directly on the order. No `customerId` is stored anywhere. Goods a customer leaves in custody are owned by the customer return that received them (`ownerType=CUSTOMER`, `ownerId` = that return's `_id`). Customer returns find their source by phone through [phone search](RETURN_WORKFLOWS_NATIVE.md#phone-search-and-direct-receiving).
 
 ## Customer details on documents — 18 November 2026
 

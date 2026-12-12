@@ -355,7 +355,7 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
     test('dòng Hộp 2 → một phần SEALED 2 hộp (20 viên); dòng ghi SEALED', async () => {
       const fx = await createFixture();
       const po = await createPurchaseOrder(fx);
-      const draft = await createDraft(api, fx, po, { lines: [line(po, fx, { enteredUnit: 'BOX', enteredQty: '2' })] });
+      const draft = await createDraft(api, fx, po, { lines: [line(po, fx, { enteredUnit: 'Hộp', enteredQty: '2' })] });
       assert.equal(draft.items[0].details.packagingCondition, 'SEALED');
       assert.ok(okStatus(await receive(api, draft, fx.worker)));
       assert.deepEqual(await portionsOf(fx), [{ state: 'SEALED', qty: 20, packs: 2 }]);
@@ -364,7 +364,7 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
     test('dòng Viên 20 (lô 10 viên/hộp) → một phần LOOSE 20, không tự tách hộp; dòng ghi LOOSE', async () => {
       const fx = await createFixture();
       const po = await createPurchaseOrder(fx);
-      const draft = await createDraft(api, fx, po, { lines: [line(po, fx, { enteredUnit: 'PIECE', enteredQty: '20' })] });
+      const draft = await createDraft(api, fx, po, { lines: [line(po, fx, { enteredUnit: 'Viên', enteredQty: '20' })] });
       assert.equal(draft.items[0].details.packagingCondition, 'LOOSE');
       assert.ok(okStatus(await receive(api, draft, fx.worker)));
       const portions = await portionsOf(fx);
@@ -375,7 +375,7 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
       const fx = await createFixture();
       const po = await createPurchaseOrder(fx);
       const draft = await createDraft(api, fx, po, {
-        lines: [line(po, fx, { enteredUnit: 'BOX', enteredQty: '2' }), line(po, fx, { enteredUnit: 'PIECE', enteredQty: '5' })],
+        lines: [line(po, fx, { enteredUnit: 'Hộp', enteredQty: '2' }), line(po, fx, { enteredUnit: 'Viên', enteredQty: '5' })],
       });
       assert.ok(okStatus(await receive(api, draft, fx.worker)));
       const portions = await portionsOf(fx);
@@ -389,7 +389,7 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
       const fresh = await m.PurchaseOrder.findById(po._id);
       const created = await api('POST', `/purchase-orders/${enc(po._id)}/inspections`, {
         creationKey: key(), expectedPoVersion: fresh.version, arrivedAt: arrivedAt(),
-        lines: [line(po, fx, { lotId: String(lot._id), enteredUnit: 'BOX', enteredQty: '2' })],
+        lines: [line(po, fx, { lotId: String(lot._id), enteredUnit: 'Hộp', enteredQty: '2' })],
       }, fx.worker);
       if (okStatus(created)) {
         const draft = await m.GoodsInspection.findById(created.body.data.id);
@@ -430,9 +430,9 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
     const cartonPo = async () => {
       const po = await createPurchaseOrder(fx, { pieces: [40] });
       await m.PurchaseOrder.collection.updateOne({ _id: po._id }, { $set: {
-        'items.0.enteredUnit': 'BOX', 'items.0.enteredQty': mongoose.Types.Decimal128.fromString('10'),
+        'items.0.enteredUnit': 'Hộp', 'items.0.enteredQty': mongoose.Types.Decimal128.fromString('10'),
         'items.0.baseUnitsPerUnit': mongoose.Types.Decimal128.fromString('4'),
-        'items.0.packagingSnapshot': { packageUnit: 'BOX', baseUnitsPerPackage: mongoose.Types.Decimal128.fromString('4') },
+        'items.0.packagingSnapshot': { packageUnit: 'Hộp', baseUnitsPerPackage: mongoose.Types.Decimal128.fromString('4') },
       } });
       return m.PurchaseOrder.findById(po._id).orFail();
     };
@@ -442,7 +442,7 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
     const po = await cartonPo();
     const before1 = await quantities(po);
     assert.equal(before1.countsCartons, true);
-    assert.equal(before1.quantityUnit, 'BOX');
+    assert.equal(before1.quantityUnit, 'Hộp');
     assert.equal(before1.orderedQtyBase, '10');
     const draft = await createDraft(api, fx, po, { lines: [line(po, fx, { enteredQty: '10' })] });
     assert.equal(String(draft.items[0].qtyBase), '60');
@@ -512,7 +512,7 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
       assert.equal(row.header.supplierName, fx.supplier.name);
       assert.equal(row.lineCount, 1);
       assert.equal(row.totalQtyBase, '20');
-      assert.deepEqual(row.totalsByBaseUnit, [{ unit: 'PIECE', quantity: '20' }]);
+      assert.deepEqual(row.totalsByBaseUnit, [{ unit: 'Viên', quantity: '20' }]);
       const time = new Date(draft.createdAt).getTime();
       const exactDate = { from: new Date(time).toISOString(), to: new Date(time).toISOString() };
       assert.deepEqual((await list(fx.worker, exactDate)).ids, [String(draft._id)]);
@@ -725,7 +725,7 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
         ...scope, operationKey: key(), reason: 'Hàng tặng kèm',
         lines: [{
           productId: String(fx.product._id), lotId: String(fx.lot._id),
-          enteredUnit: 'PIECE', enteredQty: '1',
+          enteredUnit: 'Viên', enteredQty: '1',
           destinationLocationId: String(fx.locations[0]._id), qualityCode: 'GOOD',
         }],
       }, fx.worker);
@@ -752,7 +752,7 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
   describe('Phase 5 — nháp mới và xuất phiếu nhập kho', () => {
     const closeRemainder = (po, actor) => api('POST', `/purchase-orders/${enc(po._id)}/close-remainder`, {
       operationKey: key(), expectedVersion: po.version, reason: 'NCC ngừng giao',
-      lines: [{ poLineId: String(po.items[0]._id), qty: '40', unit: 'PIECE' }],
+      lines: [{ poLineId: String(po.items[0]._id), qty: '40', unit: 'Viên' }],
     }, actor);
     const read = (actor, filters, path = '/goods-receipts/export') =>
       api('GET', `${path}?${new URLSearchParams(filters)}`, undefined, actor);
@@ -844,23 +844,22 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
     test('P2-02 xuất đúng tổng theo đơn vị, không có kết quả và từ chối phân trang hoặc bộ lọc sai', async () => {
       const fx = await createFixture();
       const po = await createPurchaseOrder(fx, { pieces: [40, 40] });
-      await m.Uom.create({ code: 'KG', name: 'Kilôgam' });
       const product = await m.Product.create({
         sku: `SKU-${key()}`, name: 'Bột', manufacturerCode: 'TEST', categoryId: fx.product.categoryId,
-        color: 'White', baseUnit: 'KG', wholeBaseUnits: false, lengthMm: '50', widthMm: '50', heightMm: '50',
+        color: 'White', baseUnit: 'Hộp', wholeBaseUnits: false, lengthMm: '50', widthMm: '50', heightMm: '50',
       });
       const lot = await createLot({ product, owner: fx.owner, piecesPerCarton: 10 });
       Object.assign(po.items[1], {
-        productId: product._id, productNameSnapshot: product.name, enteredUnit: 'KG', baseUnitSnapshot: 'KG', priceUnit: 'KG',
+        productId: product._id, productNameSnapshot: product.name, enteredUnit: 'Hộp', baseUnitSnapshot: 'Hộp', priceUnit: 'Hộp',
       });
       await po.save();
       const draft = await createDraft(api, fx, po, { lines: [line(po, fx), line(po, fx, {
-        poLineId: String(po.items[1]._id), lotId: String(lot._id), enteredUnit: 'KG', enteredQty: '3',
+        poLineId: String(po.items[1]._id), lotId: String(lot._id), enteredUnit: 'Hộp', enteredQty: '3',
       })] });
       const filters = { includePurchaseDrafts: 'true', q: draft.documentNo };
       const result = await exported(fx.worker, filters);
       assert.equal(result.length, 1);
-      assert.deepEqual(result[0].totalsByBaseUnit, [{ unit: 'PIECE', quantity: '20' }, { unit: 'KG', quantity: '3' }]);
+      assert.deepEqual(result[0].totalsByBaseUnit, [{ unit: 'Viên', quantity: '20' }, { unit: 'Hộp', quantity: '3' }]);
       const filtered = await api('GET', '/goods-receipts?' + new URLSearchParams({ ...filters, skuOrName: product.sku }), undefined, fx.worker);
       assert.equal(filtered.status, 200, JSON.stringify(filtered.body));
       assert.equal(filtered.body.data.total, 1);

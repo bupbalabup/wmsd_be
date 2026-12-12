@@ -67,7 +67,7 @@ separate page; receipt posting never invents a storage target. All-DAMAGED recei
 remain in quarantine with defect records and need no PUTAWAY. The transfer request
 groups linked receipts/dispatches under Đơn phiếu and TOs under Nhiệm vụ. Exact
 full completion is automatic after related tasks/variance checks; stopping a short
-transfer remains explicit with a reason. See [BF04 lifecycle and task API](transfers/BF04_API.md#main-flow).
+transfer remains explicit with a reason. See [BF04 lifecycle and task API](putaway/PUTAWAY_API.md).
 ### Purchase and transfer put-away queue (8 December 2026)
 
 Posting a purchase receipt creates one OPEN ITR and PUTAWAY order for the accepted GOOD lines in the same transaction, including approved custody accepted into ownership. Put-away moves stock from its recorded STAGING or RECEIVING location to STORAGE and records PURCHASE_PUTAWAY. A reversal cancels an unplanned OPEN task and its requirement atomically. A completed put-away remains a dependent document.
@@ -147,7 +147,7 @@ Phiếu thay thế (`originalReceiptId`, tự duyệt theo hash nội dung phi�
 
 `POST /goods-receipts/other/:id/cancel` hủy nháp với `expectedVersion`, `operationKey` và `reason`. Lệnh đảo phiếu `OTHER` tạo trực tiếp một `StockTransaction` có `reversedTransactionId` và đưa phiếu gốc sang `REVERSED`.
 
-API ghi nhập mua dùng `/goods-receipts/purchase/:id/post`, `/:id/reverse`, `/:id/reversal-preflight`, và `/:id/cancel`. Các đường dẫn `/putaway-tasks`, `/:id/putaway-context` và `/:id/putaway-tasks` đã gỡ theo quyết định 17/11/2026. API chứng cứ lịch sử của TransferOrder kiểm `stock_relocation:read` khi đọc và `stock_relocation:confirm` khi ghi, cùng phạm vi kho. Xếp hàng điều chuyển liên kho dùng [API ITR](transfers/BF04_API.md).
+API ghi nhập mua dùng `/goods-receipts/purchase/:id/post`, `/:id/reverse`, `/:id/reversal-preflight`, và `/:id/cancel`. Các đường dẫn `/putaway-tasks`, `/:id/putaway-context` và `/:id/putaway-tasks` đã gỡ theo quyết định 17/11/2026. API chứng cứ lịch sử của TransferOrder kiểm `stock_relocation:read` khi đọc và `stock_relocation:confirm` khi ghi, cùng phạm vi kho. Xếp hàng điều chuyển liên kho dùng [API ITR](putaway/PUTAWAY_API.md).
 
 ## Hủy nháp và đảo phiếu
 

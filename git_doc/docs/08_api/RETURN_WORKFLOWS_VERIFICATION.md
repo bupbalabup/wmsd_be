@@ -1,5 +1,28 @@
 # WHMS Goods Issue, Return and Notification Verification
 
+## 12 December 2026 Atlas demo rerun
+
+Sales selected the original Sales Order `ĐBH-KD-261212-000005` and submitted customer return `ĐTK-8C071E31-261212-000009` with one carton and four loose pieces. The Owner approved the request. Warehouse entered the two packaging portions and confirmed **1 Hộp + 4 Viên**. The receipt has one line of eight pieces, four of them in sealed packaging.
+
+On supplier return `ĐTNCC-8C071E31-261212-000004`, Warehouse picked four pieces and confirmed packing to the automatically selected staging area. One click on **Xuất kho** posted `PXNCC-8C071E31-261212-000004` and completed the request. The Accounting view offered no follow-up action.
+
+
+## 12 December 2026 Atlas related documents
+
+The local browser reopened existing Atlas fixtures at 1440 and 390 px. The request, **Chứng từ liên quan**, inspection detail and posted receipt displayed `4 Viên`, `1 Hộp` and `1 Hộp + 4 Viên` on their corresponding lines. The mixed fixture `ĐTK-8C071E31-261212-000005` showed the combination once in the inspection summary and once on the inspection detail. The posted supplier issue continued to show `4 Viên`. The reference purchase order and receipt showed `3 Hộp`.
+
+## 12 December 2026 Atlas unit display
+
+The local browser used the connected Atlas test warehouse. The customer request and posted receipt displayed these quantities at both 1440 and 390 px.
+
+| Display | Request | Receipt |
+|---|---|---|
+| 4 Viên | `ĐTK-8C071E31-261212-000003` | `PNKT-8C071E31-261212-000003` |
+| 1 Hộp | `ĐTK-8C071E31-261212-000004` | `PNKT-8C071E31-261212-000004` |
+| 1 Hộp + 4 Viên | `ĐTK-8C071E31-261212-000005` | `PNKT-8C071E31-261212-000005` |
+
+Customer return creation rejected a carton subtotal that did not match the lot's four-piece carton. Warehouse confirmed four loose pieces on supplier return `ĐTNCC-8C071E31-261212-000002`. After staging, one click on **Xuất kho** posted `PXNCC-8C071E31-261212-000002` with four loose pieces and completed the return. The Accounting view at 390 px showed zero follow-up actions.
+
 ## 11 December 2026 Atlas rehearsal
 
 ### Tự chọn khu tập kết khi đóng gói

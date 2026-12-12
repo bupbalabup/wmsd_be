@@ -6,7 +6,7 @@ export function createDocument(data,key,kind,actor,header,status='DRAFT',day=28)
   const document={_id:fixtureId('doc:'+key),documentNo:'DEMO2-'+key,documentKind:kind,workflowStatus:status,
     version:1,createdBy:actor,occurredAt:demoDate(day),createdAt:demoDate(day),updatedAt:demoDate(day),
     note:'Kịch bản mẫu tổng hợp, không phải giao dịch của cửa hàng.',header,items:[],sources:[]};
-  data[kind === 'MWTR' ? 'transfer_receipts' : documentCollections[kind]].push(document);
+  data[documentCollections[kind]].push(document);
   return document;
 }
 export function addItem(document,key,product,batch,qty,lineKind='STANDARD',details) {
@@ -106,110 +106,14 @@ function requirement(data,key,source,sourceItem,task,warehouseId,purpose,actor) 
   return req;
 }
 
-export function addTransferExamples(context) {
-  const {data,byId,actor}=context;
-  const owner=actor('OWNER'), sourceActor=actor('WAREHOUSE');
-  const receiver=data.users.find(row=>row.username==='warehouse2@ceratile.vn')._id;
+// 12/12/2026: the inter-warehouse transfer examples were removed with BF04; only the BF03 same-warehouse relocation remains.
+export function addRelocationExample(context) {
+  const {data,actor}=context;
+  const sourceActor=actor('WAREHOUSE');
   const sourceWarehouse=data.warehouses.find(row=>row.code==='WH01');
-  const destinationWarehouse=data.warehouses.find(row=>row.code==='WH02');
-  const location=(warehouseId,kind)=>data.warehouse_locations.find(row=>String(row.warehouseId)===String(warehouseId)&&row.locationType===kind);
-  const sourceLocation=location(sourceWarehouse._id,'STORAGE'), staging=location(sourceWarehouse._id,'STAGING');
-  const receiving=location(destinationWarehouse._id,'RECEIVING'), destinationLocation=location(destinationWarehouse._id,'STORAGE');
+  const sourceLocation=data.warehouse_locations.find(row=>String(row.warehouseId)===String(sourceWarehouse._id)&&row.locationType==='STORAGE');
   const product=data.products[0],batch=data.product_batches.find(row=>String(row.productId)===String(product._id)&&row.identificationStatus==='VERIFIED');
-  const sourceBalance=locationBalance(data,sourceLocation,batch), stagingBalance=locationBalance(data,staging,batch);
-  const receivingBalance=locationBalance(data,receiving,batch), destinationBalance=locationBalance(data,destinationLocation,batch);
-
-  // Bring the original BF04 example into the reviewed picking/putaway requirement structure.
-  for(const dispatch of data.transfer_dispatches) {
-    const request=context.document(dispatch.header.requestId);
-    Object.assign(dispatch.header,{sourceWarehouseId:request.header.sourceWarehouseId,destinationWarehouseId:request.header.destinationWarehouseId,approvedRevision:1});
-    for(const item of dispatch.items) {
-      item.lineKind='TRANSFER_OUTBOUND';
-      item.details={requestLineId:request.items[0]._id,sourceBalanceId:sourceBalance._id,stagingLocationId:staging._id};
-      const pick=data.transfer_orders.find(row=>row.items.some(line=>line.sources?.some(ref=>String(ref.itemId)===String(item._id))));
-      if(pick) {
-        const pickTransaction=byId('stock_transactions',pick.stockTransactionId);
-        const dispatchTransaction=byId('stock_transactions',dispatch.stockTransactionId);
-        const pickMovements=data.stock_movements.filter(row=>String(row.transactionId)===String(pickTransaction._id));
-        const dispatchMovements=data.stock_movements.filter(row=>String(row.transactionId)===String(dispatchTransaction._id));
-        for(const [index,movement] of [...pickMovements,...dispatchMovements].entries()) {
-          movement.transactionId=pickTransaction._id; movement.lineNo=index+1;
-        }
-        data.stock_transactions=data.stock_transactions.filter(row=>String(row._id)!==String(dispatchTransaction._id));
-        pick.occurredAt=dispatch.occurredAt;
-        pick.postedAt=dispatch.occurredAt;
-        pickTransaction.occurredAt=dispatch.occurredAt;
-        pickTransaction.recordedAt=dispatch.occurredAt;
-        dispatch.stockTransactionId=pickTransaction._id;
-        requirement(data,'PICK-ORIGINAL',dispatch,item,pick,sourceWarehouse._id,'PICK',sourceActor);
-      }
-    }
-  }
-  for(const receipt of data.transfer_receipts) {
-    receipt.header.warehouseId=destinationWarehouse._id;
-    receipt.header.putawayStatus='COMPLETED';
-    for(const item of receipt.items) item.details.receivingLocationId=receiving._id;
-    const task=data.transfer_orders.find(row=>row.items.some(line=>line.sources?.some(ref=>String(ref.itemId)===String(receipt.items[0]._id))));
-    if(task) requirement(data,'PUTAWAY-ORIGINAL',receipt,receipt.items[0],task,destinationWarehouse._id,'PUTAWAY',receiver);
-  }
-  const originalDispatch=data.transfer_dispatches[0];
-  const transit=data.stock_holding_points.find(row=>String(row.dispatchLineId)===String(originalDispatch.items[0]._id));
-  const transitBalance=pointBalance(data,transit,batch);
-  const remaining=createDocument(data,'RECEIPT-REMAINING','MWTR',receiver,
-    {dispatchId:originalDispatch._id,receivedBy:receiver,receivedAt:demoDate(28),warehouseId:destinationWarehouse._id,putawayStatus:'COMPLETED'},'POSTED');
-  const received=addItem(remaining,'remaining',product,batch,'2','TRANSFER_RECEIPT',{dispatchLineId:originalDispatch.items[0]._id,qualityCode:'GOOD',receivingLocationId:receiving._id});
-  link(originalDispatch,originalDispatch.items[0],remaining,received);
-  post(data,'receive-remaining',remaining,received,transitBalance,receivingBalance);
-  const putaway=createDocument(data,'PUTAWAY-REMAINING','TO',receiver,{warehouseId:destinationWarehouse._id,taskKind:'PUTAWAY',assignedTo:receiver},'CONFIRMED');
-  const putItem=addItem(putaway,'putaway-remaining',product,batch,'2','WAREHOUSE_TASK',{fromLocationId:receiving._id,toLocationId:destinationLocation._id,qualityCode:'GOOD'});
-  requirement(data,'PUTAWAY-REMAINING',remaining,received,putaway,destinationWarehouse._id,'PUTAWAY',receiver);
-  post(data,'putaway-remaining',putaway,putItem,receivingBalance,destinationBalance);
-  const originalRequest=context.document(originalDispatch.header.requestId);
-  originalRequest.workflowStatus='COMPLETED';
-  Object.assign(originalRequest.header,{approvalStatus:'APPROVED',approvedRevision:1,closedBy:receiver,closedAt:demoDate(28)});
-  originalRequest.items[0].approvedQtyBase=originalRequest.items[0].qtyBase;
-  for(const discrepancy of data.stock_discrepancies) {
-    discrepancy.workflowStatus='RESOLVED';
-    for(const row of discrepancy.items) {
-      row.details.resolutionStatus='RESOLVED';
-      row.details.resolutionDocumentId=remaining._id;
-    }
-  }
-
-  // One approved TR, two dispatches. Each picking TO posts both staging and in-transit in one transaction.
-  const request=createDocument(data,'TR-TWO-DISPATCHES','TRANSFER_REQUEST',sourceActor,
-    {sourceWarehouseId:sourceWarehouse._id,destinationWarehouseId:destinationWarehouse._id,approvedRevision:1,
-      approvalStatus:'APPROVED',closedBy:receiver,closedAt:demoDate(29)},'COMPLETED',29);
-  const requested=addItem(request,'multi-request',product,batch,'8');
-  requested.approvedQtyBase=decimalValue(8);
-  approve(data,request,owner,'stock_transfer:approve','TRANSFER_APPROVAL');
-  for(let n=1;n<=2;n++) {
-    const dispatch=createDocument(data,'DISPATCH-'+n,'TRANSFER_DISPATCH',sourceActor,
-      {requestId:request._id,dispatchedBy:sourceActor,dispatchedAt:demoDate(29),sourceWarehouseId:sourceWarehouse._id,
-        destinationWarehouseId:destinationWarehouse._id,approvedRevision:1},'POSTED',29);
-    const issued=addItem(dispatch,'dispatch-'+n,product,batch,'4','TRANSFER_OUTBOUND',
-      {requestLineId:requested._id,sourceBalanceId:sourceBalance._id,stagingLocationId:staging._id});
-    link(request,requested,dispatch,issued);
-    const point={_id:fixtureId('transit:'+n),type:'IN_TRANSIT',dispatchLineId:issued._id};
-    data.stock_holding_points.push(point);
-    const onRoad=pointBalance(data,point,batch);
-    const pick=createDocument(data,'PICK-'+n,'TO',sourceActor,{warehouseId:sourceWarehouse._id,taskKind:'PICK',assignedTo:sourceActor},'CONFIRMED',29);
-    const picked=addItem(pick,'pick-'+n,product,batch,'4','WAREHOUSE_TASK',{fromLocationId:sourceLocation._id,toLocationId:staging._id,qualityCode:'GOOD'});
-    requirement(data,'PICK-'+n,dispatch,issued,pick,sourceWarehouse._id,'PICK',sourceActor);
-    const transaction=post(data,'pick-'+n,pick,picked,sourceBalance,stagingBalance);
-    post(data,'dispatch-'+n,dispatch,issued,stagingBalance,onRoad,transaction);
-    const receipt=createDocument(data,'RECEIVE-'+n,'MWTR',receiver,
-      {dispatchId:dispatch._id,receivedBy:receiver,receivedAt:demoDate(29),warehouseId:destinationWarehouse._id,putawayStatus:'COMPLETED'},'POSTED',29);
-    const accepted=addItem(receipt,'receive-'+n,product,batch,'4','TRANSFER_RECEIPT',
-      {dispatchLineId:issued._id,qualityCode:'GOOD',receivingLocationId:receiving._id});
-    link(dispatch,issued,receipt,accepted);
-    post(data,'receive-'+n,receipt,accepted,onRoad,receivingBalance);
-    const task=createDocument(data,'PUT-'+n,'TO',receiver,{warehouseId:destinationWarehouse._id,taskKind:'PUTAWAY',assignedTo:receiver},'CONFIRMED',29);
-    const stored=addItem(task,'put-'+n,product,batch,'4','WAREHOUSE_TASK',{fromLocationId:receiving._id,toLocationId:destinationLocation._id,qualityCode:'GOOD'});
-    requirement(data,'PUT-'+n,receipt,accepted,task,destinationWarehouse._id,'PUTAWAY',receiver);
-    post(data,'put-'+n,task,stored,receivingBalance,destinationBalance);
-  }
-
+  const sourceBalance=locationBalance(data,sourceLocation,batch);
   // BF03 has only a creator-owned TO and its confirmation, between two bins in WH01.
   const otherLocation={...sourceLocation,_id:fixtureId('location:relocate'),code:'WH01-STORAGE-B',name:'Ô lưu trữ B (mẫu)'};
   data.warehouse_locations.push(otherLocation);

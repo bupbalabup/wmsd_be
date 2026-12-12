@@ -15,7 +15,7 @@ Lint FE hiện có lỗi tồn đọng. Bước lint vẫn ghi kết quả vào 
 
 ## Chạy unit test BE theo luồng
 
-Đặt test của hàm BE trong `test/unit/<luồng>/*.test.js`. Các nhóm hiện có là `catalog`, `purchasing`, `putaway` và `returns`. Chạy `npm run test:unit` để kiểm tất cả các nhóm mà không cần MongoDB. Có thể chạy riêng một nhóm bằng `node --test "test/unit/purchasing/*.test.js"`.
+Đặt test của hàm BE trong `test/unit/<luồng>/*.test.js`. Các nhóm hiện có là `catalog`, `other-receipts`, `purchasing` và `returns`. Chạy `npm run test:unit` để kiểm tất cả các nhóm mà không cần MongoDB. Có thể chạy riêng một nhóm bằng `node --test "test/unit/purchasing/*.test.js"`.
 
 `npm test` và `npm run test:coverage` tìm `test/**/*.test.js`, gồm unit nằm trong thư mục luồng và các bộ tích hợp. Các bộ tích hợp tiếp tục đọc biến môi trường theo hướng dẫn trong từng tệp.
 

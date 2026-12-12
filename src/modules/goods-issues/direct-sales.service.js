@@ -81,7 +81,7 @@ async function draftIssue(order, warehouseId, actor, note, session) {
     ...await nextDocumentFields(m.SalesGoodsIssue, 'GI', warehouseId, session),
     workflowStatus: 'DRAFT', version: 1, createdBy: actor._id, note,
     header: {
-      warehouseId, fulfillmentMode: 'DIRECT', salesOrderId: order._id, customerId: order.header.customerId,
+      warehouseId, fulfillmentMode: 'DIRECT', salesOrderId: order._id,
       ...(customerName && { customerName }),
       ...(customerPhone && { customerPhone }),
     },

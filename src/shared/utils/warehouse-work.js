@@ -1,4 +1,4 @@
-import { User, WarehouseTransferRequest, TransferOrder, TransferDispatch, OpeningStock } from '../../models/runtime.js';
+import { User, TransferOrder, OpeningStock } from '../../models/runtime.js';
 import { ApiError } from './ApiError.js';
 
 // Serialize new responsibilities with an administrator removing account access.
@@ -8,9 +8,7 @@ export async function registerWarehouseWork(userIds, session) {
 
 export async function guardWarehouseAccessChange(user, removedWarehouses) {
   const checks = [
-    [WarehouseTransferRequest, ['PENDING_APPROVAL','REVISION_REQUIRED','APPROVED'], ['createdBy','header.requestedBy','header.reviewedBy'], ['sourceWarehouseId','destinationWarehouseId']],
     [TransferOrder, ['OPEN','PARTIAL'], ['createdBy','header.assignedTo'], ['warehouseId']],
-    [TransferDispatch, ['DRAFT'], ['createdBy','header.dispatchedBy'], ['sourceWarehouseId']],
     [OpeningStock, ['DRAFT'], ['createdBy'], ['warehouseId']],
   ];
   for (const [model, statuses, actors, warehouses] of checks) {

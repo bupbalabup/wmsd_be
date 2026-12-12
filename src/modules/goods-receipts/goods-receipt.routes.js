@@ -73,7 +73,7 @@ for (const { path, permission } of RECEIPT_KINDS) {
     "/",
     checkPermission(permission),
     validate(validation.listKindReceiptsSchema),
-    path === "transfer" ? controller.listTransfer : controller.listByKind(path),
+    controller.listByKind(path),
   );
   scoped.get(
     "/:id",

@@ -120,7 +120,7 @@ Từ 06/12/2026 (plan "Đơn vị tính lấy từ danh mục", Phần 2): cùng
 | Tên đơn vị thùng của dòng (FE) | `packagingSnapshot.packageUnit`, không có thì `fallbackPackageUnit`, không có nữa thì chỉ hiện theo đơn vị gốc. Không gõ cứng "Thùng". |
 | Hiện một mã ra màn hình (FE) | `name` trong `GET /api/uoms/lookup` (chỉ yêu cầu `authenticate`, trả toàn bộ `{ code, name, isCarton, isActive }`, gồm cả đơn vị đã tắt); mã không có trong danh mục hiện chính mã đó. Ô chọn đơn vị: `label = name`, `value = code`; giá trị đã lưu không có trong danh sách thành một lựa chọn bị khoá. |
 
-Chi tiết PO nháp trả `draftEdit.lines[].baseUnitsPerUnit` (chuỗi thập phân nếu dòng có hệ số), `baseUnitSnapshot` (mã đơn vị gốc đã lưu), `enteredUomIsCarton` (boolean) và `enteredUomAreaMm2` (chuỗi thập phân hoặc `null`). FE sử dụng các trường của dòng PO khi người dùng giữ đơn vị của dòng. Xem [context kiểm hàng](GOODS_RECEIPTS.md#kiểm-hàng-hàng-tạm-giữ-và-hàng-đợi-ghi-nhập) và [lịch sử migration mã đơn vị](../09_phat_trien/UNIT_CODE_RENAME.md).
+Chi tiết PO nháp trả `draftEdit.lines[].baseUnitsPerUnit` (chuỗi thập phân nếu dòng có hệ số), `baseUnitSnapshot` (mã đơn vị gốc đã lưu), `enteredUomIsCarton` (boolean) và `enteredUomAreaMm2` (chuỗi thập phân hoặc `null`). FE sử dụng các trường của dòng PO khi người dùng giữ đơn vị của dòng. Xem [context kiểm hàng](GOODS_RECEIPTS.md#kiểm-hàng-hàng-tạm-giữ-và-hàng-đợi-ghi-nhập) và lịch sử migration mã đơn vị.
 
 `GET /api/purchase-orders` phân trang tại MongoDB khi không lọc theo lượng còn nhận. Backend đọc các phiếu nhập `POSTED` và `DRAFT` của cả trang bằng một truy vấn để tính số lượng cho từng PO. Khi lọc `outstanding=YES` hoặc `NO`, backend đọc phiếu nhập theo nhóm PO khớp các điều kiện khác, tính lượng còn nhận rồi mới phân trang để giữ đúng tổng kết quả. `outstanding=UNKNOWN` trả trang rỗng vì lượng luôn được tính từ dữ liệu chứng từ.
 
@@ -194,7 +194,7 @@ BE lọc theo sản phẩm trên toàn bộ dòng chứng từ, đồng thời �
 ## Chuyển kho và bán
 
 Contract cập nhật 07/11: [BF03](location-movements/README.md) và
-[BF04](transfers/BF04_API.md). BF03 không có trạng thái PARTIAL, lượng thực lấy
+[BF04](putaway/PUTAWAY_API.md). BF03 không có trạng thái PARTIAL, lượng thực lấy
 từ ledger. BF04 có `/options` với `sourceWarehouseIds` cho kho được thao tác;
 warehouses dùng chọn kho đích; tồn/vị trí vẫn scope. Một nguồn sinh một ITR,
 một ITR sinh một TO bằng lock và unique partial index. Nhận toàn hàng hỏng dùng

@@ -6,7 +6,7 @@ import stocktakeClosureRouter from "./modules/stocktake-closure/stocktake-closur
 import stocktakePlanRouter from "./modules/stocktake-plans/stocktake-plan.routes.js";
 import operationalReportsRouter from "./modules/operational-reports/operational-reports.routes.js";
 import locationMovementRouter from "./modules/location-movements/location-movement.routes.js";
-import transferRouter from "./modules/transfers/transfer.routes.js";
+import putawayRouter from "./modules/putaway/putaway.routes.js";
 import {
   salesOrderRouter,
   outboundDeliveryRouter,
@@ -24,7 +24,6 @@ import usersRouter from "./modules/users/user.routes.js";
 import replenishmentsRouter from "./modules/replenishments/replenishment.routes.js";
 import productsRouter from "./modules/products/product.routes.js";
 import suppliersRouter from "./modules/suppliers/supplier.routes.js";
-import customersRouter from "./modules/customers/customer.routes.js";
 import lotsRouter from "./modules/lots/lot.routes.js";
 import purchaseOrdersRouter from "./modules/purchase-orders/purchase-order.routes.js";
 import {
@@ -43,7 +42,6 @@ import {
 import { reversalRouter } from "./modules/stock-reversals/stock-reversal.routes.js";
 
 import returnWorkflowsRouter from "./modules/return-workflows/workflow.routes.js";
-import uomRouter from "./modules/uoms/uom.routes.js";
 import goodsReceiptRouter from "./modules/goods-receipts/goods-receipt.routes.js";
 import goodsIssueRouter from "./modules/goods-issues/goods-issue.routes.js";
 
@@ -54,9 +52,8 @@ router.use(warehouseStockRouter);
 router.use("/stocktakes", stocktakeClosureRouter);
 router.use("/stocktake-plans", stocktakePlanRouter);
 router.use("/reports", operationalReportsRouter);
-router.use("/uoms", uomRouter);
 router.use("/location-movements", locationMovementRouter);
-router.use("/warehouse-transfers", transferRouter);
+router.use("/putaway", putawayRouter);
 router.use("/sales-orders", salesOrderRouter);
 router.use("/outbound-deliveries", outboundDeliveryRouter);
 router.use("/picking-tasks", pickingRouter);
@@ -73,7 +70,6 @@ router.use("/users", usersRouter);
 router.use("/replenishments", replenishmentsRouter);
 router.use("/products", productsRouter);
 router.use("/suppliers", suppliersRouter);
-router.use("/customers", customersRouter);
 router.use("/lots", lotsRouter);
 router.use("/purchase-orders", purchaseOrdersRouter);
 router.use("/purchase-orders", purchaseReceivingRouter);
