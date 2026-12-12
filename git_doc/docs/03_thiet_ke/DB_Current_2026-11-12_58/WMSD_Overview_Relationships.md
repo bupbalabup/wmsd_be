@@ -32,7 +32,6 @@ Chạy `node scripts/generate-db-overview.mjs` tại BE để sinh sơ đồ và
 | `audit_logs` | `transactionId` | ObjectId | `stock_transactions` | Mongoose ref | Có | 0..1 ↔ 0..n | [audit-log.model.js](../../../../src/models/audit-log.model.js) |  |
 | `conversions` | `productBatchId` | ObjectId | `product_batches` | Mongoose ref | Có | 0..1 ↔ 0..n | [conversion.model.js](../../../../src/models/conversion.model.js) |  |
 | `conversions` | `productId` | ObjectId | `products` | Mongoose ref | Có | 1 ↔ 0..n | [conversion.model.js](../../../../src/models/conversion.model.js) |  |
-| `conversions` | `uomId` | ObjectId | `uoms` | Mongoose ref | Có | 1 ↔ 0..n | [conversion.model.js](../../../../src/models/conversion.model.js) |  |
 | `custody_receipts` | `sources[].documentId` | DocumentIdentity | `goods_inspections` | Tham chiếu nghiệp vụ | Có | 1 ↔ 0..n | [goods-inspection.service.js](../../../../src/modules/goods-inspections/goods-inspection.service.js) | subjectCollection = goods_inspections, trong luồng nhập hàng giữ hộ từ kiểm nhận. |
 | `custody_releases` | `acknowledgements[].header.supplierReturnId` | DocumentIdentity | `supplier_returns` | Mongoose ref | Có | 0..n ↔ 0..n | [custody-release.model.js](../../../../src/models/custody-release.model.js) |  |
 | `customer_returns` | `items[].sources[].documentId` | DocumentIdentity | `external_references` | Tham chiếu nghiệp vụ | Có | 0..1 ↔ 0..n | [native.service.js](../../../../src/modules/return-workflows/native.service.js) | RETURN_SOURCE. Nhánh lịch sử dùng một chứng từ ngoài đã xác minh. |

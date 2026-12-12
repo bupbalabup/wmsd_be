@@ -42,7 +42,7 @@ Model: [conversion.model.js](../../../../src/models/conversion.model.js).
 |---|---|---|---|
 | `productId` | ObjectId | true | Product |
 | `productBatchId` | ObjectId | false | ProductBatch |
-| `uomId` | ObjectId | true | Uom |
+| `uomId` | String (mã đơn vị `Hộp`/`Viên`/`Mét vuông`) | true | — |
 | `basePerUnit` | Decimal128 | true |  |
 | `version` | Number | true |  |
 | `validFrom` | Date | true |  |
