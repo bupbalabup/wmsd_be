@@ -3,17 +3,17 @@
 // putawayParts (transfer.service.js), putawayProgress (putaway-progress.js). No database is used.
 // Phase 5D/5E (09/12/2026): productWeight, locationLoadCheck, binRoom, allocateBins with load limits (capacity.js),
 // consumeDestinationReservations (destination-reservations.js), maxLoadKg / unitWeightKg request validation.
-// Run: node --test test/putaway-capacity.test.js
+// Run: node --test test/unit/putaway/putaway-capacity.test.js
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { allocateBins, binRoom, checkBinCapacity, fitsDimensions, locationLoadCheck, productWeight, putawayPriority, rackGeometry } from '../src/models/capacity.js';
-import { consumeDestinationReservations } from '../src/modules/transfers/destination-reservations.js';
-import { createBody as locationBody, weightEnforcementBody } from '../src/modules/warehouse-stock/validation.js';
-import { releaseReservationBody } from '../src/modules/transfers/transfer.validation.js';
-import { createProductSchema, updateProductSchema } from '../src/modules/products/product.validation.js';
-import { putawayParts } from '../src/modules/transfers/transfer.service.js';
-import { putawayProgress } from '../src/modules/transfers/putaway-progress.js';
-import { exact } from '../src/models/model-utils.js';
+import { allocateBins, binRoom, checkBinCapacity, fitsDimensions, locationLoadCheck, productWeight, putawayPriority, rackGeometry } from '../../../src/models/capacity.js';
+import { consumeDestinationReservations } from '../../../src/modules/transfers/destination-reservations.js';
+import { createBody as locationBody, weightEnforcementBody } from '../../../src/modules/warehouse-stock/validation.js';
+import { releaseReservationBody } from '../../../src/modules/transfers/transfer.validation.js';
+import { createProductSchema, updateProductSchema } from '../../../src/modules/products/product.validation.js';
+import { putawayParts } from '../../../src/modules/transfers/transfer.service.js';
+import { putawayProgress } from '../../../src/modules/transfers/putaway-progress.js';
+import { exact } from '../../../src/models/model-utils.js';
 
 const bin = (id, freeVolume, fields = {}) => ({ id, freeVolume: String(freeVolume), ...fields });
 const demand = (fields = {}) => ({ key: 'L1', productId: 'P1', batchId: 'B1', qtyBase: '10', unitVolume: '1', ...fields });

@@ -1,8 +1,10 @@
 ## Nhập kho theo PO
 
+12/12/2026. Người quản lý PO có thể [gửi email thủ công cho NCC](docs/08_api/NOTIFICATIONS.md#email-đơn-mua-gửi-nhà-cung-cấp) khi đơn nháp, đang mở hoặc đã nhận một phần. Gửi thư giữ nguyên trạng thái PO.
+
 09/12/2026. Đơn bán `SIMPLE` đang Nháp có thể có một RR hiện hành. RR giữ liên kết tới SO khi đóng, hủy hoặc bị từ chối. RR bị hủy hoặc từ chối nhường chỗ cho RR thay thế. Một RR có thể lập nhiều PO trong hạn mức duyệt. Sales xác nhận SO bằng nguồn tồn đủ điều kiện và lượng PO còn phải nhận. [Hợp đồng RR](docs/08_api/REPLENISHMENT_COVERAGE.md#yêu-cầu-mua-hàng-từ-đơn-bán-simple)
 
-Thủ kho lưu nháp từ PO đang mở rồi dùng Nhập kho để xác nhận phiếu và ghi tồn tại bãi tiếp nhận trong một giao dịch. Sau khi đảo GR, kho lập phiếu mới từ PO. Xem [quy tắc BF-01](docs/02_nghiep_vu/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md#5-phiếu-nhập-kho-theo-po-kh) và [trình tự dọn dữ liệu](docs/09_phat_trien/PURCHASE_FLOW_PERMISSIONS.md#dọn-dữ-liệu-trước-khi-chuyển-luồng-nhập).
+12/12/2026. Luồng nhập mua chỉ nhận hàng đạt, đã bỏ bước giữ hộ NCC. Thủ kho lưu nháp từ PO đang mở rồi dùng Nhập kho để xác nhận phiếu và ghi tồn tại khu tập kết `STAGING` trong một giao dịch. PO đặt hộp theo dõi tiến độ bằng hộp, sổ lô ghi lượng gốc thực nhận. Thủ kho đủ quyền được đảo GR do mình ghi khi đủ điều kiện và có lý do, không cần Owner duyệt (BR-DP-01). Sau khi đảo GR, nếu PO vẫn `CLOSED` thì người quản lý mở lại đơn trước khi kho lập phiếu mới. Nếu đảo GR làm thiếu nguồn hàng, SO không tự hủy. Sales thấy lượng thiếu khi tải lại chi tiết SO. Đã hoãn thông báo tự động do đảo GR (BR-DP-10). Mục 10 phân biệt hành vi hiện tại với các thay đổi đã chốt, gồm việc chuyển hạn mức nhận sang viên. Xem [quy tắc BF-01](docs/02_nghiep_vu/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md#5-phiếu-nhập-kho-theo-po-kh) và [trình tự dọn dữ liệu](docs/09_phat_trien/PURCHASE_FLOW_PERMISSIONS.md#dọn-dữ-liệu-trước-khi-chuyển-luồng-nhập).
 
 ## Tra cứu hàng tồn
 

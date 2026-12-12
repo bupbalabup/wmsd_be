@@ -318,13 +318,13 @@ function table(collection, card, font, prefix = '') {
   const { x, y, width, height, rows } = card;
   const id = `${prefix}t_${collection}`;
   const extra = font ? `fontFamily=${font};` : '';
-  const heading = `html=1;align=center;verticalAlign=middle;fillColor=#EFF5FA;strokeColor=none;fontFamily=${font ?? 'Arial'};fontSize=13;fontStyle=1;spacing=0;`;
-  const textStyle = `text;html=1;align=left;verticalAlign=top;overflow=fill;whiteSpace=nowrap;fontFamily=${font ?? fieldFont};fontSize=11;fontColor=#17263A;spacing=0;`;
-  const labels = rows.map(({ marker, label }) => `<div style="height:${lineHeight}px;line-height:${lineHeight}px;white-space:nowrap;">${marker ? `<b style="color:#1F4E79">${marker}</b> ` : ''}${xml(label)}</div>`).join('');
+  const heading = `html=1;align=center;verticalAlign=middle;fillColor=#FFFFFF;strokeColor=none;fontColor=#000000;fontFamily=${font ?? 'Arial'};fontSize=13;fontStyle=1;spacing=0;`;
+  const textStyle = `text;html=1;align=left;verticalAlign=top;overflow=fill;whiteSpace=nowrap;fontFamily=${font ?? fieldFont};fontSize=11;fontColor=#000000;spacing=0;`;
+  const labels = rows.map(({ marker, label }) => `<div style="height:${lineHeight}px;line-height:${lineHeight}px;white-space:nowrap;">${marker ? `<b>${marker}</b> ` : ''}${xml(label)}</div>`).join('');
   return [
-    rectangle(id, '', `rounded=0;container=1;collapsible=0;recursiveResize=0;fillColor=#FFFFFF;strokeColor=#8091A7;strokeWidth=1.25;${extra}`, x, y, width, height),
+    rectangle(id, '', `rounded=0;container=1;collapsible=0;recursiveResize=0;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.25;${extra}`, x, y, width, height),
     rectangle(`${prefix}h_${collection}`, collection, heading, 1, 1, width - 2, headerHeight - 1, id),
-    rectangle(`${prefix}line_${collection}`, '', `fillColor=#8091A7;strokeColor=none;${extra}`, 0, headerHeight, width, 1, id),
+    rectangle(`${prefix}line_${collection}`, '', `fillColor=#FFFFFF;strokeColor=#000000;${extra}`, 0, headerHeight, width, 1, id),
     rectangle(`${prefix}fields_${collection}`, labels, textStyle, horizontalPadding, headerHeight + horizontalPadding,
       width - 2 * horizontalPadding, rows.length * lineHeight, id),
   ];
@@ -423,7 +423,7 @@ function renderPage(layout, pageCards, pageEdges, prefix = '') {
         bends = [[sx, first], [lane, first], [lane, last], [dx, last]];
       }
     }
-    const style = 'noEdgeStyle=1;rounded=0;html=1;jumpStyle=arc;jumpSize=7;strokeColor=#62778E;strokeWidth=1.25;' +
+    const style = 'noEdgeStyle=1;rounded=0;html=1;jumpStyle=arc;jumpSize=7;strokeColor=#000000;strokeWidth=1.25;' +
       `startArrow=${arrow[parentCount]};endArrow=${arrow[childCount]};startFill=0;endFill=0;` +
       `exitX=${sourcePort[0]};exitY=${sourcePort[1]};entryX=${destPort[0]};entryY=${destPort[1]};exitPerimeter=0;entryPerimeter=0;` +
       `fontFamily=${overviewFont};`;
@@ -446,11 +446,8 @@ const pageNotes = {
   'ban-hang': 'sales_orders.header.flow = SIMPLE: xác nhận đơn tạo cam kết lượng theo sản phẩm. Phiếu xuất nháp giữ nguồn theo số dư qua demandRef và executionRef. Ghi xuất tiêu thụ phần giữ và trừ tồn.',
   'dieu-chuyen': 'ITR PUTAWAY tham chiếu GR mua hoặc GR điều chuyển đủ điều kiện qua header.sourceDocumentId. TO tham chiếu ITR và lưu phần giữ sức chứa ô đích trong destinationReservations[].',
 };
-const noteStyle = 'text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontFamily=Helvetica;fontSize=13;fontColor=#17263A;spacing=0;';
-const pageNote = (id, note) => rectangle(`${id}-note`, note, noteStyle, 44, 16, 900, 60);
 const pages = [{ id: 'overview', name: 'Tổng quan thiết kế CSDL', cells: [
   ...renderPage(layout, new Map([...cards].map(([name, card]) => [name, { ...card }])), [...edges.values()].map(edge => ({ ...edge }))),
-  pageNote('overview', pageNotes.overview),
 ] }];
 const grouped = groups.flatMap(group => group.rows.flat().filter(name => !name.endsWith('*') && name !== '-'));
 assert.deepEqual(grouped.sort(), [...models.keys()].sort(), 'Each collection must belong to exactly one group tab');
@@ -468,15 +465,6 @@ for (const { id, name, rows } of groups) {
   }
   const pageLayout = rows.map(row => row.map(cell => cell.replace(/\*$/, '')));
   const cells = renderPage(pageLayout, pageCards, pageEdges, `${id}-`);
-  if (pageNotes[id]) cells.push(pageNote(id, pageNotes[id]));
-  if (id === 'tra-hang') {
-    cells.push(rectangle('tra-hang-source-note',
-      'Một phiếu khách trả có thể tham chiếu nhiều phiếu xuất của cùng một đơn bán, cùng kho xử lý và cùng chế độ tiếp nhận. ' +
-      'Nhánh xuất độc lập và nhánh chứng từ ngoài đã xác minh đều dùng một chứng từ nguồn. ' +
-      'Mỗi dòng lưu chứng từ và dòng nguồn trong items[].sources[].',
-      'text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontFamily=Helvetica;fontSize=13;fontColor=#17263A;spacing=0;',
-      44, 38, 880, 40));
-  }
   pages.push({ id, name, cells });
 }
 
@@ -526,6 +514,14 @@ const relationDoc = [
   '',
   'Chạy `node scripts/generate-db-overview.mjs` tại BE để sinh sơ đồ và bảng. ' +
     'Thêm `--check` để kiểm hai file khớp kết quả sinh. Xuất PNG từ tab tổng quan bằng draw.io Desktop.',
+  '',
+  '## Hướng dẫn đọc CSDL',
+  '',
+  ...Object.entries(pageNotes).map(([id, note]) => `- **${pages.find(page => page.id === id).name}**. ${note}`),
+  '- **Danh sách Phiếu nhập kho**. Với `includePurchaseDrafts=true`, lớp đọc gộp GR và các nháp nhập mua `DRAFT`/`CANCELLED` từ INS. ' +
+    '`draftSource = INSPECTION` là dấu hiệu trên DTO để mở chi tiết nháp. ERD chỉ thể hiện ARR, INS và GR được lưu.',
+  '- **Tương thích giữ hộ**. `custody_receipts` và `custody_releases` vẫn thuộc registry để đọc chứng từ đã lưu và truy vết nguồn hoặc bàn giao khi trả NCC. ' +
+    'Phiếu nhập mua chuẩn ghi `GOOD`/`ACCEPT`. Kiểm hàng trả tiếp tục theo quy trình riêng.',
   '',
   '## Trường cấp đầu khai báo theo loại phiếu nhập',
   '',
