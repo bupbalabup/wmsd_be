@@ -187,12 +187,12 @@ describe('Báo cáo và tra cứu tồn', {
     assert.deepEqual([row.onHandBase, row.heldBase, row.incomingBase, row.availableBase], ['20', '15', '50', '55']);
 
     await m.StockReservation.create({
-      demandRef: { documentType: 'warehouse_transfer_requests', documentId: key() },
+      demandRef: { documentType: 'sales_goods_issues', documentId: key() },
       balanceId: balance._id, reservedQty: '4', creationKey: key(), createdBy: fx.worker._id,
     });
-    const [withTransferHold] = expectStatus(await lookup(id(fx.product), fx.sales), 200);
-    assert.deepEqual([withTransferHold.heldBase, withTransferHold.availableBase], ['19', '51']);
-    assert.deepEqual(withTransferHold.places, row.places);
+    const [withIssueHold] = expectStatus(await lookup(id(fx.product), fx.sales), 200);
+    assert.deepEqual([withIssueHold.heldBase, withIssueHold.availableBase], ['19', '51']);
+    assert.deepEqual(withIssueHold.places, row.places);
   });
 
   test('Phase 5 / Ca 3: Sales được giao kho A vẫn thấy tồn và vị trí tại cả A, B', async () => {
@@ -256,11 +256,10 @@ describe('Báo cáo và tra cứu tồn', {
     assert.deepEqual([base.sku, base.name, base.unit, base.displayUnit, base.displayFactor],
       [fx.product.sku, fx.product.name, 'Viên', 'Viên', '1']);
 
-    const box = await m.Uom.findOne({ code: 'Hộp' }).orFail();
     await m.Conversion.create([
       ['3', new Date(0)], ['8', new Date('2099-01-01')],
     ].map(([basePerUnit, validFrom], index) => ({
-      basePerUnit, validFrom, version: index + 1, productId: fx.product._id, productBatchId: null, uomId: box._id,
+      basePerUnit, validFrom, version: index + 1, productId: fx.product._id, productBatchId: null, uomId: 'Hộp',
       verificationReference: 'Hệ số thử cấp sản phẩm', createdBy: fx.owner._id,
     })));
     const carton = await read();
@@ -433,11 +432,10 @@ describe('Báo cáo và tra cứu tồn', {
       assert.equal(base.displayUnit, 'Viên');
       assert.ok(base.displayFactor == null || String(base.displayFactor) === '1');
     }
-    const box = await m.Uom.findOne({ code: 'Hộp' }).orFail();
     await m.Conversion.create([
       ['4', new Date(0)], ['3', new Date('2025-01-01')], ['8', new Date('2099-01-01')],
     ].map(([basePerUnit, validFrom], index) => ({
-      basePerUnit, validFrom, version: index + 1, productId: fx.product._id, productBatchId: null, uomId: box._id,
+      basePerUnit, validFrom, version: index + 1, productId: fx.product._id, productBatchId: null, uomId: 'Hộp',
       verificationReference: 'Hệ số thử cấp sản phẩm', createdBy: fx.owner._id,
     })));
     for (const group of ['stockBalance', 'stockLedger']) {

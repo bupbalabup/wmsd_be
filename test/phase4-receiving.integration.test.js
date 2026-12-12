@@ -846,9 +846,17 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
       const po = await createPurchaseOrder(fx, { pieces: [40, 40] });
       const product = await m.Product.create({
         sku: `SKU-${key()}`, name: 'Bột', manufacturerCode: 'TEST', categoryId: fx.product.categoryId,
-        color: 'White', baseUnit: 'Hộp', wholeBaseUnits: false, lengthMm: '50', widthMm: '50', heightMm: '50',
+        color: 'White', baseUnit: 'Hộp', wholeBaseUnits: false, lengthMm: '50', widthMm: '50', heightMm: '50', unitWeightKg: '1',
       });
-      const lot = await createLot({ product, owner: fx.owner, piecesPerCarton: 10 });
+      const carton = { productId: String(product._id), manufacturerLot: 'BASE-BOX', tone: 'T1',
+        identificationStatus: 'VERIFIED', cartonLengthMm: '620', cartonWidthMm: '620', cartonHeightMm: '50' };
+      const invalid = await api('POST', '/lots', { ...carton, piecesPerCarton: 10 }, fx.worker);
+      assert.equal(invalid.status, 400);
+      assert.match(invalid.body.message, /1 đơn vị gốc/);
+      const created = await api('POST', '/lots', { ...carton, piecesPerCarton: 1 }, fx.worker);
+      assert.equal(created.status, 201, JSON.stringify(created.body));
+      const lot = await m.ProductBatch.findById(created.body.data.id).orFail();
+      assert.equal(await m.Conversion.countDocuments({ productBatchId: lot._id }), 0);
       Object.assign(po.items[1], {
         productId: product._id, productNameSnapshot: product.name, enteredUnit: 'Hộp', baseUnitSnapshot: 'Hộp', priceUnit: 'Hộp',
       });
