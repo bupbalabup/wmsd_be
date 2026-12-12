@@ -7,7 +7,7 @@ import { vnDay } from '../../shared/utils/vn-date.js';
 import { attachStored } from './native.read.js';
 import { buildSupplierStockOrder, executeStockOrder, stockDraftReview } from './supplier-stock-return.js';
 import * as s from './native.shared.js';
-import { allocateArrival, correctionState, currentArrival, multiArrival, pendingCorrection, reopenArrival, settleArrival, unarrivedLines } from './customer-arrivals.js';
+import { allocateArrival, combineAcceptedCartonsAndPieces, correctionState, currentArrival, multiArrival, pendingCorrection, reopenArrival, settleArrival, unarrivedLines } from './customer-arrivals.js';
 const {m,exact,sum,same,ref,source,copy,copyReturnLine,fromBalance,envelope,scoped,replay,command,newId,checkVersion,saveVersion,evidence,requirePermission,requireWarehouseAccess,validationError,notFoundError,sourceContext,guardLocations,beginStock,takeStock,postIn,savePosted,verifyCapacity,serialize,hasPermission}=s;
 const changed = (doc,input,session) => saveVersion(doc,input.expectedVersion,session);
 const operation = (Model,user,id,input,code,permission,work) => command(user,code,permission,id,input,replay(Model),async(session,actor,operationId)=>{
@@ -172,7 +172,9 @@ export const inspectCustomerReturn=(user,id,input,reassess=false)=>operation(m.C
   (row.qualityCode ? row.qualityCode!=='GOOD' : row.damageCause!=='NONE'||eligibility(row)!=='CASE_REVIEW')))
   throw validationError('Chỉ nhập số lượng chấp nhận trong đợt này');
  const correction=batch?pendingCorrection(doc):undefined;
- const inspectionLines=batch?await allocateArrival(doc,actor,session,input.saveDraft?undefined:operationId,input.lines):input.lines;
+ const entryLines=!input.saveDraft&&batch&&doc.header.intakeMode==='DIRECT'&&doc.header.inspectionMode==='ACCEPTED_ONLY'
+  ?combineAcceptedCartonsAndPieces(input.lines):input.lines;
+ const inspectionLines=batch?await allocateArrival(doc,actor,session,input.saveDraft?undefined:operationId,entryLines):entryLines;
  if(input.saveDraft){
   for(const row of input.lines){
    const item=rowOf(doc,row.returnLineId);
