@@ -61,3 +61,6 @@ Chưa commit/push. BE = `building-material-management`, FE = `FE/NameUi`. Cập 
 - Đã xoá 18.780 bản ghi: đơn phiếu, tồn, nhật ký, dữ liệu mẫu, 28 NCC, 2 kho, 16 tài khoản. Giữ: vai trò, danh mục, cài đặt, 3 sản phẩm (6 lô, 8 quy đổi), KHO-ANH-01 (289 vị trí), 14 tài khoản.
 - Sao lưu trước khi xoá: `E:\Doan\db-backups\atlas-before-cleanup-apply-2026-12-13.ejson` (có mật khẩu băm, không đưa lên git).
 - Đã sửa thêm: ngưỡng tồn TS25-VGP802 chuyển sang KHO-ANH-01; gỡ `calibre` ở 3 lô (bản gốc: `atlas-threshold-calibre-2026-12-13.ejson`).
+
+## 13. Report 1 đồng bộ với code (13/12/2026)
+- Sửa FE-01, FE-03, bỏ "calibre", FE-08, bảng viết tắt, số hình; thêm dòng Change Log. Chưa sửa Figure 1 và tiêu đề hình Figure 3.
