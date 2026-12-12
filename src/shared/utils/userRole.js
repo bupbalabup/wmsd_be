@@ -1,4 +1,4 @@
-import { ROLE_PERMISSIONS } from '../../seeds/data/permissions.data.js';
+import { ROLE_PERMISSIONS } from '../../config/permissions.js';
 import { ApiError } from './ApiError.js';
 
 export function currentRole(user) {

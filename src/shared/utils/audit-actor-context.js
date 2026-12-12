@@ -14,7 +14,7 @@ export function withAuditActor(user, work) {
       typeof roleCode !== "string" || !roleCode) {
     return work();
   }
-  return actors.run(Object.freeze({ actorId, username, roleCode }), work);
+  return actors.run({ actorId, username, roleCode }, work);
 }
 
 export function auditActorSnapshot(actorId) {

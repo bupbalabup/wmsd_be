@@ -1,4 +1,4 @@
-import { ROLE } from '../../seeds/data/permissions.data.js';
+import { ROLE } from '../../config/permissions.js';
 import { Role,Warehouse } from '../../models/runtime.js';
 import { displayRoleName } from '../../shared/utils/roleNames.js';
 import { catchAsync } from '../../shared/utils/catchAsync.js';
