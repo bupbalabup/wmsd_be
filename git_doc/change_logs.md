@@ -1,3 +1,12 @@
+## 13/12/2026 — Report 3 và Project Tracking: sửa cho khớp code (đợt 1)
+
+- Nguồn quyết định: người dùng yêu cầu ngày 13/12/2026 (chỉ Sales Staff tạo yêu cầu bổ sung; bỏ calibre; hàng chờ cất nằm ở Khu tập kết).
+- Project Tracking (sheet WBS): sửa mô tả UC-01, UC-03, UC-04, UC-26, UC-27, UC-72, UC-73.
+- Report 3: BR-09 (có PO trực tiếp, một yêu cầu tách được nhiều PO); Quick Search; mỗi tài khoản một kho; thêm trường khối lượng mỗi viên; đơn vị gốc là ba đơn vị cố định; quyền Store Owner cho UC-30/31/70–73/173/174; dẫn chiếu REL-04 và UC-76. Đã đặt tên phiên bản trước khi sửa: "Truoc khi dong bo 13/12/2026".
+- Xác minh FE-03: luồng nhập mua luôn ghi GOOD/ACCEPT (goods-inspection.service.js); giữ hộ chỉ còn cho phiếu cũ. Report 1 FE-03 chưa sửa.
+- Chưa làm: đánh số lại UC/FE, bỏ chuyển kho/đơn vị tính/giao hàng, thêm BF-03 và các UC còn thiếu, danh sách màn hình, mã SC và Figure 4 trùng.
+- Dữ liệu và code: không đổi.
+
 ## 13/12/2026 — Report 1: đồng bộ với code
 
 Theo yêu cầu người dùng, sửa trên Google Doc WMSD_Report1: FE-01 (yêu cầu bổ sung do Sales Staff tạo), FE-03 (hàng đạt nhập vào khu tập kết), bỏ "actual calibre", phạm vi tìm nhanh ở FE-08, bảng từ viết tắt (bỏ PGI, thêm BF và SRS), số chú thích hình, thêm một dòng Change Log. Chưa sửa: bảng và hình Figure 1 (còn Outbound Delivery, PGI, hoá đơn nội bộ), tiêu đề trong hình Figure 3.

@@ -64,3 +64,9 @@ Chưa commit/push. BE = `building-material-management`, FE = `FE/NameUi`. Cập 
 
 ## 13. Report 1 đồng bộ với code (13/12/2026)
 - Sửa FE-01, FE-03, bỏ "calibre", FE-08, bảng viết tắt, số hình; thêm dòng Change Log. Chưa sửa Figure 1 và tiêu đề hình Figure 3.
+
+## 14. Report 3 và Project Tracking (13/12/2026)
+
+- Project Tracking: sửa mô tả UC-01/03/04 (chỉ Sales), UC-26/27 (bỏ calibre), UC-72/73 (Khu tập kết).
+- Report 3: sửa BR-09, Quick Search, một kho mỗi tài khoản, khối lượng mỗi viên, đơn vị cố định, quyền Owner, dẫn chiếu UC.
+- Chưa làm: đánh số lại UC/FE, bỏ phần ngoài phạm vi, thêm BF-03 và UC thiếu, danh sách màn hình, mã SC.
