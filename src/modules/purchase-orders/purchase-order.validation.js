@@ -1,3 +1,4 @@
+import { UNIT_CODES } from '../../shared/utils/units.js';
 import { documentIdentifier } from "../../shared/utils/document-id.validation.js";
 import { z } from "zod";
 import {
@@ -90,11 +91,11 @@ const evaluations = z
 const lineFields = {
   id: objectIdString.optional(),
   enteredQty: qty,
-  priceUnit: z.string().trim().min(1).max(60),
+  priceUnit: z.enum(UNIT_CODES, { error: 'Đơn vị không hợp lệ' }),
   unitPurchasePrice: decimalStringSchema(),
   note: z.string().trim().min(1).max(2000).optional(),
 };
-const uomCode = z.string().trim().min(1).max(60);
+const uomCode = z.enum(UNIT_CODES, { error: 'Đơn vị không hợp lệ' });
 const rrLine = z.object({
   ...lineFields,
   rrLineId: objectIdString,

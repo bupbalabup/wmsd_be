@@ -52,11 +52,6 @@ async function inspectionSource(user, id, session) {
   return { inspection, arrival };
 }
 
-const canReceiveWithInactiveUnit = (source, product, uom) =>
-  uom?.isActive === false &&
-  uom.code === source.enteredUnit &&
-  (uom.isCarton || uom.code === product.baseUnit);
-
 async function checkDeliveryReference(po, arrival, deliveryReference, session) {
   const reference = deliveryReference?.trim();
   if (!reference) return;
@@ -108,14 +103,8 @@ async function prepare(po, input, actor, session, arrival, inspection) {
     const itemInput = { productId: source.productId, lotId: row.lotId, enteredUnit, enteredQty: row.enteredQty };
     const kept = keepsItemConversion(itemInput, prior);
     let enteredUom = null;
-    let allowInactiveUom = false;
     if (!kept) {
-      enteredUom = await findUom(enteredUnit, session, {
-        allowInactive: enteredUnit === source.enteredUnit,
-      });
-      allowInactiveUom = canReceiveWithInactiveUnit(source, product, enteredUom);
-      if (enteredUom.isActive === false && !allowInactiveUom)
-        await findUom(enteredUnit, session);
+      enteredUom = await findUom(enteredUnit, session);
       if (!enteredUom.isCarton && enteredUnit !== product.baseUnit)
         throw validationError("Kiểm hàng đếm theo đơn vị đóng gói hoặc đơn vị gốc");
     }
@@ -140,7 +129,6 @@ async function prepare(po, input, actor, session, arrival, inspection) {
         previous: prior,
         enteredUom,
         includeLotLabel: true,
-        allowInactiveUom,
         allowInactiveProduct: true,
       },
     );
@@ -391,16 +379,7 @@ export async function inspectionContext(user, id) {
     "sku name manufacturerCode material surface color description baseUnit lengthMm widthMm heightMm wholeBaseUnits",
   ).lean();
   const unitByCode = new Map(UNITS.map((unit) => [unit.code, unit]));
-  const productById = new Map(products.map((product) => [String(product._id), product]));
   const poDto = redactPrices(dto(po));
-  if (["OPEN", "PARTIAL"].includes(po.workflowStatus)) {
-    for (const line of poDto.items) {
-      const product = productById.get(String(line.productId));
-      const unit = unitByCode.get(line.enteredUnit);
-      if (product && canReceiveWithInactiveUnit(line, product, unit))
-        line.inactiveInspectionUom = { code: unit.code, isCarton: unit.isCarton };
-    }
-  }
   await enrichLineItems(poDto.items);
   // QĐ-02: PO lines without a packaging snapshot still show "X Thùng + Y Viên".
   await addFallbackPiecesPerCarton(poDto.items, po.header.warehouseId);
@@ -427,6 +406,6 @@ export async function inspectionContext(user, id) {
       heightMm: row.heightMm == null ? null : exact(row.heightMm).toFixed(),
     })),
     cartonUnits: UNITS.filter((row) => row.isCarton && row.isActive).map((row) => row.code),
-    inactiveCartonUnits: UNITS.filter((row) => row.isCarton && !row.isActive).map((row) => row.code),
+    inactiveCartonUnits: [], // Retained for older clients.
   };
 }

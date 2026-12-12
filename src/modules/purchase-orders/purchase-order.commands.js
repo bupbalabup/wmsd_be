@@ -171,7 +171,7 @@ async function directDraftItems(lines, previous, session, cartonCodes) {
     };
     const saved = keepsItemConversion(input, old);
     const enteredUom = await findUom(line.uomCode, session,
-      saved ? { allowInactive: true, required: false } : {});
+      saved ? { required: false } : {});
     const isCarton = saved ? isCartonLine(old, cartonCodes) : enteredUom.isCarton;
     requireWholeQuantity(line, product, line.uomCode, enteredUom, isCarton);
     const item = await makeItem(input, index + 1, session, {
@@ -265,7 +265,7 @@ async function draftItems(
     const enteredUom = await findUom(
       uomCode,
       session,
-      saved ? { allowInactive: true, required: false } : {},
+      saved ? { required: false } : {},
     );
     const isCarton = saved
       ? isCartonLine(saved, cartonCodes)

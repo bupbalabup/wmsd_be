@@ -1,3 +1,4 @@
+import { UNIT_CODES } from '../../shared/utils/units.js';
 import { documentIdentifier } from '../../shared/utils/document-id.validation.js';
 import { z } from "zod";
 import { decimalStringSchema } from "../../shared/utils/domain.js";
@@ -155,7 +156,7 @@ const assessmentFields = {
 const createLineSchema = z
   .object({
     productId: objectIdSchema,
-    enteredUnit: z.string().trim().min(1).max(60), lotId: objectIdSchema.optional(),
+    enteredUnit: z.enum(UNIT_CODES, { error: 'Đơn vị không hợp lệ' }), lotId: objectIdSchema.optional(),
     enteredQty: lineQty,
     reasonNote: reasonNote.optional(),
     source: manualSourceSchema.optional(),
@@ -181,7 +182,7 @@ const updateLineSchema = z
   .object({
     id: objectIdSchema.optional(),
     productId: objectIdSchema,
-    enteredUnit: z.string().trim().min(1).max(60), lotId: objectIdSchema.optional(),
+    enteredUnit: z.enum(UNIT_CODES, { error: 'Đơn vị không hợp lệ' }), lotId: objectIdSchema.optional(),
     enteredQty: lineQty,
     reasonNote: reasonNote.nullable().optional(),
     source: manualSourceSchema.optional(),
@@ -273,7 +274,7 @@ export const evaluateReplenishmentSchema = z.object({
   body: z.object({ warehouseId: objectIdSchema, neededOn: calendarDate,
     requestId: documentIdentifier.optional(),
     lines: z.array(z.object({ id: objectIdSchema.optional(), productId: objectIdSchema,
-      source: sourceSchema.optional(), enteredUnit: z.string().trim().min(1).max(60).optional(),
+      source: sourceSchema.optional(), enteredUnit: z.enum(UNIT_CODES, { error: 'Đơn vị không hợp lệ' }).optional(),
       lotId: objectIdSchema.optional(), enteredQty: lineQty.optional(), reasonNote: reasonNote.optional(),
     }).strict()).min(1).max(100),
   }).strict(),

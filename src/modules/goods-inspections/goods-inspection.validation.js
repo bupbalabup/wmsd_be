@@ -1,3 +1,4 @@
+import { UNIT_CODES } from '../../shared/utils/units.js';
 import { z } from 'zod';
 import { objectIdString as oid } from '../../shared/utils/domain.js';
 import {
@@ -29,7 +30,7 @@ const line = z.object({
   poLineId: oid,
   lotId: oid,
   enteredQty: qty,
-  enteredUnit: z.string().trim().min(1).max(60).optional(),
+  enteredUnit: z.enum(UNIT_CODES, { error: 'Đơn vị không hợp lệ' }).optional(),
   qualityCode: z.enum(['GOOD', 'DAMAGED', 'PENDING', 'BLOCKED']).optional(),
   ownershipDecision: z.enum(['ACCEPT', 'CUSTODY', 'REJECT']).optional(),
   packagingCondition: z.enum(PACKAGING_CONDITIONS).optional(),

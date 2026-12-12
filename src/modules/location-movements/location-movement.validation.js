@@ -1,3 +1,4 @@
+import { UNIT_CODES } from '../../shared/utils/units.js';
 import { measuredLoad } from '../../shared/utils/measured-load.validation.js';
 import { documentIdentifier } from '../../shared/utils/document-id.validation.js';
 import { movementListFields, validDateRange } from '../../shared/utils/movement-list.js';
@@ -17,7 +18,7 @@ export const createBody = z.object({
     sourceBalanceId: objectId,
     sourceBalanceVersion: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
     toLocationId: objectId,
-    enteredUnit: z.string().trim().min(1).max(60),
+    enteredUnit: z.enum(UNIT_CODES, { error: 'Đơn vị không hợp lệ' }),
     enteredQty: quantity,
     packagingState: z.enum(['SEALED', 'LOOSE']).optional(),
   }).strict()).min(1).max(100),
