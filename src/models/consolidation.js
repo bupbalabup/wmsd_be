@@ -2,7 +2,7 @@ import { decimal, rules } from './model-utils.js';
 import { simplifySchemaEntries, simplifyData } from './field-cleanup.js';
 
 // Existing IDs remain stable. These names identify embedded records, not collections.
-export const embeddedTables = Object.freeze({
+export const embeddedTables = {
   stock_thresholds: ['products', 'stockThresholds', 'StockThreshold'],
   external_reference_lines: ['external_references', 'items', 'ExternalReferenceLine'],
   return_inspections: ['customer_returns', 'inspections', 'ReturnInspection'],
@@ -16,8 +16,8 @@ export const embeddedTables = Object.freeze({
   defect_resolution_plans: ['defect_reports', 'resolutionPlans', 'DefectResolutionPlan'],
   stocktake_resolution_plans: ['stocktakes', 'resolutionPlans', 'StocktakeResolutionPlan'],
   delivery_confirmations: ['sales_orders', 'deliveryConfirmations', 'DeliveryConfirmation'],
-});
-export const removedCollections = Object.freeze([...Object.keys(embeddedTables), 'storage_stacks', 'storage_stack_items', 'replenishment_locks']);
+};
+export const removedCollections = [...Object.keys(embeddedTables), 'storage_stacks', 'storage_stack_items', 'replenishment_locks'];
 
 export function consolidateSchemas(entries) {
   simplifySchemaEntries(entries);

@@ -2,7 +2,7 @@ import { escapeRegex } from "./domain.js";
 import { validationError } from "./ApiError.js";
 import { currentTransactionSession } from "./transaction-context.js";
 
-export const documentTypes = Object.freeze({
+export const documentTypes = {
   GI_OTHER: ["PXK", "Phiếu xuất khác"],
   SO: ["ĐBH", "Yêu cầu mua hàng của khách"],
   DS: ["LG", "Lịch giao hàng"],
@@ -42,8 +42,8 @@ export const documentTypes = Object.freeze({
   CANCEL: ["HỦYĐBH", "Hủy yêu cầu mua hàng của khách"],
   POD: ["XNGH", "Xác nhận giao hàng"],
   PAY: ["XNTT", "Xác nhận thanh toán"],
-});
-export const modelDocumentTypes = Object.freeze({
+};
+export const modelDocumentTypes = {
   SalesOrder: "SO",
   DeliverySchedule: "DS",
   WarehouseIssueRequest: "WIR",
@@ -74,7 +74,7 @@ export const modelDocumentTypes = Object.freeze({
   Stocktake: "ST",
   StocktakePlan: "ST_SCHEDULE",
   OpeningStock: "OPENING",
-});
+};
 export function numberPeriod(now = new Date()) {
   const p = Object.fromEntries(
     new Intl.DateTimeFormat("en-GB", {

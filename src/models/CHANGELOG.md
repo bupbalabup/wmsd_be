@@ -1,3 +1,11 @@
+## 13/12/2026 - conversions.uomId lưu mã đơn vị
+
+`Conversion.uomId` đổi từ ObjectId sang String (enum `Hộp`, `Viên`, `Mét vuông`), giữ tên trường và hai unique index. Đơn vị là const trong `src/shared/utils/units.js`. Dữ liệu cũ phải chuyển bằng `scripts/migrate-conversion-unit-codes.mjs`; Atlas `wmsd_database` đã chuyển 770 bản ghi ngày 13/12/2026. Gỡ `Object.freeze` khỏi các hằng số. Xem [change log](../../git_doc/change_logs.md).
+
+## 12/12/2026 - Danh mục quyền chuyển khỏi thư mục seed
+
+`role.model.js` nhập `ROLE` từ `src/config/permissions.js` (trước là `src/seeds/data/permissions.data.js`). Không đổi schema, index hay dữ liệu.
+
 ## 12/12/2026 - Gỡ chuyển kho liên kho (BF04), tách module cất hàng
 
 Theo yêu cầu người dùng (cửa hàng chỉ có một kho): xóa BF04 khỏi code, dữ liệu mẫu, giao diện và tài liệu hiện hành; giữ cất hàng mua và BF03. Toàn bộ mã cũ nằm ở nhánh `backup/warehouse-transfer-bf04` của cả hai kho mã (tạo từ HEAD của HieuDT trước khi gỡ) để mở lại khi cần.

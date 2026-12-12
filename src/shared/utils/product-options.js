@@ -1,4 +1,5 @@
-import { Conversion, Product, Uom } from "../../models/runtime.js";
+import { Conversion, Product } from "../../models/runtime.js";
+import { UNITS } from "./units.js";
 import { exact } from "../../models/model-utils.js";
 import { notFoundError } from "./ApiError.js";
 import { requirePermission } from "./access.js";
@@ -8,10 +9,6 @@ import { dto } from "./persistence.js";
 
 const productSummaryFields = "_id sku name baseUnit lengthMm widthMm imageUrls";
 export const productOptionFields = `${productSummaryFields} wholeBaseUnits`;
-export const activeOptionUnits = () => Uom.find({ isActive: true })
-  .select("_id code name isCarton areaMm2")
-  .lean();
-
 export async function searchProductOptions(
   user,
   query,
@@ -59,15 +56,15 @@ export async function getProductOptionsByIds(
     _id: { $in: productIds },
     ...(!includeInactiveProducts && { isActive: true }),
   }).select(productOptionFields).lean();
-  return buildProductOptions(products, await activeOptionUnits(), includePriceUnits);
+  return buildProductOptions(products, includePriceUnits);
 }
 
-export async function buildProductOptions(products, units, includePriceUnits = false) {
+export async function buildProductOptions(products, includePriceUnits = false) {
   const conversions = await Conversion.aggregate([
     {
       $match: {
         productId: { $in: products.map((product) => product._id) },
-        uomId: { $in: units.map((unit) => unit._id) },
+        uomId: { $in: UNITS.map((unit) => unit.code) },
         validFrom: { $lte: new Date() },
       },
     },
@@ -81,7 +78,7 @@ export async function buildProductOptions(products, units, includePriceUnits = f
             {
               $in: [
                 "$uomId",
-                units.filter((unit) => unit.isCarton).map((unit) => unit._id),
+                UNITS.filter((unit) => unit.isCarton).map((unit) => unit.code),
               ],
             },
           ],
@@ -99,10 +96,7 @@ export async function buildProductOptions(products, units, includePriceUnits = f
       },
     },
   ]);
-  const unitById = new Map(units.map((unit) => [String(unit._id), dto(unit)]));
-  const unitByCode = new Map(
-    [...unitById.values()].map((unit) => [unit.code, unit]),
-  );
+  const unitByCode = new Map(UNITS.map(({ isActive, ...unit }) => [unit.code, unit]));
   const unitsByProduct = new Map(
     products.map((product) => {
       const base = unitByCode.get(product.baseUnit);
@@ -111,14 +105,14 @@ export async function buildProductOptions(products, units, includePriceUnits = f
   );
   for (const { _id, basePerUnit } of conversions) {
     const productUnits = unitsByProduct.get(String(_id.productId));
-    const unit = unitById.get(String(_id.uomId));
+    const unit = unitByCode.get(_id.uomId);
     if (unit.code !== productUnits[0]?.code) {
       productUnits.push({ ...unit, basePerUnit: exact(basePerUnit).toFixed() });
     }
   }
   const priceFactors = new Map();
   const areaUnits = includePriceUnits
-    ? units.filter((unit) => unit.areaMm2 != null && !unit.isCarton)
+    ? [...unitByCode.values()].filter((unit) => unit.areaMm2 != null && !unit.isCarton)
     : [];
   if (includePriceUnits) {
     for (const { _id, basePerUnit, fromLot } of conversions) {
@@ -142,7 +136,7 @@ export async function buildProductOptions(products, units, includePriceUnits = f
           product,
           unit,
           base,
-          priceFactors.get(`${product._id}:${unit._id ?? unit.id}`),
+          priceFactors.get(`${product._id}:${unit.code}`),
         );
         return factor
           ? [

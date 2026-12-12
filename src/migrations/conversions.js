@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { FIXED_UNITS } from '../shared/utils/units.js';
+import { UNITS } from '../shared/utils/units.js';
 import { exact, ExactDecimal } from '../models/model-utils.js';
 
 const cartonCodes = new Set(['BOX', 'THÙNG', 'HOP', 'HỘP']);
@@ -24,20 +24,20 @@ export function planConversionBackfill({ products, batches, uoms, operations = [
   const reports = [];
   const candidates = new Map();
   const productById = byId(products);
-  const uomById = byId(uoms);
+  const uomById = new Map(uoms.map(uom => [uom.code, uom]));
   const cartons = uoms.filter(uom => uom.isCarton || cartonCodes.has(codeOf(uom)));
-  const cartonIds = new Set(cartons.map(row => String(row._id)));
+  const cartonCodeSet = new Set(cartons.map(row => row.code));
   const areas = uoms.filter(uom => uom.areaMm2 != null);
   const uomByCode = new Map(uoms.map(uom => [uom.code, uom]));
   if (!cartons.length) reports.push({ reason: 'NO_CARTON_UOM' });
   for (const uom of uoms) {
-    if (!cartonIds.has(String(uom._id)) && cartonCodes.has(uom.name.trim().toUpperCase())) {
-      reports.push({ reason: 'REVIEW_CARTON_CODE', uomId: uom._id, code: uom.code });
+    if (!cartonCodeSet.has(uom.code) && cartonCodes.has(uom.name.trim().toUpperCase())) {
+      reports.push({ reason: 'REVIEW_CARTON_CODE', uomId: uom.code, code: uom.code });
     }
   }
 
   function add(product, uom, batch, values) {
-    const row = { productId: product._id, productBatchId: batch?._id ?? null, uomId: uom._id,
+    const row = { productId: product._id, productBatchId: batch?._id ?? null, uomId: uom.code,
       version: 1, createdBy: null, ...values };
     candidates.set(scopeKey(row), row);
   }
@@ -65,7 +65,7 @@ export function planConversionBackfill({ products, batches, uoms, operations = [
   // (pieceCodes was dropped: it hard-coded two codes and skipped other whole-piece base units).
   for (const product of products) {
     const baseUom = uomByCode.get(product.baseUnit);
-    if (!areas.length || !baseUom || cartonIds.has(String(baseUom._id)) || baseUom.areaMm2 != null) continue;
+    if (!areas.length || !baseUom || cartonCodeSet.has(baseUom.code) || baseUom.areaMm2 != null) continue;
     if (product.lengthMm == null || product.widthMm == null) {
       reports.push({ reason: 'AREA_FACTOR_NO_SIZE', productId: product._id });
       continue;
@@ -74,7 +74,7 @@ export function planConversionBackfill({ products, batches, uoms, operations = [
     for (const uom of areas) {
       if (uom.code === product.baseUnit) continue;
       const factor = size.gt(0) ? validFactor(exact(uom.areaMm2).div(size).toDecimalPlaces(12, ExactDecimal.ROUND_HALF_UP)) : null;
-      if (!factor) { reports.push({ reason: 'AREA_FACTOR_NOT_VALID', productId: product._id, uomId: uom._id }); continue; }
+      if (!factor) { reports.push({ reason: 'AREA_FACTOR_NOT_VALID', productId: product._id, uomId: uom.code }); continue; }
       add(product, uom, null, { basePerUnit: factor.toFixed(), validFrom: baselineDate(product),
         verificationReference: 'Tự tính từ kích thước sản phẩm' });
     }
@@ -88,7 +88,7 @@ export function planConversionBackfill({ products, batches, uoms, operations = [
     const factor = validFactor(rawFactor);
     if (!product || productId !== String(op.subjectId) || !uom || uom.code === product.baseUnit || !factor ||
         !(op.completedAt instanceof Date) || !Number.isFinite(op.completedAt.getTime()) ||
-        (cartonIds.has(uomId) && product.wholeBaseUnits && !factor.isInteger())) {
+        (cartonCodeSet.has(uomId) && product.wholeBaseUnits && !factor.isInteger())) {
       reports.push({ reason: 'UNRESOLVED_LEGACY_CONVERSION', operationId: op._id });
       continue;
     }
@@ -111,7 +111,7 @@ export function planConversionBackfill({ products, batches, uoms, operations = [
     add(product, uom, null, { basePerUnit: factor, validFrom: op.completedAt, createdBy: op.actorId ?? null,
       verificationReference: op.correlationId || `Thao tác quy đổi ${op._id}` });
   }
-  return { candidates: [...candidates.values()], cartonUomIds: cartons.map(row => row._id), reports };
+  return { candidates: [...candidates.values()], cartonUomIds: cartons.map(row => row.code), reports };
 }
 
 export async function backfillConversions(models, { apply = false } = {}) {
@@ -121,7 +121,7 @@ export async function backfillConversions(models, { apply = false } = {}) {
     const plan = planConversionBackfill({
       products: await read('products', {}, session),
       batches: await read('product_batches', {}, session),
-      uoms: FIXED_UNITS, // 12/12/2026: fixed units replace the removed uoms collection
+      uoms: UNITS, // 12/12/2026: fixed units replace the removed uoms collection
       operations: await read('operation_records', { subjectType: 'products', operationCode: 'CREATE_PRODUCT_CONVERSION' }, session),
     });
     const existing = new Map();

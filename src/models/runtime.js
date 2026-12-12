@@ -2,7 +2,6 @@ import mongoose from "mongoose";
 import { registerModels } from "./registry.js";
 export const models = registerModels(mongoose.connection);
 // 12/12/2026: units of measure are a fixed list, not a collection (see shared/utils/units.js).
-export { Uom } from "../shared/utils/units.js";
 export const Conversion = models.get('conversions');
 export const Category = models.get("categories");
 export const User = models.get("users");
