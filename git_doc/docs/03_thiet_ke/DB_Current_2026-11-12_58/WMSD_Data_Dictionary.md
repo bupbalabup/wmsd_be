@@ -215,6 +215,8 @@ Indexes:
 
 ## warehouses
 
+Khi triển khai, unique index trên `isActive` lọc `isActive: true` giới hạn một kho hoạt động.
+
 Model: [warehouse.model.js](../../../../src/models/warehouse.model.js).
 
 | Trường | Kiểu | Bắt buộc | Liên kết |
@@ -315,12 +317,12 @@ Model: [product.model.js](../../../../src/models/product.model.js).
 | `origin` | String | false |  |
 | `description` | String | false |  |
 | `imageUrls` | Array | false |  |
-| `baseUnit` | String | true |  |
+| `baseUnit` | String | true | Hộp, Viên hoặc Mét vuông. Không đổi sau khi tạo. |
 | `wholeBaseUnits` | Boolean | true |  |
 | `lengthMm` | Decimal128 | true |  |
 | `widthMm` | Decimal128 | true |  |
 | `heightMm` | Decimal128 | true |  |
-| `unitWeightKg` | Decimal128 | false |  |
+| `unitWeightKg` | Decimal128 | true | Dương, tối đa 3 chữ số thập phân. Dữ liệu cũ thiếu khối lượng cần bổ sung trước khi cập nhật. |
 | `color` | String | true |  |
 | `isActive` | Boolean | true |  |
 | `_id` | ObjectId | false |  |

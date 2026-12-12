@@ -1,3 +1,26 @@
+## 13/12/2026 — Siết ràng buộc đơn vị và dữ liệu kho
+
+Đơn vị trên sản phẩm, quy đổi và dòng chứng từ dùng enum chuỗi cố định. Quy cách đóng gói dùng Hộp. Khối lượng phải dương khi ghi sản phẩm. Đối chiếu hệ số khi kiểm kê và lọc lô chưa xác minh. Scripts cũ không tạo lại uoms. Migration harden-unit-catalogue bổ sung index, giới hạn một kho hoạt động, bỏ index nhập tồn đầu cũ, siết validator và bù diện tích. Không thay hệ số lịch sử hoặc ID người tạo cũ.
+
+Kiểm tra 13/12/2026: 245 ca Node đạt trên replica set local cô lập, gồm luồng HTTP nhập hàng, cất hàng và chuyển vị trí. Frontend đạt 37 ca Vitest liên quan, typecheck và ESLint các file đã sửa. Atlas wmsd_database đã triển khai và preview lại không còn bước cần áp dụng. Hai sản phẩm GL-6060-M01 và GL-6060-X02 chờ khối lượng xác minh. Giữ ID người tạo cũ trên hai quy đổi để đối soát theo yêu cầu. Chưa phát hành ứng dụng.
+
+## 13/12/2026 — Bắt buộc Dài, Rộng, Độ dày, Khối lượng mỗi viên
+
+Theo yêu cầu người dùng. `PUT/PATCH` sản phẩm nay bắt buộc `unitWeightKg` (trước đó được bỏ trống hoặc xoá); tạo sản phẩm giữ nguyên quy tắc. FE: form tạo đánh dấu bắt buộc ba kích thước và bỏ giá trị mặc định ngầm 600×600×10 mm; hộp thoại sửa bắt buộc khối lượng. Không đổi schema; sản phẩm cũ thiếu khối lượng phải nhập khi sửa. [Hợp đồng](docs/08_api/NATIVE_MODEL_RUNTIME.md).
+
+## 13/12/2026 — Dọn dữ liệu mẫu và dữ liệu mồ côi trên Atlas
+
+Người dùng duyệt đề xuất. Trên DB dev `wmsd_database`: xoá 18.780 bản ghi (toàn bộ chứng từ, tồn kho, nhật ký, nhà cung cấp, kho và vị trí thừa, lô/quy đổi mồ côi, 16 tài khoản); gán tài khoản còn lại (trừ Admin) vào `KHO-ANH-01`. Sao lưu đủ 54 collection trước khi xoá (ngoài repo). Kiểm tra: tham chiếu còn hỏng chỉ ở `products.stockThresholds.warehouseId` (1) và `conversions.createdBy` (2); các API danh sách chính trả 200. Không đổi code hay schema. Sau đó, theo duyệt riêng: chuyển ngưỡng tồn của `TS25-VGP802` sang `KHO-ANH-01` và gỡ trường cũ `calibre` ở 3 lô.
+
+## 13/12/2026 — Hiển thị Hộp + Viên theo lô ở đơn xuất; khả dụng theo ĐVT
+
+Theo yêu cầu người dùng: đơn xuất đếm theo Hộp, lẻ hộp mới ra Viên, tính theo quy cách của từng lô; dòng nhỏ bên dưới theo đơn vị của đơn bán; cột "Khả dụng" theo ĐVT của dòng.
+
+- **API.** `lineProgress[].pickLots` (lô theo thứ tự lấy, kèm `piecesPerCarton`) và `sourceOptions[].piecesPerCarton`; không đổi model, quyền, payload lập lệnh hay quy tắc chọn lô. [Hợp đồng](docs/08_api/sales-orders/README.md).
+- **FE.** Hộp thoại lập lệnh xuất (nhập Hộp + Viên, ghi lô và quy cách), chi tiết/sửa phiếu xuất, hộp xác nhận xuất kho, phiếu in (tách dòng Hộp và Viên), cột "Khả dụng".
+- **Kiểm tra.** `tsc --noEmit`, `eslint` phần sửa, 49 test `sales-execution`/`goods-issues` đạt; xem trên trình duyệt (1440px, riêng hộp thoại thêm 375px) với DB tạm. Chưa chạy: `pnpm ui:check` (thiếu `scripts/ui-check.sh`), test BE cho `pickLots`, bước Xuất kho.
+- **Còn lại.** Dòng bán theo Hộp vẫn phải xuất bội số của hộp trên đơn bán; nếu lô có quy cách khác đơn bán, số Hộp của lô có thể không trùng bội số đó (quy tắc cũ, chưa đổi).
+
 ## 13/12/2026 — Đơn vị tính là const, bỏ ObjectId; đã chuyển dữ liệu Atlas
 
 Theo yêu cầu người dùng (dùng const thuần, không `Object.freeze`; chạy thẳng trên DB dev).

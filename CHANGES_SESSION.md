@@ -48,3 +48,16 @@ Chưa commit/push. BE = `building-material-management`, FE = `FE/NameUi`. Cập 
 - Script mới `scripts/migrate-conversion-unit-codes.mjs`; **đã ghi vào Atlas**: 770 quy đổi. Sao lưu: `E:\Doan\db-backups\conversions-uomId-2026-12-13.json`.
 - Đã chạy thử luồng nghiệp vụ trên DB tạm; FE không đổi.
 - **Cần làm:** commit/push để máy khác đọc được dữ liệu mới. Nhánh `HieuDT` sau `origin/main` 4 commit (trùng `change_logs.md`).
+
+## 12. Thuộc tính sản phẩm bắt buộc (13/12/2026)
+- Dài, Rộng, Độ dày, Khối lượng mỗi viên bắt buộc khi tạo và sửa (BE + FE); bỏ mặc định ngầm 600×600×10 mm.
+
+## 10. Đơn xuất theo Hộp + Viên, Khả dụng theo ĐVT (13/12/2026)
+- BE: thêm `lineProgress[].pickLots`, `sourceOptions[].piecesPerCarton` (`sales-read.service.js`, `direct-sales.service.js`, `sellable-stock.js`).
+- FE: hộp thoại lập lệnh xuất, phiếu xuất (chi tiết/sửa/xác nhận/in), cột "Khả dụng"; file mới `shared/lib/cartonQuantity.ts`, `goods-issues/issueQuantity.ts`.
+- tsc, eslint, 49 test liên quan đạt; đã xem trên trình duyệt với DB tạm (không ghi Atlas). Chưa commit.
+
+## 11. Dọn dữ liệu trên Atlas (13/12/2026)
+- Đã xoá 18.780 bản ghi: đơn phiếu, tồn, nhật ký, dữ liệu mẫu, 28 NCC, 2 kho, 16 tài khoản. Giữ: vai trò, danh mục, cài đặt, 3 sản phẩm (6 lô, 8 quy đổi), KHO-ANH-01 (289 vị trí), 14 tài khoản.
+- Sao lưu trước khi xoá: `E:\Doan\db-backups\atlas-before-cleanup-apply-2026-12-13.ejson` (có mật khẩu băm, không đưa lên git).
+- Đã sửa thêm: ngưỡng tồn TS25-VGP802 chuyển sang KHO-ANH-01; gỡ `calibre` ở 3 lô (bản gốc: `atlas-threshold-calibre-2026-12-13.ejson`).

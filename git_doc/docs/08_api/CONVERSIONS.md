@@ -1,10 +1,14 @@
 # Quy đổi đơn vị theo sản phẩm và lô
 
+Từ 13/12/2026, các mã hợp lệ là `Hộp`, `Viên` và `Mét vuông`. Trường `uomId` giữ tên cũ, giá trị là mã chuỗi. Đơn vị đóng gói chỉ nhận `Hộp`. Khi đơn vị gốc là Hộp, lô phải có `piecesPerCarton = 1` vì trường này biểu diễn số đơn vị gốc mỗi hộp.
+
+Khi chưa chọn lô, danh sách và API lập dòng bỏ qua quy đổi từ lô không tồn tại, chưa xác minh, khác sản phẩm hoặc sai hệ số hộp. Khi chọn lô, hệ số hộp phải khớp quy cách. Khi đếm kiểm kê, máy chủ đối chiếu hệ số hiện hành của sản phẩm và lô, từng phép nhân và tổng. Không dùng đơn vị diện tích quy đổi để đếm sản phẩm bắt buộc nguyên đơn vị gốc.
+
 Quyết định ngày 09/11/2026 bổ sung model `Conversion`. Cấu hình cấp sản phẩm dùng cho số lượng dự kiến khi chưa chọn lô (đơn vị hộp của RR và PO đổi từ 30/11/2026, xem dưới). Nếu đã chọn lô, dùng hệ số có hiệu lực của lô trước.
 
 Theo yêu cầu ngày 29/11/2026, `resolveConversion` tra hệ số theo cả hai chiều, nên người dùng không phải khai báo riêng quy đổi hộp cấp sản phẩm sau khi đã tạo lô:
 
-- **Đã chọn lô:** dùng hệ số của lô. Nếu lô chưa có, dùng hệ số cấp sản phẩm, áp dụng cho mọi đơn vị kể cả hộp. Với đơn vị hộp, hệ số cấp sản phẩm phải bằng `piecesPerCarton` của lô; khác thì API trả 400 *“Quy đổi hộp cấp sản phẩm (x) khác quy cách lô L (y)”*, vì hộp nguyên của lô luôn chứa đúng số viên đã xác minh.
+- **Đã chọn lô:** dùng hệ số của lô. Nếu lô chưa có, dùng hệ số cấp sản phẩm, áp dụng cho mọi đơn vị kể cả hộp. Với đơn vị hộp, hệ số cấp sản phẩm phải bằng `piecesPerCarton` của lô; khác thì API trả 400 *“Quy đổi hộp đã lưu (x) khác quy cách lô L (y)”*, vì hộp nguyên của lô luôn chứa đúng số viên đã xác minh.
 - **Chưa chọn lô, đơn vị hộp của RR và PO** (quyết định người dùng 30/11/2026, thay thứ tự 29/11 cho phạm vi này): dùng quy đổi hộp cấp lô có `validFrom` đã đến hiệu lực mới nhất trong các lô của sản phẩm (khi trùng `validFrom`, dùng `_id` giảm dần). Nếu không có quy đổi cấp lô đã hiệu lực, dùng hệ số cấp sản phẩm. Dòng vẫn để trống `lotId`.
 - **Chưa chọn lô, đơn vị khác và các module khác:** dùng hệ số cấp sản phẩm. Nếu chưa có, dùng hệ số của lô có `validFrom` hiệu lực mới nhất.
 - `GET /api/replenishments/options` chọn hệ số theo đúng hai quy tắc chưa chọn lô ở trên (hộp: lô trước; đơn vị khác: cấp sản phẩm trước), nên form RR và PO hiện đúng hệ số BE sẽ lưu. **Hộp** xuất hiện ngay khi sản phẩm có lô đầu tiên.
