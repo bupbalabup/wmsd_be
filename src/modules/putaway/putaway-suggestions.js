@@ -24,7 +24,7 @@ export async function putawaySuggestions(user, id, { receiptLineId } = {}) {
   if (!['OPEN', 'PARTIAL'].includes(task.workflowStatus)) throw validationError('Lệnh cất hàng không còn mở');
   const requirement = await InternalTransferRequirement.findById(task.header.requirementId).select('header.sourceDocumentId').lean();
   const receipt = requirement && await GoodsReceipt.findById(requirement.header.sourceDocumentId)
-    .select('_id documentKind header.warehouseId items._id items.productId items.lotId items.qtyBase items.baseUnitSnapshot items.productNameSnapshot items.lotLabelSnapshot items.details.qualityCode').lean();
+    .select('_id documentKind header.warehouseId items._id items.productId items.lotId items.qtyBase items.baseUnitSnapshot items.productNameSnapshot items.lotLabelSnapshot items.qualityCode items.details.qualityCode').lean();
   if (!receipt || !same(receipt.header.warehouseId, task.header.warehouseId)) throw notFoundError();
   const rows = putawayRows(receipt).filter(row => !receiptLineId || same(row._id, receiptLineId));
   if (receiptLineId && !rows.length) throw notFoundError();

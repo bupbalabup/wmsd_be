@@ -1,3 +1,5 @@
+import { resolveConversion } from '../../shared/utils/conversions.js';
+import { findUnit } from '../../shared/utils/units.js';
 import * as m from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
 import { command, checkVersion, saveVersion, same, newId } from '../../shared/utils/document-command.js';
@@ -439,9 +441,23 @@ function recordCountCommand(user, id, input, operationCode) {
         if (snapshot) {
             const batch = await m.ProductBatch.findById(snapshot.batchId).session(session);
             const product = batch && await m.Product.findById(batch.productId).session(session);
-            if (product?.wholeBaseUnits && !exact(countedQtyBase).isInteger())
+            if (!product || product.baseUnit !== snapshot.baseUnitSnapshot)
+                throw validationError('Không xác định được sản phẩm hoặc đơn vị gốc của mốc kiểm kê');
+            const factors = new Map();
+            for (const row of input.quantityEntries ?? []) {
+                const unit = findUnit(row.enteredUnit);
+                if (!unit || (product.wholeBaseUnits && unit.areaMm2 && unit.code !== product.baseUnit))
+                    throw validationError('Đơn vị đếm không hợp lệ');
+                if (!factors.has(unit.code))
+                    factors.set(unit.code, await resolveConversion(product, batch, unit.code, session));
+                const factor = factors.get(unit.code);
+                if (!factor.eq(row.baseUnitsPerUnit) || !factor.mul(row.enteredQty).eq(row.quantityBase))
+                    throw validationError('Quy đổi kiểm kê không khớp với lô. Hãy tải lại đơn vị đếm.');
+            }
+            if (product.wholeBaseUnits && !exact(countedQtyBase).isInteger())
                 throw validationError('Sản phẩm nguyên hộp/viên phải đếm nguyên theo đơn vị gốc');
         }
+        if (!snapshot && input.quantityEntries?.length) throw validationError('Vị trí trống không có dòng đếm');
         const quantityEntries = input.quantityEntries ?? (snapshot && exact(countedQtyBase).gt(0)
             ? [{ enteredQty: countedQtyBase, enteredUnit: snapshot.baseUnitSnapshot, baseUnitsPerUnit: '1', quantityBase: countedQtyBase }]
             : []);

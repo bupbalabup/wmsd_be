@@ -82,7 +82,7 @@ export async function createFixture({ piecesPerCarton = 10, locationCodes = ['IN
   const [owner, worker, accountant, sales] = await Promise.all(['OWNER', 'WAREHOUSE', 'ACCOUNTANT', 'SALES'].map((c) => user(c, warehouse)));
   const product = await m.Product.create({
     sku: `SKU-${key()}`, name: 'Gạch thử', manufacturerCode: 'TEST', categoryId: category._id, color: 'White',
-    baseUnit: 'Viên', wholeBaseUnits: true, lengthMm: '600', widthMm: '600', heightMm: '10',
+    baseUnit: 'Viên', wholeBaseUnits: true, lengthMm: '600', widthMm: '600', heightMm: '10', unitWeightKg: '1',
   });
   const supplier = await m.Supplier.create({ code: `SUP${key().slice(-6).toUpperCase()}`, name: 'NCC thử', status: 'ACTIVE' });
   const lot = await createLot({ product, owner, piecesPerCarton, cartonSize });

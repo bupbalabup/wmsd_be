@@ -151,6 +151,26 @@ function pickableQuantity(sources, factor) {
   return sources.reduce((total, row) => total.plus(cartonFree(row.free, factor)), exact(0));
 }
 
+/** Carton size a goods issue line records for this stock: the balance's snapshot, else the lot's. */
+function sourceCartonSize({ balance, batch }) {
+  return Number(balance.packagingPortions?.[0]?.packagingSnapshot?.baseUnitsPerPackage ?? batch.piecesPerCarton) || null;
+}
+
+/** Shelf stock per lot in picking order, so the client can count cartons with each lot's own carton size. */
+function shelfLots(sources, factor) {
+  const lots = new Map();
+  for (const source of sources) {
+    const { batch, free } = source;
+    const quantity = cartonFree(free, factor);
+    if (!quantity.gt(0)) continue;
+    const lotId = String(batch._id);
+    const lot = lots.get(lotId) ?? { lotId, lotCode: batch.manufacturerLot, piecesPerCarton: sourceCartonSize(source), quantity: exact(0) };
+    lot.quantity = lot.quantity.plus(quantity);
+    lots.set(lotId, lot);
+  }
+  return [...lots.values()].map(({ quantity, ...lot }) => ({ ...lot, qtyBase: quantity.toFixed() }));
+}
+
 async function salesIssueWarehouse(user, session) {
   const assigned = user?.warehouseIds ?? [];
   if (!assigned.length) return { error: scopeError('Bạn chưa được phân công kho xuất') };
@@ -167,12 +187,12 @@ export async function salesIssueAvailability(user, order, session) {
   const { warehouseId, error } = await salesIssueWarehouse(creator, session);
   if (error && isCreator) return { warehouseError: error.message };
   const sources = warehouseId && canAccessWarehouse(user, warehouseId)
-    ? await salesShelfSources(order.items.map(item => item.productId), warehouseId, session) : [];
+    ? await sortByWarehouseLotAge(await salesShelfSources(order.items.map(item => item.productId), warehouseId, session), session) : [];
   const groups = Map.groupBy(sources, row => row.productId);
   const cartonCodes = await loadCartonCodes(session);
-  const pickable = new Map(order.items.map(item => [String(item._id),
-    pickableQuantity(groups.get(String(item.productId)) ?? [], cartonFactor(item, cartonCodes))]));
-  return { pickable };
+  const byLine = read => new Map(order.items.map(item => [String(item._id),
+    read(groups.get(String(item.productId)) ?? [], cartonFactor(item, cartonCodes))]));
+  return { pickable: byLine(pickableQuantity), lots: byLine(shelfLots) };
 }
 
 export function createFromSalesOrder(user, id, input) {
@@ -533,7 +553,7 @@ export async function draftSourceOptions(issue, order, reservations, session) {
       if (!available.gt(0)) return [];
       return [{
         id: String(source.balance._id), locationId: String(source.locationId), locationCode: source.locationCode,
-        lotId: String(source.batch._id), lotCode: source.batch.manufacturerLot, availableQtyBase: available.toFixed(),
+        lotId: String(source.batch._id), lotCode: source.batch.manufacturerLot, piecesPerCarton: sourceCartonSize(source), availableQtyBase: available.toFixed(),
         label: `${source.locationCode} · ${source.batch.manufacturerLot} · ${available.toFixed()}`,
       }];
     });

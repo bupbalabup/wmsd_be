@@ -1,3 +1,4 @@
+import { UNIT_CODES, CARTON_CODES } from '../../shared/utils/units.js';
 import { z } from 'zod';
 import { documentIdentifier } from '../../shared/utils/document-id.validation.js';
 import {
@@ -34,7 +35,7 @@ const otherCommand = { expectedVersion: ver, operationKey: key };
 const otherLine = z.object({
   productId: hexId,
   lotId: hexId,
-  enteredUnit: z.string().min(1).max(60),
+  enteredUnit: z.enum(UNIT_CODES, { error: 'Đơn vị không hợp lệ' }),
   enteredQty: qty,
   destinationLocationId: hexId,
   qualityCode: z.enum(['GOOD', 'DAMAGED', 'PENDING', 'BLOCKED']),
@@ -51,7 +52,7 @@ const otherPackaging = z.array(
         measuredVolumeMm3: qty.optional(),
         extraOccupiedVolumeMm3: qty.optional(),
         packagingSnapshot: z.object({
-          packageUnit: z.string().min(1).max(60),
+          packageUnit: z.enum(CARTON_CODES),
           baseUnitsPerPackage: qty,
           outerLengthMm: qty,
           outerWidthMm: qty,

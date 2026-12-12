@@ -54,7 +54,7 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
   async function newProduct(fields = {}) {
     return m.Product.create({
       sku: `SKU-${key()}`, name: 'Gạch khả dụng', manufacturerCode: 'TEST', categoryId: fx.product.categoryId, color: 'Grey',
-      baseUnit: 'Viên', wholeBaseUnits: true, lengthMm: '300', widthMm: '300', heightMm: '10', ...fields,
+      baseUnit: 'Viên', wholeBaseUnits: true, lengthMm: '300', widthMm: '300', heightMm: '10', unitWeightKg: '1', ...fields,
     });
   }
   function newLocation(warehouse = fx.warehouse, fields = {}) {

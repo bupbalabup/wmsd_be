@@ -139,7 +139,7 @@ async function items(input, actor, session, previous = [], requestId) {
     const enteredUom = await findUom(
       line.enteredUnit,
       session,
-      kept ? { allowInactive: true, required: false } : {},
+      kept ? { required: false } : {},
     );
     const carton = kept ? isCartonLine(old, cartonCodes) : enteredUom.isCarton;
     if (carton && !exact(line.enteredQty).isInteger()) {

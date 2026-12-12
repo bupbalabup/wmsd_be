@@ -187,12 +187,12 @@ describe('Báo cáo và tra cứu tồn', {
     assert.deepEqual([row.onHandBase, row.heldBase, row.incomingBase, row.availableBase], ['20', '15', '50', '55']);
 
     await m.StockReservation.create({
-      demandRef: { documentType: 'warehouse_transfer_requests', documentId: key() },
+      demandRef: { documentType: 'sales_goods_issues', documentId: key() },
       balanceId: balance._id, reservedQty: '4', creationKey: key(), createdBy: fx.worker._id,
     });
-    const [withTransferHold] = expectStatus(await lookup(id(fx.product), fx.sales), 200);
-    assert.deepEqual([withTransferHold.heldBase, withTransferHold.availableBase], ['19', '51']);
-    assert.deepEqual(withTransferHold.places, row.places);
+    const [withIssueHold] = expectStatus(await lookup(id(fx.product), fx.sales), 200);
+    assert.deepEqual([withIssueHold.heldBase, withIssueHold.availableBase], ['19', '51']);
+    assert.deepEqual(withIssueHold.places, row.places);
   });
 
   test('Phase 5 / Ca 3: Sales được giao kho A vẫn thấy tồn và vị trí tại cả A, B', async () => {

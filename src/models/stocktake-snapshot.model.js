@@ -1,3 +1,4 @@
+import { UNIT_CODES } from '../shared/utils/units.js';
 import {
   Schema,
   options,
@@ -30,7 +31,7 @@ export function createStocktakeSnapshotSchema() {
       ownerId: id(false),
       qualityStatus: code(QUALITY_CODES),
       bookQtyBase: decimal(),
-      baseUnitSnapshot: text(60),
+      baseUnitSnapshot: { ...text(60), enum: UNIT_CODES },
       sourceBalanceVersion: integer(0, { required: false }),
       origin: code(["BOOK", "DISCOVERED"]),
       discoveredAt: date(false),

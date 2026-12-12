@@ -40,7 +40,7 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
   async function newProduct() {
     return m.Product.create({
       sku: `SKU-${key()}`, name: 'Gạch lệnh xuất', manufacturerCode: 'TEST', categoryId: fx.product.categoryId, color: 'Grey',
-      baseUnit: 'Viên', wholeBaseUnits: true, lengthMm: '300', widthMm: '300', heightMm: '10',
+      baseUnit: 'Viên', wholeBaseUnits: true, lengthMm: '300', widthMm: '300', heightMm: '10', unitWeightKg: '1',
     });
   }
   function newLocation(fields = {}) {

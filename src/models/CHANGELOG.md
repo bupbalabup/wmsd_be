@@ -1,3 +1,7 @@
+## 13/12/2026 — Siết ràng buộc đơn vị và dữ liệu kho
+
+Đơn vị trên sản phẩm, quy đổi và dòng chứng từ dùng enum chuỗi cố định. Quy cách đóng gói dùng Hộp. Khối lượng phải dương khi ghi sản phẩm. Đối chiếu hệ số khi kiểm kê và lọc lô chưa xác minh. Scripts cũ không tạo lại uoms. Migration harden-unit-catalogue bổ sung index, giới hạn một kho hoạt động, bỏ index nhập tồn đầu cũ, siết validator và bù diện tích. Không thay hệ số lịch sử hoặc ID người tạo cũ.
+
 ## 13/12/2026 - conversions.uomId lưu mã đơn vị
 
 `Conversion.uomId` đổi từ ObjectId sang String (enum `Hộp`, `Viên`, `Mét vuông`), giữ tên trường và hai unique index. Đơn vị là const trong `src/shared/utils/units.js`. Dữ liệu cũ phải chuyển bằng `scripts/migrate-conversion-unit-codes.mjs`; Atlas `wmsd_database` đã chuyển 770 bản ghi ngày 13/12/2026. Gỡ `Object.freeze` khỏi các hằng số. Xem [change log](../../git_doc/change_logs.md).

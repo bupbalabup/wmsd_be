@@ -1,3 +1,4 @@
+import { CARTON_CODES } from '../shared/utils/units.js';
 import { Schema, embeddedOptions, text, decimal } from "./model-utils.js";
 import { dimensionsTogether } from "./schema-helpers.js";
 
@@ -5,7 +6,7 @@ import { dimensionsTogether } from "./schema-helpers.js";
 export function createPackagingSchema() {
   const packaging = new Schema(
     {
-      packageUnit: text(60),
+      packageUnit: { ...text(60), enum: CARTON_CODES },
       baseUnitsPerPackage: decimal({
         positive: true,
         scale: 12,

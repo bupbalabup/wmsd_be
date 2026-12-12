@@ -1,3 +1,4 @@
+import { CARTON_CODES } from './units.js';
 import { z } from 'zod';
 import { documentIdentifier } from './document-id.validation.js';
 import { objectIdString as oid, decimalStringSchema } from './domain.js';
@@ -33,7 +34,7 @@ export const portion = z.object({
   measuredVolumeMm3: qty.optional(),
   extraOccupiedVolumeMm3: decimalStringSchema().optional(),
   packagingSnapshot: z.object({
-    packageUnit: z.string().min(1).max(60),
+    packageUnit: z.enum(CARTON_CODES),
     baseUnitsPerPackage: qty,
     outerLengthMm: decimalStringSchema({ positive: true, scale: 3 }),
     outerWidthMm: decimalStringSchema({ positive: true, scale: 3 }),

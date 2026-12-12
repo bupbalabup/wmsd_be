@@ -356,11 +356,8 @@ export async function updateProduct(user, id, input) {
       changes.manufacturerCode = catalogName("brand", changes.manufacturerCode);
     }
     const auditFields = [...editableFields];
-    // 09/12/2026 (Phase 5D): unit weight changes only when the request names it (older clients do not send it).
-    if (input.unitWeightKg !== undefined) {
-      changes.unitWeightKg = input.unitWeightKg;
-      auditFields.push("unitWeightKg");
-    }
+    changes.unitWeightKg = input.unitWeightKg;
+    auditFields.push("unitWeightKg");
     if (input.imageUrls !== undefined) {
       changes.imageUrls = input.imageUrls;
       auditFields.push("imageUrls");

@@ -1,3 +1,4 @@
+import { UNIT_CODES } from '../../shared/utils/units.js';
 import { documentIdentifier } from '../../shared/utils/document-id.validation.js';
 import { z } from 'zod';
 import { decimalStringSchema } from '../../shared/utils/domain.js';
@@ -11,7 +12,7 @@ const quantity = z.string().regex(/^(?:0|[1-9]\d{0,13})(?:\.\d{1,6})?$/).refine(
 const empty = z.object({}).strict();
 const draftLine = z.object({
   productId: objectId,
-  enteredUnit: label(60),
+  enteredUnit: z.enum(UNIT_CODES, { error: 'Đơn vị không hợp lệ' }),
   enteredQty: lineQty,
 }).strict();
 const draftLines = z.array(draftLine).min(1).max(100);
@@ -43,7 +44,7 @@ export const updateOrderBody = z.object({
   header: z.object({ customerName: label(160).optional(), customerPhone: z.string().trim().max(30).optional(), deliveryAddress: label(500).optional(), recipientName: label(160).optional(),
     recipientPhone: label(30).optional(), note: label(2000).optional() }).strict().optional(),
   lines: z.array(z.object({ lineId: objectId.optional(), remove: z.boolean().optional(), clientLineKey: label(100).optional(),
-    productId: objectId.optional(), lotId: objectId.optional(), enteredUnit: label(60).optional(), quantity: unitQuantity.optional(),
+    productId: objectId.optional(), lotId: objectId.optional(), enteredUnit: z.enum(UNIT_CODES, { error: 'Đơn vị không hợp lệ' }).optional(), quantity: unitQuantity.optional(),
     unitSellingPrice: decimalStringSchema().optional() }).strict()).max(200).optional(),
   deliveries: z.array(deliveryPlan).max(50),
 }).strict();

@@ -3,7 +3,7 @@ import { UNITS } from "./units.js";
 import { exact } from "../../models/model-utils.js";
 import { notFoundError } from "./ApiError.js";
 import { requirePermission } from "./access.js";
-import { purchasePriceFactorFor } from "./conversions.js";
+import { eligibleConversionStages, purchasePriceFactorFor } from "./conversions.js";
 import { escapeRegex } from "./domain.js";
 import { dto } from "./persistence.js";
 
@@ -68,6 +68,7 @@ export async function buildProductOptions(products, includePriceUnits = false) {
         validFrom: { $lte: new Date() },
       },
     },
+    ...eligibleConversionStages(),
     // The same pick as resolvePurchaseConversion without a lot: cartons take the newest lot conversion first, other units the product level.
     { $addFields: { fromLot: { $gt: ["$productBatchId", null] } } },
     {

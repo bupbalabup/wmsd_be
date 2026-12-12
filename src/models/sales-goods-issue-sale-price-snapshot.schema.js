@@ -1,3 +1,4 @@
+import { UNIT_CODES } from '../shared/utils/units.js';
 import {
   Schema,
   embeddedOptions,
@@ -10,7 +11,7 @@ import {
 export function createSalesGoodsIssueSalePriceSnapshotSchema() {
   const schema = new Schema(
     {
-      saleUnit: text(60),
+      saleUnit: { ...text(60), enum: UNIT_CODES },
       baseUnitsPerSaleUnit: decimal({
         positive: true,
         precision: 24,

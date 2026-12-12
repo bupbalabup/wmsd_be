@@ -12,7 +12,7 @@ import { transaction } from '../../shared/utils/persistence.js';
 import { fold, pickProduct, preloadProductsBySkus } from '../../shared/utils/product-lookup.js';
 import { attributeUpsert, catalogName, key, loadAttributeCatalog, resolveDraftCategory } from './product-catalog.js';
 import { lotRow, productRow } from './product-import.validation.js';
-import { UNITS } from '../../shared/utils/units.js';
+import { UNIT, UNITS, AREA_UNITS, cartonFactorError } from '../../shared/utils/units.js';
 
 // Attribute kind -> product field; values live in AppSetting PRODUCT_ATTRIBUTE_* (10/12/2026).
 const ATTRIBUTES = [['brand', 'manufacturerCode'], ['origin', 'origin'], ['material', 'material'], ['surface', 'surface']];
@@ -83,10 +83,6 @@ async function resolveImport(user, input, session, persist) {
   if (input.lots.length) requirePermission(user, 'product_lot:create');
   // Sequential: a transaction session does not support parallel operations.
   const catalog = await loadAttributeCatalog(session);
-  const uoms = UNITS;
-  // C6: new products always use the piece unit, found the way the product create form finds it.
-  const pieceUnit = uoms.find(u => u.code === 'Viên') ?? uoms.find(u => u.name?.toLocaleLowerCase('vi') === 'viên' || u.code === 'PIECE');
-  if (input.products.length && !pieceUnit) throw validationError('Chưa có ĐVT Viên đang hoạt động. Tạo ĐVT Viên trước khi import sản phẩm.');
   const skus = [...input.products, ...input.lots].map(row => (typeof row.sku === 'string' ? row.sku : '')).filter(Boolean);
   const cache = await preloadProductsBySkus(skus, session);
   const known = [...cache.values()].flat();
@@ -176,7 +172,7 @@ async function resolveImport(user, input, session, persist) {
     let product;
     if (categoryId) {
       product = new Product({ sku: row.sku, name: row.name, manufacturerCode: row.manufacturerCode, color: row.color,
-        categoryId, baseUnit: pieceUnit.code, lengthMm: row.lengthMm, widthMm: row.widthMm, heightMm: row.heightMm, unitWeightKg: row.unitWeightKg,
+        categoryId, baseUnit: UNIT.PIECE, lengthMm: row.lengthMm, widthMm: row.widthMm, heightMm: row.heightMm, unitWeightKg: row.unitWeightKg,
         material: row.material, surface: row.surface, origin: row.origin, description: row.description, wholeBaseUnits: true, isActive: true });
       try { await product.validate(); } catch (error) { result.errors.push(...modelErrors(error)); }
     }
@@ -199,6 +195,8 @@ async function resolveImport(user, input, session, persist) {
     const product = found.product.product;
     // A sheet-Lo-only file never passes the product row checks, so the lot branch checks the product itself.
     if (product.isActive === false) { result.errors.push({ field: 'sku', message: 'Sản phẩm đã ngừng hoạt động' }); continue; }
+    const error = cartonFactorError(product.baseUnit, row.piecesPerCarton);
+    if (error) { result.errors.push({ field: 'piecesPerCarton', message: error }); continue; }
     const lotCode = row.manufacturerLot;
     const fileKey = String(product._id) + '|' + lotCode;
     const first = lotKeys.get(fileKey);
@@ -276,7 +274,7 @@ async function resolveImport(user, input, session, persist) {
   const conversions = [];
   const uomByCode = new Map(UNITS.map(u => [u.code, u]));
   for (const product of newProducts) {
-    for (const uom of uoms.filter(u => u.areaMm2 != null)) {
+    for (const uom of AREA_UNITS) {
       const factor = areaFactorFor(uom, product, uomByCode.get(product.baseUnit));
       if (factor) conversions.push(conversionRecords({ productId: product._id, productBatchId: null, uomId: uom.code }, factor.toFixed(), AREA_REFERENCE, user, now));
     }

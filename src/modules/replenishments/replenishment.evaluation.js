@@ -354,7 +354,6 @@ async function previewQuantity(line, product, previous, session) {
     ? number(previous.baseUnitsPerUnit)
     : await resolveConversion(product, batch, enteredUnit, session, { lotFirstCarton: true });
   const uom = await findUom(enteredUnit, session, {
-    allowInactive: true,
     required: !reuseSnapshot,
   });
   const quantity = toBaseQuantity(line.enteredQty, factor, product, uom);

@@ -155,6 +155,7 @@ Document metadata contains `id`, `documentNo`, `documentKind`, `workflowStatus`,
 | `orderableQtyBase` | Outstanding minus draft issue quantity. |
 | `draftLotCount` | Number of distinct lots in current draft issues for the line. A count above one can display a warning. |
 | `pickableQtyBase` | Free quantity on eligible shelves in the Sales creator's active assigned warehouse, rounded down per balance for carton lines. The response omits this field when it includes `goodsIssueWarehouseError`. For other viewers it reads as zero when the warehouse is unavailable to them. |
+| `pickLots[]` | Present together with `pickableQtyBase` (13/12/2026): the pickable shelf stock per lot in picking order (oldest first), as `{lotId, lotCode, piecesPerCarton, qtyBase}`. `piecesPerCarton` is the carton size recorded on the stock (the balance packaging snapshot, else the lot), the same one the goods issue line stores; `null` when unknown. The client uses it to show Hộp + Viên per lot; the request body of the create command is unchanged (`qtyBase`). Draft goods issue `sourceOptions[]` carry the same `piecesPerCarton`. |
 | `availableQtyBase`, `shortageQtyBase` | Product availability with this SO excluded, and shortage against its remaining demand. |
 
 Progress is returned for `CONFIRMED`, `PARTIAL` and `COMPLETED` orders. The shelf, availability and shortage fields apply only to `CONFIRMED` and `PARTIAL`.
