@@ -6,15 +6,15 @@ import { restorableDispatchBalances } from '../../shared/utils/stock.js';
 import { m, beginStock, savePosted, saveVersion, guardLocations, source, sourceContext, receiveStock, verifyCapacity, exact, same, validationError, returnDocumentUnits, returnPackagingSnapshot } from './native.shared.js';
 
 export async function eligibleCustomerReceipt(receipt, actor, session) {
-  const { original, locations, portionIds } = await eligible(receipt, actor, session);
+  const { original, locations, portionIds, requirement, pendingTask } = await eligible(receipt, actor, session);
   if (original.movements.some(move => !portionIds.get(String(move._id))?.length)) {
     throw validationError('Phiếu nhập thiếu thông tin quy cách gốc để hoàn tác');
   }
-  return { original, locations, portionIds };
+  return { original, locations, portionIds, requirement, pendingTask };
 }
 
 export async function reverseCustomerReceiptStock(parent, receipt, input, actor, session) {
-  const { original, locations, portionIds } = await eligibleCustomerReceipt(receipt, actor, session);
+  const { original, locations, portionIds, requirement, pendingTask } = await eligibleCustomerReceipt(receipt, actor, session);
   await guardLocations(locations, session);
   const reversal = await newDocument(m.StockReversal, 'REV', actor, {
     originalTransactionId: original._id,
@@ -38,6 +38,15 @@ export async function reverseCustomerReceiptStock(parent, receipt, input, actor,
     await transferCustodyStock(move.toBalanceId, null, item, posting, actor, session, portionIds.get(String(move._id)));
   }
   await savePosted(reversal, posting, actor, session);
+  if (pendingTask) {
+    for (const document of [pendingTask, requirement]) {
+      document.workflowStatus = 'CANCELLED';
+      document.cancelReason = input.note;
+      document.cancelledAt = new Date();
+      document.cancelledBy = actor._id;
+      await saveVersion(document, document.version, session);
+    }
+  }
   receipt.workflowStatus = 'REVERSED';
   await saveVersion(receipt, receipt.version, session);
   return reversal;

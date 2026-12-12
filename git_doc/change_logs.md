@@ -7,6 +7,12 @@
 - Chưa làm: đánh số lại UC/FE, bỏ chuyển kho/đơn vị tính/giao hàng, thêm BF-03 và các UC còn thiếu, danh sách màn hình, mã SC và Figure 4 trùng.
 - Dữ liệu và code: không đổi.
 
+## 13/12/2026 — Nhập và cất hàng khách trả
+
+Kho tạo phiếu từ đơn đã duyệt, lưu nháp nếu cần rồi nhập hàng vào khu tập kết. Hệ thống tạo lệnh cất hàng. Bỏ danh sách phiếu kiểm trên giao diện, giữ dữ liệu cũ và phân quyền khi ghi sổ. Hủy lệnh chưa thực hiện khi đảo phiếu đủ điều kiện.
+
+Đã kiểm tra test nghiệp vụ trả hàng, TypeScript, build và hai lượt nhập trên Atlas riêng với hai sản phẩm, gồm ca 1 Hộp + 4 Viên cùng lô. Đã đối chiếu tồn tập kết trước và sau cất. Atlas chặn cất lại, phiên bản cũ, đảo phiếu sai quyền và đảo sau khi đã cất. Frontend 185 đạt, 11 bỏ qua. Backend 6 đạt, không chạy 10 bộ tích hợp yêu cầu MongoDB local. Chưa thử đảo thành công trước khi cất trên Atlas.
+
 ## 13/12/2026 — Report 1: đồng bộ với code
 
 Theo yêu cầu người dùng, sửa trên Google Doc WMSD_Report1: FE-01 (yêu cầu bổ sung do Sales Staff tạo), FE-03 (hàng đạt nhập vào khu tập kết), bỏ "actual calibre", phạm vi tìm nhanh ở FE-08, bảng từ viết tắt (bỏ PGI, thêm BF và SRS), số chú thích hình, thêm một dòng Change Log. Chưa sửa: bảng và hình Figure 1 (còn Outbound Delivery, PGI, hoá đơn nội bộ), tiêu đề trong hình Figure 3.

@@ -1,6 +1,6 @@
 /**
  * Putaway (cất hàng): moves received good stock from the staging (tập kết) area into storage bins.
- * Reusable by any receipt that needs a putaway; today the source is a posted purchase receipt.
+ * Reusable by any receipt that needs a putaway; sources are posted purchases and customer returns.
  * 12/12/2026: split out of the removed inter-warehouse transfer module (BF04, backup branch
  * backup/warehouse-transfer-bf04). Command names and the TO/ITR collections are unchanged.
  */
@@ -24,6 +24,7 @@ import { nextDocumentFields } from '../../shared/utils/document-number.js';
 import { command, checkVersion, saveVersion, same } from '../../shared/utils/document-command.js';
 import { copyItem, sourceLink } from '../../shared/utils/document-copy.js';
 
+const putawayKinds = ['PURCHASE', 'CUSTOMER_RETURN'];
 const receivingBin = item => item.destinationLocationId ?? item.details?.receivingLocationId;
 const find = async (Model, id, session) => { const row = await Model.findById(id).session(session); if (!row) throw notFoundError(); return row; };
 async function taskReplay(id, user, session) {
@@ -48,7 +49,7 @@ export async function listPutaways(user, { status, page, limit, q }) {
     const code = { $regex: escapeRegex(q), $options: 'i' };
     const productIds = await Product.distinct('_id', { sku: code });
     const receiptIds = await GoodsReceipt.distinct('_id', {
-      ...warehouseScope, documentKind: 'PURCHASE',
+      ...warehouseScope, documentKind: { $in: putawayKinds },
       $or: [
         { documentNo: code },
         { items: { $elemMatch: { productId: { $in: productIds }, 'details.qualityCode': { $ne: 'DAMAGED' } } } },
@@ -85,8 +86,8 @@ export async function getPutawayTask(user, id) {
   if (!task || task.header.taskKind !== 'PUTAWAY' || !task.header.requirementId) throw notFoundError();
   requireWarehouseAccess(user, task.header.warehouseId);
   const requirement = await InternalTransferRequirement.findById(task.header.requirementId).select('_id header.sourceDocumentId header.taskKind header.warehouseId').lean();
-  const receipt = requirement && await GoodsReceipt.findById(requirement.header.sourceDocumentId).select('_id documentNo documentKind workflowStatus items.destinationLocationId header.warehouseId items._id items.productId items.productNameSnapshot items.lotId items.lotLabelSnapshot items.qtyBase items.baseUnitSnapshot items.details.qualityCode items.details.receivingLocationId').lean();
-  if (!receipt || receipt.documentKind !== 'PURCHASE' || String(receipt.header.warehouseId) !== String(task.header.warehouseId) || String(requirement.header.warehouseId) !== String(task.header.warehouseId)) throw notFoundError();
+  const receipt = requirement && await GoodsReceipt.findById(requirement.header.sourceDocumentId).select('_id documentNo documentKind workflowStatus items.destinationLocationId header.warehouseId items._id items.productId items.productNameSnapshot items.lotId items.lotLabelSnapshot items.qtyBase items.baseUnitSnapshot items.qualityCode items.details.qualityCode items.details.receivingLocationId').lean();
+  if (!receipt || !putawayKinds.includes(receipt.documentKind) || String(receipt.header.warehouseId) !== String(task.header.warehouseId) || String(requirement.header.warehouseId) !== String(task.header.warehouseId)) throw notFoundError();
   const locationIds = [...task.items.map(item => item.details?.toLocationId), ...receipt.items.map(receivingBin)].filter(Boolean);
   // 30/11/2026: every lot is loaded so the putaway dialog can show cartons (piecesPerCarton).
   const missingLots = receipt.items.filter(item => item.lotId).map(item => item.lotId);
@@ -251,7 +252,7 @@ function confirmTaskCommand(user, id, input) {
     if (!confirmable || !task.header.requirementId || task.header.taskKind !== 'PUTAWAY') throw validationError('Lệnh không còn mở hoặc không phải lệnh cất hàng');
     const requirement = await find(InternalTransferRequirement, task.header.requirementId, session);
     const source = await find(GoodsReceipt, requirement.header.sourceDocumentId, session);
-    if (source.documentKind !== 'PURCHASE' || !same(source.header.warehouseId, task.header.warehouseId)) throw notFoundError();
+    if (!putawayKinds.includes(source.documentKind) || !same(source.header.warehouseId, task.header.warehouseId)) throw notFoundError();
     if (source.workflowStatus !== 'POSTED' || requirement.workflowStatus !== 'OPEN') throw validationError('Nguồn không còn hiệu lực');
     // 09/12/2026: lines this request moves; what remains is read from the ledger.
     const postings = await taskPostings(task._id, session), posted = postedItemIds(postings);
@@ -259,7 +260,7 @@ function confirmTaskCommand(user, id, input) {
     if (!input.destinations?.length) throw validationError('Chọn vị trí đích cho ít nhất một dòng hàng tốt');
     const moving = await planPutaway(task, requirement, source, input.destinations, session, { remaining, posted });
     const locations = moving.flatMap(item => [item.details.fromLocationId, item.details.toLocationId]); await guardLocations(locations, session);
-    const posting = beginStock(task, actor, 'PURCHASE_PUTAWAY', input);
+    const posting = beginStock(task, actor, source.documentKind === 'CUSTOMER_RETURN' ? 'CUSTOMER_RETURN_PUTAWAY' : 'PURCHASE_PUTAWAY', input);
     for (const item of moving) {
       const ctx = await sourceContext(item.details.sourceBalanceId, session), origin = source.items.id(item.sources.find(link => same(link.documentId, source._id))?.itemId);
       if (!origin || !same(ctx.batch._id, item.lotId) || ctx.balance.qualityStatus !== item.details.qualityCode || !ctx.product.isActive) throw validationError('Nguồn không khớp lệnh');

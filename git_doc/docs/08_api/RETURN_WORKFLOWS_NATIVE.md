@@ -8,11 +8,11 @@ The customer request form uses one expected receipt date and accepts cartons and
 
 Customer request creation and draft commands accept optional `cartonQtyBase` per line. It counts the base units entered as whole cartons. Send `"0"` for an explicitly loose quantity. A positive value must fit the line total and divide evenly by the selected lot's carton size. Request details return it under `details.cartonQtyBase`. Direct receipts record their own `cartonQtyBase` from the sealed portions actually received. Quantity limits, inventory postings and partial-return claims still use `qtyBase`.
 
-The inspection confirmation shows the sealed and loose parts of a return line as one quantity. When Warehouse Staff confirm an accepted direct inspection, the service combines sealed and loose portions of the same return line and inspection note before allocating the arrival. A mixed line retains each measured portion and posts as one receipt line. Inspection drafts keep the separate entry rows for editing.
+**Tạo phiếu nhập kho** opens an approved customer return. Warehouse Staff enter received quantities by source line and lot. A saved draft keeps the sealed and loose entries editable on the request without moving stock. Posting combines portions with the same line and note into one receipt line while retaining their packaging breakdown.
 
 The return order lookup accepts customerPhone, a complete phone of up to 30 characters, on GET /api/return-workflows/lookup with kind=return-orders. An empty request without a direct sale reference returns an empty result. The same phone filter on a customer-return sources lookup supports standalone and verified historical sources. Posted source lookups return returnAllowance.receivedQty as a decimal string. When priced, they also return salePrice with amount, unit, baseUnitsPerUnit and currencyCode.
 
-Warehouse users holding both customer_return:inspect and customer_return:post can send receiveNow: true to POST /api/customer-returns/:id/inspect. The command accepts the same expectedVersion, idempotencyKey and inspection lines as a regular inspection. A successful command inspects and posts the accepted quantities into a STORAGE bin in one transaction. The server selects a bin that fits the line, considering live space, reserved room, dimensions, weight enforcement and stocktake locks. Eligible bins that already contain the same lot rank first. The command fails with 400 and rolls back when the approved batch lacks a valid destination. It rejects a stale version with 409. A regular inspection without receiveNow still supports the separate draft receipt. [Direct receipt service](../../../src/modules/return-workflows/direct-customer-return.js)
+For current ACCEPTED_ONLY returns, POST /api/customer-returns/:id/inspect with receiveNow: true, expectedVersion, idempotencyKey and the arrival lines requires both customer_return:inspect and customer_return:post. The [direct receipt service](../../../src/modules/return-workflows/direct-customer-return.js) records the arrival, posts accepted stock to the active STAGING location and opens a putaway task in one transaction. Warehouse Staff open **Cất hàng** from the posted receipt and confirm storage bins and quantities. A completed return may still have an open putaway task. Reversal of an eligible receipt cancels the untouched task and its requirement. Legacy inspection records remain available for traceability.
 
 ## Store stock supplier returns
 
@@ -74,9 +74,9 @@ Each review is recorded in `approval_history` with scope `CUSTOMER_RETURN_REQUES
 
 Run the existing permission catalogue synchronization with `npm run seed:sync-permissions` for the environment before using the workflow. For an existing local database, `scripts/sync-iteration1-permissions.mjs --uri=<local-database-uri> --apply` adds the new Owner permission.
 
-### Return inspection list
+### Legacy inspection API
 
-Warehouse Staff can open **Hàng lỗi & trả hàng → Phiếu kiểm hàng trả** at `/return-inspections`. The menu opens a shared queue for customer returns, store stock returns to suppliers and supplier-owned custody returns. A supplier request spanning both ownership types appears once and matches either supplier flow filter.
+The historical inspection endpoint is retained for compatibility. Current Warehouse navigation starts from the return request. There is no separate inspection queue in the UI.
 
 `GET /return-workflows/inspections` accepts `page`, `limit`, `search` (literal return document code), `warehouseId`, `flow` (`CUSTOMER`, `STORE`, `CUSTODY`, `MIXED`) and `status` (`WAITING`, `DRAFT`, `CONFIRMED`, `DISPATCHED`, `CANCELLED`). Filters apply before pagination. It returns summary rows in `data` and `total`, `page`, `limit` in `meta`. Access requires either the customer-return read and inspect pair or the supplier-return read and dispatch pair. Each row is restricted by the permission pair for its flow and the warehouse scope of the parent return.
 
