@@ -1,3 +1,10 @@
+## 13/12/2026 — Giảm thời gian mở Hàng khách trả và Chứng từ theo lô
+
+- Gom lượt đọc tài khoản trong 8 ms cho các GET liên quan, kiểm tra token riêng và đọc lại quyền ở mỗi nhóm. Đọc song song liên kết phiếu xuất và chứng từ liên quan. Bảng khách trả chỉ lấy 5 trường, giảm phản hồi 21 dòng từ 52.511 xuống 4.057 byte. FE tải truy vấn cùng lúc với giao diện và không chờ phông chữ. Xem [API trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
+- Đạt 5 test BE, 6 test FE, X-06 trên Atlas, typecheck, lint các file FE đã sửa và build. Đối chiếu 19 phản hồi API với bản gốc và so sánh danh sách rút gọn với dữ liệu đầy đủ cho 4 vai trò. Không lệch dữ liệu hoặc phân trang.
+- Atlas, 100.000 dòng tồn, 50 phiên Chromium đồng thời trên một máy, 50 mẫu mỗi màn. P95 danh sách 4,791 s, tìm nguồn 1,520 s, chi tiết 3,899 s, chứng từ trang 1 và 2 lần lượt 3,083 s và 0,797 s. Không lỗi trong 250 mẫu. TC-PERF-TP-01 và TC-PERF-TP-02 vẫn chưa đạt ngưỡng 95% trong 2 giây.
+- Đối chứng một trình duyệt cùng 49 phiên gọi API chính và nền trên Atlas. Một mẫu hiển thị mỗi màn cho danh sách, chi tiết và trang đầu chứng từ lần lượt mất 601, 1.444 và 407 ms. Tải hiển thị đồng thời trên máy dùng chung ảnh hưởng đến kết quả. Chưa đo trên nhiều máy.
+
 ## 13/12/2026 — Tối ưu danh sách, chi tiết khách trả và truy xuất lô
 
 - Gộp truy vấn trùng đang chạy theo phạm vi dữ liệu, đọc song song dữ liệu liên quan và dùng chung lịch sử giao dịch cho số lượng theo lô. Gộp các nhánh truy xuất lô, giữ bộ lọc loại phiếu. FE tách mã tải cho danh sách, chi tiết và truy xuất. Xem [API trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).

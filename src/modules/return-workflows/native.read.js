@@ -55,15 +55,21 @@ export async function list(user,resource,query){
   filter.workflowStatus = { $in: states };
  }
  const page=query.page??1,limit=query.limit??25;
+ const compact=resource==='customer-returns'&&query.compact==='true';
  const load=async()=>{
   const queryRows=Model.find(filter).sort({createdAt:-1,_id:-1}).skip((page-1)*limit).limit(limit);
+  if(compact)queryRows.select('_id documentNo workflowStatus createdAt note').lean();
   if(resource!=='customer-returns'||page!==1)return Promise.all([queryRows,Model.countDocuments(filter)]);
   const rows=await queryRows;
   const total=rows.length<limit?rows.length:await Model.countDocuments(filter);
   return [rows,total];
  };
- const [items,total]=await (resource==='customer-returns'?shareRead(['return-list',filter,page,limit],load):load());
- return {items:items.map(item=>presentReturn(user,resource,serialize(item))),total,page,limit};
+ const present=async()=>{
+  const [items,total]=await load();
+  return {items:items.map(item=>presentReturn(user,resource,serialize(item))),total,page,limit};
+ };
+ return resource==='customer-returns'
+  ? shareRead(['return-list',filter,page,limit,compact,canSeeReturnPrices(user,resource)],present) : present();
 }
 async function receivableLines(resource, doc, related) {
   if (resource === 'customer-returns' && ['ACCEPTED', 'PARTIAL'].includes(doc.workflowStatus)) {
@@ -151,8 +157,13 @@ export async function detail(user,resource,id){
   m.AuditLog.find({subjectId:doc._id}).sort({createdAt:1}).select('-changes'),
   ['customer-returns','failed-deliveries'].includes(resource) && m.Warehouse.findById(doc.header.warehouseId).select('name').lean(),
  ]);
- const [groups,reversals,approval,requestReview,attachments,history,warehouse]=await (resource==='customer-returns'
-  ? shareRead(['return-detail',doc._id,doc.version,relatedFilter],load) : load());
+ const customerLinks=()=>currentRole(user)?.code==='WAREHOUSE'
+  ? shareRead(['warehouse-return-links',doc._id,doc.version,scope(user)],()=>customerReturnLinks(user,doc))
+  : customerReturnLinks(user,doc);
+ const [[groups,reversals,approval,requestReview,attachments,history,warehouse],links]=await Promise.all([
+  resource==='customer-returns'?shareRead(['return-detail',doc._id,doc.version,relatedFilter],load):load(),
+  resource==='customer-returns'?customerLinks():{},
+ ]);
  const related=groups.flat().concat(reversals).map(serialize);
  const progress = ['customer-returns', 'supplier-returns', 'defects'].includes(resource) ? quantityProgress(resource, doc, related, approval) : [];
  const supplier = resource === 'supplier-returns' && doc.header.supplierId && await m.Supplier.findById(doc.header.supplierId).select('name').lean();
@@ -204,12 +215,9 @@ export async function detail(user,resource,id){
   return {lots,products,lotPackageUnits};
  };
  // Warehouse links depend on assigned warehouses. Sales also requires individual ownership.
- const customerLinks=()=>currentRole(user)?.code==='WAREHOUSE'
-  ? shareRead(['warehouse-return-links',doc._id,doc.version,scope(user)],()=>customerReturnLinks(user,doc))
-  : customerReturnLinks(user,doc);
  const [{lots,products,lotPackageUnits},references]=await Promise.all([
   resource==='customer-returns'?shareRead(['return-display',doc._id,doc.version,lotIds,productIds,displayItems.map(i=>i.packagingSnapshot?.packageUnit)],displayData):displayData(),
-  resource==='supplier-returns'?supplierReturnReferences(user,doc):resource==='customer-returns'?customerLinks():{},
+  resource==='supplier-returns'?supplierReturnReferences(user,doc):links,
  ]);
  const productById=new Map(products.map(product=>[String(product._id),product]));
  const lotById=new Map(lots.map(lot=>[String(lot._id),lot]));
