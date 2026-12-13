@@ -4,13 +4,32 @@
 - product-availability, sellable-stock, warehouse-stock và sales-orders tách lượng trên kệ khỏi tập kết, cam kết và đơn mua. Replenishments và cảnh báo tồn tính nguồn chờ cất tự do. FE cập nhật Tra cứu hàng tồn và Đơn bán. Xem [hợp đồng tồn](docs/08_api/INVENTORY_AVAILABILITY.md) và [đơn bán](docs/08_api/sales-orders/README.md).
 - Đạt 137 kiểm thử BE liên quan (gồm HTTP với MongoDB cục bộ biệt lập và kiểm thử đơn vị), 50 kiểm thử FE, typecheck, lint và build. Chưa kiểm tra trình duyệt thật. Repo FE thiếu scripts/ui-check.sh.
 
+## 13/12/2026 — Đơn bán: hiển thị kho hết hàng và số hộp chưa cất
+
+- Nguồn quyết định: người dùng ngày 13/12/2026.
+- Trước: "Thiếu N" kèm "Chờ cất: M viên". Sau: khi kệ còn 0 hiện "Kho hết hàng"; kèm "Chưa cất: M hộp" theo đơn vị của dòng. Chỉ đổi giao diện, điều kiện xác nhận đơn không đổi.
+
+## 13/12/2026 — Đơn bán: số điện thoại khách là bắt buộc
+
+- Nguồn quyết định: người dùng ngày 13/12/2026.
+- Trước: `customerPhone` tuỳ chọn. Sau: bắt buộc khi tạo đơn và khi lưu đơn nháp (BE và FE); đơn cũ không bị chuyển đổi dữ liệu.
+- Ảnh hưởng: `POST /sales-orders`, `POST /sales-orders/:id/update`; lưu lịch đơn không cho xoá trắng số điện thoại.
+- Tài liệu đã cập nhật: CUSTOMER_DOCUMENT_SNAPSHOTS.md, GOODS_ISSUES.md, RETURN_WORKFLOWS_NATIVE.md.
+
+## 13/12/2026 — Report 1: đánh số đề mục Proposed Solution (đợt 9)
+
+- Nguồn quyết định: người dùng ngày 13/12/2026 (kiểm tra lại Report 1; đánh số các đề mục cho Proposed Solution).
+- Đã làm: thêm 8 đề mục đánh số vào mục IV và cập nhật mục lục; không đổi nội dung khác.
+- Còn lại (chưa sửa): Figure 1, bảng kèm theo và GAP-05 còn nội dung giao hàng (trái LI-12); bảng Figure 4, 5, 6 lệch bước so với sơ đồ; FE-06 chưa mô tả hàng lỗi.
+
 ## 13/12/2026 — Report 3: đặc tả toàn bộ UC trong Project Tracking (đợt 8)
 
 - Nguồn quyết định: người dùng ngày 13/12/2026 (xoá 6 mục tóm tắt; mô tả spec cho toàn bộ UC có trong Project Tracking).
 - Đã làm: thêm 22 UC (15, 23, 54–58, 61, 70–74, 80, 92, 120–123, 149–151) vào mục II, bảng danh mục và ma trận quyền; xoá 6 mục không phải UC; đánh lại số mục; tổng 161 UC.
 - Mức rà: 22 UC viết theo route, quyền và thông báo lỗi trong code; chưa chạy thử trên ứng dụng.
 - Kiểm tra: đọc lại từ Drive; 161 đặc tả khớp danh mục, đúng 6 dòng 4 cột; phần ngoài mục II không đổi ngoài 22 dòng mới và số tổng UC.
-- Còn lại: mục lục; sơ đồ use case mục 4.3; ma trận quyền UC-109/111/112; code vẫn còn module giao hàng.
+- Còn lại: mục lục; sơ đồ use case mục 4.3; code vẫn còn module giao hàng.
+- Bổ sung: ma trận quyền UC-109/111/112 ghi Accountant là "Historical compatibility" theo quyền supplier_return:record_agreement và supplier_return:close; Store Owner để "—" dù code cho kế thừa hai quyền này.
 
 ## 13/12/2026 — Report 3: mô tả đủ và rà UC specification (đợt 7)
 

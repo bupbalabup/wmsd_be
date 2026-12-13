@@ -112,3 +112,22 @@ Chưa commit/push. BE = `building-material-management`, FE = `FE/NameUi`. Cập 
 - Xoá 6 mục tóm tắt không phải UC (4.1, 4.3, 5.9, 8.8, 9.1, 9.2), đánh lại số mục.
 - Chưa làm: mục lục, sơ đồ use case (mục 4.3), ma trận quyền UC-109/111/112.
 - Code BE/FE không đổi trong lượt này.
+- Ma trận quyền UC-109, 111, 112: cột Accountant ghi "Historical compatibility" (trước là "—"). Store Owner giữ "—" dù code cho kế thừa quyền.
+
+## 22. Rà Report 1 và đánh số đề mục phần Proposed Solution (13/12/2026)
+
+- Report 1 mục IV: thêm 8 đề mục đánh số (1. Solution Overview … 8. Supplier Return Process), cập nhật mục lục.
+- Rà toàn bộ Report 1 và 6 sơ đồ; các điểm lệch mới được báo lại, chưa sửa nội dung.
+- Code BE/FE không đổi trong lượt này.
+
+## 23. Số điện thoại bắt buộc khi tạo đơn bán (13/12/2026)
+
+- BE: `POST /sales-orders` và lưu đơn nháp bắt buộc `customerPhone` (1–30 ký tự); cập nhật đơn đã xác nhận không cho xoá trắng.
+- FE: ô Số điện thoại có dấu * và báo "Nhập số điện thoại."; đơn nháp cũ chưa có số phải nhập trước khi lưu.
+- Kết quả test: BE 91/91 (mongod tạm dạng replica set) và 59/59 sau khi thêm ca thiếu số; FE 43/43.
+- Nút "Tạo yêu cầu mua hàng": không bị xoá; từ commit dd0fb38 chỉ hiện khi còn thiếu sau khi tính hàng chờ cất và PO đang về. Chưa đổi.
+
+## 24. Đơn bán: báo "Kho hết hàng" và số chưa cất (13/12/2026)
+
+- FE: cột Khả dụng khi kệ còn 0 hiện "Kho hết hàng"; hàng đã nhận nhưng chưa cất hiện "Chưa cất: N hộp" theo đơn vị của dòng (trước là "Chờ cất: N viên").
+- Test giao diện đơn bán: thêm 1 ca. Không đổi API.
