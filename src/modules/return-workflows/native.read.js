@@ -29,7 +29,14 @@ export async function list(user,resource,query){
  if(resource==='customer-returns'&&hasPermission(user,'customer_return:create')&&!hasPermission(user,'customer_return:inspect'))filter.createdBy=user._id;
  if(query.warehouseId){requireWarehouseAccess(user,query.warehouseId);filter['header.warehouseId']=query.warehouseId;}
  if(query.status)filter.workflowStatus={$in:query.status};if(query.supplierId)filter['header.supplierId']=query.supplierId;
- if(query.search){const re=query.search.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');filter.$or=[{documentNo:{$regex:re,$options:'i'}},{note:{$regex:re,$options:'i'}},{'header.agreementReference':{$regex:re,$options:'i'}}];}
+ if(query.search){
+  const match={$regex:query.search.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),$options:'i'};
+  filter.$or=[{documentNo:match},{note:match},{'header.agreementReference':match}];
+  if(resource==='customer-returns')filter.$or.push(
+   {'items.sources':{$elemMatch:{subjectCollection:'sales_goods_issues',relationCode:'RETURN_SOURCE',documentId:match}}},
+   {'items.details.reason':match},
+  );
+ }
  if(query.lotId)filter['items.lotId']=query.lotId;if(query.hasEvidence)filter['evidenceIds.0']={$exists:query.hasEvidence==='yes'};
  if(query.unresolvedOnly){
   const ended=resource==='supplier-returns'?['CLOSED','COMPLETED','REFUSED']:['CLOSED','COMPLETED'];

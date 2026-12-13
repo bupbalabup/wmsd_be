@@ -1,3 +1,8 @@
+## 13/12/2026 — Tìm đề nghị khách trả theo phiếu xuất gốc
+
+- Bổ sung tìm kiếm theo mã phiếu xuất bán và lý do từng dòng trên danh sách Hàng khách trả. Cập nhật gợi ý ô tìm kiếm và [tài liệu API](docs/08_api/RETURN_WORKFLOWS_NATIVE.md). Giữ phạm vi kho, người tạo và trạng thái.
+- X-06 tái hiện lỗi trước khi sửa và đạt sau khi sửa trên Atlas. ITC-CR-001 và ST_CR_01 đạt trên dữ liệu demo Atlas, gồm mở phiếu xuất từ đơn trả. Đã kiểm tra chéo hai kho, chạy 6 test giao diện trả hàng, typecheck và build. Chưa đo hiệu năng ở tải lớn.
+
 ## 13/12/2026 — Phân biệt hàng chờ cất và hàng khả dụng xuất bán
 
 - Theo quyết định của người dùng, nhập hàng đạt ghi nhận tồn thực tế tại Khu tập kết trong cùng kho. Cất từng phần chỉ tăng lượng ở kệ tương ứng. Không đổi schema hay di chuyển dữ liệu.
