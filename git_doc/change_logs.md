@@ -1,3 +1,27 @@
+## 13/12/2026 — Tải danh sách và chi tiết khách trả
+
+- Tách phần khởi tạo truy vấn khỏi giao diện, kiểm tra quyền theo tuyến và ưu tiên tải danh sách, chi tiết khách trả. Các yêu cầu đồng thời từ nhân viên kho có cùng phạm vi kho dùng chung lượt đọc phiếu đang chạy. Giao dịch ghi vẫn đọc độc lập. Xem [API trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
+- Đạt 6 test BE, 7 test FE, X-06 trên Atlas, typecheck, lint các tệp FE đã sửa và build. Đối chiếu 19 phản hồi API trước và sau sửa, dữ liệu và phân quyền khớp.
+- Atlas QA, 100.000 dòng tồn, 25 phiên PC và 25 phiên laptop. P95 hiển thị danh sách 5,532 s, tìm nguồn 1,350 s, chi tiết 3,166 s, chứng từ trang 1 và 2 lần lượt 2,044 s và 0,687 s. Không có lỗi HTTP trong 250 mẫu. TC-PERF-TP-01 và TC-PERF-TP-02 chưa đạt 95% trong 2 giây trên từng màn. So với lượt hai máy trước, danh sách chậm hơn 40 ms, chi tiết nhanh hơn 122 ms và trang đầu chứng từ vượt ngưỡng 44 ms.
+
+## 13/12/2026 — Giảm thời gian mở Hàng khách trả và Chứng từ theo lô
+
+- Gom lượt đọc tài khoản trong 8 ms cho các GET liên quan, kiểm tra token riêng và đọc lại quyền ở mỗi nhóm. Đọc song song liên kết phiếu xuất và chứng từ liên quan. Bảng khách trả chỉ lấy 5 trường, giảm phản hồi 21 dòng từ 52.511 xuống 4.057 byte. FE tải truy vấn cùng lúc với giao diện và không chờ phông chữ. Xem [API trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
+- Đạt 5 test BE, 6 test FE, X-06 trên Atlas, typecheck, lint các file FE đã sửa và build. Đối chiếu 19 phản hồi API với bản gốc và so sánh danh sách rút gọn với dữ liệu đầy đủ cho 4 vai trò. Không lệch dữ liệu hoặc phân trang.
+- Atlas, 100.000 dòng tồn, 50 phiên Chromium đồng thời trên một máy, 50 mẫu mỗi màn. P95 danh sách 4,791 s, tìm nguồn 1,520 s, chi tiết 3,899 s, chứng từ trang 1 và 2 lần lượt 3,083 s và 0,797 s. Không lỗi trong 250 mẫu. TC-PERF-TP-01 và TC-PERF-TP-02 vẫn chưa đạt ngưỡng 95% trong 2 giây.
+- Đối chứng một trình duyệt cùng 49 phiên gọi API chính và nền trên Atlas. Một mẫu hiển thị mỗi màn cho danh sách, chi tiết và trang đầu chứng từ lần lượt mất 601, 1.444 và 407 ms. Tải hiển thị đồng thời trên máy dùng chung ảnh hưởng đến kết quả. Chưa đo trên nhiều máy.
+
+## 13/12/2026 — Tối ưu danh sách, chi tiết khách trả và truy xuất lô
+
+- Gộp truy vấn trùng đang chạy theo phạm vi dữ liệu, đọc song song dữ liệu liên quan và dùng chung lịch sử giao dịch cho số lượng theo lô. Gộp các nhánh truy xuất lô, giữ bộ lọc loại phiếu. FE tách mã tải cho danh sách, chi tiết và truy xuất. Xem [API trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
+- Đã so sánh 19 phản hồi API trên Atlas trước và sau sửa, gồm phân trang, kho khác và các vai trò. Dữ liệu, trạng thái và metadata khớp. Đạt 4 kiểm thử đơn vị BE, X-06 trên Atlas, 6 kiểm thử FE, typecheck, lint các file FE đã sửa và build.
+- Đo lại 100.000 dòng tồn, 50 phiên Chromium đồng thời trên một máy, 50 mẫu mỗi màn hình. P95 (giây) danh sách 6,904, tìm nguồn 1,376, chi tiết 6,324, chứng từ trang 1 và 2 lần lượt 4,271 và 1,823. Không lỗi HTTP. TC-PERF-TP-01 và TC-PERF-TP-02 vẫn chưa đạt 95% trong 2 giây cho từng màn hình. Tải trình duyệt dùng chung máy với ứng dụng, chưa tách riêng chi phí CPU máy khách.
+
+## 13/12/2026 — Tìm đề nghị khách trả theo phiếu xuất gốc
+
+- Bổ sung tìm kiếm theo mã phiếu xuất bán và lý do từng dòng trên danh sách Hàng khách trả. Cập nhật gợi ý ô tìm kiếm và [tài liệu API](docs/08_api/RETURN_WORKFLOWS_NATIVE.md). Giữ phạm vi kho, người tạo và trạng thái.
+- X-06 tái hiện lỗi trước khi sửa và đạt sau khi sửa trên Atlas. ITC-CR-001 và ST_CR_01 đạt trên dữ liệu demo Atlas, gồm mở phiếu xuất từ đơn trả. Đã kiểm tra chéo hai kho, chạy 6 test giao diện trả hàng, typecheck và build. Chưa đo hiệu năng ở tải lớn.
+
 ## 13/12/2026 — Phân biệt hàng chờ cất và hàng khả dụng xuất bán
 
 - Theo quyết định của người dùng, nhập hàng đạt ghi nhận tồn thực tế tại Khu tập kết trong cùng kho. Cất từng phần chỉ tăng lượng ở kệ tương ứng. Không đổi schema hay di chuyển dữ liệu.

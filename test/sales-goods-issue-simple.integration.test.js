@@ -385,6 +385,12 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
     const approvals = expectOk(await api('GET', '/customer-returns?status=PENDING_APPROVAL&unresolvedOnly=yes', undefined, fx.owner));
     assert.ok(approvals.some(row => String(row._id) === returned.id));
     assert.ok(approvals.every(row => row.workflowStatus === 'PENDING_APPROVAL'));
+    const searchReturns = async (term, status = 'PENDING_APPROVAL') =>
+      expectOk(await api('GET', `/customer-returns?search=${enc(term)}&status=${status}`, undefined, fx.sales));
+    assert.deepEqual((await searchReturns(second.documentNo.toLowerCase())).map(row => row._id), [returned.id]);
+    assert.ok((await searchReturns('Khách trả')).some(row => row._id === returned.id));
+    assert.deepEqual(await searchReturns(second.documentNo, 'COMPLETED'), []);
+    assert.deepEqual(await searchReturns('PXB-.*'), []);
   });
 
   test('X-07 Chốt thiếu: còn phiếu Nháp hoặc SO chưa giao thì 400; chốt xong COMPLETED và SO vẫn giải thích 7/3/0', async () => {
