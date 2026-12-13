@@ -105,3 +105,10 @@ Chưa commit/push. BE = `building-material-management`, FE = `FE/NameUi`. Cập 
 - Nội dung sai đã sửa theo code: UC-04, UC-05 (duyệt phải đúng lượng đề nghị, bắt buộc lý do), UC-06 (thêm đóng đề nghị), tác nhân UC-81/82 (bỏ Warehouse Staff)...
 - Chưa làm: mục lục; 6 mục tóm tắt không phải UC (4.1, 4.3, 5.9, 8.8, 9.1, 9.2); ma trận quyền UC-109/111/112 đang ghi "—" dù code cấp quyền cho Accountant.
 - Code BE/FE không đổi trong lượt này.
+
+## 21. Đặc tả toàn bộ UC trong Project Tracking (13/12/2026)
+
+- Report 3: thêm 22 UC còn thiếu (15, 23, 54–58, 61, 70–74, 80, 92, 120–123, 149–151) vào mục II, bảng danh mục và ma trận quyền; tổng 161 UC.
+- Xoá 6 mục tóm tắt không phải UC (4.1, 4.3, 5.9, 8.8, 9.1, 9.2), đánh lại số mục.
+- Chưa làm: mục lục, sơ đồ use case (mục 4.3), ma trận quyền UC-109/111/112.
+- Code BE/FE không đổi trong lượt này.
