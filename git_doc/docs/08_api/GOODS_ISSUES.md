@@ -21,7 +21,7 @@ Existing SIMPLE drafts need exact per-line locks to post. Databases with earlier
 
 ## Customer details on documents — 17 November 2026
 
-User decision: customers are not managed as catalogue records. New sales orders require `customerName` (1–160 characters) and allow `customerPhone` (up to 30 characters); the delivery address remains on the order. Creating an order does not query or create a Customer. Sales options return an empty compatibility `customers` array.
+User decision: customers are not managed as catalogue records. New sales orders require `customerName` (1–160 characters) and `customerPhone` (1–30 characters; required since 13 December 2026, also when a draft is saved again); the delivery address remains on the order. Creating an order does not query or create a Customer. Sales options return an empty compatibility `customers` array.
 
 Customer-return creation sends warehouse and source lines only, without `customerId` or a customer selector. The server resolves name/phone from the source sales order or verified historical delivery and saves a snapshot on the return. Each new request is limited to one source document, while allowing multiple lines and split parts from that document. Warehouse access, source ownership/permissions, confirmed received quantity, claims, evidence, versions and idempotency remain enforced. Direct goods issues retain the sales-order link and no longer require a customer catalogue ID.
 

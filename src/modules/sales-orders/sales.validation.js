@@ -19,7 +19,7 @@ const draftLines = z.array(draftLine).min(1).max(100);
 const createOrderBody = z.object({
   idempotencyKey: label(70),
   customerName: label(160),
-  customerPhone: z.string().trim().max(30).optional(),
+  customerPhone: label(30),
   deliveryAddress: z.string().trim().max(500).optional(),
   neededOn: calendarDate,
   note: z.string().trim().max(2000).optional(),
@@ -41,7 +41,7 @@ const deliveryPlan = z.object({ id: objectId.optional(), plannedOn: z.iso.dateti
 // `deliveries`: the final wanted state of every delivery that can still be edited.
 export const updateOrderBody = z.object({
   idempotencyKey: label(70), expectedVersion: z.number().int().positive(), reason: label(2000),
-  header: z.object({ customerName: label(160).optional(), customerPhone: z.string().trim().max(30).optional(), deliveryAddress: label(500).optional(), recipientName: label(160).optional(),
+  header: z.object({ customerName: label(160).optional(), customerPhone: label(30).optional(), deliveryAddress: label(500).optional(), recipientName: label(160).optional(),
     recipientPhone: label(30).optional(), note: label(2000).optional() }).strict().optional(),
   lines: z.array(z.object({ lineId: objectId.optional(), remove: z.boolean().optional(), clientLineKey: label(100).optional(),
     productId: objectId.optional(), lotId: objectId.optional(), enteredUnit: z.enum(UNIT_CODES, { error: 'Đơn vị không hợp lệ' }).optional(), quantity: unitQuantity.optional(),

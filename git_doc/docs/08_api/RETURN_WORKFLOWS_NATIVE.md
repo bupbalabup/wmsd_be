@@ -278,7 +278,7 @@ Submission reserves stock without moving it. Returning a request for revision re
 
 ## Customer details on documents — 18 November 2026
 
-User decision: customers are not managed as catalogue records. New sales orders require `customerName` (1–160 characters) and allow `customerPhone` (up to 30 characters); the delivery address remains on the order. Creating an order does not query or create a Customer. Sales options return an empty compatibility `customers` array.
+User decision: customers are not managed as catalogue records. New sales orders require `customerName` (1–160 characters) and `customerPhone` (1–30 characters; required since 13 December 2026, also when a draft is saved again); the delivery address remains on the order. Creating an order does not query or create a Customer. Sales options return an empty compatibility `customers` array.
 
 Customer-return creation uses a posted SALE Goods Issue line or a verified historical delivery; it does not require a Sales Order or a customer catalogue. Sales may select a warehouse-created standalone SALE issue when it has an external reference and belongs to the selected warehouse; this path does not require a customer-receipt confirmation. The server uses customer details already present on the source, or requires `customerName` (1–160 characters) when the Goods Issue has no customer name. Multiple lines and split parts are supported under the source rules above. Warehouse and eligible-source scope, source quantity, existing claims, evidence, versions and idempotency remain enforced.
 

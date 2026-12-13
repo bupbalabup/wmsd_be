@@ -833,11 +833,13 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     assert.equal(await m.StockReservation.countDocuments({ 'demandRef.documentId': order._id }), 0);
   });
 
-  test('T1-02 Thiếu tên khách / ngày giao / dòng → 400 có fieldErrors đúng trường', async () => {
+  test('T1-02 Thiếu tên khách / số điện thoại / ngày giao / dòng → 400 có fieldErrors đúng trường', async () => {
     const valid = orderBody([lineOf(fx.product)]);
     for (const [body, path] of [
       [without(valid, 'customerName'), 'body.customerName'],
       [{ ...valid, customerName: '   ' }, 'body.customerName'],
+      [without(valid, 'customerPhone'), 'body.customerPhone'],
+      [{ ...valid, customerPhone: '   ' }, 'body.customerPhone'],
       [without(valid, 'neededOn'), 'body.neededOn'],
       [{ ...valid, lines: [] }, 'body.lines'],
       [{ ...valid, lines: [lineOf(fx.product, 'Viên', '0')] }, 'body.lines.0.enteredQty'],
