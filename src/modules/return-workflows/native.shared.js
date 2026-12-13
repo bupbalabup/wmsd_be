@@ -1,3 +1,5 @@
+import { shareRead } from './share-read.js';
+import { currentRole } from '../../shared/utils/userRole.js';
 import { custodyResolutionQuantity } from '../custody/custody-stock.js';
 import { newBusinessDocument } from '../../shared/utils/document-number.js';
 import * as m from '../../models/runtime.js';
@@ -65,7 +67,10 @@ export async function fromBalance(balance,quantity,session,extra={}) {
 }
 export async function scoped(Model,id,user,session,permission) {
  if(permission)requirePermission(user,permission);
- const doc=await Model.findById(id).session(session);
+ const load=()=>Model.findById(id).session(session);
+ const doc=Model===m.CustomerReturn && permission==='customer_return:read' && !session && currentRole(user)?.code==='WAREHOUSE'
+  ? await shareRead(['warehouse-return',id,user.warehouseIds],load)
+  : await load();
  if(!doc)throw notFoundError();
  let warehouse=doc.header?.warehouseId;
  if(!warehouse&&Model===m.DefectReport){

@@ -1,3 +1,9 @@
+## 13/12/2026 — Tải danh sách và chi tiết khách trả
+
+- Tách phần khởi tạo truy vấn khỏi giao diện, kiểm tra quyền theo tuyến và ưu tiên tải danh sách, chi tiết khách trả. Các yêu cầu đồng thời từ nhân viên kho có cùng phạm vi kho dùng chung lượt đọc phiếu đang chạy. Giao dịch ghi vẫn đọc độc lập. Xem [API trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
+- Đạt 6 test BE, 7 test FE, X-06 trên Atlas, typecheck, lint các tệp FE đã sửa và build. Đối chiếu 19 phản hồi API trước và sau sửa, dữ liệu và phân quyền khớp.
+- Atlas QA, 100.000 dòng tồn, 25 phiên PC và 25 phiên laptop. P95 hiển thị danh sách 5,532 s, tìm nguồn 1,350 s, chi tiết 3,166 s, chứng từ trang 1 và 2 lần lượt 2,044 s và 0,687 s. Không có lỗi HTTP trong 250 mẫu. TC-PERF-TP-01 và TC-PERF-TP-02 chưa đạt 95% trong 2 giây trên từng màn. So với lượt hai máy trước, danh sách chậm hơn 40 ms, chi tiết nhanh hơn 122 ms và trang đầu chứng từ vượt ngưỡng 44 ms.
+
 ## 13/12/2026 — Giảm thời gian mở Hàng khách trả và Chứng từ theo lô
 
 - Gom lượt đọc tài khoản trong 8 ms cho các GET liên quan, kiểm tra token riêng và đọc lại quyền ở mỗi nhóm. Đọc song song liên kết phiếu xuất và chứng từ liên quan. Bảng khách trả chỉ lấy 5 trường, giảm phản hồi 21 dòng từ 52.511 xuống 4.057 byte. FE tải truy vấn cùng lúc với giao diện và không chờ phông chữ. Xem [API trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
