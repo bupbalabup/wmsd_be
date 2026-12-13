@@ -4,7 +4,13 @@ The Customer Return list and detail, issue-line quantities and lot trace share m
 
 The source picker computes the posted total and lot quantities from one set of active transactions. Posting still validates the source within the write transaction. Lot trace combines the scoped collection scans with `$unionWith` and explicitly filters receipt kinds in each discriminator branch. Pagination still sorts by occurrence, creation time and ID.
 
+GET requests for the Customer Return list and detail, workflow options, lot trace records and unread count use an 8 ms window to batch account and role reads. Each request verifies its own token and receives a separate account document. The batch is detached before the database call. No account or permission result is cached between batches. Return detail loads source links alongside related documents after checking access.
+
+On direct navigation without query parameters, the app starts the matching RTK Query request for the Customer Return list, detail or lot trace during startup after checking route access. The page reuses that request. The Inter stylesheet loads without blocking the first render.
+
 ## Customer return list
+
+`GET /customer-returns?compact=true` returns only `_id`, `documentNo`, `workflowStatus`, `createdAt` and `note` (when present) for table rows. The same filters, scope, ordering and pagination apply. Read sharing distinguishes compact and full results and price visibility. Omitting `compact` keeps full rows for other consumers, including receipt selection and Excel export.
 
 `GET /customer-returns?search=PXB-MN1312-261213-000003&status=COMPLETED` matches the original sales goods issue number stored in the return line's `RETURN_SOURCE` link. Search also covers line reasons, return numbers and notes. Text matches are literal, case-insensitive substrings. Status, warehouse scope and Sales ownership still apply before pagination. The phone lookup on the creation form is separate.
 
