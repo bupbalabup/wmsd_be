@@ -1,3 +1,9 @@
+## Concurrent reads
+
+The Customer Return list and detail, issue-line quantities and lot trace share matching reads only while a database request is pending in the same server process. Results and errors are discarded from the pending map on settlement. The list key includes the effective filter, including the creator for Sales. Detail access is checked before shared lookups. Sales links and action flags are evaluated for the caller. Trace requests are separated by role, warehouse assignments, lot, section, page and limit.
+
+The source picker computes the posted total and lot quantities from one set of active transactions. Posting still validates the source within the write transaction. Lot trace combines the scoped collection scans with `$unionWith` and explicitly filters receipt kinds in each discriminator branch. Pagination still sorts by occurrence, creation time and ID.
+
 ## Customer return list
 
 `GET /customer-returns?search=PXB-MN1312-261213-000003&status=COMPLETED` matches the original sales goods issue number stored in the return line's `RETURN_SOURCE` link. Search also covers line reasons, return numbers and notes. Text matches are literal, case-insensitive substrings. Status, warehouse scope and Sales ownership still apply before pagination. The phone lookup on the creation form is separate.

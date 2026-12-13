@@ -165,25 +165,33 @@ export async function supplierSourceAvailable(doc, itemId, session) {
  return posted.minus(await custodyResolutionQuantity(doc, itemId, session, { includeCurrentDecision: true }));
 }
 
-export async function effectivePosted(doc,itemId,session) {
+// One reversal-chain snapshot for both the total and the lot breakdown in the picker.
+export async function issueQuantities(doc,itemId) {
+ const transactions=doc.workflowStatus==='POSTED'?await activeSourceTransactions(doc):[];
+ return {
+  posted:await effectivePosted(doc,itemId,undefined,transactions),
+  lots:await postedIssueLots(doc,itemId,undefined,transactions),
+ };
+}
+export async function effectivePosted(doc,itemId,session,transactions) {
  if(doc.workflowStatus!=='POSTED')return exact('0');
- const roots=await activeSourceTransactions(doc,session);
+ const roots=transactions??await activeSourceTransactions(doc,session);
  let total=exact('0');
  for(const root of roots)total=total.plus(sum(root.movements.filter(x=>same(x.sourceLineId,itemId)&&(['GI_SALE','GI_SUPPLIER_RETURN'].includes(doc.documentKind)?x.fromBalanceId:x.toBalanceId)),'quantityBase'));
  return total;
 }
-export async function postedIssueLots(doc,itemId,session) {
+export async function postedIssueLots(doc,itemId,session,transactions) {
  if(doc.workflowStatus!=='POSTED')return [];
  const item=doc.items.id(itemId);
  const totals=new Map();
- for(const transaction of await activeSourceTransactions(doc,session))for(const movement of transaction.movements.filter(row=>same(row.sourceLineId,itemId)&&row.fromBalanceId)){
+ for(const transaction of transactions??await activeSourceTransactions(doc,session))for(const movement of transaction.movements.filter(row=>same(row.sourceLineId,itemId)&&row.fromBalanceId)){
   const key=String(movement.fromBalanceId);totals.set(key,(totals.get(key)??exact('0')).plus(String(movement.quantityBase)));
  }
  const balances=await m.InventoryBalance.find({_id:{$in:[...totals.keys()]}}).select('batchId').session(session);
  const batches=await m.ProductBatch.find({_id:{$in:balances.map(row=>row.batchId).filter(Boolean)}}).select('productId manufacturerLot piecesPerCarton').session(session);
  const byLot=new Map();
  for(const balance of balances){if(!balance.batchId)continue;const batch=batches.find(row=>same(row._id,balance.batchId));if(!batch)continue;const key=String(balance.batchId);byLot.set(key,(byLot.get(key)??exact('0')).plus(totals.get(String(balance._id))??'0'));}
- if(!byLot.size&&item?.lotId){const batch=await m.ProductBatch.findById(item.lotId).select('productId manufacturerLot piecesPerCarton').session(session);const quantity=await effectivePosted(doc,itemId,session);if(batch&&quantity.gt(0)){batches.push(batch);byLot.set(String(item.lotId),quantity);}}
+ if(!byLot.size&&item?.lotId){const batch=await m.ProductBatch.findById(item.lotId).select('productId manufacturerLot piecesPerCarton').session(session);const quantity=await effectivePosted(doc,itemId,session,transactions);if(batch&&quantity.gt(0)){batches.push(batch);byLot.set(String(item.lotId),quantity);}}
  const result=[];
  for(const [lotId,quantityBase] of byLot){
   const lot=batches.find(row=>String(row._id)===lotId);
