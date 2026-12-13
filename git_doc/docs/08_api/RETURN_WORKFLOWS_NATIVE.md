@@ -1,3 +1,7 @@
+## Customer return list
+
+`GET /customer-returns?search=PXB-MN1312-261213-000003&status=COMPLETED` matches the original sales goods issue number stored in the return line's `RETURN_SOURCE` link. Search also covers line reasons, return numbers and notes. Text matches are literal, case-insensitive substrings. Status, warehouse scope and Sales ownership still apply before pagination. The phone lookup on the creation form is separate.
+
 ## Phone search and direct receiving
 
 The customer return creation screen starts with an empty order picker. **Tìm theo số điện thoại** searches within the caller's authorized sale and warehouse scope. It matches either the sale's saved phone or the linked customer's current phone. Multiple matching completed sales stay selectable. Selecting a sale fills the contact name, phone and address from the original order when recorded. Missing values can fall back to the linked customer. Source-specific links continue to open their authorized sale or goods issue directly.
