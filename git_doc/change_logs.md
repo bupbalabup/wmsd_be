@@ -1,3 +1,9 @@
+## 13/12/2026 — Tối ưu danh sách, chi tiết khách trả và truy xuất lô
+
+- Gộp truy vấn trùng đang chạy theo phạm vi dữ liệu, đọc song song dữ liệu liên quan và dùng chung lịch sử giao dịch cho số lượng theo lô. Gộp các nhánh truy xuất lô, giữ bộ lọc loại phiếu. FE tách mã tải cho danh sách, chi tiết và truy xuất. Xem [API trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
+- Đã so sánh 19 phản hồi API trên Atlas trước và sau sửa, gồm phân trang, kho khác và các vai trò. Dữ liệu, trạng thái và metadata khớp. Đạt 4 kiểm thử đơn vị BE, X-06 trên Atlas, 6 kiểm thử FE, typecheck, lint các file FE đã sửa và build.
+- Đo lại 100.000 dòng tồn, 50 phiên Chromium đồng thời trên một máy, 50 mẫu mỗi màn hình. P95 (giây) danh sách 6,904, tìm nguồn 1,376, chi tiết 6,324, chứng từ trang 1 và 2 lần lượt 4,271 và 1,823. Không lỗi HTTP. TC-PERF-TP-01 và TC-PERF-TP-02 vẫn chưa đạt 95% trong 2 giây cho từng màn hình. Tải trình duyệt dùng chung máy với ứng dụng, chưa tách riêng chi phí CPU máy khách.
+
 ## 13/12/2026 — Tìm đề nghị khách trả theo phiếu xuất gốc
 
 - Bổ sung tìm kiếm theo mã phiếu xuất bán và lý do từng dòng trên danh sách Hàng khách trả. Cập nhật gợi ý ô tìm kiếm và [tài liệu API](docs/08_api/RETURN_WORKFLOWS_NATIVE.md). Giữ phạm vi kho, người tạo và trạng thái.
