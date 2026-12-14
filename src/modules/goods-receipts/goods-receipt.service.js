@@ -20,6 +20,7 @@ import {
   CustomerReturn,
   SalesGoodsIssue,
   SalesOrder,
+  User,
 } from '../../models/runtime.js';
 import { databaseId } from '../../models/document-identity.js';
 import { exact } from '../../models/model-utils.js';
@@ -53,6 +54,7 @@ const response = (receipt, user) => {
       approve: owner && hasPermission(user, 'goods_receipt_other:approve') && receipt.workflowStatus === 'PENDING_APPROVAL',
       post: hasPermission(user, 'goods_receipt_other:post') && receipt.workflowStatus === 'APPROVED' && receipt.approvedVersion === receipt.version,
       reverse: hasPermission(user, 'goods_receipt_other:reverse') && receipt.workflowStatus === 'POSTED',
+      putaway: hasPermission(user, 'stock_transfer:read') && hasPermission(user, 'stock_transfer:receive') && receipt.workflowStatus === 'POSTED' && (receipt.items ?? []).some(item => item.qualityCode === 'GOOD'),
     };
   }
   return value;
@@ -69,7 +71,20 @@ async function scopedDetail(user, receipt) {
   const value = response(receipt, user);
   const warehouse = await Warehouse.findById(receipt.header.warehouseId).select('name').lean();
   value.header.warehouseName = warehouse?.name;
-  if (receipt.documentKind === 'CUSTOMER_RETURN' && receipt.workflowStatus === 'POSTED' && hasPermission(user, 'stock_transfer:receive')) {
+  if (receipt.documentKind === 'OTHER') {
+    const actorIds = [receipt.createdBy, receipt.postedBy].filter(Boolean);
+    if (actorIds.length) {
+      const users = await User.find({ _id: { $in: actorIds } }).select('fullName name').lean();
+      const nameOf = (id) => {
+        const found = users.find((u) => String(u._id) === String(id));
+        return found?.fullName || found?.name || undefined;
+      };
+      if (receipt.createdBy) value.header.createdByName = nameOf(receipt.createdBy);
+      if (receipt.postedBy) value.header.postedByName = nameOf(receipt.postedBy);
+    }
+    if (receipt.postedAt) value.header.postedAt = receipt.postedAt.toISOString();
+  }
+  if (['CUSTOMER_RETURN', 'OTHER'].includes(receipt.documentKind) && receipt.workflowStatus === 'POSTED' && hasPermission(user, 'stock_transfer:read') && hasPermission(user, 'stock_transfer:receive')) {
     const requirement = await InternalTransferRequirement.findOne({
       'header.sourceDocumentId': receipt._id, 'header.taskKind': 'PUTAWAY', 'header.warehouseId': receipt.header.warehouseId,
     }).select('_id').lean();

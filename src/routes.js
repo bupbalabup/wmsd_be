@@ -7,15 +7,8 @@ import stocktakePlanRouter from "./modules/stocktake-plans/stocktake-plan.routes
 import operationalReportsRouter from "./modules/operational-reports/operational-reports.routes.js";
 import locationMovementRouter from "./modules/location-movements/location-movement.routes.js";
 import putawayRouter from "./modules/putaway/putaway.routes.js";
-import {
-  salesOrderRouter,
-  outboundDeliveryRouter,
-  pickingRouter,
-} from "./modules/sales-orders/sales-read.routes.js";
-import {
-  deliveryScheduleRouter,
-  deliveryOrderRouter,
-} from "./modules/delivery-orders/delivery-order.routes.js";
+import salesOrderRouter from "./modules/sales-orders/sales-order.routes.js";
+import salesPickingRouter from "./modules/goods-issues/sales-picking.routes.js";
 import healthRouter from "./modules/health/health.routes.js";
 import systemRouter from "./modules/system/system.routes.js";
 import overviewRouter from "./modules/dashboard/dashboard.routes.js";
@@ -55,10 +48,7 @@ router.use("/reports", operationalReportsRouter);
 router.use("/location-movements", locationMovementRouter);
 router.use("/putaway", putawayRouter);
 router.use("/sales-orders", salesOrderRouter);
-router.use("/outbound-deliveries", outboundDeliveryRouter);
-router.use("/picking-tasks", pickingRouter);
-router.use("/delivery-schedules", deliveryScheduleRouter);
-router.use("/delivery-orders", deliveryOrderRouter);
+router.use("/picking-tasks", salesPickingRouter);
 
 router.use("/health", healthRouter);
 // Administration and owner overview (23/11/2026): /system/*, /dashboard/owner, /stock-alerts, /search.

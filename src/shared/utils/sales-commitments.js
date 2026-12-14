@@ -1,18 +1,17 @@
 import { SalesOrder, SalesGoodsIssue, FailedDeliveryReceipt } from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
-import { effectiveQuantities } from '../../shared/utils/stock-ledger-read.js';
-import { same } from '../../shared/utils/document-command.js';
-import { isCartonLine } from '../../shared/utils/conversions.js';
+import { effectiveQuantities } from './stock-ledger-read.js';
+import { same } from './document-command.js';
+import { isCartonLine } from './conversions.js';
 
-export const SIMPLE_COMMITTED_STATUSES = ['CONFIRMED', 'PARTIAL'];
+export const COMMITTED_SALES_ORDER_STATUSES = ['CONFIRMED', 'PARTIAL'];
 
 export function committedOrders(productIds, session, excludeOrderId) {
   return SalesOrder.find({
-    'header.flow': 'SIMPLE',
-    workflowStatus: { $in: SIMPLE_COMMITTED_STATUSES },
+    workflowStatus: { $in: COMMITTED_SALES_ORDER_STATUSES },
     'items.productId': { $in: productIds },
     ...(excludeOrderId && { _id: { $ne: excludeOrderId } }),
-  }).select('header.flow items._id items.productId items.qtyBase items.closedShortQtyBase items.productNameSnapshot cancellations createdBy documentNo version').session(session).lean();
+  }).select('items._id items.productId items.qtyBase items.closedShortQtyBase items.productNameSnapshot createdBy documentNo version').session(session).lean();
 }
 
 export async function netIssuedByLine(issues, session) {
@@ -47,13 +46,8 @@ export async function postedOrderQuantities(orders, session) {
   return netIssuedByLine(issues, session);
 }
 
-export function remainingSalesQuantity(order, item, used = 0) {
-  if (order.header?.flow === 'SIMPLE') {
-    return exact(item.qtyBase).minus(used).minus(exact(item.closedShortQtyBase ?? 0));
-  }
-  const cancelled = (order.cancellations ?? []).filter(row => String(row.salesOrderLineId) === String(item._id))
-    .reduce((total, row) => total.plus(String(row.cancelledQtyBase)), exact(0));
-  return exact(item.qtyBase).minus(used).minus(cancelled);
+export function remainingSalesQuantity(_order, item, used = 0) {
+  return exact(item.qtyBase).minus(used).minus(exact(item.closedShortQtyBase ?? 0));
 }
 
 export function salesGoodsIssues(order, session) {

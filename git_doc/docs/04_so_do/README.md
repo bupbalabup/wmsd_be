@@ -16,6 +16,8 @@
 
 ## Business flows
 
+- [Bộ Draw.io BF01, Sales Order SIMPLE và Sales Goods Issue](WMSD_BF01_Diagrams.drawio) có 26 trang. [Hướng dẫn đọc](WMSD_BF01_Diagrams_Review.md)
+- [Sales Order SIMPLE và Sales Goods Issue](WMSD_SO_SIMPLE_Diagrams.drawio) gồm hai sơ đồ lớp và tám sequence từ lập nháp SO đến ghi xuất, hủy phiếu hoặc chốt thiếu. [Hợp đồng đơn bán](../08_api/sales-orders/README.md) · [Hợp đồng xuất kho](../08_api/GOODS_ISSUES.md#issue-drafts-from-simple-orders)
 - [Mainflows VI/EN](WMSD_Mainflows_VI_EN.drawio) gồm BF-08 tiếng Việt và tiếng Anh. Chủ cửa hàng duyệt trước khi Kho tạo phiếu xuất. Đóng gói tự chọn khu tập kết. Kho bấm **Xuất kho** một lần để hoàn tất đơn trả.
 - [Mainflows EN](WMSD_Mainflows_EN.drawio) includes the same workflow on BF-08. The [stock return service](../../../src/modules/return-workflows/supplier-stock-return.js) owns its warehouse steps.
 - [Business Process](Business_Process.drawio)

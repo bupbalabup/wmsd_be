@@ -2,7 +2,7 @@ import { shareRead } from './share-read.js';
 import { issueSource as readableIssue } from '../goods-issues/goods-issue.service.js';
 import { quantityProgress } from './quantity-progress.js';
 import { activeReturnLines, correctionState, multiArrival, pendingCorrection, unarrivedLines } from './customer-arrivals.js';
-import { redactPrices } from '../sales-orders/sales-read.service.js';
+import { redactPrices } from '../../shared/utils/redact-prices.js';
 import { createHash } from 'node:crypto';
 import * as s from './native.shared.js';
 import { inspectFile, evidenceStorage } from '../../shared/utils/evidence-storage.js';

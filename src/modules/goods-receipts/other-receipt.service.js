@@ -1,5 +1,5 @@
 import { nextDocumentFields } from '../../shared/utils/document-number.js';
-import { OtherGoodsReceipt, ApprovalHistory } from "../../models/runtime.js";
+import { OtherGoodsReceipt, ApprovalHistory, WarehouseLocation } from "../../models/runtime.js";
 import { currentRole } from "../../shared/utils/userRole.js";
 import {
   requireWarehouseAccess,
@@ -26,10 +26,12 @@ import {
   balanceAt,
   receiveStock,
   verifyCapacity,
+  defaultStagingLocation,
   INBOUND_LOCATION_TYPES,
 } from "../../shared/utils/stock.js";
 import { transferCustodyStock } from "../custody/custody-stock.js";
 import { eligible } from "../stock-reversals/stock-reversal.service.js";
+import { automaticPutaway } from "../putaway/index.js";
 import { evidenceFor } from "../../shared/utils/purchase-core.js";
 
 const owner = (actor) => {
@@ -43,18 +45,31 @@ async function scoped(id, actor, session) {
 }
 const replay = (id, actor, session) => scoped(id, actor, session);
 
+async function defaultQuarantineLocation(warehouseId, session) {
+  const quarantine = await WarehouseLocation.findOne({
+    warehouseId,
+    locationType: 'QUARANTINE',
+    isActive: true,
+  }).sort({ code: 1, _id: 1 }).select('_id').session(session);
+  if (!quarantine) throw validationError('Kho chưa có khu cách ly đang hoạt động');
+  return quarantine;
+}
+
 async function buildLines(receipt, lines, session) {
   const items = [];
   const existing = [...receipt.items];
+  let stagingLocation;
+  let quarantineLocation;
   for (const [index, line] of lines.entries()) {
-    await locationAt(line.destinationLocationId, receipt.header.warehouseId,
-      line.qualityCode === 'GOOD' ? [...INBOUND_LOCATION_TYPES, 'STORAGE'] : ['QUARANTINE'], session);
+    const targetLocation = line.qualityCode === 'GOOD'
+      ? (stagingLocation ??= await defaultStagingLocation(receipt.header.warehouseId, session))
+      : (quarantineLocation ??= await defaultQuarantineLocation(receipt.header.warehouseId, session));
     const previousIndex = existing.findIndex(row => same(row.productId, line.productId) && same(row.lotId, line.lotId));
     const previous = previousIndex < 0 ? undefined : existing.splice(previousIndex, 1)[0];
     const item = await makeItem(line, index + 1, session, { previous });
     items.push({
       ...item, _id: previous?._id ?? newId(), lineNo: index + 1, lineKind: 'STANDARD',
-      destinationLocationId: line.destinationLocationId, qualityCode: line.qualityCode,
+      destinationLocationId: targetLocation._id, qualityCode: line.qualityCode,
       ...(previous && { note: previous.note, evidenceIds: previous.evidenceIds }),
     });
   }
@@ -118,7 +133,7 @@ export function submitOtherReceipt(user, id, input) {
       checkVersion(doc, input.expectedVersion);
       if (doc.workflowStatus !== "DRAFT")
         throw validationError("Phiếu không còn nháp");
-      await evidenceFor(actor, doc, doc.evidenceIds, session, true);
+      await evidenceFor(actor, doc, doc.evidenceIds, session);
       doc.workflowStatus = "PENDING_APPROVAL";
       return {
         document: await saveVersion(doc, input.expectedVersion, session),
@@ -206,7 +221,7 @@ export function postOtherReceipt(user, id, input) {
         throw validationError(
           "Nội dung ghi tồn chưa được duyệt đúng phiên bản",
         );
-      await evidenceFor(actor, doc, doc.evidenceIds, session, true);
+      await evidenceFor(actor, doc, doc.evidenceIds, session);
       const locations = doc.items.map((item) => item.destinationLocationId);
       await guardLocations(locations, session);
       const posting = beginStock(doc, actor, "OTHER_RECEIPT", input);
@@ -236,8 +251,10 @@ export function postOtherReceipt(user, id, input) {
       doc.stockTransactionId = posting._id;
       doc.postedBy = actor._id;
       doc.postedAt = new Date();
+      const saved = await saveVersion(doc, input.expectedVersion, session);
+      await automaticPutaway(saved, actor, session);
       return {
-        document: await saveVersion(doc, input.expectedVersion, session),
+        document: saved,
         versionBefore: input.expectedVersion,
         stockTransactionId: posting._id,
       };
@@ -257,7 +274,7 @@ export function reverseOtherReceipt(user, id, input) {
       const doc = await scoped(id, actor, session);
       checkVersion(doc, input.expectedVersion);
       await evidenceFor(actor, doc, input.evidenceIds, session);
-      const { original, locations } = await eligible(doc, actor, session);
+      const { original, locations, requirement, pendingTask } = await eligible(doc, actor, session);
       await guardLocations(locations, session);
       const posting = beginStock(doc, actor, "OTHER_REVERSAL", input);
       posting.reversedTransactionId = original._id;
@@ -275,6 +292,15 @@ export function reverseOtherReceipt(user, id, input) {
       }
       await verifyCapacity(locations, session);
       await posting.save({ session });
+      if (pendingTask) {
+        for (const document of [pendingTask, requirement]) {
+          document.workflowStatus = "CANCELLED";
+          document.cancelReason = input.reason;
+          document.cancelledAt = new Date();
+          document.cancelledBy = actor._id;
+          await saveVersion(document, document.version, session);
+        }
+      }
       doc.workflowStatus = "REVERSED";
       doc.note = [doc.note, `Bỏ ghi: ${input.reason}`]
         .filter(Boolean)

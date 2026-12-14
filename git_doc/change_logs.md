@@ -1,9 +1,52 @@
+## 14/12/2026 — Refactor Sales Order về một luồng nghiệp vụ
+
+- **Mô hình & Shared (`be/src/models/`, `be/src/shared/utils/`, `be/src/modules/notifications/`)**:
+  - Bỏ `header.flow` khỏi `sales-order-header.schema.js` và lọc bỏ khi đọc ở `sales-order.model.js`. Toàn bộ hệ thống dùng một luồng Sales Order thống nhất (`DRAFT` → `CONFIRMED` → `PARTIAL` → `COMPLETED` | `CANCELLED`), không còn phân nhánh `SIMPLE` và legacy.
+  - Chuyển tiện ích dùng chung khỏi `modules/sales-orders/`: `shared/utils/sales-commitments.js` (`COMMITTED_SALES_ORDER_STATUSES`), `shared/utils/sales-commitment-notifications.js`, `shared/utils/stock-reservation-tree.js`, `shared/utils/redact-prices.js`, `shared/utils/document-query.validation.js` và `modules/notifications/in-app.js`; bỏ `syncAllocationChain`. Cập nhật `product-availability.js` bỏ lọc `header.flow`.
+- **Module & Routes (`be/src/modules/sales-orders/`, `goods-issues/`, `replenishments/`, `return-workflows/`, `search/`)**:
+  - Gộp `sales-orders/` từ 14 tệp còn 7 tệp (`README.md`, `sales-order.access.js`, `sales-order.validation.js`, `sales-order.service.js`, `sales-order.read.service.js`, `sales-order.controller.js`, `sales-order.routes.js`). Gỡ các endpoint đã nghỉ (`/sales-orders/options`, `update-remainder`, `cancel-remainder`, `issue-requests`, `source-evidence`, `evidence`, `/outbound-deliveries`, `/delivery-schedules`, `/delivery-orders`); xóa module `delivery-orders/`.
+  - Chuyển xác nhận soạn hàng sang `goods-issues/sales-picking.service.js` + `sales-picking.routes.js` (`POST /api/picking-tasks/:id/confirm`), chặn `DIRECT`; gỡ 4 endpoint hậu xuất kho và 4 cờ `capabilities` tương ứng; chặn `POST /goods-issues/:id/picking-tasks` trên `DIRECT`; bỏ `salesOrder.flow`.
+  - Gỡ nguồn `SALES_SHORTAGE` ở `replenishments/`; giữ `header.salesOrderId` trên RR và bỏ kiểm `header.flow`. Ở `return-workflows/`, bỏ `orderFlow`, tra cứu đơn cũ `DELIVERED` theo SĐT (chỉ nhận `COMPLETED`), và gỡ endpoint ghi `failed-deliveries` (giữ `GET`). Cập nhật phạm vi đọc ở `search.service.js` và `notifications/sources.js` / `rules.js`.
+  - Cập nhật `scripts/release-legacy-so-holds.mjs` và `scripts/generate-db-overview.mjs` bỏ `header.flow = SIMPLE`.
+- **Frontend (`fe/src/`)**:
+  - Gỡ module `features/sales-delivery/`, `SalesInvoice.tsx`, các trang `LegacySalesOrderView`/`OutboundOrders`/`PickingTasks`, route `/sales-delivery*`, `/delivery-schedules`, `/delivery-orders*`, luồng ghi `failed-deliveries` (giữ xem lịch sử), và `flow` / 4 cờ hậu xuất trên phiếu xuất kho.
+- **Tài liệu & Kiểm thử**:
+  - Đồng bộ `MODEL_MAP.md`, `WMSD_Data_Dictionary.md`, `src/models/CHANGELOG.md`, `docs/04_so_do/WMSD_Backend_Packages_UML.md`, `docs/08_api/*.md`, `fe/context.md`; chạy `npm run docs:check`, bộ test tích hợp BE (`sales-order-simple`, `sales-goods-issue-simple`, `product-availability`, `phase4-receiving`, `phase5-direct-po`, `return-detail-read`, `customer-return-putaway`, `stock-lookup-reports`, `replenishment`, `purchase-order`) và FE (`tsc --noEmit && vite build`, `vitest`).
+
+## 14/12/2026 — Sơ đồ đơn bán SIMPLE và xuất kho bán hàng (đợt 10)
+
+- Theo phạm vi người dùng chốt ngày 14/12/2026, bộ sơ đồ mô tả SO `SIMPLE` và phiếu xuất trực tiếp trong một kho. Hai trang lớp và tám trang tuần tự tách mốc xác nhận SO, giữ tồn theo dòng phiếu và ghi `PGI`. Lifeline dùng tên rút từ mã nguồn, bỏ phần mở rộng cuối, có dấu `:` và stereotype theo vai trò. [Draw.io](docs/04_so_do/WMSD_SO_SIMPLE_Diagrams.drawio)
+- Đã xuất và kiểm hình 10 trang, đối chiếu 44 trang gốc trong sơ đồ tổng và ghi kết quả đợt 10 vào kế hoạch đồng bộ. Đã chạy 72 ca API được chọn trên MongoDB replica set cục bộ và 44 ca FE, tất cả đạt. Phạm vi thay đổi thuộc tài liệu.
+- Đã gộp 10 trang vào tệp BF01, chuẩn hóa lifeline của 21 sequence theo dạng `:PurchaseOrderService` và thêm lifeline model `<<entity>>` cho các sequence BF01. Rà lại quan hệ RR–SO theo phạm vi `SIMPLE`, chuyển tên thành phần và dẫn chiếu cất hàng sang module `putaway`. Xuất PNG đủ 26 trang và đồng bộ sơ đồ Mermaid trong hướng dẫn đọc. [Draw.io BF01](docs/04_so_do/WMSD_BF01_Diagrams.drawio) · [Hướng dẫn](docs/04_so_do/WMSD_BF01_Diagrams_Review.md)
+
 ## 14/12/2026 — Đồng bộ giao diện trả hàng với Mua và Nhập
 
 - Thu gọn bộ lọc, đưa nút tạo sang phải trên máy tính, thống nhất tiêu đề, nút quay lại và vị trí lưu nháp, gửi duyệt. Danh sách trả NCC bỏ các bộ lọc thỏa thuận và biên nhận cũ.
 - Đặt đơn vị cạnh số lượng trả NCC. Quy đổi theo lô khi lấy hàng. Bộ đếm thực nhận tính cả dòng tách bao bì. Giữ nguyên API, quyền và xử lý tồn kho. Xem [luồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
 - 78 kiểm thử giao diện đạt. TypeScript, ESLint các tệp sửa và bản dựng sản xuất đạt. Đã thử tìm, xóa lọc trên Chromium 390 px và lọc trạng thái trên máy tính.
 - Atlas demo với hai sản phẩm mỗi luồng. Khách trả hiển thị 1 Hộp + 4 Viên cùng lô, nhập kho và cất đủ. Trả NCC chặn xuất trước duyệt, tự chọn khu tập kết khi đóng gói, một lần Xuất kho hoàn tất đơn. Kế toán không cần xác nhận. Chưa đánh giá lại hiệu năng 50 phiên.
+
+## 13/12/2026 — Chặn Owner kế thừa quyền tạo, ghi sổ và đảo Phiếu Nhập Khác
+
+- Nguồn quyết định: người dùng chốt ngày 13/12/2026 giữ bước Owner duyệt phiếu nhập khác và không cho Owner lập/sửa/ghi sổ/đảo phiếu.
+- BE (`src/config/permissions.js`): thêm `goods_receipt_other:create`, `goods_receipt_other:post` và `goods_receipt_other:reverse` vào `ownerInheritanceExclusions` để `OWNER` chỉ có `goods_receipt_other:read` và `goods_receipt_other:approve`, nhất quán với `goods_receipt_inspection:*`. Không cần sửa FE hay migrate DB vì FE đọc trực tiếp danh sách quyền và `capabilities` từ BE.
+- Tài liệu: cập nhật `git_doc/docs/08_api/GOODS_RECEIPTS.md`.
+- Kiểm thử: bổ sung ca `UT-MTD-OTHER-14` trong `test/unit/other-receipts/other-receipt.test.js` và chạy `npm run docs:check`.
+
+## 13/12/2026 — Nâng cấp luồng Tạo & Chi tiết Phiếu Nhập Khác (tự chọn khu tập kết, putaway và bằng chứng tùy chọn)
+
+- Nguồn quyết định: người dùng yêu cầu ngày 13/12/2026. Khi nhập kho không chọn vị trí nhận trên form; hệ thống tự chọn 1 vị trí tập kết (`STAGING`) cho dòng hàng đạt (`GOOD`) giống phiếu nhập mua (và ô `QUARANTINE` cho dòng khác `GOOD`), sau đó mở lệnh cất hàng (`PUTAWAY`) và hiển thị nút **Cất hàng** sang màn putaway.
+- BE (`other-receipt.service.js`, `goods-receipt.validation.js`, `goods-receipt.service.js`, `putaway.service.js`, `putaway-progress.js`): bỏ bắt buộc `destinationLocationId` và tự phân giải `STAGING`/`QUARANTINE`; bỏ bắt buộc bằng chứng khi `submit` và `post` (vẫn kiểm tra hợp lệ nếu có); tự mở cặp `ITR`/`TO` `PUTAWAY` khi `post` và hủy nếu đảo phiếu khi còn `OPEN` chưa lập kế hoạch; bổ sung `putawayTaskId`, `putawayStatus`, `capabilities.putaway`, `createdByName`, `postedByName` trên chi tiết phiếu `OTHER`; hỗ trợ `OTHER` trong `putaway`.
+- FE (`OtherReceiptForm.tsx`, `OtherReceiptDetail.tsx`, `OtherReceiptReverseModal.tsx`, `receiptsApi.ts`, `PutawayDialog.tsx`, `PutawayListPage.tsx`, `receipt.types.ts`): bỏ nút **Thêm dòng** và trường **Vị trí nhận**, thay bằng `ProductSearchInput` giống RR/SO; thiết kế lại chi tiết phiếu Nhập khác (bỏ card "Theo dõi tình trạng", chuyển bằng chứng tùy chọn kèm danh sách xem/tải vào **Thông tin chung**, thêm nút **Cất hàng** khi `POSTED`).
+- Tài liệu & quy tắc: cập nhật `git_doc/docs/08_api/GOODS_RECEIPTS.md`, `be/AGENTS.md` (đồng bộ `CLAUDE.md`, `GEMINI.md`) và `fe/AGENTS.md`.
+- Kiểm thử: `be/test/unit/other-receipts/other-receipt.test.js` (16/16 đạt) và `fe/test/features/receipts/OtherReceiptFlow.test.tsx`.
+
+## 13/12/2026 — Đồng bộ Database Design theo schema hiện hành (đợt 9)
+
+- Sau khi người dùng duyệt sơ đồ, đồng bộ các bảng I.3 Report 4 với 54 collection, bốn loại phiếu nhập và phạm vi một kho. Mục I.3.10 mô tả chuyển vị trí nội bộ và cất hàng từ phiếu mua hoặc khách trả. Đưa `delivery_schedules` về nhóm bán hàng với phạm vi tương thích.
+- Cập nhật generator, 11 trang Overview, Full Relationships, bảng quan hệ, Data Dictionary, `schema.json`, Model Map, Runtime, chỉ mục và Report 4 Draft. ERD SQL-style cũ được dẫn theo mốc lịch sử.
+- Thay năm hình trong Report 4 ở I.3.3 và I.3.7–10. Giữ chiều rộng và thu chiều cao hình I.3.10 theo tỉ lệ mới. Mục lục trỏ I.3.10 tới trang 25. Đối chiếu PDF 63 → 60 trang, xác nhận năm hình mới khớp ảnh duyệt và 49 hình còn lại giữ nguyên.
+- Đã kiểm XML của hai sơ đồ, nguồn 54 collection, bội số GR → ITR → TO và hai chế độ `--check` của generator. `npm run docs:check` đạt với 54 collection và 1.505 liên kết. Chân trang Report 4 còn mẫu tổng trang `/13` từ trước đợt này.
 
 ## 13/12/2026 — Tải danh sách và chi tiết khách trả
 

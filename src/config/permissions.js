@@ -203,6 +203,9 @@ const ownerInheritanceExclusions = new Set([
   'goods_receipt_inspection:update',
   'goods_receipt_inspection:post',
   'goods_receipt_inspection:reverse',
+  'goods_receipt_other:create',
+  'goods_receipt_other:post',
+  'goods_receipt_other:reverse',
 ]);
 
 export const PERMISSION_CATALOGUE = permissions.map(permission => {

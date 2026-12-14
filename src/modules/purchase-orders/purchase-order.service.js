@@ -27,7 +27,7 @@ import { countUnitOf, countsInCartons, orderSideBase, orderSideCount, receivedCo
 import { findPurchase } from "../../shared/utils/purchase-core.js";
 import { canSeePrices, PO_DIRECT_PERMISSION } from "../../shared/utils/purchase-permissions.js";
 import { getProductOptionsByIds } from "../../shared/utils/product-options.js";
-import { redactPrices } from "../sales-orders/sales-read.service.js";
+import { redactPrices } from "../../shared/utils/redact-prices.js";
 import { AREA_UNITS } from '../../shared/utils/units.js';
 
 const linksToRr = (link) => link.subjectCollection === "replenishment_requests";

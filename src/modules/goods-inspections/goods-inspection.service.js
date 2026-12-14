@@ -37,7 +37,7 @@ import {
   keepsItemConversion,
   makeItem,
 } from "../../shared/utils/document-items.js";
-import { redactPrices } from "../sales-orders/sales-read.service.js";
+import { redactPrices } from "../../shared/utils/redact-prices.js";
 import { dto } from "../../shared/utils/persistence.js";
 import { defaultStagingLocation } from "../../shared/utils/stock.js";
 
