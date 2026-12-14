@@ -12,16 +12,20 @@ export function salesAvailabilityLine({ productId, qtyBase, enteredQty }, carton
 
 export function availability(lines, stockByProduct) {
   return lines.map(({ productId, orderedBase, displayQtyBase, displayEnteredQty, carton }) => {
-    const { onHand, otherUse, committed, incoming, available: availableBase, incomingDocs, lotsByWarehouse } = stockByProduct.get(productId);
+    const { onHand, staging, storage, projected, otherUse, committed, incoming, available: availableBase, incomingDocs, lotsByWarehouse } = stockByProduct.get(productId);
     const maxSingleLot = [...lotsByWarehouse.values()].flatMap(lots => [...lots.values()])
       .reduce((max, qty) => qty.gt(max) ? qty : max, exact(0));
-    const physicalSupply = onHand.minus(otherUse).minus(committed);
+    const physicalSupply = projected.minus(incoming);
     const incomingNeeded = orderedBase.minus(physicalSupply.gt(0) ? physicalSupply : 0);
     const shortageBase = orderedBase.gt(availableBase) ? orderedBase.minus(availableBase) : exact('0');
     const shortageInUnit = shortageBase.times(displayEnteredQty).div(displayQtyBase);
     return {
       productId,
       orderedBase: orderedBase.toFixed(),
+      stagingBase: staging.toFixed(),
+      storageBase: storage.toFixed(),
+      projectedBase: projected.toFixed(),
+      replenishmentShortageBase: orderedBase.gt(projected) ? orderedBase.minus(projected).toFixed() : '0',
       onHandBase: onHand.toFixed(),
       otherUseBase: otherUse.toFixed(),
       committedBase: committed.toFixed(),

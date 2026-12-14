@@ -12,11 +12,14 @@ The `data` array contains existing products in request order. Valid IDs that no 
 | --- | --- |
 | `productId`, `sku`, `name`, `unit` | Product identity, SKU, name and base unit code. |
 | `displayUnit`, `displayFactor` | Carton unit code and the latest effective product-level factor. When only lot conversions exist or there is no applicable carton factor, the API returns the base unit and `"1"`. |
-| `onHandBase` | Eligible stock at active, unlocked pickable storage or staging locations. Stock is store-owned, good quality and from verified lots of active products. |
-| `heldBase` | Sales Order commitments plus other deductions from eligible stock, such as pick holds and defect holds. An issue hold for a SIMPLE order already included in its commitment is counted once. |
+| `onHandBase` | `stagingBase + storageBase` for active products, verified lots, good store-owned stock in active warehouses and locations. Stocktake locks do not remove physical quantities. |
+| `stagingBase` | Stock in STAGING, recorded on receipt. Excluded from sales commitments and picking. |
+| `storageBase` | Physical stock in STORAGE including blocked shelves. |
+| `heldBase` | Outstanding SIMPLE commitments plus unavailable shelf quantities, other holds and picking reservations. SIMPLE issue locks do not duplicate commitments. |
 | `incomingBase` | [Outstanding purchase quantities](#incoming-purchase-quantities-for-sales-orders) across active warehouses. |
-| `availableBase` | `onHandBase − heldBase + incomingBase`. It can be negative. |
-| `places` | Rows of `{ warehouseCode, batch, locationCode, quantityBase }`. `batch` is the manufacturer's lot number. The sum of `quantityBase` equals `onHandBase`. |
+| `availableBase` | `storageBase − heldBase`. A negative balance signals an uncovered historical commitment. |
+| `projectedBase` | `availableBase` plus free staged supply and open purchase quantities. Used to estimate replenishment needs only. |
+| `places` | Rows of `{ warehouseCode, batch, locationCode, locationType, quantityBase }`. Their quantity sum equals `onHandBase`. |
 
 Quantities and `displayFactor` are decimal strings. The API returns all quantities in the base unit. The client divides by `displayFactor` for display. The service reads stock, holds, purchases, product metadata and carton factors in one read-only transaction with snapshot read concern.
 
@@ -28,7 +31,7 @@ The table records the 09/12/2026 review and later decisions on 10/12/2026. Use [
 
 | Requirement | Status | Current implementation or blocker |
 | --- | --- | --- |
-| ATP per sales order line | EXISTS | `checkSalesAvailability` combines sellable stock, commitments and [incoming purchase quantities](#incoming-purchase-quantities-for-sales-orders). The order keeps the full requested quantity. |
+| ATP per sales order line | EXISTS | From 13 December 2026 only eligible shelf quantities can back a confirmation. Outstanding purchases and staging contribute to replenishment planning. |
 | Reserve stock for an order and do not take another customer's reservation | EXISTS | `sales-schedule.service.js` creates `stock_reservations` with `demandRef.documentType = sales_orders`. `stockQuantities()` subtracts every active reservation from free stock. |
 | Release reservations when an order is cancelled or reduced | EXISTS | `sales-status.service.js` calls `releaseReservationTree()`. |
 | Procurement demand from a sales shortage | EXISTS | `replenishment_requests` with trigger `SALES_SHORTAGE` and the SO line in `source`. A unique partial index allows one current RR per sales order. |

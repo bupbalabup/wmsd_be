@@ -1,3 +1,19 @@
+## Concurrent reads
+
+The Customer Return list and detail, issue-line quantities and lot trace share matching reads only while a database request is pending in the same server process. Results and errors are discarded from the pending map on settlement. The list key includes the effective filter, including the creator for Sales. For Warehouse Staff, concurrent detail reads of the same Customer Return and warehouse assignment share the initial document lookup after checking read permission. Each caller still passes the warehouse and ownership checks before receiving data. Transactional reads bypass this lookup sharing. Sales links and action flags are evaluated for the caller. Trace requests are separated by role, warehouse assignments, lot, section, page and limit.
+
+The source picker computes the posted total and lot quantities from one set of active transactions. Posting still validates the source within the write transaction. Lot trace combines the scoped collection scans with `$unionWith` and explicitly filters receipt kinds in each discriminator branch. Pagination still sorts by occurrence, creation time and ID.
+
+GET requests for the Customer Return list and detail, workflow options, lot trace records and unread count use an 8 ms window to batch account and role reads. Each request verifies its own token and receives a separate account document. The batch is detached before the database call. No account or permission result is cached between batches. Return detail loads source links alongside related documents after checking access.
+
+On direct navigation without query parameters, the app starts the matching RTK Query request for the Customer Return list, detail or lot trace during startup after checking route access. The production build starts this query from a separate module while the UI loads. The page reuses the same store entry. Customer Return list and detail requests use the high fetch priority hint. The Inter stylesheet loads without blocking the first render.
+
+## Customer return list
+
+`GET /customer-returns?compact=true` returns only `_id`, `documentNo`, `workflowStatus`, `createdAt` and `note` (when present) for table rows. The same filters, scope, ordering and pagination apply. Read sharing distinguishes compact and full results and price visibility. Omitting `compact` keeps full rows for other consumers, including receipt selection and Excel export.
+
+`GET /customer-returns?search=PXB-MN1312-261213-000003&status=COMPLETED` matches the original sales goods issue number stored in the return line's `RETURN_SOURCE` link. Search also covers line reasons, return numbers and notes. Text matches are literal, case-insensitive substrings. Status, warehouse scope and Sales ownership still apply before pagination. The phone lookup on the creation form is separate.
+
 ## Phone search and direct receiving
 
 The customer return creation screen starts with an empty order picker. **Tìm theo số điện thoại** searches within the caller's authorized sale and warehouse scope. It matches either the sale's saved phone or the linked customer's current phone. Multiple matching completed sales stay selectable. Selecting a sale fills the contact name, phone and address from the original order when recorded. Missing values can fall back to the linked customer. Source-specific links continue to open their authorized sale or goods issue directly.
@@ -278,7 +294,7 @@ Submission reserves stock without moving it. Returning a request for revision re
 
 ## Customer details on documents — 18 November 2026
 
-User decision: customers are not managed as catalogue records. New sales orders require `customerName` (1–160 characters) and allow `customerPhone` (up to 30 characters); the delivery address remains on the order. Creating an order does not query or create a Customer. Sales options return an empty compatibility `customers` array.
+User decision: customers are not managed as catalogue records. New sales orders require `customerName` (1–160 characters) and `customerPhone` (1–30 characters; required since 13 December 2026, also when a draft is saved again); the delivery address remains on the order. Creating an order does not query or create a Customer. Sales options return an empty compatibility `customers` array.
 
 Customer-return creation uses a posted SALE Goods Issue line or a verified historical delivery; it does not require a Sales Order or a customer catalogue. Sales may select a warehouse-created standalone SALE issue when it has an external reference and belongs to the selected warehouse; this path does not require a customer-receipt confirmation. The server uses customer details already present on the source, or requires `customerName` (1–160 characters) when the Goods Issue has no customer name. Multiple lines and split parts are supported under the source rules above. Warehouse and eligible-source scope, source quantity, existing claims, evidence, versions and idempotency remain enforced.
 
