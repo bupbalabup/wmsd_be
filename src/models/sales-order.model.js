@@ -84,6 +84,11 @@ export function createSalesOrderSchema() {
     createDeliveryConfirmationSchema(),
   );
   // Versioned saves serialize hydrated documents, including pre-migration fields.
-  schema.set("toObject", { transform(_doc, row) { delete row.replenishmentPlanningVersion; } });
+  schema.set("toObject", {
+    transform(_doc, row) {
+      delete row.replenishmentPlanningVersion;
+      if (row.header) delete row.header.flow;
+    },
+  });
   return schema;
 }

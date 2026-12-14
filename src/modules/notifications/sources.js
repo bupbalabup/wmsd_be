@@ -7,6 +7,7 @@ import { readRequest } from '../replenishments/replenishment.commands.js';
 import { getPutawayTask } from '../putaway/putaway.service.js';
 import { getStocktake } from '../stocktake-closure/stocktake-closure.service.js';
 import { getDocument } from '../po-receiving/purchase-read.service.js';
+import { inSalesOrderScope } from '../sales-orders/sales-order.access.js';
 
 const scoped = (permission, Model) => async (user, id) => {
   if (!hasPermission(user, permission)) return false;
@@ -28,7 +29,11 @@ export const sources = {
   defect_reports: ['/defective-goods', scoped('defect:read', m.DefectReport)],
   // Low-stock alerts (23/11/2026): readable by anyone who may read inventory; warehouse scope is checked on the item.
   // Shortage alerts on customer purchase requests (26/11/2026) for Owner and Accountant.
-  sales_orders: ['/orders', async (user, id) => hasPermission(user, 'sales_order:read') && Boolean(await m.SalesOrder.exists({ _id: id }))],
+  sales_orders: ['/orders', async (user, id) => {
+    if (!hasPermission(user, 'sales_order:read')) return false;
+    const order = await m.SalesOrder.findById(id).select('createdBy').lean();
+    return Boolean(order && inSalesOrderScope(user, order));
+  }],
   products: ['/products', async (user, id) => hasPermission(user, 'inventory:read') && Boolean(await m.Product.exists({ _id: id }))],
 };
 

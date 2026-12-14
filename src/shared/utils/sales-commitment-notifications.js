@@ -1,7 +1,7 @@
 import { Notification } from '../../models/runtime.js';
-import { productAvailability } from '../../shared/utils/product-availability.js';
-import { saigonDateOnly } from '../../shared/utils/domain.js';
-import { createInAppNotification } from '../delivery-orders/delivery-notifications.js';
+import { productAvailability } from './product-availability.js';
+import { saigonDateOnly } from './domain.js';
+import { createInAppNotification } from '../../modules/notifications/in-app.js';
 import { committedOrders, postedOrderQuantities, remainingSalesQuantity } from './sales-commitments.js';
 
 export async function notifyCommitmentShortage(productIds, session) {

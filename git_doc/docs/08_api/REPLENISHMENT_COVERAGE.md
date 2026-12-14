@@ -71,10 +71,8 @@ Mỗi dòng có `productId` và có thể có `id`, `source`, `lotId`, `enteredU
 `POST /evaluate` nhận các loại nguồn lịch sử sau để client có thể đánh giá lại RR cũ.
 
 - `MANUAL_OTHER` là nguồn mặc định. `STOCK_THRESHOLD` là loại lý do theo ngưỡng sản phẩm/kho.
-- `SALES_SHORTAGE` gửi `documentType` là `sales_orders` hoặc `warehouse_issue_requests`, cùng `documentId`, `itemId` và `version`. Server kiểm quyền đọc, dòng nguồn hợp lệ và sản phẩm khớp. WIR giữ tham chiếu WIR và thêm liên kết SO gốc. Khi gửi lại, dùng các trường đầu vào của source, bỏ ba trường SO do server bổ sung.
+- `SALES_SHORTAGE` đã bị gỡ khỏi `POST /evaluate` (trả HTTP 400 nếu gửi lên). Khi lập RR từ lượng thiếu của đơn bán, gửi `MANUAL_OTHER` hoặc bỏ `source`.
 - `STOCKTAKE_LOW_STOCK` gửi `documentType: "stocktakes"`, `documentId` và `version`. Server kiểm quyền đọc, sản phẩm, kho nhận và kiểm kê đã chốt có thời điểm hoàn tất.
-
-Với nguồn `SALES_SHORTAGE` trỏ tới SO có `header.flow = SIMPLE`, trực tiếp hoặc qua WIR, server trả HTTP 400 cho cả yêu cầu với thông báo `Đơn bán luồng mới không làm nguồn yêu cầu mua hàng`. Khi lập RR từ lượng thiếu của đơn `SIMPLE`, gửi `MANUAL_OTHER` hoặc bỏ `source`.
 
 Response `data` là mảng theo thứ tự dòng đầu vào.
 
@@ -126,11 +124,11 @@ Các input `evaluationKey` và `quantityAdjustmentReason` của RR, `evaluations
 
 Các snapshot coverage đời cũ có thể còn trên dữ liệu đã lưu. Khi tạo PO, transaction cập nhật `updatedAt` của RR nguồn. Nếu lệnh tạo PO chạy cùng lúc với lệnh sửa RR, cả hai cùng ghi một RR và MongoDB thử lại giao dịch gặp xung đột. Lệnh thử lại kiểm tra PO liên kết hoặc trạng thái RR mới nhất. Xem [hướng dẫn migration lịch sử](../09_phat_trien/DB_PHASE_ONE.md) và [nhật ký kiểm chứng](../../change_logs.md).
 
-## Yêu cầu mua hàng từ đơn bán SIMPLE
+## Yêu cầu mua hàng từ đơn bán
 
-`POST /api/replenishments` nhận `salesOrderId` tùy chọn ở đầu body, dưới dạng mã chứng từ hoặc ObjectId lịch sử. Người gọi cần `replenishment_request:create`, `sales_order:update`, là người tạo SO `SIMPLE` đang `DRAFT` và có quyền tại kho nhận đang hoạt động. Đơn ngoài phạm vi trả 404. Sai luồng hoặc trạng thái trả 400. Các dòng vẫn dùng `MANUAL_OTHER` và qua quy tắc cảnh báo hiện có. `PUT /api/replenishments/:id` từ chối trường `salesOrderId` trong body. Liên kết đã lưu được giữ khi sửa.
+`POST /api/replenishments` nhận `salesOrderId` tùy chọn ở đầu body, dưới dạng mã chứng từ hoặc ObjectId lịch sử. Người gọi cần `replenishment_request:create`, `sales_order:update`, là người tạo SO đang `DRAFT` và có quyền tại kho nhận đang hoạt động. Đơn ngoài phạm vi trả 404. Sai trạng thái trả 400. Các dòng vẫn dùng `MANUAL_OTHER` và qua quy tắc cảnh báo hiện có. `PUT /api/replenishments/:id` từ chối trường `salesOrderId` trong body. Liên kết đã lưu được giữ khi sửa.
 
-Một SO có tối đa một RR trong các trạng thái `DRAFT`, `SUBMITTED`, `APPROVED`, `CLOSED`. RR `REJECTED` và `CANCELLED` giữ liên kết để tra lịch sử và cho phép lập RR thay thế khi SO còn Nháp. Cùng `creationKey` và payload trả biên nhận cũ sau khi kiểm lại quyền, kể cả sau khi SO đổi trạng thái. Key khác đụng RR hiện hành trả 409 `ERR-RR-409-005`. Cảnh báo đánh giá vẫn trả `ERR-RR-409-004`. FE tải lại [chi tiết SO](sales-orders/README.md#replenishment-for-simple-orders) khi gặp `ERR-RR-409-005`.
+Một SO có tối đa một RR trong các trạng thái `DRAFT`, `SUBMITTED`, `APPROVED`, `CLOSED`. RR `REJECTED` và `CANCELLED` giữ liên kết để tra lịch sử và cho phép lập RR thay thế khi SO còn Nháp. Cùng `creationKey` và payload trả biên nhận cũ sau khi kiểm lại quyền, kể cả sau khi SO đổi trạng thái. Key khác đụng RR hiện hành trả 409 `ERR-RR-409-005`. Cảnh báo đánh giá vẫn trả `ERR-RR-409-004`. FE tải lại [chi tiết SO](sales-orders/README.md#replenishment-for-sales-orders) khi gặp `ERR-RR-409-005`.
 
 `GET /api/replenishments/:id` trả `salesOrder: { id, documentNo, workflowStatus }` khi người gọi có `sales_order:read` và đọc được SO liên kết. RR lịch sử trả cùng trường theo quyền. Danh sách RR và `header` trong DTO chi tiết ẩn ID SO lưu nội bộ.
 

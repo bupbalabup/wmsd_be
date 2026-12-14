@@ -1,3 +1,24 @@
+## 14/12/2026 — Refactor Sales Order về một luồng nghiệp vụ
+
+- **Mô hình & Shared (`be/src/models/`, `be/src/shared/utils/`, `be/src/modules/notifications/`)**:
+  - Bỏ `header.flow` khỏi `sales-order-header.schema.js` và lọc bỏ khi đọc ở `sales-order.model.js`. Toàn bộ hệ thống dùng một luồng Sales Order thống nhất (`DRAFT` → `CONFIRMED` → `PARTIAL` → `COMPLETED` | `CANCELLED`), không còn phân nhánh `SIMPLE` và legacy.
+  - Chuyển tiện ích dùng chung khỏi `modules/sales-orders/`: `shared/utils/sales-commitments.js` (`COMMITTED_SALES_ORDER_STATUSES`), `shared/utils/sales-commitment-notifications.js`, `shared/utils/stock-reservation-tree.js`, `shared/utils/redact-prices.js`, `shared/utils/document-query.validation.js` và `modules/notifications/in-app.js`; bỏ `syncAllocationChain`. Cập nhật `product-availability.js` bỏ lọc `header.flow`.
+- **Module & Routes (`be/src/modules/sales-orders/`, `goods-issues/`, `replenishments/`, `return-workflows/`, `search/`)**:
+  - Gộp `sales-orders/` từ 14 tệp còn 7 tệp (`README.md`, `sales-order.access.js`, `sales-order.validation.js`, `sales-order.service.js`, `sales-order.read.service.js`, `sales-order.controller.js`, `sales-order.routes.js`). Gỡ các endpoint đã nghỉ (`/sales-orders/options`, `update-remainder`, `cancel-remainder`, `issue-requests`, `source-evidence`, `evidence`, `/outbound-deliveries`, `/delivery-schedules`, `/delivery-orders`); xóa module `delivery-orders/`.
+  - Chuyển xác nhận soạn hàng sang `goods-issues/sales-picking.service.js` + `sales-picking.routes.js` (`POST /api/picking-tasks/:id/confirm`), chặn `DIRECT`; gỡ 4 endpoint hậu xuất kho và 4 cờ `capabilities` tương ứng; chặn `POST /goods-issues/:id/picking-tasks` trên `DIRECT`; bỏ `salesOrder.flow`.
+  - Gỡ nguồn `SALES_SHORTAGE` ở `replenishments/`; giữ `header.salesOrderId` trên RR và bỏ kiểm `header.flow`. Ở `return-workflows/`, bỏ `orderFlow`, tra cứu đơn cũ `DELIVERED` theo SĐT (chỉ nhận `COMPLETED`), và gỡ endpoint ghi `failed-deliveries` (giữ `GET`). Cập nhật phạm vi đọc ở `search.service.js` và `notifications/sources.js` / `rules.js`.
+  - Cập nhật `scripts/release-legacy-so-holds.mjs` và `scripts/generate-db-overview.mjs` bỏ `header.flow = SIMPLE`.
+- **Frontend (`fe/src/`)**:
+  - Gỡ module `features/sales-delivery/`, `SalesInvoice.tsx`, các trang `LegacySalesOrderView`/`OutboundOrders`/`PickingTasks`, route `/sales-delivery*`, `/delivery-schedules`, `/delivery-orders*`, luồng ghi `failed-deliveries` (giữ xem lịch sử), và `flow` / 4 cờ hậu xuất trên phiếu xuất kho.
+- **Tài liệu & Kiểm thử**:
+  - Đồng bộ `MODEL_MAP.md`, `WMSD_Data_Dictionary.md`, `src/models/CHANGELOG.md`, `docs/04_so_do/WMSD_Backend_Packages_UML.md`, `docs/08_api/*.md`, `fe/context.md`; chạy `npm run docs:check`, bộ test tích hợp BE (`sales-order-simple`, `sales-goods-issue-simple`, `product-availability`, `phase4-receiving`, `phase5-direct-po`, `return-detail-read`, `customer-return-putaway`, `stock-lookup-reports`, `replenishment`, `purchase-order`) và FE (`tsc --noEmit && vite build`, `vitest`).
+
+## 14/12/2026 — Sơ đồ đơn bán SIMPLE và xuất kho bán hàng (đợt 10)
+
+- Theo phạm vi người dùng chốt ngày 14/12/2026, bộ sơ đồ mô tả SO `SIMPLE` và phiếu xuất trực tiếp trong một kho. Hai trang lớp và tám trang tuần tự tách mốc xác nhận SO, giữ tồn theo dòng phiếu và ghi `PGI`. Lifeline dùng tên rút từ mã nguồn, bỏ phần mở rộng cuối, có dấu `:` và stereotype theo vai trò. [Draw.io](docs/04_so_do/WMSD_SO_SIMPLE_Diagrams.drawio)
+- Đã xuất và kiểm hình 10 trang, đối chiếu 44 trang gốc trong sơ đồ tổng và ghi kết quả đợt 10 vào kế hoạch đồng bộ. Đã chạy 72 ca API được chọn trên MongoDB replica set cục bộ và 44 ca FE, tất cả đạt. Phạm vi thay đổi thuộc tài liệu.
+- Đã gộp 10 trang vào tệp BF01, chuẩn hóa lifeline của 21 sequence theo dạng `:PurchaseOrderService` và thêm lifeline model `<<entity>>` cho các sequence BF01. Rà lại quan hệ RR–SO theo phạm vi `SIMPLE`, chuyển tên thành phần và dẫn chiếu cất hàng sang module `putaway`. Xuất PNG đủ 26 trang và đồng bộ sơ đồ Mermaid trong hướng dẫn đọc. [Draw.io BF01](docs/04_so_do/WMSD_BF01_Diagrams.drawio) · [Hướng dẫn](docs/04_so_do/WMSD_BF01_Diagrams_Review.md)
+
 ## 14/12/2026 — Đồng bộ giao diện trả hàng với Mua và Nhập
 
 - Thu gọn bộ lọc, đưa nút tạo sang phải trên máy tính, thống nhất tiêu đề, nút quay lại và vị trí lưu nháp, gửi duyệt. Danh sách trả NCC bỏ các bộ lọc thỏa thuận và biên nhận cũ.

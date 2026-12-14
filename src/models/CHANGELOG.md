@@ -1,3 +1,8 @@
+## 14/12/2026 — Bỏ `SalesOrder.header.flow`
+
+- Bỏ trường `flow` khỏi `src/models/sales-order-header.schema.js`. `SalesOrder` dùng một luồng duy nhất (`DRAFT` → `CONFIRMED` → `PARTIAL` → `COMPLETED` | `CANCELLED`).
+- `src/models/sales-order.model.js` xóa `header.flow` trên kết quả `toObject` khi đọc bản ghi lịch sử nếu trường này còn tồn tại trong DB.
+
 ## 13/12/2026 — Siết ràng buộc đơn vị và dữ liệu kho
 
 Đơn vị trên sản phẩm, quy đổi và dòng chứng từ dùng enum chuỗi cố định. Quy cách đóng gói dùng Hộp. Khối lượng phải dương khi ghi sản phẩm. Đối chiếu hệ số khi kiểm kê và lọc lô chưa xác minh. Scripts cũ không tạo lại uoms. Migration harden-unit-catalogue bổ sung index, giới hạn một kho hoạt động, bỏ index nhập tồn đầu cũ, siết validator và bù diện tích. Không thay hệ số lịch sử hoặc ID người tạo cũ.

@@ -121,8 +121,8 @@ const logical = [
   ['goods_receipts', '{PURCHASE}.items[].sources[].itemId', 'goods_inspections', purchase, 'Đích là dòng items[] của phiếu kiểm nhận cùng documentId.'],
   ['custody_receipts', 'sources[].documentId', 'goods_inspections', 'src/modules/custody/custody.service.js', 'Tham chiếu của luồng giữ hộ trước đây. Lệnh Nhập kho từ PO hiện hành không sinh phiếu giữ hộ.', '0..1', '0..n'],
   ['internal_transfer_requirements', 'header.sourceDocumentId', 'goods_receipts', putaway, 'sourceType = goods_receipts. ITR PUTAWAY của phiếu PURCHASE hoặc CUSTOMER_RETURN đủ điều kiện.', '1', '0..1'],
-  ['stock_reservations', 'demandRef.documentId', 'sales_orders', salesHolds, 'Với SO SIMPLE, tham chiếu dòng nhu cầu của phiếu xuất nháp.', '1', '0..n'],
-  ['stock_reservations', 'executionRef.documentId', 'sales_goods_issues', salesHolds, 'Với SO SIMPLE, tham chiếu dòng phiếu xuất nháp đã giữ nguồn theo số dư.', '1', '0..n'],
+  ['stock_reservations', 'demandRef.documentId', 'sales_orders', salesHolds, 'Tham chiếu dòng nhu cầu của phiếu xuất nháp từ đơn bán.', '1', '0..n'],
+  ['stock_reservations', 'executionRef.documentId', 'sales_goods_issues', salesHolds, 'Tham chiếu dòng phiếu xuất nháp đã giữ nguồn theo số dư.', '1', '0..n'],
   ['customer_returns', 'items[].sources[].documentId', 'sales_goods_issues', returns, 'RETURN_SOURCE. Có thể dùng nhiều phiếu xuất đã ghi sổ của cùng một đơn bán, cùng kho xử lý và cùng chế độ tiếp nhận. Nhánh xuất độc lập dùng một phiếu xuất.', '0..n', '0..n'],
   ['customer_returns', 'items[].sources[].documentId', 'external_references', returns, 'RETURN_SOURCE. Nhánh lịch sử dùng một chứng từ ngoài đã xác minh.', '0..1', '0..n'],
   ['customer_returns', 'items[].sources[].itemId', 'sales_goods_issues', returns, 'ID dòng xuất thực tế trong chứng từ do documentId xác định.'],
@@ -443,7 +443,7 @@ const pageNotes = {
   'danh-muc': 'products.baseUnit và conversions.uomId lưu mã Hộp, Viên hoặc Mét vuông. Mỗi lô là duy nhất theo productId + manufacturerLot. Lô VERIFIED cần tone. piecesPerCarton là số đơn vị gốc mỗi hộp và bằng 1 khi đơn vị gốc là Hộp.',
   'ton-kho': 'Mỗi kho có một mốc tồn đầu, có thể nhập nhiều phiếu trước khi chốt. STAGING nhận hàng tốt. Ô STORAGE chịu giới hạn maxLoadKg khi kho bật ENFORCED. IN_TRANSIT, dispatchLineId, supply_allocations và ownerType CUSTOMER còn trong schema để đọc dữ liệu lịch sử.',
   'mua-hang': 'Một RR có thể cấp nhiều PO theo hạn mức từng dòng. PO độc lập không có RR. Nhập kho ghi ARR, INS, GR và tồn tại STAGING trong một giao dịch. GR mua sinh ITR cất hàng khi đủ điều kiện. Liên kết INS với giữ hộ thể hiện dữ liệu lịch sử.',
-  'ban-hang': 'Xác nhận đơn SIMPLE tạo cam kết lượng theo sản phẩm. Phiếu xuất nháp giữ nguồn theo số dư qua demandRef và executionRef. Ghi xuất tiêu thụ phần giữ và trừ tồn. Tên và điện thoại khách được lưu trên chứng từ.',
+  'ban-hang': 'Xác nhận đơn bán tạo cam kết lượng theo sản phẩm. Phiếu xuất nháp giữ nguồn theo số dư qua demandRef và executionRef. Ghi xuất tiêu thụ phần giữ và trừ tồn. Tên và điện thoại khách được lưu trên chứng từ.',
   'dieu-chuyen': 'ITR PUTAWAY tham chiếu GR PURCHASE hoặc CUSTOMER_RETURN đủ điều kiện qua header.sourceDocumentId. Mỗi GR nguồn có tối đa một ITR và mỗi ITR có tối đa một TO. Hàng đạt được cất từ STAGING vào STORAGE. TO lưu phần giữ sức chứa ô đích trong destinationReservations[].',
 };
 const pages = [{ id: 'overview', name: 'Tổng quan thiết kế CSDL', cells: [

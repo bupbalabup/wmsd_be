@@ -77,7 +77,6 @@ async function sourceLookup(user, query) {
         customerName: { $ifNull: [first('directSale.header.customerName'), first('sale.header.customerName'), '$customerName'] },
         customerPhone: { $ifNull: [first('directSale.header.customerPhone'), first('sale.header.customerPhone'), '$customerPhone'] },
         customerAddress: { $ifNull: [first('directSale.header.deliveryAddressSnapshot'), first('sale.header.deliveryAddressSnapshot')] },
-        orderFlow: { $ifNull: [first('directSale.header.flow'), first('sale.header.flow')] },
         orderStatus: { $ifNull: [first('directSale.workflowStatus'), first('sale.workflowStatus')] },
       } });
       if (customerPhone) stages.push({ $match: { $or: [
@@ -86,10 +85,7 @@ async function sourceLookup(user, query) {
     }
     if (query.salesOrderId) stages.push({ $match: { salesOrderId: oid(query.salesOrderId) } });
     if (query.kind === 'return-orders') {
-      if (customerPhone) stages.push({ $match: { $or: [
-        { orderFlow: 'SIMPLE', orderStatus: 'COMPLETED' },
-        { orderFlow: { $ne: 'SIMPLE' }, orderStatus: { $in: ['DELIVERED', 'COMPLETED'] } },
-      ] } });
+      if (customerPhone) stages.push({ $match: { orderStatus: 'COMPLETED' } });
       stages.push({ $match: { salesOrderId: { $ne: null } } },
         { $group: { _id: '$salesOrderId', documentNo: { $first: '$orderNo' }, name: { $first: '$customerName' },
           customerName: { $first: { $ifNull: ['$customerName', first('customer.name')] } },
@@ -155,9 +151,8 @@ async function sourceLookup(user, query) {
           row.returnAllowance = { basis: doc.header.fulfillmentMode === 'DIRECT' ? 'ISSUE' : 'RECEIVED',
             basisQty: eligible.toFixed(), claimedQty: claimed.toFixed(), receivedQty: (await s.customerReceivedQuantity(row._id)).toFixed() };
           available = eligible.minus(claimed);
-          const order = doc.header.salesOrderId ? await m.SalesOrder.findById(doc.header.salesOrderId).select('header.flow currencyCode') : orders[0];
+          const order = doc.header.salesOrderId ? await m.SalesOrder.findById(doc.header.salesOrderId).select('currencyCode') : orders[0];
           row.salePrice = s.customerReturnPrice(doc.items.id(row._id), order);
-          if (order?.header.flow !== 'SIMPLE') row.returnAllowance.basis = 'RECEIVED';
         } else {
           available = available.minus(delivered).minus(await s.claimTotal(row._id, 'FD'));
         }

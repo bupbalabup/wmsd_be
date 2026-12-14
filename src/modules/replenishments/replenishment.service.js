@@ -23,7 +23,7 @@ import { replenishmentScope } from "./replenishment.access.js";
 import { readRequest } from "./replenishment.commands.js";
 import { creationDateRange } from "./replenishment.validation.js";
 import { addFallbackPiecesPerCarton, enrichLineItems } from "../../shared/utils/document-items.js";
-import { inSimpleSalesOrderScope } from "../sales-orders/sales-read.service.js";
+import { inSalesOrderScope } from "../sales-orders/sales-order.access.js";
 import { AREA_UNITS } from '../../shared/utils/units.js';
 
 function rrLineIdOf(item) {
@@ -442,7 +442,7 @@ export async function getReplenishment(user, id) {
       : [],
     salesOrderSourceIds.length
       ? SalesOrder.find({ _id: { $in: salesOrderSourceIds } })
-          .select("_id documentNo workflowStatus version createdBy header.flow")
+          .select("_id documentNo workflowStatus version createdBy")
           .lean()
       : [],
     sourceDocIds.length
@@ -506,8 +506,8 @@ export async function getReplenishment(user, id) {
   const baseDoc = dto(document);
   delete baseDoc.header.salesOrderId;
   const salesOrder = salesOrders.find((order) => String(order._id) === String(salesOrderId));
-  const canReadSalesOrder = salesOrder?.header?.flow === "SIMPLE" &&
-    hasPermission(user, "sales_order:read") && inSimpleSalesOrderScope(user, salesOrder);
+  const canReadSalesOrder = Boolean(salesOrder) &&
+    hasPermission(user, "sales_order:read") && inSalesOrderScope(user, salesOrder);
   const areaByCode = new Map(AREA_UNITS.map((u) => [u.code, u.areaMm2]));
   if (baseDoc.items) {
     baseDoc.items = baseDoc.items.map((item) => {

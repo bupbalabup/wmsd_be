@@ -13,7 +13,9 @@ import { escapeRegex } from '../../shared/utils/domain.js';
 import { guardLocations, sourceContext, locationAt, beginStock, remainingReservation, freeQuantity, stocktakeLockedLocations } from '../../shared/utils/stock.js';
 import { takeStock } from '../return-workflows/native.shared.js';
 import { stockQuantities } from '../../shared/utils/stock-availability-read.js';
-import { orderSource, redactPrices, effectiveQuantities } from '../sales-orders/sales-read.service.js';
+import { authorizeSalesOrderRead } from '../sales-orders/sales-order.access.js';
+import { redactPrices } from '../../shared/utils/redact-prices.js';
+import { effectiveQuantities } from '../../shared/utils/stock-ledger-read.js';
 import { toBaseQuantity } from '../../shared/utils/conversions.js';
 import { findSupplierIssue, presentSupplierIssue, supplierIssueQueries } from './supplier-issue.read.js';
 import { UNITS, UNIT_CODES, findUnit } from '../../shared/utils/units.js';
@@ -28,7 +30,7 @@ async function deliverySource(actor, id, session, write = false) {
   if (write || !['OWNER', 'ACCOUNTANT', 'SALES'].includes(currentRole(actor)?.code)) requireWarehouseAccess(actor, delivery.header.warehouseId);
   const request = await m.WarehouseIssueRequest.findById(delivery.header.issueRequestId).session(session);
   if (!request) throw notFoundError();
-  const order = await orderSource(actor, request.header.salesOrderId, session);
+  const order = await authorizeSalesOrderRead(actor, request.header.salesOrderId, session);
   if (write && (!active(delivery) || !active(request) || !active(order))) throw validationError('Chứng từ nguồn đã kết thúc');
   return { delivery, request, order };
 }
@@ -83,33 +85,7 @@ async function moveReservation(parent, document, item, quantity, actor, session)
   }).save({ session });
 }
 export function createIssue(user, input) {
-  if (input.salesOrderId) return direct.create(user, input);
-  if (input.issueKind) return createManualIssue(user, input);
-  return command(user, 'CREATE_GOODS_ISSUE', 'goods_issue:create', input.deliveryOrderId, input, replay, async (session, actor) => {
-    if (sales(actor)) throw forbiddenError('Sales phải tạo phiếu chờ duyệt bằng mã đơn tham chiếu');
-    const { delivery, request, order } = await deliverySource(actor, input.deliveryOrderId, session, true);
-    checkVersion(delivery, input.expectedVersion);
-    const issue = new m.SalesGoodsIssue({ ...await nextDocumentFields(m.SalesGoodsIssue, 'GI', delivery.header.warehouseId, session),
-      workflowStatus: 'DRAFT', version: 1, createdBy: actor._id, note: input.note,
-      header: { warehouseId: delivery.header.warehouseId, deliveryOrderId: delivery._id }, sources: [sourceLink(delivery)], items: [] });
-    for (const row of input.lines) {
-      const reservation = await m.StockReservation.findById(row.reservationId).session(session);
-      const source = reservation && same(reservation.executionRef?.documentId, delivery._id) && delivery.items.id(reservation.executionRef.itemId);
-      if (!source) throw validationError('Giữ hàng không thuộc lệnh giao');
-      const ctx = await eligible(reservation, source, delivery.header.warehouseId, session);
-      if (ctx.product.wholeBaseUnits && !exact(row.qtyBase).isInteger()) throw validationError('Số lượng phải nguyên đơn vị gốc');
-      const wir = request.items.id(source.details.issueRequestLineId), so = wir && order.items.id(wir.details.salesOrderLineId);
-      if (!so) throw validationError('Đứt chuỗi yêu cầu xuất và yêu cầu mua hàng của khách');
-      const item = copyItem(source, row.qtyBase, { lineNo: issue.items.length + 1, lineKind: 'SALES_GOODS_ISSUE', salesOrderItemId: so._id,
-        details: { outboundDeliveryLineId: source._id }, sources: [sourceLink(delivery, source, row.qtyBase)],
-        salePriceSnapshot: { saleUnit: so.enteredUnit, baseUnitsPerSaleUnit: so.baseUnitsPerUnit, unitSellingPrice: so.unitSellingPrice, salesOrderRevision: so.priceRevision } });
-      issue.items.push(item);
-      await moveReservation(reservation, issue, item, row.qtyBase, actor, session);
-    }
-    await issue.save({ session });
-    await saveVersion(delivery, delivery.version, session);
-    return { document: issue };
-  });
+  return createManualIssue(user, input);
 }
 function createManualIssue(user, input) {
   return command(user, 'CREATE_MANUAL_GOODS_ISSUE', 'goods_issue:create', null, input, replay, async (session, actor) => {
@@ -158,9 +134,9 @@ export function updateIssue(user, id, input) {
   return command(user, 'UPDATE_GOODS_ISSUE', 'goods_issue:update', id, input, replay, async (session, actor) => {
     const { issue, delivery, order } = await issueSource(actor, id, session, true);
     checkVersion(issue, input.expectedVersion);
-    const simpleDirect = issue.header.fulfillmentMode === 'DIRECT' && order.header.flow === 'SIMPLE';
-    if (!simpleDirect && input.lines.some(row => row.sourceBalanceId)) throw validationError('Chỉ phiếu của đơn SIMPLE được đổi ô nguồn');
-    if (issue.header.fulfillmentMode === 'DIRECT') {
+    const isDirect = issue.header.fulfillmentMode === 'DIRECT';
+    if (!isDirect && input.lines.some(row => row.sourceBalanceId)) throw validationError('Chỉ phiếu xuất từ đơn bán được đổi ô nguồn');
+    if (isDirect) {
       if (sales(actor)) throw forbiddenError('Kho sửa phiếu xuất');
       await direct.updateDraft(issue, order, actor, input, session);
       return { document: await saveVersion(issue, input.expectedVersion, session), versionBefore: input.expectedVersion };
@@ -213,6 +189,9 @@ export function createIssuePicking(user, id, input) {
       if (sales(actor)) throw forbiddenError('Sales không thực hiện soạn hàng');
       requireWarehouseAccess(actor, issue.header.warehouseId);
       checkVersion(issue, input.expectedVersion);
+      if (issue.header.fulfillmentMode === 'DIRECT') {
+        throw validationError('Phiếu xuất từ đơn bán ghi sổ trực tiếp, không tạo lệnh soạn');
+      }
       if (issue.workflowStatus !== 'DRAFT' || (await tasksFor(id, session)).length) throw validationError('Phiếu đã có lệnh soạn hoặc không còn nháp');
       if (manual(issue)) return allocateManualPicking(issue, actor, input, session);
       if (!input.destinations) throw validationError('Chọn tập kết cho phiếu từ lệnh giao');
@@ -322,7 +301,7 @@ export function postIssue(user, id, input) {
     if (sales(actor)) throw forbiddenError('Sales không xác nhận xuất kho');
     requireWarehouseAccess(actor, issue.header.warehouseId);
     checkVersion(issue, input.expectedVersion);
-    if (!(issue.header.fulfillmentMode === 'DIRECT' && order.header.flow === 'SIMPLE') && !input.recipientName) {
+    if (issue.header.fulfillmentMode !== 'DIRECT' && !input.recipientName) {
       throw validationError('Nhập tên người nhận');
     }
     if (issue.header.fulfillmentMode === 'DIRECT') {
@@ -388,7 +367,6 @@ async function present(issue, context, session) {
     salesOrder: context.order ? {
       id: String(context.order._id),
       documentNo: context.order.documentNo,
-      flow: context.order.header.flow,
       ...(customerName && { customerName }),
       ...(customerPhone && { customerPhone }),
       ...(deliveryAddress && { deliveryAddress }),
@@ -402,13 +380,9 @@ export async function listIssues(user, query) {
       ...(sales(user) ? { createdBy: user._id, 'header.issueKind': 'SALE', 'header.warehouseId': { $in: user.warehouseIds || [] } } : !['OWNER', 'ACCOUNTANT'].includes(currentRole(user)?.code) ? { 'header.warehouseId': { $in: user.warehouseIds || [] } } : {}),
       ...(query.sourceRequest && { 'header.referenceNo': new RegExp(escapeRegex(query.sourceRequest), 'i') }),
       ...((query.deliveryOrderId || query.salesOrderId || query.issueRequestId) && { _id: { $in: [] } }) };
-    const directOrders = await m.SalesOrder.find({ ...(sales(user) && { createdBy: user._id }), ...(query.salesOrderId && { _id: query.salesOrderId }), ...(query.sourceRequest && { documentNo: new RegExp(escapeRegex(query.sourceRequest), 'i') }) }).select('header.flow').session(session).lean();
+    const directOrders = await m.SalesOrder.find({ ...(sales(user) && { createdBy: user._id }), ...(query.salesOrderId && { _id: query.salesOrderId }), ...(query.sourceRequest && { documentNo: new RegExp(escapeRegex(query.sourceRequest), 'i') }) }).select('_id').session(session).lean();
     const directFilter = { 'header.fulfillmentMode': 'DIRECT', 'header.salesOrderId': { $in: directOrders.map(order => order._id) },
-      ...(!['OWNER', 'ACCOUNTANT', 'SALES'].includes(currentRole(user)?.code) && { 'header.warehouseId': { $in: user.warehouseIds || [] } }),
-      ...(sales(user) && { $or: [
-        { 'header.warehouseId': { $in: user.warehouseIds || [] } },
-        { 'header.salesOrderId': { $in: directOrders.filter(order => order.header.flow !== 'SIMPLE').map(order => order._id) } },
-      ] }),
+      ...(!['OWNER', 'ACCOUNTANT'].includes(currentRole(user)?.code) && { 'header.warehouseId': { $in: user.warehouseIds || [] } }),
       ...((query.deliveryOrderId || query.issueRequestId) && { _id: { $in: [] } }) };
     const common = {
       ...(query.warehouseId && { 'header.warehouseId': query.warehouseId }) };
@@ -472,7 +446,7 @@ export async function getIssue(user, id) {
       ? await findSupplierIssue(user, id, session) : null;
     if (supplierIssue) return supplierIssue;
     const context = await issueSource(user, id, session), { issue } = context;
-    const simpleDirect = issue.header.fulfillmentMode === 'DIRECT' && context.order.header.flow === 'SIMPLE';
+    const isDirect = issue.header.fulfillmentMode === 'DIRECT';
     const tasks = await tasksFor(id, session);
     const postings = await m.StockTransaction.find({ sourceId: { $in: tasks.map(t => t._id) }, operation: 'SALES_PICK' }).session(session);
     const confirmedWithoutLedger = tasks.filter(t => t.workflowStatus === 'CONFIRMED' && !postings.some(p => same(p.sourceId, t._id))).flatMap(t => t.items);
@@ -487,7 +461,7 @@ export async function getIssue(user, id) {
     const rows = issue.items.map(item => {
       const work = tasks.flatMap(t => t.items).filter(i => i.sources.some(s => same(s.documentId, issue._id) && same(s.itemId, item._id)));
       const picked = postings.flatMap(p => p.movements).filter(v => work.some(i => same(i._id, v.sourceLineId)));
-      const reservedSources = simpleDirect ? [] : reservations.filter(r => same(r.executionRef.itemId, item._id)).map(r => r.balanceId);
+      const reservedSources = isDirect ? [] : reservations.filter(r => same(r.executionRef.itemId, item._id)).map(r => r.balanceId);
       const sourceBalances = [...(item.sourceBalanceId ? [item.sourceBalanceId] : []), ...reservedSources, ...issuePostings.flatMap(p => p.movements.filter(v => same(v.sourceLineId, item._id)).map(v => v.fromBalanceId))];
       const sourceLocations = work.length ? work.map(i => i.details.fromLocationId) : sourceBalances.map(balanceId => points.find(p => same(p._id, balances.find(b => same(b._id, balanceId))?.holdingPointId))?.locationId);
       const labels = ids => [...new Set(ids.map(id => locations.find(l => same(l._id, id))?.code).filter(Boolean))];
@@ -499,7 +473,7 @@ export async function getIssue(user, id) {
         lotLabel: [...new Set(lots.filter(l => same(l._id, item.lotId) || work.some(w => same(w.lotId, l._id))).map(l => l.manufacturerLot))].join(', ') || 'Chọn khi soạn',
         sourceLocations: labels(sourceLocations), stagingLocations: labels(work.map(i => i.details.toLocationId)), preparedQtyBase: prepared, issuedQtyBase: issued.get(String(item._id))?.toFixed() ?? '0' };
     });
-    if (issue.header.fulfillmentMode === 'DIRECT') {
+    if (isDirect) {
       // 26/11/2026: request line unit (carton) so the issue screen can show and edit quantities in cartons.
       const requestItems = context.order.items;
       for (const row of rows) {
@@ -513,21 +487,15 @@ export async function getIssue(user, id) {
       }
       const operate = isOwner(user) || (user.warehouseIds || []).some(w => same(w, issue.header.warehouseId));
       const canEdit = operate && !sales(user) && issue.workflowStatus === 'DRAFT' && hasPermission(user, 'goods_issue:update');
-      const deliveryOpen = !simpleDirect && issue.workflowStatus === 'POSTED' && !issue.header.completedAt;
-      const awaitingCustomer = deliveryOpen && rows.some(row => exact(row.unconfirmedQtyBase).gt(0));
-      if (simpleDirect && canEdit) {
+      if (canEdit) {
         const options = await direct.draftSourceOptions(issue, context.order, reservations, session);
         for (const row of rows) row.sourceOptions = options.get(row.id) ?? [];
       }
       const receipts = await m.FailedDeliveryReceipt.find({ 'items.details.salesIssueLineId': { $in: issue.items.map(i => i._id) }, workflowStatus: 'POSTED' }).session(session);
       return { ...await present(issue, context, session), items: rows, tasks: [], stagingLocations: [], undeliveredReceipts: receipts.map(dto),
         capabilities: { canEdit,
-          canSetDelivered: awaitingCustomer && operate && !sales(user) && hasPermission(user, 'goods_issue:update'),
-          canComplete: deliveryOpen && operate && !sales(user) && hasPermission(user, 'goods_issue:post'),
           canCancel: direct.canCancel(user, issue), canCreatePicking: false,
-          canPost: operate && !sales(user) && issue.workflowStatus === 'DRAFT' && hasPermission(user, 'goods_issue:post'),
-          canConfirmCustomer: awaitingCustomer && (sales(user) || isOwner(user)) && hasPermission(user, 'delivery_confirmation:confirm'),
-          canReceiveUndelivered: awaitingCustomer && operate && !sales(user) && hasPermission(user, 'failed_delivery:post') } };
+          canPost: operate && !sales(user) && issue.workflowStatus === 'DRAFT' && hasPermission(user, 'goods_issue:post') } };
     }
     const operate = isOwner(user) || (user.warehouseIds || []).some(w => same(w, issue.header.warehouseId));
     const mayEdit = sales(user)
@@ -587,37 +555,14 @@ async function warehouseIssueAvailability(user, warehouseId, session) {
 export async function issueOptions(user, query) {
   requirePermission(user, 'goods_issue:create');
   return transaction(async session => {
-    if (query.warehouseId && !query.deliveryOrderId) return warehouseIssueAvailability(user, query.warehouseId, session);
-    if (!query.deliveryOrderId) {
-      const deliveries = (await readableDeliveries(user, query, session)).filter(d => active(d)
-        && (isOwner(user) || (user.warehouseIds || []).some(w => same(w, d.header.warehouseId)))
-        && (!query.q || d.documentNo.toLocaleLowerCase().includes(query.q.toLocaleLowerCase()))).slice(0, 100);
-      const warehouses = await m.Warehouse.find({ isActive: true, ...(!isOwner(user) && { _id: { $in: user.warehouseIds || [] } }) }).select('code name').session(session);
-      const products = await m.Product.find({ isActive: true }).select('sku name baseUnit wholeBaseUnits').session(session);
-      const batches = await m.ProductBatch.find({ identificationStatus: 'VERIFIED' }).select('productId').session(session);
-      const conversions = await m.Conversion.find({ productId: { $in: products.map(p => p._id) }, uomId: { $in: UNIT_CODES }, validFrom: { $lte: new Date() }, $or: [{ productBatchId: null }, { productBatchId: { $in: batches.map(b => b._id) } }] }).sort({ validFrom: -1 }).session(session);
-      const current = conversions.filter((c, index) => conversions.findIndex(r => same(r.productId, c.productId) && String(r.productBatchId || '') === String(c.productBatchId || '') && same(r.uomId, c.uomId)) === index);
-      const choices = current.filter((c, index) => current.findIndex(r => same(r.productId, c.productId) && same(r.uomId, c.uomId) && exact(String(r.basePerUnit)).eq(String(c.basePerUnit))) === index);
-      return { deliveries: deliveries.map(d => ({ id: String(d._id), documentNo: d.documentNo })), warehouses: warehouses.map(dto), products: products.map(product => ({ ...dto(product), baseUnitName: findUnit(product.baseUnit)?.name ?? product.baseUnit })), units: UNITS.map(({ id, code, name, isCarton, areaMm2 }) => ({ id, code, name, isCarton, areaMm2 })),
-        conversions: choices.map(c => ({ id: String(c._id), productId: String(c.productId), unit: findUnit(c.uomId).name, isArea: findUnit(c.uomId).areaMm2 != null, basePerUnit: String(c.basePerUnit) })), salesOnly: sales(user), lines: [], locations: [] };
-    }
-    const context = await deliverySource(user, query.deliveryOrderId, session, true), { delivery } = context;
-    const reservations = await reservationsFor(delivery._id, session);
-    const lines = [];
-    const open = [];
-    for (const reservation of reservations.filter(r => remainingReservation(r).gt(0))) {
-      const item = delivery.items.id(reservation.executionRef.itemId);
-      if (!item) continue;
-      open.push({ reservation, item, ctx: await sourceContext(reservation.balanceId, session) });
-    }
-    // One lock query for every source location instead of one per reservation.
-    const locked = await stocktakeLockedLocations(open.map(row => row.ctx.location?._id).filter(Boolean), session);
-    for (const { reservation, item, ctx } of open) {
-      if (ctx.location && locked.has(String(ctx.location._id))) continue; // locked by a stocktake: not selectable
-      lines.push({ reservationId: String(reservation._id), productName: item.productNameSnapshot, lotLabel: ctx.batch.manufacturerLot,
-        sourceLocation: ctx.location?.code, baseUnit: item.baseUnitSnapshot, remainingQtyBase: remainingReservation(reservation).toFixed() });
-    }
-    const locations = await m.WarehouseLocation.find({ warehouseId: delivery.header.warehouseId, isActive: true, locationType: 'STAGING' }).select('code').session(session);
-    return { delivery: { id: String(delivery._id), documentNo: delivery.documentNo, version: delivery.version }, lines, locations: locations.map(dto) };
+    if (query.warehouseId) return warehouseIssueAvailability(user, query.warehouseId, session);
+    const warehouses = await m.Warehouse.find({ isActive: true, ...(!isOwner(user) && { _id: { $in: user.warehouseIds || [] } }) }).select('code name').session(session);
+    const products = await m.Product.find({ isActive: true }).select('sku name baseUnit wholeBaseUnits').session(session);
+    const batches = await m.ProductBatch.find({ identificationStatus: 'VERIFIED' }).select('productId').session(session);
+    const conversions = await m.Conversion.find({ productId: { $in: products.map(p => p._id) }, uomId: { $in: UNIT_CODES }, validFrom: { $lte: new Date() }, $or: [{ productBatchId: null }, { productBatchId: { $in: batches.map(b => b._id) } }] }).sort({ validFrom: -1 }).session(session);
+    const current = conversions.filter((c, index) => conversions.findIndex(r => same(r.productId, c.productId) && String(r.productBatchId || '') === String(c.productBatchId || '') && same(r.uomId, c.uomId)) === index);
+    const choices = current.filter((c, index) => current.findIndex(r => same(r.productId, c.productId) && same(r.uomId, c.uomId) && exact(String(r.basePerUnit)).eq(String(c.basePerUnit))) === index);
+    return { deliveries: [], warehouses: warehouses.map(dto), products: products.map(product => ({ ...dto(product), baseUnitName: findUnit(product.baseUnit)?.name ?? product.baseUnit })), units: UNITS.map(({ id, code, name, isCarton, areaMm2 }) => ({ id, code, name, isCarton, areaMm2 })),
+      conversions: choices.map(c => ({ id: String(c._id), productId: String(c.productId), unit: findUnit(c.uomId).name, isArea: findUnit(c.uomId).areaMm2 != null, basePerUnit: String(c.basePerUnit) })), salesOnly: sales(user), lines: [], locations: [] };
   });
 }

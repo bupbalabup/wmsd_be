@@ -1,6 +1,6 @@
 # BF-01 · Hướng dẫn đọc sơ đồ lớp và sơ đồ tuần tự
 
-Bộ sơ đồ gồm 3 sơ đồ lớp và 13 sơ đồ tuần tự về yêu cầu bổ sung, đơn mua, nhập kho, cất hàng và đảo phiếu. Các UC-40 và UC-42 ở đây mô tả riêng nhập mua. [Sơ đồ draw.io](WMSD_BF01_Diagrams.drawio) · [Danh mục UC trong Report 3](https://docs.google.com/document/d/1zXQlY6GgDUF1i519aKDfxMrgX1emym3GEW9T9Os1RhI/edit?tab=t.0#heading=h.ejkmr4q2z58t)
+16 trang đầu gồm 3 sơ đồ lớp và 13 sơ đồ tuần tự về yêu cầu bổ sung, đơn mua, nhập kho, cất hàng và đảo phiếu. Các UC-40 và UC-42 ở đây mô tả riêng nhập mua. Trang 17–26 trình bày đơn bán `SIMPLE` và phiếu xuất trực tiếp. [Sơ đồ Draw.io](WMSD_BF01_Diagrams.drawio) · [Danh mục UC trong Report 3](https://docs.google.com/document/d/1zXQlY6GgDUF1i519aKDfxMrgX1emym3GEW9T9Os1RhI/edit?tab=t.0#heading=h.ejkmr4q2z58t)
 
 ## Luồng nhập kho hiện hành
 
@@ -17,6 +17,7 @@ Lệnh Nhập kho ghi tất cả thay đổi trong một transaction. [API và t
 | 1–5 | [Yêu cầu bổ sung](#yeu-cau-bo-sung) |
 | 6–12 | [Đơn mua](#don-mua) |
 | 13–16 | [Nhập mua và ghi tồn](#nhap-mua-va-ghi-ton) |
+| 17–26 | [Đơn bán SIMPLE và xuất kho bán hàng](#so-simple-va-xuat-kho) |
 
 ## Quy ước đọc các đường nối
 
@@ -37,7 +38,7 @@ Lệnh Nhập kho ghi tất cả thay đổi trong một transaction. [API và t
 
 Đọc khung lồng theo điều kiện của nhánh chứa nó. Mỗi trang bắt đầu từ các đường sống. Tên sơ đồ nằm ở tên tab Draw.io và tiêu đề hình trong báo cáo. Trên trang 16, nhãn `[Eligible PO: create a new draft]` dẫn tới bước lập nháp sau khi đảo thành công.
 
-`<<boundary>>`, `<<router>>`, `<<controller>>`, `<<service>>`, `<<utility>>`, `<<entity>>` và `<<embedded>>` chỉ vai trò của thành phần. `<<database>>` đánh dấu đường sống MongoDB. Các dấu `+` và `-` thể hiện thao tác thành phần cung cấp và helper nội bộ ở mức mô hình. BE dùng module JavaScript, hàm và model Mongoose. Các lớp mang tên module là cách biểu diễn thiết kế. Ví dụ các field vẽ phẳng có thể nằm trong `header`, còn `id` trên hình tương ứng với `_id` lưu hoặc `id` ở DTO. Chữ `MongoDB` trên sơ đồ tuần tự bao quát cả lớp model và persistence phía BE.
+`<<boundary>>`, `<<router>>`, `<<controller>>`, `<<service>>`, `<<utility>>`, `<<entity>>` và `<<embedded>>` chỉ vai trò của thành phần. Lifeline từ tên file dùng PascalCase, bỏ phần mở rộng và thêm dấu `:`, ví dụ `:PurchaseOrderService`. `<<entity>> :PurchaseOrderModel` cho biết thao tác chính đi qua model Mongoose. `<<database>> MongoDB` biểu diễn lưu trữ và có thể nhận mũi tên tóm tắt một thao tác trên nhiều model. Trên sơ đồ lớp, dấu `+` và `-` chỉ thao tác thành phần cung cấp và helper nội bộ. BE dùng module JavaScript, hàm và model Mongoose. Trường vẽ phẳng có thể nằm trong `header`, còn `id` trên hình tương ứng với `_id` lưu hoặc `id` ở DTO.
 
 ### Các bước dùng chung được lược trong hình
 
@@ -186,7 +187,6 @@ classDiagram
         +stockThresholds : List~WarehouseThreshold~
     }
     class SalesOrder["#60;#60;entity#62;#62;<br/>SalesOrder"]
-    class WarehouseIssueRequest["#60;#60;entity#62;#62;<br/>WarehouseIssueRequest"]
     class Stocktake["#60;#60;entity#62;#62;<br/>Stocktake"]
     ReplenishmentController ..> ReplenishmentCommands
     ReplenishmentController ..> ReplenishmentService
@@ -195,27 +195,27 @@ classDiagram
     ReplenishmentCommands ..> ReplenishmentRequest
     ReplenishmentCommands ..> ApprovalHistory
     ReplenishmentCommands ..> PurchaseOrder
+    ReplenishmentCommands ..> SalesOrder
     ReplenishmentEvaluation ..> ReplenishmentRequest
     ReplenishmentEvaluation ..> PurchaseOrder
     ReplenishmentEvaluation ..> InventoryBalance
     ReplenishmentEvaluation ..> Product
-    ReplenishmentEvaluation ..> SalesOrder
-    ReplenishmentEvaluation ..> WarehouseIssueRequest
     ReplenishmentEvaluation ..> Stocktake
     ApprovalHistory "0..*" --> "1" ReplenishmentRequest
     ReplenishmentRequest "0..1" --> "0..1" ApprovalHistory
     ReplenishmentRequest "0..*" --> "0..1" SalesOrder : header.salesOrderId
 ```
 
-Controller, command, truy vấn và đánh giá khớp cách tổ chức BE. Ba mũi tên tới các model nguồn khớp cách `resolveSource()` đọc chứng từ.
+Controller, command, truy vấn và đánh giá khớp cách tổ chức BE. Command kiểm tra và liên kết RR với SO `SIMPLE` ở tầng chứng từ. Phần đánh giá dùng dữ liệu dòng và tồn kho, gồm nguồn kiểm kê khi có.
 
 | Đường trên hình | Lý do nối và kết quả đối chiếu |
 | --- | --- |
 | `ReplenishmentController` ⇢ `ReplenishmentCommands`, `ReplenishmentService`, `ReplenishmentSources` | Ba phụ thuộc tương ứng với lệnh ghi/đánh giá và options, truy vấn danh sách/chi tiết/snapshot, và tra nguồn nhu cầu. Controller thật import cả ba. Express router đứng trước controller và được lược khỏi hình. [Controller RR][rr-controller], [router RR][rr-route]. |
 | `ReplenishmentCommands` ⇢ `ReplenishmentEvaluation` | Lưu, sửa và gửi lại nháp cần tính lại lượng thiếu và đối chiếu cảnh báo với dữ liệu hiện hành. `commands` gọi `evaluateLines()` và dùng `reviewRequired()` khi cần trả lỗi kèm đánh giá. [Khâu dựng dòng và đánh giá][rr-items]. |
 | `ReplenishmentCommands` ⇢ `ReplenishmentRequest`, `ApprovalHistory`, `PurchaseOrder` | RR là đối tượng lưu và đổi trạng thái, ApprovalHistory ghi quyết định duyệt, PO dùng chặn sửa/hủy RR đã liên kết. Mỗi phụ thuộc mô tả thao tác trong code. [Command RR][rr-create], [duyệt và hủy RR][rr-review]. |
+| `ReplenishmentCommands` ⇢ `SalesOrder` | Khi có `salesOrderId`, lệnh đọc SO `SIMPLE` ở `DRAFT`, kiểm quyền thao tác và phối hợp việc lập RR hiện hành với các lệnh đồng thời trên SO. [Liên kết SO][rr-so]. |
 | `ReplenishmentEvaluation` ⇢ `ReplenishmentRequest`, `PurchaseOrder`, `InventoryBalance`, `Product` | RR đang mở và PO đang về giải thích phần nhu cầu đã có nguồn; số dư cho biết tồn hiện hành; sản phẩm mang ngưỡng theo kho và đặc tính quy đổi. Truy vấn chi tiết còn đi qua phiếu nhập/giữ chỗ để tính số thực. [Đánh giá RR][rr-eval]. |
-| `ReplenishmentEvaluation` ⇢ `SalesOrder`, `WarehouseIssueRequest`, `Stocktake` | Ba mũi tên nét đứt biểu thị phụ thuộc đọc model. Với `SALES_SHORTAGE`, `resolveSource()` đọc thẳng `SalesOrder` khi nguồn là đơn bán. Khi nguồn là yêu cầu xuất kho, hàm đọc `WarehouseIssueRequest` trước rồi lần về `SalesOrder` và dòng hàng nguồn. Với `STOCKTAKE_LOW_STOCK`, hàm đọc `Stocktake` và kiểm kho, trạng thái đã chốt và sản phẩm. [Schema nguồn][rr-val], [resolveSource][rr-source]. |
+| `ReplenishmentEvaluation` ⇢ `Stocktake` | Với `STOCKTAKE_LOW_STOCK`, hàm đọc `Stocktake` và kiểm kho, trạng thái đã chốt và sản phẩm. [Schema nguồn][rr-val], [resolveSource][rr-source]. |
 | `ApprovalHistory` → `ReplenishmentRequest` (`0..*` / `1`) | Mỗi quyết định cho một RR có `subjectType`, `subjectId` và `subjectRevision` chỉ đến phiên bản được xét. Từ phía RR có thể truy lịch sử theo các khóa này. Bội số `1` áp dụng cho phần ApprovalHistory của RR, vì collection còn dùng được cho nhiều loại đối tượng. [Model phê duyệt][approval-model], [ghi quyết định][rr-review]. |
 | `ReplenishmentRequest` → `ApprovalHistory` (`0..1` / `0..1`) | `header.latestDecisionId` đưa từ RR sang quyết định gần nhất cho màn hình đọc. `0..1` ở đầu quyết định phù hợp vì RR chưa xét có thể thiếu trường. Chiều ngược cũng là `0..1`. Một quyết định được tạo cho một RR và có thể đã được thay bằng quyết định mới hơn trong trường này. [Header RR][rr-header], [gắn quyết định][rr-review]. |
 
@@ -272,9 +272,10 @@ config:
 
 sequenceDiagram
     actor Sales as Sales Staff
-    participant UI as #60;#60;boundary#62;#62;<br/>ReplenishmentDraftEditor.tsx
-    participant Ctl as #60;#60;controller#62;#62;<br/>RR controller
-    participant RR as #60;#60;service#62;#62;<br/>RR commands
+    participant UI as #60;#60;boundary#62;#62;<br/>:ReplenishmentDraftEditor
+    participant Ctl as #60;#60;controller#62;#62;<br/>:ReplenishmentController
+    participant RR as #60;#60;service#62;#62;<br/>:ReplenishmentCommands
+    participant Model as #60;#60;entity#62;#62;<br/>:ReplenishmentRequestModel
     participant DB as #60;#60;database#62;#62;<br/>MongoDB
     Sales->>UI: Save draft or send for review
     UI->>Ctl: Send request to create a replenishment request
@@ -283,7 +284,8 @@ sequenceDiagram
         RR->>DB: Check linked SO is SIMPLE and DRAFT
     end
     alt Request can be saved
-        RR->>DB: Save RR DRAFT or SUBMITTED
+        RR->>Model: Save RR DRAFT or SUBMITTED
+        Model->>DB: Write document
         RR-->>Ctl: RR command receipt
         Ctl-->>UI: 201 Created / 200 on replay
     else Operation rejected
@@ -343,16 +345,18 @@ config:
 
 sequenceDiagram
     actor Sales as Sales Staff
-    participant UI as #60;#60;boundary#62;#62;<br/>ReplenishmentDraftEditor.tsx
-    participant Ctl as #60;#60;controller#62;#62;<br/>RR controller
-    participant RR as #60;#60;service#62;#62;<br/>RR commands
+    participant UI as #60;#60;boundary#62;#62;<br/>:ReplenishmentDraftEditor
+    participant Ctl as #60;#60;controller#62;#62;<br/>:ReplenishmentController
+    participant RR as #60;#60;service#62;#62;<br/>:ReplenishmentCommands
+    participant Model as #60;#60;entity#62;#62;<br/>:ReplenishmentRequestModel
     participant DB as #60;#60;database#62;#62;<br/>MongoDB
     Sales->>UI: Save changes to request
     UI->>Ctl: Send request to update the replenishment request
     Ctl->>RR: updateReplenishment()
     RR->>DB: Load RR and check linked PO
     alt Creator, version and editable state valid, no PO
-        RR->>DB: Save draft or resubmit RR
+        RR->>Model: Save draft or resubmit RR
+        Model->>DB: Write document
         RR-->>Ctl: Updated RR command receipt
         Ctl-->>UI: 200 OK · show resulting state
     else Operation rejected
@@ -410,16 +414,19 @@ config:
 
 sequenceDiagram
     actor Owner as Store Owner
-    participant UI as #60;#60;boundary#62;#62;<br/>ReplenishmentDetailPage.tsx
-    participant Ctl as #60;#60;controller#62;#62;<br/>RR controller
-    participant RR as #60;#60;service#62;#62;<br/>RR commands
+    participant UI as #60;#60;boundary#62;#62;<br/>:ReplenishmentDetailPage
+    participant Ctl as #60;#60;controller#62;#62;<br/>:ReplenishmentController
+    participant RR as #60;#60;service#62;#62;<br/>:ReplenishmentCommands
+    participant Model as #60;#60;entity#62;#62;<br/>:ReplenishmentRequestModel
     participant DB as #60;#60;database#62;#62;<br/>MongoDB
     Owner->>UI: Approve, reject or request revision
     UI->>Ctl: Send request to review the replenishment request
     Ctl->>RR: reviewReplenishment()
     RR->>DB: Read submitted RR and units
     alt Review valid
-        RR->>DB: Record decision and update RR status
+        RR->>DB: Record approval decision
+        RR->>Model: Update RR status
+        Model->>DB: Write document
     else Operation rejected
         RR->>RR: Reject invalid state, version or decision
     end
@@ -476,9 +483,10 @@ config:
 
 sequenceDiagram
     actor P1 as RR Creator / Store Owner
-    participant P2 as #60;#60;boundary#62;#62;<br/>ReplenishmentDetailPage.tsx
-    participant P3 as #60;#60;controller#62;#62;<br/>replenishment.controller.js
-    participant P4 as #60;#60;service#62;#62;<br/>replenishment.commands.js
+    participant P2 as #60;#60;boundary#62;#62;<br/>:ReplenishmentDetailPage
+    participant P3 as #60;#60;controller#62;#62;<br/>:ReplenishmentController
+    participant P4 as #60;#60;service#62;#62;<br/>:ReplenishmentCommands
+    participant Model as #60;#60;entity#62;#62;<br/>:ReplenishmentRequestModel
     participant P5 as #60;#60;database#62;#62;<br/>MongoDB
     P1->>P2: Cancel request with reason
     P2->>P3: Send request to cancel the replenishment request
@@ -487,8 +495,10 @@ sequenceDiagram
     P5-->>P4: RR and PO link
     P4->>P4: Check version, reason and cancellation rights
     alt No linked PO, status is DRAFT/SUBMITTED for creator or APPROVED for Owner
-        P4->>P5: Save RR CANCELLED
-        P5-->>P4: Saved
+        P4->>Model: Save RR CANCELLED
+        Model->>P5: Write document
+        P5-->>Model: Write result
+        Model-->>P4: Saved
         P4-->>P3: cancelled request
         P3-->>P2: 200 OK
         P2-->>P1: Show cancelled request
@@ -723,10 +733,11 @@ config:
 
 sequenceDiagram
     actor P1 as Accountant / Owner
-    participant P2 as #60;#60;boundary#62;#62;<br/>CreatePurchaseOrderModal.tsx
-    participant P3 as #60;#60;boundary#62;#62;<br/>PurchaseOrderDraftActions.tsx
-    participant P4 as #60;#60;controller#62;#62;<br/>purchase-order.controller.js
-    participant P5 as #60;#60;service#62;#62;<br/>purchase-order.commands.js
+    participant P2 as #60;#60;boundary#62;#62;<br/>:CreatePurchaseOrderModal
+    participant P3 as #60;#60;boundary#62;#62;<br/>:PurchaseOrderDraftActions
+    participant P4 as #60;#60;controller#62;#62;<br/>:PurchaseOrderController
+    participant P5 as #60;#60;service#62;#62;<br/>:PurchaseOrderCommands
+    participant Model as #60;#60;entity#62;#62;<br/>:PurchaseOrderModel
     participant P6 as #60;#60;database#62;#62;<br/>MongoDB
     P1->>P2: Save an RR-based or DIRECT PO
     P2->>P4: Send request to create a purchase order draft
@@ -735,8 +746,10 @@ sequenceDiagram
     P6-->>P5: Validated source data
     P5->>P5: Check permission, cumulative RR cap and carton rounding when applicable
     alt Eligible DIRECT or RR source
-        P5->>P6: Save PO DRAFT with order unit and price unit
-        P6-->>P5: Saved
+        P5->>Model: Save PO DRAFT with order unit and price unit
+        Model->>P6: Write document
+        P6-->>Model: Write result
+        Model-->>P5: Saved
         P5-->>P4: draft purchase order
         P4-->>P2: 200 OK
         P2-->>P1: Show draft purchase order
@@ -753,8 +766,10 @@ sequenceDiagram
         P6-->>P5: PO and source data
         P5->>P5: Recheck source, approval cap if linked, and order lines
         alt Draft still issuable
-            P5->>P6: Save PO OPEN with issue timestamp
-            P6-->>P5: Saved
+            P5->>Model: Save PO OPEN with issue timestamp
+            Model->>P6: Write document
+            P6-->>Model: Write result
+            Model-->>P5: Saved
             P5-->>P4: open purchase order
             P4-->>P3: 200 OK
             P3-->>P1: Show open purchase order
@@ -819,9 +834,10 @@ config:
 
 sequenceDiagram
     actor P1 as Accountant / Owner
-    participant P2 as #60;#60;boundary#62;#62;<br/>EditPurchaseOrderDraftModal.tsx
-    participant P3 as #60;#60;controller#62;#62;<br/>purchase-order.controller.js
-    participant P4 as #60;#60;service#62;#62;<br/>purchase-order.commands.js
+    participant P2 as #60;#60;boundary#62;#62;<br/>:EditPurchaseOrderDraftModal
+    participant P3 as #60;#60;controller#62;#62;<br/>:PurchaseOrderController
+    participant P4 as #60;#60;service#62;#62;<br/>:PurchaseOrderCommands
+    participant Model as #60;#60;entity#62;#62;<br/>:PurchaseOrderModel
     participant P5 as #60;#60;database#62;#62;<br/>MongoDB
     P1->>P2: Save changes to PO draft
     P2->>P3: Send request to update the draft purchase order
@@ -830,8 +846,10 @@ sequenceDiagram
     P5-->>P4: PO and source data
     P4->>P4: Check DRAFT, version, source and quantity limits
     alt Editable DRAFT and source is unchanged
-        P4->>P5: Save updated PO DRAFT
-        P5-->>P4: Saved
+        P4->>Model: Save updated PO DRAFT
+        Model->>P5: Write document
+        P5-->>Model: Write result
+        Model-->>P4: Saved
         P4-->>P3: updated draft
         P3-->>P2: 200 OK
         P2-->>P1: Show updated draft
@@ -891,9 +909,10 @@ config:
 
 sequenceDiagram
     actor P1 as Accountant / Owner
-    participant P2 as #60;#60;boundary#62;#62;<br/>RescheduleExpectedOnModal.tsx
-    participant P3 as #60;#60;controller#62;#62;<br/>purchase-order.controller.js
-    participant P4 as #60;#60;service#62;#62;<br/>purchase-order.commands.js
+    participant P2 as #60;#60;boundary#62;#62;<br/>:RescheduleExpectedOnModal
+    participant P3 as #60;#60;controller#62;#62;<br/>:PurchaseOrderController
+    participant P4 as #60;#60;service#62;#62;<br/>:PurchaseOrderCommands
+    participant Model as #60;#60;entity#62;#62;<br/>:PurchaseOrderModel
     participant P5 as #60;#60;database#62;#62;<br/>MongoDB
     P1->>P2: Enter new date and reason
     P2->>P3: Send request to reschedule the expected delivery date
@@ -902,8 +921,10 @@ sequenceDiagram
     P5-->>P4: PO and expected date
     P4->>P4: Check version and date is today or later
     alt PO OPEN or PARTIAL and date valid
-        P4->>P5: Save expected date and audit change
-        P5-->>P4: Saved
+        P4->>Model: Save expected date and audit change
+        Model->>P5: Write document
+        P5-->>Model: Write result
+        Model-->>P4: Saved
         P4-->>P3: new expected date
         P3-->>P2: 200 OK
         P2-->>P1: Show new expected date
@@ -963,10 +984,11 @@ config:
 
 sequenceDiagram
     actor P1 as Accountant / Owner
-    participant P2 as #60;#60;boundary#62;#62;<br/>ClosePurchaseOrderRemainderModal.tsx
-    participant P3 as #60;#60;controller#62;#62;<br/>purchase-order.controller.js
-    participant P4 as #60;#60;service#62;#62;<br/>purchase-order.commands.js
-    participant P5 as #60;#60;service#62;#62;<br/>purchase-order.service.js
+    participant P2 as #60;#60;boundary#62;#62;<br/>:ClosePurchaseOrderRemainderModal
+    participant P3 as #60;#60;controller#62;#62;<br/>:PurchaseOrderController
+    participant P4 as #60;#60;service#62;#62;<br/>:PurchaseOrderCommands
+    participant P5 as #60;#60;service#62;#62;<br/>:PurchaseOrderService
+    participant Model as #60;#60;entity#62;#62;<br/>:PurchaseOrderModel
     participant P6 as #60;#60;database#62;#62;<br/>MongoDB
     P1->>P2: Close quantity in PO line unit with reason
     P2->>P3: Send request to close the remaining purchase order quantity
@@ -980,8 +1002,10 @@ sequenceDiagram
         opt Outstanding is zero on every line
             P4->>P4: Set PO CLOSED
         end
-        P4->>P6: Save PO quantities and closure reason
-        P6-->>P4: Saved
+        P4->>Model: Save PO quantities and closure reason
+        Model->>P6: Write document
+        P6-->>Model: Write result
+        Model-->>P4: Saved
         P4-->>P3: remaining quantity and PO status
         P3-->>P2: 200 OK
         P2-->>P1: Show remaining quantity and PO status
@@ -1045,10 +1069,11 @@ config:
 
 sequenceDiagram
     actor P1 as Accountant / Owner
-    participant P2 as #60;#60;boundary#62;#62;<br/>ReopenPurchaseOrderModal.tsx
-    participant P3 as #60;#60;controller#62;#62;<br/>purchase-order.controller.js
-    participant P4 as #60;#60;service#62;#62;<br/>purchase-order.commands.js
-    participant P5 as #60;#60;service#62;#62;<br/>purchase-order.service.js
+    participant P2 as #60;#60;boundary#62;#62;<br/>:ReopenPurchaseOrderModal
+    participant P3 as #60;#60;controller#62;#62;<br/>:PurchaseOrderController
+    participant P4 as #60;#60;service#62;#62;<br/>:PurchaseOrderCommands
+    participant P5 as #60;#60;service#62;#62;<br/>:PurchaseOrderService
+    participant Model as #60;#60;entity#62;#62;<br/>:PurchaseOrderModel
     participant P6 as #60;#60;database#62;#62;<br/>MongoDB
     P1->>P2: Reopen closed PO with reason
     P2->>P3: Send request to reopen the purchase order
@@ -1062,8 +1087,10 @@ sequenceDiagram
         else No quantity remains received
             P4->>P4: Set PO OPEN
         end
-        P4->>P6: Save PO and clear closure timestamp
-        P6-->>P4: Saved
+        P4->>Model: Save PO and clear closure timestamp
+        Model->>P6: Write document
+        P6-->>Model: Write result
+        Model-->>P4: Saved
         P4-->>P3: reopened purchase order
         P3-->>P2: 200 OK
         P2-->>P1: Show reopened purchase order
@@ -1123,10 +1150,11 @@ config:
 
 sequenceDiagram
     actor P1 as Accountant / Owner
-    participant P2 as #60;#60;boundary#62;#62;<br/>CancelPurchaseOrderModal.tsx
-    participant P3 as #60;#60;controller#62;#62;<br/>purchase-order.controller.js
-    participant P4 as #60;#60;service#62;#62;<br/>purchase-order.commands.js
-    participant P5 as #60;#60;service#62;#62;<br/>purchase-order.service.js
+    participant P2 as #60;#60;boundary#62;#62;<br/>:CancelPurchaseOrderModal
+    participant P3 as #60;#60;controller#62;#62;<br/>:PurchaseOrderController
+    participant P4 as #60;#60;service#62;#62;<br/>:PurchaseOrderCommands
+    participant P5 as #60;#60;service#62;#62;<br/>:PurchaseOrderService
+    participant Model as #60;#60;entity#62;#62;<br/>:PurchaseOrderModel
     participant P6 as #60;#60;database#62;#62;<br/>MongoDB
     P1->>P2: Cancel PO with reason
     P2->>P3: Send request to cancel the purchase order
@@ -1135,8 +1163,10 @@ sequenceDiagram
     P6-->>P4: PO and cancellation blockers
     P4->>P5: Check receiving blockers with cancelBlocker()
     alt DRAFT or OPEN and no blocker
-        P4->>P6: Cancel PO and clear active RR link
-        P6-->>P4: Saved
+        P4->>Model: Cancel PO and clear active RR link
+        Model->>P6: Write document
+        P6-->>Model: Write result
+        Model-->>P4: Saved
         P4-->>P3: cancelled purchase order
         P3-->>P2: 200 OK
         P2-->>P1: Show cancelled purchase order
@@ -1361,10 +1391,11 @@ config:
 
 sequenceDiagram
     actor Staff as Warehouse Staff
-    participant UI as #60;#60;boundary#62;#62;<br/>InspectionFormPage.tsx
-    participant Ctl as #60;#60;controller#62;#62;<br/>GoodsInspectionController
-    participant INS as #60;#60;service#62;#62;<br/>GoodsInspectionService
-    participant GR as #60;#60;service#62;#62;<br/>PurchaseReceiptService
+    participant UI as #60;#60;boundary#62;#62;<br/>:InspectionFormPage
+    participant Ctl as #60;#60;controller#62;#62;<br/>:GoodsInspectionController
+    participant INS as #60;#60;service#62;#62;<br/>:GoodsInspectionService
+    participant GR as #60;#60;service#62;#62;<br/>:PurchaseReceiptService
+    participant Model as #60;#60;entity#62;#62;<br/>:GoodsReceiptModel
     participant DB as #60;#60;database#62;#62;<br/>MongoDB
     Staff->>UI: Open from PO or Goods Receipt List and enter lot and received quantity
     alt New draft from a receivable PO
@@ -1392,7 +1423,9 @@ sequenceDiagram
                 INS->>DB: Create GR draft, confirm INS and record ARR
                 INS->>GR: postReceiptInSession()
                 GR->>DB: Receive GOOD/STORE stock at STAGING and check capacity
-                GR->>DB: Save stock transaction and post GR
+                GR->>DB: Save stock transaction
+                GR->>Model: Set GR POSTED
+                Model->>DB: Write document
                 GR->>DB: Create eligible put-away tasks and update PO
                 GR-->>INS: Posted GR and result references
                 INS-->>Ctl: Return INS receipt with GR reference after commit
@@ -1479,9 +1512,10 @@ config:
 
 sequenceDiagram
     actor Staff as Warehouse Staff
-    participant UI as #60;#60;boundary#62;#62;<br/>PutawayDialog.tsx
-    participant Ctl as #60;#60;controller#62;#62;<br/>Transfer controller
-    participant Task as #60;#60;service#62;#62;<br/>Transfer service
+    participant UI as #60;#60;boundary#62;#62;<br/>:PutawayDialog
+    participant Ctl as #60;#60;controller#62;#62;<br/>:PutawayController
+    participant Task as #60;#60;service#62;#62;<br/>:PutawayService
+    participant Model as #60;#60;entity#62;#62;<br/>:TransferOrderModel
     participant DB as #60;#60;database#62;#62;<br/>MongoDB
     Staff->>UI: Choose STORAGE destinations and quantities
     UI->>Ctl: Send request to confirm the put-away task
@@ -1489,7 +1523,9 @@ sequenceDiagram
     Task->>DB: Load TO, ITR, receipt and posted quantities
     alt STAGING stock and STORAGE destinations eligible
         Task->>DB: Move stock to STORAGE and record PURCHASE_PUTAWAY
-        Task->>DB: Save TO PARTIAL and ITR OPEN, or TO CONFIRMED and ITR COMPLETED
+        Task->>DB: Save ITR OPEN or COMPLETED
+        Task->>Model: Save TO PARTIAL or CONFIRMED
+        Model->>DB: Write document
         Task-->>Ctl: Put-away progress
         Ctl-->>UI: 200 OK · show progress
     else Operation rejected
@@ -1551,9 +1587,10 @@ config:
 
 sequenceDiagram
     actor Staff as Warehouse Staff
-    participant UI as #60;#60;boundary#62;#62;<br/>PurchaseReceiptReverseModal.tsx
-    participant Ctl as #60;#60;controller#62;#62;<br/>PurchaseReceiptController
-    participant REV as #60;#60;service#62;#62;<br/>StockReversalService
+    participant UI as #60;#60;boundary#62;#62;<br/>:PurchaseReceiptReverseModal
+    participant Ctl as #60;#60;controller#62;#62;<br/>:PurchaseReceiptController
+    participant REV as #60;#60;service#62;#62;<br/>:StockReversalService
+    participant Model as #60;#60;entity#62;#62;<br/>:GoodsReceiptModel
     participant DB as #60;#60;database#62;#62;<br/>MongoDB
     Staff->>UI: Check whether the receipt can be reversed
     UI->>Ctl: Send request to check reversal eligibility
@@ -1572,7 +1609,8 @@ sequenceDiagram
             end
             REV->>DB: Verify capacity and save reversal transaction
             REV->>DB: Cancel eligible empty ITR and TO
-            REV->>DB: Set GR REVERSED
+            REV->>Model: Set GR REVERSED
+            Model->>DB: Write document
             REV->>DB: Update PO and save posted reversal
             REV-->>Ctl: Return reversal receipt after commit
             Ctl-->>UI: Show reversal result
@@ -1591,6 +1629,12 @@ Lệnh hủy ITR và TO khi cả hai còn `OPEN` và chưa có dòng công việ
 
 Khi cần sửa sai phiếu đã ghi, hoàn tất đảo trước rồi [lập nháp mới từ PO](#nhap-kho-tu-po). Nếu PO còn lượng nhận nhưng đang `CLOSED`, dùng [UC-13](#mo-lai-po) để mở lại trước khi tạo nháp. [Điều kiện mở lại PO][po-qty] · [Hướng dẫn nhập kho theo PO](../08_api/GOODS_RECEIPTS.md#phiếu-nhập-kho-theo-po)
 
+<a id="so-simple-va-xuat-kho"></a>
+
+## Đơn bán SIMPLE và xuất kho bán hàng
+
+Trang 17–21 gồm sơ đồ lớp SO và các thao tác lưu nháp, xác nhận, mở lại, hủy và chốt thiếu. Trang 22–26 gồm sơ đồ lớp phiếu xuất và các thao tác lập từ SO, sửa hoặc hủy nháp, ghi xuất. Xác nhận SO cam kết số lượng. Lập phiếu nháp giữ số lượng theo dòng và ô nguồn. Ghi xuất tiêu thụ phần giữ, trừ tồn và cập nhật SO thành `PARTIAL` hoặc `COMPLETED`. [Hợp đồng SO](../08_api/sales-orders/README.md) · [Hợp đồng phiếu xuất](../08_api/GOODS_ISSUES.md#issue-drafts-from-simple-orders)
+
 ## Nguồn đối chiếu
 
 Các điều kiện chuyển trạng thái và ghi tồn được giải thích theo từng trang. [Quy tắc nghiệp vụ mua và nhập hàng](../02_nghiep_vu/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md) ghi chi tiết chính sách nghiệp vụ.
@@ -1600,7 +1644,7 @@ Các điều kiện chuyển trạng thái và ghi tồn được giải thích 
 | 2–5 | `POST /api/replenishments`, `PUT /api/replenishments/:id`, `POST /api/replenishments/:id/review`, `POST /api/replenishments/:id/cancel`. Gửi duyệt dùng `POST /api/replenishments/:id/submit`. |
 | 7–12 | `POST /api/purchase-orders` rồi `POST /api/purchase-orders/:id/confirm`. Các trang sau dùng `PUT /api/purchase-orders/:id` hoặc `POST` vào các hậu tố `/:id/expected-on`, `/:id/close-remainder`, `/:id/reopen`, `/:id/cancel`. |
 | 14 | `POST /api/purchase-orders/:id/inspections`, `PUT /api/goods-inspections/:id`, `GET /api/goods-inspections/:id` và `GET /api/purchase-orders/:id/inspection-context` khi đọc lại, `POST /api/goods-inspections/:id/receive` hoặc `POST /api/goods-inspections/:id/cancel`. |
-| 15 | `POST /api/warehouse-transfers/tasks/:id/confirm`. |
+| 15 | `POST /api/putaway/tasks/:id/confirm`. |
 | 16 | `GET /api/goods-receipts/purchase/:id/reversal-preflight`, `POST /api/goods-receipts/purchase/:id/reverse`. |
 
 [mount]: ../../../src/routes.js#L64
@@ -1678,11 +1722,11 @@ Các điều kiện chuyển trạng thái và ghi tồn được giải thích 
 [reverse-source]: ../../../src/modules/stock-reversals/stock-reversal.service.js#L152
 [reverse-eligible]: ../../../src/modules/stock-reversals/stock-reversal.service.js#L101
 [reverse-save]: ../../../src/modules/stock-reversals/stock-reversal.service.js#L192
-[putaway-route]: ../../../src/modules/transfers/transfer.routes.js#L15
-[putaway-confirm]: ../../../src/modules/transfers/transfer.service.js#L827
+[putaway-route]: ../../../src/modules/putaway/putaway.routes.js#L11
+[putaway-confirm]: ../../../src/modules/putaway/putaway.service.js#L242
 [command-receipt]: ../../../src/shared/utils/document-command.js#L51
 [inspection-fe-receive]: ../../../../fe/src/features/inspections/detail/InspectionFormPage.tsx#L614
 [rr-close]: ../../../src/modules/replenishments/replenishment.commands.js#L722
 [po-line-count]: ../../../src/shared/utils/po-line-count.js
 [inspection-prepare]: ../../../src/modules/goods-inspections/goods-inspection.service.js#L83
-[automatic-putaway]: ../../../src/modules/transfers/transfer.service.js#L404
+[automatic-putaway]: ../../../src/modules/putaway/putaway.service.js#L135

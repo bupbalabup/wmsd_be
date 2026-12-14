@@ -2592,7 +2592,6 @@ Model: [sales-order.model.js](../../../../src/models/sales-order.model.js).
 | `sources[].documentId` | DocumentIdentity | true |  |
 | `header` | Embedded | true |  |
 | `header.externalReferenceId` | ObjectId | true | ExternalReference |
-| `header.flow` | String | false |  |
 | `header.customerName` | String | false |  |
 | `header.customerPhone` | String | false |  |
 | `header.neededOn` | Date | true |  |
