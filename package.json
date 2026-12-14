@@ -8,6 +8,7 @@
     "start": "node src/index.js",
     "test": "node --test \"test/**/*.test.js\"",
     "test:unit": "node --test \"test/unit/**/*.test.js\"",
+    "test:unit:report5.1": "node --test --test-name-pattern \"^UTC-\" \"test/unit/{replenishments,purchase-orders,return-workflows,warehouse-stock,location-movements,stocktake-closure,stocktake-plans,users,system}/*.test.js\"",
     "test:jest": "node --experimental-vm-modules node_modules/jest/bin/jest.js",
     "test:coverage": "c8 --all --include=\"src/**/*.js\" --reporter=lcov --reporter=text node --test --test-concurrency=2 \"test/**/*.test.js\"",
     "purchase:reconcile": "node scripts/purchase-maintenance.mjs reconcile",

@@ -6,7 +6,7 @@ import {
 } from '../../../src/models/runtime.js';
 import {
   cancelPurchaseOrder, closeRemainder, confirmPurchaseOrder, createPurchaseOrder,
-  reopenPurchaseOrder, rescheduleExpectedOn, updatePurchaseOrder,
+  reopenPurchaseOrder, rescheduleExpectedOn, returnPurchaseOrderToDraft, updatePurchaseOrder,
 } from '../../../src/modules/purchase-orders/purchase-order.commands.js';
 import { isRrPo, purchaseOrderQuantities } from '../../../src/modules/purchase-orders/purchase-order.service.js';
 import { createPurchaseOrderSchema, listPurchaseOrdersSchema } from '../../../src/modules/purchase-orders/purchase-order.validation.js';
@@ -376,6 +376,30 @@ test('UTC-PO-006 RR cho lập thêm PO khi còn hạn mức, chặn khi dòng đ
   assert.equal(saves.length, 1);
 });
 
+test('UT-MTD-PO-25 PO đã hủy không chiếm hạn mức của dòng RR', async (t) => {
+  const user = actor('ACCOUNTANT');
+  mockCommand(t, user);
+  mockCatalogue(t);
+  mockDocumentNumbers(t, warehouse, [PurchaseOrder]);
+  const { rr, line } = mockRrSource(t);
+  const historicalPo = purchaseOrder({ workflowStatus: 'CANCELLED', replenishmentRequestId: rr._id });
+  historicalPo.items[0].requestItemId = rr.items[0]._id;
+  const existingOrders = t.mock.method(PurchaseOrder, 'find', (filter) => query(
+    filter.workflowStatus?.$ne === historicalPo.workflowStatus ? [] : [historicalPo.toObject()],
+  ));
+  const saves = captureSaves(t, PurchaseOrder);
+
+  const result = await createPurchaseOrder(user, {
+    creationKey: 'po-released-allowance', ...form([{ ...line, enteredQty: '10' }]),
+  });
+  assert.equal(result.workflowStatus, 'DRAFT');
+  assert.deepEqual(existingOrders.mock.calls[0].arguments[0], {
+    replenishmentRequestId: rr._id, workflowStatus: { $ne: 'CANCELLED' },
+  });
+  assert.equal(saves.length, 1);
+  assert.equal(String(saves[0].items[0].qtyBase), '10');
+});
+
 test('UTC-PO-007 chặn lập PO khi nhà cung cấp đã tạm ngừng', async (t) => {
   const user = actor('ACCOUNTANT');
   mockCommand(t, user);
@@ -527,4 +551,56 @@ test('UTC-PO-030 không hủy PO PARTIAL đã nhận một phần', async (t) =>
     statusCode: 400, message: 'Chỉ hủy PO nháp hoặc PO đã phát hành chưa nhận hàng',
   });
   assert.equal(writes.mock.callCount(), 0);
+});
+
+test('UT-MTD-PO-26 chặn hủy PO đang mở có phiếu nhập nháp cũ, dù không có hồ sơ hàng đến', async (t) => {
+  const user = actor('ACCOUNTANT');
+  const po = purchaseOrder();
+  const writes = mockPoCommand(t, user, po);
+  read(t, GoodsArrival, 'exists', null);
+  const receipt = { _id: id(), header: { purchaseOrderId: po._id }, workflowStatus: 'DRAFT' };
+  const lookup = t.mock.method(PurchaseReceipt, 'exists', (filter) => query(
+    filter['header.purchaseOrderId'] === receipt.header.purchaseOrderId ? { _id: receipt._id } : null,
+  ));
+  const unlink = t.mock.method(PurchaseOrder, 'updateOne', async () => ({ matchedCount: 1 }));
+
+  await assert.rejects(cancelPurchaseOrder(user, po._id, commandInput(po, { reason: 'Đổi NCC' })), {
+    statusCode: 400, message: 'PO đã có chứng từ nhận hàng liên kết',
+  });
+  assert.equal(lookup.mock.callCount(), 1);
+  assert.equal(writes.mock.callCount(), 0);
+  assert.equal(unlink.mock.callCount(), 0);
+  assert.equal(po.workflowStatus, 'OPEN');
+  assert.equal(receipt.workflowStatus, 'DRAFT');
+});
+
+test('UT-MTD-PO-27 thu hồi đơn đang mở khi hồ sơ nhận hàng liên kết đã hủy', async (t) => {
+  const user = actor('ACCOUNTANT');
+  const po = purchaseOrder();
+  po.header.issuedAt = new Date('2026-12-11T05:00:00Z');
+  const writes = mockPoCommand(t, user, po);
+  mockReceiving(t, po, '0');
+  const arrival = { _id: id(), workflowStatus: 'CANCELLED' };
+  const lookup = t.mock.method(GoodsArrival, 'exists', (filter) => query(
+    filter.workflowStatus?.$ne === arrival.workflowStatus ? null : { _id: arrival._id },
+  ));
+
+  const result = await returnPurchaseOrderToDraft(user, po._id, commandInput(po, { reason: 'Đổi số lượng đặt' }));
+  assert.deepEqual([result.id, result.workflowStatus, result.version], [po.id, 'DRAFT', 2]);
+  assert.deepEqual(lookup.mock.calls[0].arguments[0].workflowStatus, { $ne: 'CANCELLED' });
+  assert.equal(writes.mock.callCount(), 1);
+  assert.equal(writes.mock.calls[0].arguments[1].$set.header.issuedAt, undefined);
+});
+
+test('UT-MTD-PO-28 chặn thu hồi đơn khi vẫn có hồ sơ nhận hàng chưa hủy', async (t) => {
+  const user = actor('ACCOUNTANT');
+  const po = purchaseOrder();
+  const writes = mockPoCommand(t, user, po);
+  read(t, GoodsArrival, 'exists', { _id: id() });
+
+  await assert.rejects(returnPurchaseOrderToDraft(user, po._id, commandInput(po, { reason: 'Đổi số lượng đặt' })), {
+    statusCode: 400, message: 'PO còn chứng từ nhận hàng chưa hủy',
+  });
+  assert.equal(writes.mock.callCount(), 0);
+  assert.equal(po.workflowStatus, 'OPEN');
 });
