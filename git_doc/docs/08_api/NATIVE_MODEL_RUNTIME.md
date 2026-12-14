@@ -10,7 +10,7 @@ Nguồn quyết định: người dùng yêu cầu đồng bộ toàn project, x
 
 ## Lưu trữ và bảo vệ thao tác
 
-The runtime uses one registry: `src/models/index.js` exports `registerModels(connection)`; `runtime.js` supplies API models. There are 58 collection schemas (`*.model.js`) and five GoodsReceipt kinds in one collection. Nested schemas do not create collections. `registerReviewedModels` is a compatibility alias. Pure historical transforms and synthetic fixtures under `src/migrations/rebuild` and `src/seeds/rebuild` remain for regression checks.
+Runtime dùng một registry gồm 54 collection qua `registerModels(connection)` trong `src/models/index.js`. `runtime.js` cung cấp model cho API. `goods_receipts` dùng chung cho bốn loại `PURCHASE`, `CUSTOMER_RETURN`, `FAILED_DELIVERY` và `OTHER`. Schema nhúng nằm trong collection của model cha. `registerReviewedModels` là alias tương thích cho các script và fixture cũ. [Bản đồ model](../../MODEL_MAP.md) · [Thiết kế dữ liệu](../03_thiet_ke/DB_Current_2026-11-12_58/WMSD_DB_Design_Overview.drawio)
 
 Vi phạm validator MongoDB trả 400. Xung đột khóa duy nhất chưa có mã lỗi riêng trả 409.
 
@@ -22,7 +22,7 @@ Lệnh ghi chứng từ kiểm quyền hiện tại, kho, trạng thái, nguồn
 
 ## Tài khoản, danh mục
 
-User có một roleId và warehouseIds; email/phone/fullName được lưu trực tiếp. GET /users/options trả vai trò hoạt động và kho hoạt động. GET /roles/permissions trả danh mục để chọn quyền; tạo role (`POST /roles`, `access_control:create`) không tạo permission mới, và mã role trùng trả 409 `ERR-CORE-409-002` "Mã vai trò đã tồn tại" (từ 24/11/2026; trước đó lộ lỗi E11000 dưới dạng 500). `PUT /roles/:code/permissions` (từ 29/11/2026) chuẩn hoá danh sách mã quyền (bỏ trùng, tối đa 300, body `.strict()`), tra danh mục bằng một truy vấn và trả 400 liệt kê mọi mã không hợp lệ; vai trò `ADMIN` luôn phải giữ `access_control:read` và `access_control:update`, nếu không trả 400 và không lưu gì. Tạo vai trò và `PUT /roles/:code/permissions` ghi audit `CREATE_ROLE` / `UPDATE_ROLE_PERMISSIONS`. Vai trò tùy chỉnh được xét theo quyền thay vì chỉ tên vai trò. Giá mua hiển thị theo quyền được nêu ở [hợp đồng mua và nhập](#mua-và-nhập).
+Mỗi tài khoản có một `roleId` trong bộ năm vai trò cố định và được gán tối đa một kho đang hoạt động qua mảng `warehouseIds`. Email, điện thoại và họ tên lưu trên tài khoản. `GET /users/options` trả các vai trò và kho hoạt động có thể gán. BE tra quyền hiệu lực theo mã vai trò. [Danh mục và ma trận quyền trong mã](../../../src/config/permissions.js) · [Hợp đồng quản trị](SYSTEM_ADMIN.md)
 
 Middleware nạp role và permission hiện hành từ DB cho mỗi request. Route khai báo mã quyền thao tác, ví dụ `GET /api/roles` dùng `access_control:read` mặc định của Admin. Service kiểm thêm kho, người lập, nguồn và trạng thái theo nghiệp vụ. Thiếu quyền thao tác trả `ERR-CORE-403-001`; các endpoint có kiểm kho trực tiếp trả `ERR-CORE-403-002` khi ngoài phân công.
 
@@ -120,7 +120,7 @@ Từ 06/12/2026 (plan "Đơn vị tính lấy từ danh mục", Phần 2): cùng
 | Giữ sản phẩm, lô và đơn vị của dòng đã lưu | RR và phiếu kiểm giữ `baseUnitsPerUnit` và `packagingSnapshot` của dòng. Phiếu kiểm dùng mã đã lưu khi payload bỏ `enteredUnit` và giữ ID liên kết với dòng hàng đến. PO giữ quy đổi của dòng PO nháp, hoặc lấy quy đổi của dòng RR đã duyệt khi lấy đơn vị từ RR. |
 | Nhận diện dòng theo hộp | `isCartonLine` ưu tiên mã nhập thuộc danh mục `isCarton`, gồm mã đã tắt. Ngoài tập mã đó, mã trùng đơn vị gốc là đơn vị gốc. Mã cũ khác đơn vị gốc chỉ tính là hộp nếu trùng mã đóng gói trong snapshot và hai hệ số dương, bằng nhau. Dùng cho lượng nguyên, BR-08, phát hành, đối soát và cờ `enteredUomIsCarton` trên RR và PO nháp. Phiếu kiểm chỉ có đơn vị gốc hoặc hộp. Dòng kiểm giữ nguyên chỉ tính theo đơn vị gốc khi mã trùng `baseUnitSnapshot` và nằm ngoài tập mã hộp. |
 | Tên đơn vị thùng của dòng (FE) | `packagingSnapshot.packageUnit`, không có thì `fallbackPackageUnit`, không có nữa thì chỉ hiện theo đơn vị gốc. Không gõ cứng "Thùng". |
-| Hiện một mã ra màn hình (FE) | `name` trong `GET /api/uoms/lookup` (chỉ yêu cầu `authenticate`, trả toàn bộ `{ code, name, isCarton, isActive }`, gồm cả đơn vị đã tắt); mã không có trong danh mục hiện chính mã đó. Ô chọn đơn vị: `label = name`, `value = code`; giá trị đã lưu không có trong danh sách thành một lựa chọn bị khoá. |
+| Hiện một mã ra màn hình (FE) | Đơn vị hiện hành dùng ba mã chuỗi `Hộp`, `Viên`, `Mét vuông`. Danh sách đơn vị cố định được cung cấp theo hợp đồng của từng luồng. [Hợp đồng quy đổi](CONVERSIONS.md) |
 
 Chi tiết PO nháp trả `draftEdit.lines[].baseUnitsPerUnit` (chuỗi thập phân nếu dòng có hệ số), `baseUnitSnapshot` (mã đơn vị gốc đã lưu), `enteredUomIsCarton` (boolean) và `enteredUomAreaMm2` (chuỗi thập phân hoặc `null`). FE sử dụng các trường của dòng PO khi người dùng giữ đơn vị của dòng. Xem [context kiểm hàng](GOODS_RECEIPTS.md#kiểm-hàng-hàng-tạm-giữ-và-hàng-đợi-ghi-nhập) và lịch sử migration mã đơn vị.
 
@@ -154,7 +154,7 @@ GET receipt/custody bổ sung inspectionResult trên từng item để hiển th
 
 For custody lines with a recorded destination balance, `GET /custody-receipts/:id` includes `custodyBalanceQty` and `custodyStocktakeDeltaQty` as base-unit decimal strings. The first is the current physical balance. The second is the signed net stocktake adjustment for that balance since the receipt was posted. Both are balance-level figures. The original receipt quantity stays in `qtyBase`, and `returnAvailableQty` remains the eligible quantity for the receipt line.
 
-Phiếu nhập mua kết thúc ở `POSTED` và cập nhật lượng đã nhận của PO ngay trong luồng ghi nhập. Kho chuyển hàng từ bãi tiếp nhận lên kệ bằng TransferOrder `RELOCATE`. Xem [DTO số dư và quyền trên phiếu](GOODS_RECEIPTS.md#chi-tiết-phiếu-nhập-mua) và [hợp đồng BF03](location-movements/README.md).
+Phiếu nhập mua kết thúc ở `POSTED`, cập nhật lượng đã nhận của PO và ghi tồn tại `STAGING`. Phiếu đủ điều kiện sinh yêu cầu và lệnh `PUTAWAY` để kho cất lên ô `STORAGE`. [Chi tiết phiếu nhập](GOODS_RECEIPTS.md#chi-tiết-phiếu-nhập-mua) · [Hợp đồng cất hàng](putaway/PUTAWAY_API.md)
 
 Preflight đảo nhập đối chiếu phần đóng gói của giao dịch gốc và lượng khả dụng cộng dồn trên từng số dư. Warehouse đảo nhập mua trực tiếp, tạo `StockReversal POSTED` và khôi phục hạn mức PO. GR từ giữ hộ đảo `STORE` về số dư `SUPPLIER` gốc. Warehouse có thể hủy phiếu giữ hộ NCC `DRAFT` hoặc đảo phiếu `POSTED` theo quyền tại kho. Bằng chứng tùy chọn cho các lệnh đảo nhập mua, nhập khác và giữ hộ NCC. [Điều kiện, quyền và API](GOODS_RECEIPTS.md#hủy-nháp-và-đảo-phiếu).
 
@@ -203,7 +203,7 @@ một ITR sinh một TO bằng lock và unique partial index. Nhận toàn hàng
 destinations rỗng, sinh TO hoàn tất không có movement. Replay TO kiểm lại quyền
 dispatch/receive. Giữ ID và createdAt của packagingPortions còn lại khi chuyển.
 
-Chuyển ô dùng TransferOrder RELOCATE, một lần xác nhận toàn lệnh bởi người lập. Chuyển liên kho đi TR → duyệt → Dispatch → PICK và bàn giao → transit → Receipt bởi người khác → PUTAWAY → đóng. PICK bắt buộc recipientName, biển số nếu có. Hàng không đạt chuyển vào QUARANTINE. Mỗi bước giữ hạn mức và kiểm quyền/kho/version.
+Chuyển vị trí nội bộ dùng TransferOrder `RELOCATE`. Cất hàng dùng ITR và TO `PUTAWAY` từ phiếu `PURCHASE` hoặc `CUSTOMER_RETURN` đủ điều kiện. Mỗi chứng từ nguồn có tối đa một ITR và mỗi ITR có tối đa một TO theo unique partial index. [Chuyển vị trí](location-movements/README.md) · [Cất hàng](putaway/PUTAWAY_API.md) · [BF04 lịch sử](../99_lich_su/transfers_BF04/BF04_API.md)
 
 API đơn bán tạo nháp với `header.flow = SIMPLE`. Xác nhận giữ số lượng theo nhu cầu đơn. Khi Sales lập lệnh xuất, phiếu Nháp mới khóa ô bằng `StockReservation` theo từng dòng phiếu. Kho ghi sổ để cập nhật tiến độ. Sales có thể chốt lượng thiếu khi đơn đã giao một phần và hết phiếu Nháp. Owner và Accountant xem được mọi đơn. Sales xem đơn do mình lập và cần kho được phân công để lập lệnh xuất. Warehouse đọc phiếu xuất trong phạm vi kho qua API phiếu xuất. [Hợp đồng đơn bán](sales-orders/README.md)
 

@@ -6,7 +6,7 @@ const groups = [
   'Điều chỉnh, nguồn ngoài và đơn bán',
   'Bán hàng, trả hàng và giữ hộ',
   'Mua, nhập và hàng giao thất bại',
-  'Điều chuyển liên kho',
+  'Chuyển vị trí và cất hàng nội bộ',
   'Chỉ khai báo trong biến thể dòng dùng chung',
 ];
 
@@ -137,12 +137,12 @@ export function renderFullRelationships(layout, cards, references, table, xml) {
     const bends = last ? [[sx, laneY(first)], [laneX(vertical), laneY(first)],
       [laneX(vertical), laneY(last)], [tx, laneY(last)]] : first ? [[sx, laneY(first)], [tx, laneY(first)]] :
       [[laneX(vertical), sy], [laneX(vertical), ty]];
-    const refs = fields.map(ref => `${ref.path} · ${ref.kind}${ref.sharedVariant ? ' (biến thể dùng chung)' : ''}`);
+    const refs = fields.map(ref => `${ref.path} · ${ref.kind}${ref.note ? ` — ${ref.note}` : ''}`);
     const tooltip = `<b>${from.name} → ${to.name}</b><br/>${refs.map(xml).join('<br/>')}`;
     const points = bends.map(([x, y]) => `<mxPoint x="${x}" y="${y}"/>`).join('');
     const [exitX, exitY] = fromPort.point;
     const [entryX, entryY] = toPort.point;
-    const style = 'noEdgeStyle=1;rounded=0;html=1;strokeColor=#62778E;strokeWidth=1;endArrow=open;endFill=0;endSize=5;' +
+    const style = 'noEdgeStyle=1;rounded=0;html=1;strokeColor=#000000;strokeWidth=1;endArrow=open;endFill=0;endSize=5;' +
       `exitX=${exitX};exitY=${exitY};entryX=${entryX};entryY=${entryY};exitPerimeter=0;entryPerimeter=0;`;
     return `<object id="full_${index}" label="" tooltip="${xml(tooltip)}"><mxCell style="${style}" edge="1" parent="links_${layerFor(edge)}" source="t_${from.name}" target="t_${to.name}"><mxGeometry relative="1" as="geometry"><Array as="points">${points}</Array></mxGeometry></mxCell></object>`;
   });

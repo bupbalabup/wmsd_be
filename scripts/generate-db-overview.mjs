@@ -15,10 +15,10 @@ const layout = [
   'approval_history audit_logs operation_records stock_reversals stock_reservations stock_holding_points warehouse_locations',
   'stocktake_location_locks stocktake_snapshots opening_stocks stock_transactions inventory_balances supply_allocations warehouses',
   'stocktake_counts stocktakes stocktake_plans categories product_batches products conversions',
-  'stock_adjustments defect_reports stock_scrap_records stock_quality_changes external_references customers sales_orders warehouse_issue_requests delivery_orders delivery_schedules',
+  'stock_adjustments defect_reports stock_scrap_records stock_quality_changes external_references - sales_orders warehouse_issue_requests delivery_orders delivery_schedules',
   'custody_receipts supplier_return_issues supplier_returns suppliers - return_quantity_claims customer_returns sales_goods_issues return_source_locks',
   'custody_releases replenishment_requests purchase_orders goods_arrivals goods_inspections goods_receipts failed_deliveries',
-  'warehouse_transfer_requests transfer_dispatches stock_discrepancies internal_transfer_requirements transfer_orders',
+  '- - - - - internal_transfer_requirements transfer_orders',
 ].map(row => row.split(' '));
 
 // One tab per business group, after the overview tab. A name ending in * is a key-only card for a
@@ -39,22 +39,22 @@ const groups = [
   ['mua-hang', 'Mua hàng và nhập kho', [
     'approval_history* replenishment_requests purchase_orders goods_arrivals goods_inspections',
     'suppliers supplier_returns* - goods_receipts custody_receipts',
-    'customer_returns* custody_releases transfer_dispatches* internal_transfer_requirements* sales_goods_issues*']],
+    'customer_returns* custody_releases - internal_transfer_requirements* sales_goods_issues*']],
   ['ban-hang', 'Bán hàng và xuất kho', [
-    'warehouse_issue_requests sales_orders customers delivery_schedules', 'delivery_orders sales_goods_issues stock_reservations*',
+    'warehouse_issue_requests sales_orders delivery_schedules', 'delivery_orders sales_goods_issues stock_reservations*',
     'customer_returns* return_source_locks* failed_deliveries return_quantity_claims* goods_receipts*']],
   ['tra-hang', 'Trả hàng', [
     'external_references sales_goods_issues* return_source_locks', 'goods_receipts* customer_returns return_quantity_claims failed_deliveries*',
     'suppliers* supplier_returns supplier_return_issues custody_releases*']],
-  ['dieu-chuyen', 'Điều chuyển kho', [
-    'warehouse_transfer_requests transfer_dispatches stock_discrepancies', 'goods_receipts* internal_transfer_requirements transfer_orders']],
+  ['dieu-chuyen', 'Chuyển vị trí và cất hàng nội bộ', [
+    'goods_receipts* internal_transfer_requirements transfer_orders']],
 ].map(([id, name, rows]) => ({ id, name, rows: rows.map(row => row.split(' ')) }));
 
 // Each row identifies the collection storing the path and the collection it references.
 // Diagram edges point from the target of the reference to the collection storing it.
 const primaryRefs = [
   ['users', 'roleId', 'roles', '1', '0..n'],
-  ['users', 'warehouseIds', 'warehouses', '0..n', '0..n'],
+  ['users', 'warehouseIds', 'warehouses', '0..n', '0..n', 'Schema lưu mảng. API quản lý tài khoản cho phép gán tối đa một kho đang hoạt động.'],
   ['notifications', 'recipientId', 'users', '1', '0..n'],
   ['app_settings', 'updatedBy', 'users', '0..1', '0..n'],
   ['error_logs', 'lastUserId', 'users', '0..1', '0..n'],
@@ -99,7 +99,6 @@ const primaryRefs = [
   ['supplier_returns', 'header.supplierId', 'suppliers', '1', '0..n'],
   ['supplier_return_issues', 'header.supplierReturnId', 'supplier_returns', '0..1', '0..n'],
   ['goods_receipts', '{CUSTOMER_RETURN}.header.returnId', 'customer_returns', '0..1', '0..n'],
-  ['sales_orders', 'header.customerId', 'customers', '0..1', '0..n'],
   ['sales_goods_issues', 'header.deliveryOrderId', 'delivery_orders', '0..1', '0..n'],
   ['delivery_schedules', 'salesOrderId', 'sales_orders', '1', '0..1'],
   ['delivery_schedules', 'deliveries[].doId', 'delivery_orders', '0..n', '0..n'],
@@ -110,7 +109,7 @@ const primaryRefs = [
 // These links require a business rule or discriminator to identify the target.
 // The relationship table records the scope of each index or service rule.
 const purchase = 'src/modules/goods-inspections/goods-inspection.service.js';
-const transfer = 'src/modules/transfers/transfer.service.js';
+const putaway = 'src/modules/putaway/putaway.service.js';
 const returns = 'src/modules/return-workflows/native.service.js';
 const directSales = 'src/modules/goods-issues/direct-sales.service.js';
 const salesHolds = 'src/modules/goods-issues/direct-sales-holds.js';
@@ -121,15 +120,9 @@ const logical = [
   ['goods_receipts', '{PURCHASE}.sources[].documentId', 'goods_inspections', purchase, 'documentType = goods_inspections. Một lần Nhập kho từ INS nháp tạo và ghi một GR.', '1', '0..1'],
   ['goods_receipts', '{PURCHASE}.items[].sources[].itemId', 'goods_inspections', purchase, 'Đích là dòng items[] của phiếu kiểm nhận cùng documentId.'],
   ['custody_receipts', 'sources[].documentId', 'goods_inspections', 'src/modules/custody/custody.service.js', 'Tham chiếu của luồng giữ hộ trước đây. Lệnh Nhập kho từ PO hiện hành không sinh phiếu giữ hộ.', '0..1', '0..n'],
-  ['transfer_dispatches', 'header.requestId', 'warehouse_transfer_requests', transfer, 'Phiếu xuất từng đợt của yêu cầu điều chuyển.', '1', '0..n'],
-  ['goods_receipts', '{TRANSFER}.header.dispatchId', 'transfer_dispatches', transfer, 'Chứng từ nguồn cũng được lưu qua sources[].', '1', '0..n'],
-  ['goods_receipts', '{TRANSFER}.sources[].documentId', 'transfer_dispatches', transfer, 'subjectCollection = transfer_dispatches.'],
-  ['goods_receipts', '{TRANSFER}.items[].sources[].itemId', 'transfer_dispatches', transfer, 'Đích là dòng items[] trong phiếu xuất đã xác định bằng documentId.'],
-  ['internal_transfer_requirements', 'header.sourceDocumentId', 'transfer_dispatches', transfer, 'sourceType = transfer_dispatches', '1', '0..1'],
-  ['internal_transfer_requirements', 'header.sourceDocumentId', 'goods_receipts', transfer, 'sourceType = goods_receipts. ITR PUTAWAY của phiếu PURCHASE hoặc TRANSFER đủ điều kiện.', '1', '0..1'],
+  ['internal_transfer_requirements', 'header.sourceDocumentId', 'goods_receipts', putaway, 'sourceType = goods_receipts. ITR PUTAWAY của phiếu PURCHASE hoặc CUSTOMER_RETURN đủ điều kiện.', '1', '0..1'],
   ['stock_reservations', 'demandRef.documentId', 'sales_orders', salesHolds, 'Với SO SIMPLE, tham chiếu dòng nhu cầu của phiếu xuất nháp.', '1', '0..n'],
   ['stock_reservations', 'executionRef.documentId', 'sales_goods_issues', salesHolds, 'Với SO SIMPLE, tham chiếu dòng phiếu xuất nháp đã giữ nguồn theo số dư.', '1', '0..n'],
-  ['stock_discrepancies', 'header.sourceRef.documentId', 'transfer_dispatches', 'src/modules/transfers/transfer-differences.js', 'Báo thiếu hàng đang chuyển.', '1', '0..n'],
   ['customer_returns', 'items[].sources[].documentId', 'sales_goods_issues', returns, 'RETURN_SOURCE. Có thể dùng nhiều phiếu xuất đã ghi sổ của cùng một đơn bán, cùng kho xử lý và cùng chế độ tiếp nhận. Nhánh xuất độc lập dùng một phiếu xuất.', '0..n', '0..n'],
   ['customer_returns', 'items[].sources[].documentId', 'external_references', returns, 'RETURN_SOURCE. Nhánh lịch sử dùng một chứng từ ngoài đã xác minh.', '0..1', '0..n'],
   ['customer_returns', 'items[].sources[].itemId', 'sales_goods_issues', returns, 'ID dòng xuất thực tế trong chứng từ do documentId xác định.'],
@@ -150,13 +143,11 @@ const logical = [
   ['audit_logs', 'subjectId', 'error_logs', 'src/modules/system/monitor.service.js', 'subjectType = error_logs, thao tác đánh dấu đã xử lý.'],
   ['stock_scrap_records', 'header.planId', 'defect_reports', returns, 'Đích là resolutionPlans[] của báo lỗi. sources[].documentId lưu ID báo lỗi.', '1', '0..n'],
   ['stock_quality_changes', 'header.planId', 'defect_reports', returns, 'Đích là resolutionPlans[] của báo lỗi. sources[].documentId lưu ID báo lỗi.', '1', '0..n'],
-  ['stock_holding_points', 'dispatchLineId', 'transfer_dispatches', 'src/models/stock-holding-point.model.js', 'type = IN_TRANSIT. ID dòng items[] của phiếu xuất, duy nhất theo index riêng.'],
   ['warehouse_issue_requests', 'header.salesOrderId', 'sales_orders', 'src/modules/goods-issues/goods-issue.service.js', 'Tương thích nhánh xuất qua yêu cầu xuất.', '1', '0..n'],
   ['delivery_orders', 'header.issueRequestId', 'warehouse_issue_requests', 'src/modules/goods-issues/goods-issue.service.js', 'Tương thích nhánh xuất qua lệnh giao.', '1', '0..n'],
   ['transfer_orders', 'sources[].documentId', 'sales_goods_issues', 'src/modules/goods-issues/goods-issue.service.js', 'Service của nhánh xuất có lấy hàng tra trực tiếp TransferOrder bằng nguồn sales_goods_issues.'],
   ['stocktakes', 'header.scopeLocationIds', 'warehouse_locations', 'src/modules/stocktake-closure/stocktake-count-sheet.service.js', 'Phần tử khai báo alias Location. Service tra WarehouseLocation theo ID và kho của phiếu.'],
   ['inventory_balances', 'ownerId', 'suppliers', 'src/models/inventory-balance.model.js', 'ownerType = SUPPLIER. STORE dùng null.'],
-  ['inventory_balances', 'ownerId', 'customers', 'src/models/inventory-balance.model.js', 'ownerType = CUSTOMER. STORE dùng null.'],
 ];
 
 const connection = mongoose.createConnection();
@@ -250,11 +241,12 @@ function selectRelation(relation, parentCount, childCount) {
 }
 
 const edges = new Map();
-for (const [collection, path, target, from, to] of primaryRefs) {
+for (const [collection, path, target, from, to, note] of primaryRefs) {
   const relation = references.get(referenceKey(collection, path, target));
   assert.equal(relation?.kind, 'Mongoose ref', `Review overview ref: ${collection}.${path} → ${target}`);
   const cardinality = relation.type === 'Array' || path.includes('[].') ? '0..n' : relation.required ? '1' : '0..1';
   assert.equal(from, cardinality, `Review schema cardinality: ${collection}.${path}`);
+  if (note) relation.note = note;
   selectRelation(relation, from, to);
 }
 
@@ -273,6 +265,8 @@ const fieldFont = 'Courier New';
 const headerHeight = 30;
 const lineHeight = 16;
 const horizontalPadding = 10;
+const receiptKinds = Object.entries(models.get('goods_receipts').discriminators)
+  .map(([name, model]) => variantName(model.schema, name));
 const cardFieldKey = ({ collection, path }) => `${collection}.${path.replace(/^\{[^}]+\}\./, '')}`;
 const targetsByField = new Map();
 for (const relation of references.values()) {
@@ -293,6 +287,14 @@ for (const [collection, card] of cards) {
       const marker = field === '_id' ? 'PK' : hasRef ? 'FK' : '';
       return { marker, label: `${field}: ${type}` };
     });
+  if (collection === 'goods_receipts') {
+    const kindRow = card.rows.findIndex(({ label }) => label.startsWith('documentKind:'));
+    const kindRows = [];
+    for (let index = 0; index < receiptKinds.length; index += 2) {
+      kindRows.push({ label: `  ${receiptKinds.slice(index, index + 2).join(' | ')}` });
+    }
+    card.rows.splice(kindRow + 1, 0, ...kindRows);
+  }
   const maxRow = Math.max(...card.rows.map(row => row.label.length + (row.marker ? 3 : 0)));
   // Both fonts have fixed sizes. Round up to cover platform font substitution.
   card.width = Math.max(136, maxRow * 7 + 2 * horizontalPadding, collection.length * 8 + 2 * horizontalPadding);
@@ -437,12 +439,12 @@ function renderPage(layout, pageCards, pageEdges, prefix = '') {
 
 const pageNotes = {
   overview: `${models.size} collection theo Mongoose registry. Các thẻ hiển thị trường cấp đầu. Các ghi chú nhóm bổ sung trường nhúng và điều kiện của quan hệ.`,
-  'he-thong': 'users.roleId trỏ tới một vai trò. roles.code thuộc tập vai trò cố định. Quyền hiệu lực được tra theo mã vai trò từ danh mục trong code.',
-  'danh-muc': 'Mỗi lô là duy nhất theo productId + manufacturerLot. Lô VERIFIED cần tone. Số viên mỗi hộp được chốt khi tạo lô. API tạo sản phẩm yêu cầu unitWeightKg.',
-  'ton-kho': 'Mỗi kho có một mốc tồn đầu, có thể nhập nhiều phiếu trước khi chốt. STAGING nhận hàng tốt. Ô STORAGE chịu giới hạn maxLoadKg khi kho bật ENFORCED.',
+  'he-thong': 'users.roleId trỏ tới một vai trò. roles.code thuộc tập vai trò cố định. Quyền hiệu lực được tra theo mã vai trò từ danh mục trong code. API quản lý tài khoản cho phép gán tối đa một kho hoạt động qua warehouseIds.',
+  'danh-muc': 'products.baseUnit và conversions.uomId lưu mã Hộp, Viên hoặc Mét vuông. Mỗi lô là duy nhất theo productId + manufacturerLot. Lô VERIFIED cần tone. piecesPerCarton là số đơn vị gốc mỗi hộp và bằng 1 khi đơn vị gốc là Hộp.',
+  'ton-kho': 'Mỗi kho có một mốc tồn đầu, có thể nhập nhiều phiếu trước khi chốt. STAGING nhận hàng tốt. Ô STORAGE chịu giới hạn maxLoadKg khi kho bật ENFORCED. IN_TRANSIT, dispatchLineId, supply_allocations và ownerType CUSTOMER còn trong schema để đọc dữ liệu lịch sử.',
   'mua-hang': 'Một RR có thể cấp nhiều PO theo hạn mức từng dòng. PO độc lập không có RR. Nhập kho ghi ARR, INS, GR và tồn tại STAGING trong một giao dịch. GR mua sinh ITR cất hàng khi đủ điều kiện. Liên kết INS với giữ hộ thể hiện dữ liệu lịch sử.',
-  'ban-hang': 'sales_orders.header.flow = SIMPLE: xác nhận đơn tạo cam kết lượng theo sản phẩm. Phiếu xuất nháp giữ nguồn theo số dư qua demandRef và executionRef. Ghi xuất tiêu thụ phần giữ và trừ tồn.',
-  'dieu-chuyen': 'ITR PUTAWAY tham chiếu GR mua hoặc GR điều chuyển đủ điều kiện qua header.sourceDocumentId. TO tham chiếu ITR và lưu phần giữ sức chứa ô đích trong destinationReservations[].',
+  'ban-hang': 'Xác nhận đơn SIMPLE tạo cam kết lượng theo sản phẩm. Phiếu xuất nháp giữ nguồn theo số dư qua demandRef và executionRef. Ghi xuất tiêu thụ phần giữ và trừ tồn. Tên và điện thoại khách được lưu trên chứng từ.',
+  'dieu-chuyen': 'ITR PUTAWAY tham chiếu GR PURCHASE hoặc CUSTOMER_RETURN đủ điều kiện qua header.sourceDocumentId. Mỗi GR nguồn có tối đa một ITR và mỗi ITR có tối đa một TO. Hàng đạt được cất từ STAGING vào STORAGE. TO lưu phần giữ sức chứa ô đích trong destinationReservations[].',
 };
 const pages = [{ id: 'overview', name: 'Tổng quan thiết kế CSDL', cells: [
   ...renderPage(layout, new Map([...cards].map(([name, card]) => [name, { ...card }])), [...edges.values()].map(edge => ({ ...edge }))),
@@ -458,8 +460,14 @@ for (const { id, name, rows } of groups) {
   const pageCards = new Map([...members].map(member => [member, { ...cards.get(member) }]));
   for (const stub of stubs) {
     const { rows: [key] } = cards.get(stub);
-    const width = Math.max(136, (key.label.length + 3) * 7 + 2 * horizontalPadding, stub.length * 8 + 2 * horizontalPadding);
-    pageCards.set(stub, { rows: [key], width, height: headerHeight + lineHeight + 2 * horizontalPadding });
+    const stubRows = [key];
+    if (id === 'dieu-chuyen' && stub === 'goods_receipts') {
+      stubRows.push({ label: 'documentKind: PURCHASE | CUSTOMER_RETURN' });
+    }
+    const maxRow = Math.max(...stubRows.map(({ marker, label }) => label.length + (marker ? 3 : 0)));
+    const width = Math.max(136, maxRow * 7 + 2 * horizontalPadding, stub.length * 8 + 2 * horizontalPadding);
+    const height = headerHeight + stubRows.length * lineHeight + 2 * horizontalPadding;
+    pageCards.set(stub, { rows: stubRows, width, height });
   }
   const pageLayout = rows.map(row => row.map(cell => cell.replace(/\*$/, '')));
   const cells = renderPage(pageLayout, pageCards, pageEdges, `${id}-`);

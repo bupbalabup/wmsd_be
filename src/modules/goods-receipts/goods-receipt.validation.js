@@ -37,7 +37,7 @@ const otherLine = z.object({
   lotId: hexId,
   enteredUnit: z.enum(UNIT_CODES, { error: 'Đơn vị không hợp lệ' }),
   enteredQty: qty,
-  destinationLocationId: hexId,
+  destinationLocationId: hexId.optional(),
   qualityCode: z.enum(['GOOD', 'DAMAGED', 'PENDING', 'BLOCKED']),
 }).strict();
 

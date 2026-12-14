@@ -1,3 +1,25 @@
+## 13/12/2026 — Chặn Owner kế thừa quyền tạo, ghi sổ và đảo Phiếu Nhập Khác
+
+- Nguồn quyết định: người dùng chốt ngày 13/12/2026 giữ bước Owner duyệt phiếu nhập khác và không cho Owner lập/sửa/ghi sổ/đảo phiếu.
+- BE (`src/config/permissions.js`): thêm `goods_receipt_other:create`, `goods_receipt_other:post` và `goods_receipt_other:reverse` vào `ownerInheritanceExclusions` để `OWNER` chỉ có `goods_receipt_other:read` và `goods_receipt_other:approve`, nhất quán với `goods_receipt_inspection:*`. Không cần sửa FE hay migrate DB vì FE đọc trực tiếp danh sách quyền và `capabilities` từ BE.
+- Tài liệu: cập nhật `git_doc/docs/08_api/GOODS_RECEIPTS.md`.
+- Kiểm thử: bổ sung ca `UT-MTD-OTHER-14` trong `test/unit/other-receipts/other-receipt.test.js` và chạy `npm run docs:check`.
+
+## 13/12/2026 — Nâng cấp luồng Tạo & Chi tiết Phiếu Nhập Khác (tự chọn khu tập kết, putaway và bằng chứng tùy chọn)
+
+- Nguồn quyết định: người dùng yêu cầu ngày 13/12/2026. Khi nhập kho không chọn vị trí nhận trên form; hệ thống tự chọn 1 vị trí tập kết (`STAGING`) cho dòng hàng đạt (`GOOD`) giống phiếu nhập mua (và ô `QUARANTINE` cho dòng khác `GOOD`), sau đó mở lệnh cất hàng (`PUTAWAY`) và hiển thị nút **Cất hàng** sang màn putaway.
+- BE (`other-receipt.service.js`, `goods-receipt.validation.js`, `goods-receipt.service.js`, `putaway.service.js`, `putaway-progress.js`): bỏ bắt buộc `destinationLocationId` và tự phân giải `STAGING`/`QUARANTINE`; bỏ bắt buộc bằng chứng khi `submit` và `post` (vẫn kiểm tra hợp lệ nếu có); tự mở cặp `ITR`/`TO` `PUTAWAY` khi `post` và hủy nếu đảo phiếu khi còn `OPEN` chưa lập kế hoạch; bổ sung `putawayTaskId`, `putawayStatus`, `capabilities.putaway`, `createdByName`, `postedByName` trên chi tiết phiếu `OTHER`; hỗ trợ `OTHER` trong `putaway`.
+- FE (`OtherReceiptForm.tsx`, `OtherReceiptDetail.tsx`, `OtherReceiptReverseModal.tsx`, `receiptsApi.ts`, `PutawayDialog.tsx`, `PutawayListPage.tsx`, `receipt.types.ts`): bỏ nút **Thêm dòng** và trường **Vị trí nhận**, thay bằng `ProductSearchInput` giống RR/SO; thiết kế lại chi tiết phiếu Nhập khác (bỏ card "Theo dõi tình trạng", chuyển bằng chứng tùy chọn kèm danh sách xem/tải vào **Thông tin chung**, thêm nút **Cất hàng** khi `POSTED`).
+- Tài liệu & quy tắc: cập nhật `git_doc/docs/08_api/GOODS_RECEIPTS.md`, `be/AGENTS.md` (đồng bộ `CLAUDE.md`, `GEMINI.md`) và `fe/AGENTS.md`.
+- Kiểm thử: `be/test/unit/other-receipts/other-receipt.test.js` (16/16 đạt) và `fe/test/features/receipts/OtherReceiptFlow.test.tsx`.
+
+## 13/12/2026 — Đồng bộ Database Design theo schema hiện hành (đợt 9)
+
+- Sau khi người dùng duyệt sơ đồ, đồng bộ các bảng I.3 Report 4 với 54 collection, bốn loại phiếu nhập và phạm vi một kho. Mục I.3.10 mô tả chuyển vị trí nội bộ và cất hàng từ phiếu mua hoặc khách trả. Đưa `delivery_schedules` về nhóm bán hàng với phạm vi tương thích.
+- Cập nhật generator, 11 trang Overview, Full Relationships, bảng quan hệ, Data Dictionary, `schema.json`, Model Map, Runtime, chỉ mục và Report 4 Draft. ERD SQL-style cũ được dẫn theo mốc lịch sử.
+- Thay năm hình trong Report 4 ở I.3.3 và I.3.7–10. Giữ chiều rộng và thu chiều cao hình I.3.10 theo tỉ lệ mới. Mục lục trỏ I.3.10 tới trang 25. Đối chiếu PDF 63 → 60 trang, xác nhận năm hình mới khớp ảnh duyệt và 49 hình còn lại giữ nguyên.
+- Đã kiểm XML của hai sơ đồ, nguồn 54 collection, bội số GR → ITR → TO và hai chế độ `--check` của generator. `npm run docs:check` đạt với 54 collection và 1.505 liên kết. Chân trang Report 4 còn mẫu tổng trang `/13` từ trước đợt này.
+
 ## 13/12/2026 — Report 3 và Project Tracking: sửa cho khớp code (đợt 1)
 
 - Nguồn quyết định: người dùng yêu cầu ngày 13/12/2026 (chỉ Sales Staff tạo yêu cầu bổ sung; bỏ calibre; hàng chờ cất nằm ở Khu tập kết).
