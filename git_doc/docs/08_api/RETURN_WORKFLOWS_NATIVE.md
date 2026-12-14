@@ -1,3 +1,11 @@
+## Return lists and quantities
+
+Customer Return and Supplier Return use the purchasing filter bar. On phones, open **Bộ lọc** to search or clear filters. Selecting a status filters the list. Opening a record and returning to the list preserves the search, status and page.
+
+Supplier Return shows the stock order stages from draft and owner review through picking, packing and completion. Posting the issue completes the order. The list omits the former agreement and acknowledgement queues. The supplier product lookup provides the base unit and available quantity before a lot is chosen. The request uses that unit. Picking uses the selected lot's packaging and sends the quantity in base units.
+
+For Customer Return, the receipt counter counts the visible rows after a split. A carton row and a loose-piece row both count towards entry progress. Confirmation still groups quantities for the same source line and lot.
+
 ## Concurrent reads
 
 The Customer Return list and detail, issue-line quantities and lot trace share matching reads only while a database request is pending in the same server process. Results and errors are discarded from the pending map on settlement. The list key includes the effective filter, including the creator for Sales. For Warehouse Staff, concurrent detail reads of the same Customer Return and warehouse assignment share the initial document lookup after checking read permission. Each caller still passes the warehouse and ownership checks before receiving data. Transactional reads bypass this lookup sharing. Sales links and action flags are evaluated for the caller. Trace requests are separated by role, warehouse assignments, lot, section, page and limit.
