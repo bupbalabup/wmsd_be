@@ -1,3 +1,10 @@
+## 14/12/2026 — Đồng bộ giao diện trả hàng với Mua và Nhập
+
+- Thu gọn bộ lọc, đưa nút tạo sang phải trên máy tính, thống nhất tiêu đề, nút quay lại và vị trí lưu nháp, gửi duyệt. Danh sách trả NCC bỏ các bộ lọc thỏa thuận và biên nhận cũ.
+- Đặt đơn vị cạnh số lượng trả NCC. Quy đổi theo lô khi lấy hàng. Bộ đếm thực nhận tính cả dòng tách bao bì. Giữ nguyên API, quyền và xử lý tồn kho. Xem [luồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
+- 78 kiểm thử giao diện đạt. TypeScript, ESLint các tệp sửa và bản dựng sản xuất đạt. Đã thử tìm, xóa lọc trên Chromium 390 px và lọc trạng thái trên máy tính.
+- Atlas demo với hai sản phẩm mỗi luồng. Khách trả hiển thị 1 Hộp + 4 Viên cùng lô, nhập kho và cất đủ. Trả NCC chặn xuất trước duyệt, tự chọn khu tập kết khi đóng gói, một lần Xuất kho hoàn tất đơn. Kế toán không cần xác nhận. Chưa đánh giá lại hiệu năng 50 phiên.
+
 ## 13/12/2026 — Chặn Owner kế thừa quyền tạo, ghi sổ và đảo Phiếu Nhập Khác
 
 - Nguồn quyết định: người dùng chốt ngày 13/12/2026 giữ bước Owner duyệt phiếu nhập khác và không cho Owner lập/sửa/ghi sổ/đảo phiếu.
