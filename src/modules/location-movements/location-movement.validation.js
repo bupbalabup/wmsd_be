@@ -64,7 +64,6 @@ export const cancelSchema = z.object({ params: z.object({ id: documentIdentifier
 export const confirmSchema = z.object({ params: z.object({ id: documentIdentifier }).strict(), body: z.object({
   expectedVersion: z.number().int().min(1),
   idempotencyKey: z.string().trim().min(1).max(64).regex(/^[\w.-]+$/),
-  acceptedRackFit: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   lines: z.array(z.object({ lineId: objectId, actualQtyBase: quantity, toLocationId: objectId.optional(), measuredLoad }).strict()).min(1).max(100),
 }).strict().superRefine((body, ctx) => {
   const pairs = new Set();

@@ -78,8 +78,9 @@ BE trả dữ liệu theo dạng lưu trữ (`header`, `items[].details`, `trans
 
 **Chi tiết (`LiveLocationMoveDetailPage`)**
 - `useGetLiveLocationMoveQuery(id, { refetchOnMountOrArgChange: true })`.
-- Nút "Cập nhật đơn" chỉ hiện khi người xem là người lập và đơn còn `OPEN`. Nút "Xác nhận chuyển" (người có `stock_relocation:confirm`) và "Hủy đơn" (trước 11/12/2026 tên là "Hủy phần chưa chuyển") hiện khi người xem là người lập và đơn ở `OPEN` hoặc `PARTIAL`.
-- `MoveActions` (`FE/src/features/location-moves/live/MoveActions.tsx`) nằm trên thanh nút của trang chi tiết. Từ 11/12/2026 (yêu cầu người dùng) không còn hộp thoại nhập lượng: "Xác nhận chuyển" gửi ngay mọi dòng còn lại với `actualQtyBase = remainingQtyBase` qua `confirmAll`. Hộp thoại chỉ mở khi cần xử lý: máy chủ báo vượt sức chứa (nút "Bỏ qua cảnh báo và chuyển hàng" gửi lại kèm `acceptedRackFit`), lỗi, hoặc chưa rõ kết quả ("Kiểm tra / thử lại"). "Hủy đơn" vẫn mở hộp thoại nhập lý do (`cancelRest`) và chỉ hủy phần chưa chuyển; các lần đã chuyển giữ nguyên. Từ 11/12/2026, mỗi lệnh tạo, sửa, xác nhận, hủy ghi vào nhật ký (`audit_logs.changes`, `field: snapshot`) toàn bộ đơn trước và sau (`relocationSnapshot` trong `location-movement-snapshot.js`); hộp thoại Lịch sử (`MoveActivity.tsx`) liệt kê thay đổi (thêm, bỏ, đổi vị trí đích, đổi số lượng, đổi trạng thái hay lý do, lượng đã chuyển) và nút "Xem dữ liệu trước / sau": hai bảng (shared `Table`) "Trước khi thay đổi" và "Sau khi thay đổi" với mọi trường đã lưu (phiên bản, kho, trạng thái, lý do; từng dòng: mã, tên, lô, chất lượng, chủ hàng, ô nguồn, ô đích, số lượng, quy ra đơn vị gốc, số đã nhập, dạng hàng, quy cách, đã chuyển, còn phải chuyển); giá trị khác bản kia nền vàng, dòng chỉ có ở một bên ghi "Dòng mới" hoặc "Bị bỏ". Danh sách thay đổi (`changesOf`) so mọi giá trị: trạng thái, kho, lý do chuyển, lý do hủy và từng trường của dòng; một dòng đổi id vì đổi ô đích được ghép với dòng cũ theo `sourceBalanceId` (dữ liệu cũ: mã hàng, lô, ô nguồn, dạng hàng) và hiện là "ô đích A → B". Sửa, xác nhận, hủy đơn làm mới bộ nhớ đệm (`invalidatesTags: NativeStock`) và hộp thoại Lịch sử luôn tải lại khi mở. Giao diện không còn chuyển một phần; API vẫn nhận lượng từng dòng.
+- Người lập có quyền cập nhật đơn khi còn `OPEN`, hủy khi `OPEN` hoặc `PARTIAL`. Mọi Warehouse Staff cùng kho có `stock_relocation:confirm` được xác nhận trong hai trạng thái này. Chủ cửa hàng chỉ xác nhận lệnh do mình lập.
+- Trên trang chi tiết, **Xác nhận chuyển** gửi các lượng dương đã nhập trong bảng. Có thể chuyển một phần và chia một dòng sang nhiều ô. Khi tổng thể tích của một ô đích vượt sức chứa, API trả HTTP 400 `DESTINATION_SPACE_INSUFFICIENT` và hoàn tác cả lần chuyển. Người dùng phải giảm lượng hoặc đổi ô trước khi xác nhận lại. **Hủy đơn** chỉ hủy phần chưa chuyển.
+- Từ 11/12/2026, mỗi lệnh tạo, sửa, xác nhận, hủy ghi vào nhật ký (`audit_logs.changes`, `field: snapshot`) toàn bộ đơn trước và sau (`relocationSnapshot` trong `location-movement-snapshot.js`); hộp thoại Lịch sử (`MoveActivity.tsx`) liệt kê thay đổi (thêm, bỏ, đổi vị trí đích, đổi số lượng, đổi trạng thái hay lý do, lượng đã chuyển) và nút "Xem dữ liệu trước / sau": hai bảng (shared `Table`) "Trước khi thay đổi" và "Sau khi thay đổi" với mọi trường đã lưu (phiên bản, kho, trạng thái, lý do; từng dòng: mã, tên, lô, chất lượng, chủ hàng, ô nguồn, ô đích, số lượng, quy ra đơn vị gốc, số đã nhập, dạng hàng, quy cách, đã chuyển, còn phải chuyển); giá trị khác bản kia nền vàng, dòng chỉ có ở một bên ghi "Dòng mới" hoặc "Bị bỏ". Danh sách thay đổi (`changesOf`) so mọi giá trị: trạng thái, kho, lý do chuyển, lý do hủy và từng trường của dòng; một dòng đổi id vì đổi ô đích được ghép với dòng cũ theo `sourceBalanceId` (dữ liệu cũ: mã hàng, lô, ô nguồn, dạng hàng) và hiện là "ô đích A → B". Sửa, xác nhận, hủy đơn làm mới bộ nhớ đệm (`invalidatesTags: NativeStock`) và hộp thoại Lịch sử luôn tải lại khi mở.
 - "Lịch sử chuyển hàng" vẽ `data.postings` dạng `Timeline`.
 
 **Tạo / sửa (`LiveLocationMoveEditorPage` → `MoveForm`)**
@@ -169,7 +170,7 @@ Lệnh chuyển vị trí được lưu là một **`TransferOrder` có `header.
 - Cuối hàm, `guardLocations(...)` tăng `operationVersion` của các vị trí và chặn vị trí đã ngừng hoạt động hoặc đang khóa kiểm kê.
 
 `confirmLocationMovement` là bước duy nhất **làm thay đổi tồn kho**:
-1. Kiểm phiên bản, người lập và trạng thái. Mỗi dòng có `0 < actualQtyBase ≤ qtyBase − đã chuyển`. Lượng đã chuyển tính từ các `stock_transactions` cũ có `operation: 'RELOCATE'`.
+1. Kiểm phiên bản, quyền xác nhận, phạm vi kho và trạng thái. Mỗi dòng có `0 < actualQtyBase ≤ qtyBase − đã chuyển`. Lượng đã chuyển tính từ các `stock_transactions` cũ có `operation: 'RELOCATE'`.
 2. Với mỗi dòng: `sourceContext` lại để kiểm `version` tồn vẫn khớp, cùng lô, chất lượng và chủ hàng; kiểm vị trí đích bằng `locationAt`.
 3. `guardLocations` cho cả nguồn và đích.
 4. `beginStock(document, actor, 'RELOCATE', input)` tạo một `StockTransaction` mới.
@@ -235,7 +236,7 @@ Model lấy từ [src/models/runtime.js](../../../src/models/runtime.js). Mỗi 
 ## 5. Trạng thái và quy tắc cần nhớ
 
 - `OPEN` → (xác nhận một phần) `PARTIAL` → (xác nhận đủ) `CONFIRMED`. `OPEN`/`PARTIAL` → `CANCELLED`. Chỉ `OPEN` mới sửa được.
-- Chỉ **người lập** được sửa, xác nhận hoặc hủy. Quyền kho kiểm ở BE bằng `requireWarehouseAccess`. FE chỉ ẩn hoặc hiện nút.
+- Chỉ **người lập** được sửa hoặc hủy. Nhân viên cùng kho có thể xác nhận lượt tiếp theo. Quyền kho kiểm ở BE bằng `requireWarehouseAccess`. FE chỉ ẩn hoặc hiện nút.
 - Mọi lệnh ghi cần `idempotencyKey`. Sửa, xác nhận và hủy cần thêm `expectedVersion` (khóa lạc quan).
 - Không tự mở thùng. Hàng thùng nguyên chỉ chuyển theo bội số của số viên một thùng.
 - Vị trí đang khóa kiểm kê không làm nguồn hoặc đích được.

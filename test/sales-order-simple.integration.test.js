@@ -375,10 +375,12 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
       expectStatus(await confirm(trip(partial, 5, dest)), 400);
     }
     const other = await newUser(fx.worker.roleId._id, [fx.warehouse._id]);
-    expectStatus(await confirm(trip(partial, 5, next), other), 403);
+    const outsider = await newUser(fx.worker.roleId._id, [foreign.warehouseId]);
+    expectStatus(await confirm(trip(partial, 5, next), outsider), 403);
+    expectStatus(await post(path + '/cancel', commandBody(partial, { reason: 'Dừng chuyển' }), other), 403);
     expectStatus(await confirm(trip(order, 5, next)), 409);
     expectStatus(await confirm(trip(partial, 6, next)), 400);
-    const oversized = await confirm({ ...trip(partial, 5, tiny), acceptedRackFit: 'a'.repeat(64) });
+    const oversized = await confirm(trip(partial, 5, tiny));
     assert.equal(oversized.body.code, 'DIMENSION_MISMATCH', show(oversized));
     const unchanged = await detail();
     assert.equal(unchanged.version, partial.version);
@@ -386,8 +388,9 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     assert.equal(unchanged.transactions.length, 1);
     assert.equal((await stockAt(bin, lot)).quantity, 5);
     const second = trip(partial, 2, next);
-    const moved = expectStatus(await confirm(second));
-    assert.equal(expectStatus(await confirm(second)).replayed, true);
+    const moved = expectStatus(await confirm(second, other));
+    assert.equal(expectStatus(await confirm(second, other)).replayed, true);
+    expectStatus(await confirm(second), 409);
     assert.equal(moved.workflowStatus, 'PARTIAL');
     const third = expectStatus(await confirm(trip(moved, 1)));
     expectStatus(await post(path + '/cancel', commandBody(third, { reason: 'Dừng chuyển' }), fx.worker));
@@ -421,17 +424,39 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     assert.equal((await stockAt(to, lot)).quantity, 1);
   });
 
-  test('BF03 Cất hàng nhập mua chặn ô quá hẹp cả lúc giữ chỗ lẫn khi bỏ qua cảnh báo thể tích', async () => {
+  test('BF03 Cất hàng nhập mua chặn sai kích thước và vượt thể tích khi giữ chỗ hoặc xác nhận', async () => {
     const { site, task, taskPath, destinations } = await purchaseForMove();
     const small = await newLocation(site.warehouse, { usableLengthMm: '500', usableWidthMm: '500', maxLoadKg: '1000' });
+    // One 600 × 600 × 10 tile fits, but 20 need 72,000,000 mm³ (600 × 30 × 4000).
+    const tight = await newLocation(site.warehouse, { usableLengthMm: '600', usableWidthMm: '29', maxLoadKg: '1000' });
+    const send = (step, target, extra = {}) => post(taskPath + '/' + step,
+      commandBody(task, { destinations: destinations(target), ...extra }), site.worker);
     for (const step of ['destination-reservations', 'confirm']) {
-      const body = commandBody(task, { destinations: destinations(small), ...(step === 'confirm' && { acceptedRackFit: 'f'.repeat(64) }) });
-      const result = await post(taskPath + '/' + step, body, site.worker);
+      const result = await send(step, small);
       assert.equal(result.body.code, 'DIMENSION_MISMATCH', show(result));
+      const overflow = await send(step, tight);
+      expectStatus(overflow, 400);
+      assert.equal(overflow.body.code, 'DESTINATION_SPACE_INSUFFICIENT', show(overflow));
+      assert.equal(overflow.body.details?.token, undefined);
     }
+    await m.WarehouseLocation.updateOne({ _id: tight._id }, { $set: { usableWidthMm: '30' } });
+    // Reject the removed override field even when the placement itself is now valid.
+    expectStatus(await send('confirm', tight, { acceptedRackFit: 'f'.repeat(64) }), 400);
     assert.equal((await stockAt(small, site.lot)).quantity, 0);
+    assert.equal((await stockAt(tight, site.lot)).quantity, 0);
     assert.equal((await stockAt(site.locations[0], site.lot)).quantity, 20);
     assert.equal((await m.TransferOrder.findById(task._id)).version, task.version);
+    // At exact capacity, a partial placement uses its own hold only once.
+    const held = expectStatus(await send('destination-reservations', tight));
+    const placeBox = current => post(taskPath + '/confirm', commandBody(current, {
+      destinations: [{ ...destinations(tight)[0], qtyBase: '10' }],
+    }), site.worker);
+    const partial = expectStatus(await placeBox(held));
+    assert.equal(partial.workflowStatus, 'PARTIAL');
+    assert.equal((await stockAt(tight, site.lot)).quantity, 10);
+    assert.equal(expectStatus(await placeBox(partial)).workflowStatus, 'CONFIRMED');
+    assert.equal((await stockAt(tight, site.lot)).quantity, 20);
+    assert.equal((await stockAt(site.locations[0], site.lot)).quantity, 0);
   });
 
   test('BF03 Gộp hai lô khác kích thước, một dòng không lọt ô thì cả lượt bị từ chối', async () => {
@@ -473,29 +498,39 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     assert.equal((await stockAt(small, lots[0])).quantity, 3);
   });
 
-  test('BF03 Token vượt thể tích chỉ có hiệu lực khi một đơn vị vẫn lọt ô', async () => {
+  test('BF03 Chuyển vị trí chặn vượt thể tích, không ghi dở và cho phép vừa đủ sức chứa', async () => {
     const { balance, bin, lot } = await stockFixture(20);
     await m.InventoryBalance.updateOne({ _id: balance._id }, { $set: { packagingPortions: [{
       packagingState: 'LOOSE', quantityBase: '20', volumeUpperBoundMm3: '18000000', createdBy: fx.owner._id,
     }] } });
-    const to = await newLocation(fx.warehouse, { usableLengthMm: '300', usableWidthMm: '10' });
+    // 20 × 300 × 300 × 10 = 450 × 10 × 4000 mm³. The bin shrinks after planning.
+    const to = await newLocation(fx.warehouse, { usableLengthMm: '450', usableWidthMm: '10' });
     const order = expectStatus(await post('/location-movements', {
       idempotencyKey: key(), warehouseId: String(fx.warehouse._id), reason: 'Kiểm tra thể tích',
       lines: [{ sourceBalanceId: String(balance._id), sourceBalanceVersion: balance.version,
         toLocationId: String(to._id), enteredUnit: 'Viên', enteredQty: '20', packagingState: 'LOOSE' }],
     }, fx.worker), 201);
-    const lineId = String((await m.TransferOrder.findById(order.id)).items[0]._id);
-    const confirm = acceptedRackFit => post('/location-movements/' + enc(order.id) + '/confirm', commandBody(order,
-      { lines: [{ lineId, actualQtyBase: '20' }], acceptedRackFit }), fx.worker);
-    const warning = await confirm();
-    assert.equal(warning.body.code, 'RACK_FIT_WARNING', show(warning));
-    const token = warning.body.details.token;
-    await m.WarehouseLocation.updateOne({ _id: to._id }, { $set: { usableLengthMm: '299' } });
-    const invalid = await confirm(token);
-    assert.equal(invalid.body.code, 'DIMENSION_MISMATCH', show(invalid));
+    const path = '/location-movements/' + enc(order.id);
+    const detail = async () => expectStatus(await api('GET', path, undefined, fx.worker));
+    const lineId = String((await detail()).items[0]._id);
+    const confirm = (extra = {}) => post(path + '/confirm', commandBody(order,
+      { lines: [{ lineId, actualQtyBase: '20' }], ...extra }), fx.worker);
+    await m.WarehouseLocation.updateOne({ _id: to._id }, { $set: { usableLengthMm: '449' } });
+    const overflow = await confirm();
+    expectStatus(overflow, 400);
+    assert.equal(overflow.body.code, 'DESTINATION_SPACE_INSUFFICIENT', show(overflow));
+    assert.match(overflow.body.message, /vượt dung lượng vị trí/i);
+    assert.equal(overflow.body.details?.token, undefined);
+    await m.WarehouseLocation.updateOne({ _id: to._id }, { $set: { usableLengthMm: '450' } });
+    expectStatus(await confirm({ acceptedRackFit: 'a'.repeat(64) }), 400);
+    const unchanged = await detail();
+    assert.equal(unchanged.workflowStatus, 'OPEN');
+    assert.equal(unchanged.version, order.version);
+    assert.equal(unchanged.transactions.length, 0);
     assert.equal((await stockAt(bin, lot)).quantity, 20);
-    await m.WarehouseLocation.updateOne({ _id: to._id }, { $set: { usableLengthMm: '300' } });
-    assert.equal(expectStatus(await confirm(token)).workflowStatus, 'CONFIRMED');
+    assert.equal((await stockAt(to, lot)).quantity, 0);
+    assert.equal(expectStatus(await confirm()).workflowStatus, 'CONFIRMED');
+    assert.equal((await stockAt(bin, lot)).quantity, 0);
     assert.equal((await stockAt(to, lot)).quantity, 20);
   });
 
@@ -749,13 +784,80 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
   async function stocktakeSlip(site, bin) {
     const plan = expectStatus(await post('/stocktake-plans', {
       idempotencyKey: key(), warehouseId: String(site.warehouse._id), title: 'Kiểm kê có hàng giữ',
-      frequency: 'MONTHLY', startDate: vnMidnight(today()).toISOString(), assignedCounterIds: [String(site.worker._id)],
+      frequency: 'MONTHLY', startDate: vnMidnight(today()).toISOString(),
       scope: { locationIds: [String(bin._id)] },
     }, site.owner));
     const generated = expectStatus(await post(`/stocktake-plans/${enc(plan.id)}/generate`, commandBody(plan), site.owner));
     const slipId = generated.resultRefs.find(row => row.documentType === 'stocktakes').documentId;
     return m.Stocktake.findById(slipId).orFail();
   }
+
+  async function warehouseAdmin() {
+    const role = await m.Role.findOne({ code: 'ADMIN' }) ?? await m.Role.create({ code: 'ADMIN', name: 'ADMIN' });
+    return newUser(role._id);
+  }
+
+  test('BF03 Nhân viên cùng kho tiếp tục lệnh, chặn thu hồi đồng thời người cuối cùng', async () => {
+    const { site, path, lineId, order, quantities } = await receivedRelocation();
+    const colleague = await newUser(site.worker.roleId._id, [site.warehouse._id]);
+    const confirm = (actor, doc) => post(path + '/confirm', commandBody(doc, {
+      lines: [{ lineId, actualQtyBase: '10' }],
+    }), actor);
+    const admin = await warehouseAdmin();
+    const remove = worker => api('PUT', '/users/' + worker._id, { warehouseIds: [] }, admin);
+    const first = expectStatus(await confirm(colleague, order));
+    assert.equal(first.workflowStatus, 'PARTIAL');
+    const actors = [site.worker, colleague];
+    const results = await Promise.all(actors.map(remove));
+    assert.deepEqual(results.map(r => r.status).sort(), [200, 409], results.map(show).join(' '));
+    const removed = results.findIndex(r => r.status === 200);
+    assert.equal(results[1 - removed].body.code, 'LAST_WAREHOUSE_STAFF');
+    expectStatus(await confirm(actors[removed], first), 403);
+    const remaining = actors[1 - removed];
+    const replies = await Promise.all([confirm(remaining, first), confirm(remaining, first)]);
+    assert.deepEqual(replies.map(r => r.status).sort(), [200, 409], replies.map(show).join(' '));
+    assert.deepEqual(await quantities(), [0, 20, 0]);
+    const saved = await m.TransferOrder.findById(order.id).orFail();
+    assert.equal(String(saved.createdBy), String(site.worker._id));
+    assert.equal(String(saved.header.confirmedBy), String(remaining._id));
+    assert.equal(saved.workflowStatus, 'CONFIRMED');
+    expectStatus(await remove(remaining));
+  });
+
+  test('BF03 Kiểm kê theo kho, không phụ thuộc danh sách người đếm cũ', async () => {
+    const site = await createFixture();
+    const bin = await newLocation(site.warehouse);
+    await seedStock(site.lot, bin, 10);
+    const slip = await stocktakeSlip(site, bin);
+    assert.deepEqual([...slip.header.assignedCounterIds], []);
+    const admin = await warehouseAdmin();
+    const path = '/stocktakes/' + enc(slip._id);
+    const colleague = await newUser(site.worker.roleId._id, [site.warehouse._id]);
+    const activate = actor => post(path + '/activate', commandBody(slip), actor);
+    expectStatus(await activate(fx.worker), 403);
+    expectStatus(await activate(site.owner), 403);
+    const active = expectStatus(await activate(site.worker));
+    // Historical assignments are neither grants nor restrictions.
+    await m.Stocktake.updateOne({ _id: slip._id }, { $set: { 'header.assignedCounterIds': [site.worker._id] } });
+    expectStatus(await api('GET', path + '/count-sheet', undefined, colleague));
+    const snapshot = await m.StocktakeSnapshot.findOne({ stocktakeId: slip._id }).orFail();
+    const count = actor => post(path + '/counts', commandBody(active, {
+      targetType: 'STOCK', snapshotId: String(snapshot._id), countedQtyBase: '10',
+    }), actor);
+    expectStatus(await count(fx.worker), 403);
+    expectStatus(await count(site.owner), 403);
+    const counted = expectStatus(await count(colleague));
+    expectStatus(await count(site.worker), 409);
+    const saved = await m.StocktakeCount.findOne({ stocktakeId: slip._id }).orFail();
+    assert.equal(String(saved.countedBy), String(colleague._id));
+    const lock = actor => api('PATCH', '/users/' + actor._id + '/status', { isActive: false, reason: 'Nghỉ việc' }, admin);
+    expectStatus(await lock(colleague));
+    expectStatus(await lock(site.worker), 409);
+    expectStatus(await api('PUT', '/users/' + site.worker._id, { roleCode: 'SALES' }, admin), 409);
+    const reconcile = actor => post(path + '/reconcile', commandBody(counted), actor);
+    expectStatus(await reconcile(colleague), 401);
+    assert.equal(expectStatus(await reconcile(site.worker)).workflowStatus, 'RECONCILING');
+  });
 
   test('T2-14 Kiểm kê vẫn kích hoạt khi SO chỉ giữ theo số lượng', async () => {
     const { product, bin } = await stockFixture(10);

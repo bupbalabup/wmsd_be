@@ -566,8 +566,9 @@ export function confirmLocationMovement(user, id, input) {
     async (session, actor) => {
       const document = await task(id, actor, session);
       checkVersion(document, input.expectedVersion);
-      if (!same(document.createdBy, actor._id))
-        throw forbiddenError("Chỉ người lập được xác nhận lệnh");
+      // Warehouse staff share confirmations. Owners retain their own orders only.
+      if (isOwner(actor) && !same(document.createdBy, actor._id))
+        throw forbiddenError("Chủ cửa hàng chỉ được xác nhận lệnh do mình lập");
       if (!["OPEN", "PARTIAL"].includes(document.workflowStatus))
         throw validationError("Lệnh không còn mở");
       const snapshotBefore = await relocationSnapshot(document, session);
@@ -639,7 +640,8 @@ export function confirmLocationMovement(user, id, input) {
           },
         );
       }
-      await verifyCapacity(locations, session, selected.map(part => part.toLocationId), { accepted: input.acceptedRackFit });
+      // Every destination must fit. An overfull legacy source can still be emptied in several trips.
+      await verifyCapacity(selected.map(part => part.toLocationId), session);
       await posting.save({ session });
       const after = await InventoryBalance.find({
         _id: { $in: before.map((b) => b._id) },

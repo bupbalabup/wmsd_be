@@ -26,7 +26,7 @@ Read payload optimization (17/11/2026): `GET /` accepts optional `view=summary|f
 | `GET /destination-suggestions` | `stock_relocation:create` | 11/12/2026 (user request "làm gợi ý giống bên cất hàng"): read-only destination recommendation for the form. Query `warehouseId`, `balanceIds` (comma list, 1–100 source balances of that warehouse; otherwise 404). Returns `{ warehouseId, generatedAt, advisory: true, weightEnforcement, locationLoads[{ locationId, load }], lines[] }`; each line `{ balanceId, productId, lotId, sourceLocationId, baseUnit, unitWeightKg, quantityBase, reason?, candidates[], unavailable[], dimensionMismatchCount }` with the same candidate/unavailable shape and ranking as BF04 `putaway-suggestions` (shared `transfers/bin-candidates.js`). Only STORAGE bins are ranked; the source location is never listed. Nothing is reserved; create/confirm check again. Code: `location-movement-suggestions.js`. |
 | `GET /:id/activity` | `stock_relocation:read` | 11/12/2026 (user request "thêm cả phần lịch sử hoạt động"): activity history, newest first. Returns `{ id, events[] }`; each event `{ id, action, at, actor: { id, name, username, roleCode, roleName } \| null, result, reason, statusAfter, lines: [{ lineId, qtyBase, toLocationCode? }] }`. `action` is the audited command on the order: `CREATE_RELOCATION`, `EDIT_RELOCATION`, `CONFIRM_RELOCATION` (one entry per allocation with the destination code captured on confirmation, falling back to transaction quantities for older events), `CANCEL_RELOCATION` (reason). Refused attempts appear with `result` REJECTED/FAILED when audited. An order without a CREATE audit gets a `created` event from `createdBy`/`createdAt`. Read only; warehouse scope applies. Code: `location-movement-activity.js`. From 11/12/2026 (user request "phải xem được snapshot trước và sau") each event also has `versionBefore`, `versionAfter`, `hasSnapshot`, `before`, `after`: the whole order `{ version, status, reason, cancelReason, warehouseCode, warehouseName, lines[{ lineId, sourceBalanceId, sku, productName, lotLabel, fromLocationCode, toLocationCode, qtyBase, enteredQty, enteredUnit, qualityCode, ownerType, baseUnit, piecesPerCarton, packagingState, movedQtyBase }] }` (warehouse, entered quantity, quality and owner added the same day; absent in the first stored data) kept by the command's audit (`audit_logs.changes[]` entry `field: 'snapshot'`, written by `location-movement-snapshot.js` in create, edit, confirm and cancel). `before` is null for a create; both are null (`hasSnapshot: false`) for events recorded earlier. |
 | `PATCH /:id` | `stock_relocation:create` | Creator replaces reason/lines while the order is `OPEN`. |
-| `POST /:id/confirm` | `stock_relocation:confirm` | The creator can split a line across distinct destinations in one trip and reroute an unfinished line in `PARTIAL`. |
+| `POST /:id/confirm` | `stock_relocation:confirm` | Warehouse Staff assigned to the warehouse can split a line across distinct destinations in one trip and reroute an unfinished line in `PARTIAL`. |
 | `POST /:id/cancel` | `stock_relocation:create` | Creator cancels the untransferred remainder of an OPEN/PARTIAL order. |
 
 Permissions are loaded from the authenticated role; do not rely on a hard-coded
@@ -52,7 +52,7 @@ Create/edit lines accept optional `packagingState: SEALED|LOOSE`, persisted as `
 
 Create/edit simulates consumption only within the requested packaging category; confirmation enforces it again on live stock. SEALED must remain whole cartons. Explicit LOOSE lines may split an existing loose portion only with a known positive measured volume or conservative volume bound. Both resulting fragments retain a conservative bound from the original portion (including extra occupied volume), without inventing a measured volume or distributing it proportionally. Capacity can therefore conservatively reject a tight destination. Unknown-volume fragments remain blocked. OPEN portions and generic lines retain their previous whole-portion behavior.
 
-Each category has its own stable item ID and independent planned/actual/remaining quantities. Details, confirmation and history label “Hộp nguyên” / “Hàng rời”. Editing before the first trip reconstructs one mixed form row and preserves IDs for unchanged category/source/destination. Partial confirmations may transfer either or both parts; retries retain their exact payload/key. Existing permission, creator, warehouse, version, locks, reservation, quantity and capacity guards remain authoritative. For source 15 cartons × 4 + 2 loose pieces, completing 10 cartons + 1 loose leaves 5 sealed cartons + 1 loose piece.
+Each category has its own stable item ID and independent planned/actual/remaining quantities. Details, confirmation and history label “Hộp nguyên” / “Hàng rời”. Editing before the first trip reconstructs one mixed form row and preserves IDs for unchanged category/source/destination. Partial confirmations may transfer either or both parts; retries retain their exact payload/key. Existing permission, warehouse, version, locks, reservation, quantity and capacity guards remain authoritative. For source 15 cartons × 4 + 2 loose pieces, completing 10 cartons + 1 loose leaves 5 sealed cartons + 1 loose piece.
 
 Deploy FE and BE together. The field is optional with no default, collection, index, relationship change or backfill. Historical tasks without the field retain their previous behavior; no stock is moved by saving the plan. Tests cover mixed create/edit, per-category caps, loose splitting, partial posting, retry and total-stock conservation on an isolated localhost database.
 
@@ -60,7 +60,7 @@ Deploy FE and BE together. The field is optional with no default, collection, in
 
 The purchase receipt detail links to `/location-moves/create` for users with `stock_relocation:create` when the receipt allows relocation. The link passes `warehouseId`, `fromLocationId`, comma-separated `balanceIds`, and `reason`. It uses the first receiving location with a linked GOOD balance. For other locations, select the source separately.
 
-The editor prefills available balances at the source. One balance can cover several receipts of the same lot, quality and owner. Choose the intended total before saving. The creator can confirm it over several trips on this order.
+The editor prefills available balances at the source. One balance can cover several receipts of the same lot, quality and owner. Choose the intended total before saving. Staff in the same warehouse can confirm it over several trips on this order.
 
 ## Create or edit
 
@@ -92,9 +92,9 @@ Stock reserved by a direct issue stays at its source balance. Create and edit re
 
 ## Partial confirmation and multiple destinations — 14/12/2026
 
-The creator enters quantities and destinations in the progress table on the order page. Use **+** on the last row to add a destination and the trash button to remove an optional allocation. Each row can use a different entry unit when the lot has a conversion factor. The client preserves the exact quantity in base units and the original packaging state. Changing the entry unit cannot open sealed packages. Blank and zero amounts are omitted.
+A warehouse staff member enters quantities and destinations in the progress table on the order page. Use **+** on the last row to add a destination and the trash button to remove an optional allocation. Each row can use a different entry unit when the lot has a conversion factor. The client preserves the exact quantity in base units and the original packaging state. Changing the entry unit cannot open sealed packages. Blank and zero amounts are omitted.
 
-**Xác nhận chuyển** submits all positive quantities in one request from the table. “Đã chuyển” shows posted quantities by destination. “Còn lại” previews the amount left at the source after this trip. Confirmation, capacity warnings and the reason for cancelling the outstanding quantity appear inline.
+**Xác nhận chuyển** submits all positive quantities in one request from the table. “Đã chuyển” shows posted quantities by destination. “Còn lại” previews the amount left at the source after this trip. Confirmation, capacity errors and the reason for cancelling the outstanding quantity appear inline.
 
 A request includes 1–100 allocations. Each `lineId` can occur more than once if every allocation for that line has a different destination. Omitting `toLocationId` selects the line's current target. The server checks uniqueness after resolving this default. Quantities must be positive integer strings in base units. Their sum per line cannot exceed its plan less previous RELOCATE movements. Sealed cartons stay whole. Only explicit LOOSE lines may split loose portions as described above.
 
@@ -113,7 +113,7 @@ For a plan of 20 loose pieces to A, one `POST /:id/confirm` can move eight to A 
 }
 ```
 
-With the new version, the creator can send the remaining five to B.
+With the new version, another staff member in the same warehouse can send the remaining five to B.
 
 ```json
 {"idempotencyKey":"trip-002","expectedVersion":2,"lines":[{"lineId":"<item id>","actualQtyBase":"5","toLocationId":"<location B id>"}]}
@@ -123,12 +123,13 @@ The two trips leave eight pieces at A and twelve at B. Each confirmation stores 
 
 Create, edit and confirmation validate an active destination in the same warehouse, distinct from the source. For storage bins each product must fit individually under the [dimension rules](../RACK_STORAGE.md). A trip preserves eligible reservations and total warehouse stock. The transaction checks source identity, version, locks, packaging, load and aggregate capacity. An invalid line rolls back the entire trip including any destination changes. Each successful trip writes a stock transaction and audit entry, then advances the version.
 
+If the contents of any destination after the trip plus active reservations by other putaway tasks exceed the bin volume, the server returns HTTP 400 `DESTINATION_SPACE_INSUFFICIENT`. The entire trip rolls back. Earlier trips remain posted. Reduce the quantity, split it between bins or choose a different destination. There is no volume override.
+
 Source balance version snapshots advance for this command's own mutations only;
 an already stale snapshot is not silently refreshed. This includes multiple plan
 lines sharing a balance and a balance receiving another selected line's stock.
 External intervening stock changes still require an unchanged OPEN order to be
-edited, or cancellation/recreation of a PARTIAL remainder. Only the creator with
-live permission and warehouse scope can act. Every transaction is versioned;
+edited, or cancellation/recreation of a PARTIAL remainder. Since 15 December 2026, any active Warehouse Staff member with warehouse access and `stock_relocation:confirm` can confirm an OPEN or PARTIAL order. The Store Owner may still confirm orders they created. Only the original creator with current access can edit or cancel. Each trip records the actual actor. The original `createdBy` and `header.assignedTo` do not transfer to a colleague. Every transaction is versioned;
 concurrent confirmations cannot exceed the plan. A timeout retry must reuse the
 exact key/version/body, which returns the original result without another move.
 
@@ -152,7 +153,7 @@ CONFIRMED documents and their original ledger remain valid.
 - `404`: unavailable/out-of-scope order.
 - `409`: stale document/balance or idempotency payload conflict.
 
-The BF03 HTTP cases in `test/sales-order-simple.integration.test.js` exercise purchase putaway followed by relocation, separate destination histories, a multi-lot rollback, the remaining commitment, creator checks, retry, cancellation and the distinction between a size rejection and an overridable volume warning.
+The BF03 HTTP cases in `test/sales-order-simple.integration.test.js` exercise purchase putaway followed by relocation, separate destination histories, a multi-lot rollback, the remaining commitment, creator checks, retry, cancellation and rejection of oversized items and excess aggregate volume.
 
 ## Danh sách chuyển vị trí — 12/11/2026
 
