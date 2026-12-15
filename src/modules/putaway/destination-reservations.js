@@ -1,11 +1,11 @@
 import { GoodsReceipt, InternalTransferRequirement, Product, TransferOrder, Warehouse } from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
-import { fitsDimensions, locationVolume } from '../../models/capacity.js';
+import { locationVolume } from '../../models/capacity.js';
 import { command, checkVersion, saveVersion, same } from '../../shared/utils/document-command.js';
 import { requirePermission, requireWarehouseAccess } from '../../shared/utils/access.js';
 import { ApiError, notFoundError, validationError } from '../../shared/utils/ApiError.js';
 import { guardLocations, locationAt } from '../../shared/utils/stock.js';
-import { assertLocationLoad, locationContents, rowsVolume } from '../../shared/utils/location-space.js';
+import { assertLocationLoad, assertStorageDimensions, locationContents, rowsVolume } from '../../shared/utils/location-space.js';
 import { putawayProgress, putawayRows, taskPostings } from './putaway-progress.js';
 
 /**
@@ -32,12 +32,11 @@ const close = (row, status, reason, now) => Object.assign(row, { status, closeRe
 
 /** Volume check of a planned reservation; the same occupied/reserved rows as the load check. */
 function assertVolume(location, warehouse, { occupied, reserved }, requested) {
+  for (const row of requested) assertStorageDimensions(row.product, location, warehouse);
   let capacity;
   try { capacity = locationVolume(location, warehouse); } catch (error) { throw validationError(error.message); }
   const [held, others, wanted] = [rowsVolume(occupied), rowsVolume(reserved), rowsVolume(requested)];
   if (held == null || others == null || wanted == null) throw validationError(`Ô ${location.code}: có mã hàng thiếu kích thước, không giữ chỗ được`);
-  for (const row of requested) if (fitsDimensions(row.product, location, warehouse) === false)
-    throw validationError(`Ô ${location.code}: một ${row.product.baseUnit ?? 'đơn vị'} ${row.product.name ?? ''} lớn hơn kích thước ô`.replace(/\s+/g, ' ').trim());
   const projected = held.plus(others).plus(wanted);
   if (projected.gt(capacity)) throw new ApiError(400,
     `Ô ${location.code}: không đủ chỗ để giữ (sức chứa ${capacity.div(1e9).toDecimalPlaces(3).toFixed()} m³, đang dùng ${held.div(1e9).toDecimalPlaces(3).toFixed()} m³, lệnh khác giữ ${others.div(1e9).toDecimalPlaces(3).toFixed()} m³).`,
@@ -84,7 +83,6 @@ export function reserveDestinations(user, id, input) {
     const contents = await locationContents(targets, session, { excludeTaskId: task._id, now });
     for (const locationId of targets) {
       const location = await locationAt(locationId, task.header.warehouseId, ['STORAGE'], session);
-      if (location.rackSetupPending) throw validationError('Hãy cấu hình kệ, tầng và kích thước ô trước khi cất hàng');
       const requested = planned.filter(row => row.locationId === locationId).map(row => ({ product: row.product, quantityBase: row.qty.toFixed() }));
       assertVolume(location, warehouse, contents.get(locationId), requested);
       await assertLocationLoad(locationId, requested, session, { excludeTaskId: task._id });

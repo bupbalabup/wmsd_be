@@ -13,6 +13,8 @@ export async function guardWarehouseAccessChange(user, removedWarehouses) {
   ];
   for (const [model, statuses, actors, warehouses] of checks) {
     const scope = [{ $or: actors.map(path => ({ [path]: user._id })) }];
+    // Shared put-away tasks remain actionable by other staff, even on older records with assignedTo.
+    if (model === TransferOrder) scope.push({ 'header.taskKind': { $ne: 'PUTAWAY' } });
     if (removedWarehouses) scope.push({ $or: warehouses.map(key => ({ ['header.' + key]: { $in: removedWarehouses } })) });
     const open = await model.findOne({ workflowStatus: { $in: statuses }, $and: scope }).select('documentNo').lean();
     if (open) throw new ApiError(409, `Tài khoản còn xử lý chứng từ ${open.documentNo}. Hãy hoàn tất hoặc hủy chứng từ theo nghiệp vụ trước khi thay đổi quyền truy cập.`);

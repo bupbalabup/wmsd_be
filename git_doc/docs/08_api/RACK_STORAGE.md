@@ -25,15 +25,19 @@ Quy tắc "mỗi ô lưu trữ chỉ chứa một lô" (08/12/2026) đã bị th
 - Thể tích đã dùng cộng mọi số dư dương tại ô (mọi mã hàng, lô, chất lượng, chủ sở hữu), mỗi số dư nhân thể tích sản phẩm của chính nó.
 - Vẫn giữ: tách chất lượng (hàng lỗi vào QUARANTINE), hạn chế chủ sở hữu, hàng cách ly/khóa, khóa kiểm kê, ô ngưng hoạt động và ô kệ chưa thiết lập (rackSetupPending) không nhận hàng.
 - Ô chỉ có một mã hàng (một hay nhiều lô): cảnh báo giữ các trường số lượng như trước. Ô nhiều mã hàng: không có "số lượng tối đa" của một mã; cảnh báo báo theo m³ với maxQuantityBase = null, unitVolumeMm3 = null, quantityBase = null và productCount. Có nhiều lô thì kèm batchIds.
-- Sơ đồ ô (rack-contents) trả thêm mixed, batchIds, productIds và lots[]; các trường cũ mô tả lô đầu tiên để màn hình cũ vẫn đọc được.
+- Sơ đồ ô trả `entries[].productDimensions` cho từng số dư. Khi chuyển nguyên ô, giao diện kiểm từng mã hàng trước khi chọn đích. Các trường cũ ở cấp ô vẫn mô tả lô đầu tiên.
 
 ## Kích thước một đơn vị và thể tích
 
-fitsDimensions so sánh ba cạnh đã sắp xếp của một đơn vị cơ sở với ba chiều của ô (cho phép xoay theo trục). Kết quả false nghĩa là một đơn vị không lọt ô theo chiều nào đó, tách biệt với "thiếu thể tích". Kết quả true không bảo đảm xếp vừa thực tế. Nhân viên không phải nhập hướng xếp hay sơ đồ từng hộp; không theo dõi từng hộp.
+Theo quyết định ngày 14/12/2026, FE và BE đều kiểm tra kích thước khi tạo, sửa và xác nhận chuyển vị trí BF03, kể cả đổi đích cho lượng còn lại. Cất hàng cũng kiểm tra khi giữ chỗ và xác nhận. Quy tắc áp dụng cho đích `STORAGE` ở cả hai chế độ tải trọng.
+
+Với mỗi mã hàng, `fitsDimensions` so sánh ba cạnh của một đơn vị cơ sở theo thông số sản phẩm với chiều dài và rộng sử dụng của ô, cùng chiều cao tầng kệ hoặc chiều cao thông thủy của kho đối với ô sàn. Sắp xếp hai bộ cạnh theo thứ tự tăng dần cho phép xoay theo trục. Cạnh bằng giới hạn vẫn đạt. Chưa mô phỏng cách xếp nhiều đơn vị trong không gian.
+
+Ví dụ, hàng 1.200 × 900 × 10 mm không lọt ô 1.000 × 800 × 500 mm dù còn thể tích. BE trả HTTP 400 `DIMENSION_MISMATCH` nếu hàng quá cỡ hoặc `DIMENSIONS_MISSING` nếu thiếu kích thước. `acceptedRackFit` không thể bỏ qua hai lỗi này. FE khóa ô cả trong danh sách lẫn trên sơ đồ, kể cả khi chưa có gợi ý từ máy chủ.
 
 ## Gợi ý vị trí cất hàng (09/12/2026)
 
-GET /api/warehouse-transfers/tasks/:id/putaway-suggestions chỉ đọc, không ghi và không giữ chỗ; (09/12/2026: kho `ENFORCED` mà sản phẩm chưa có `unitWeightKg` thì mọi ô có giới hạn tải báo `PRODUCT_WEIGHT_MISSING` thay vì `NO_ROOM`, và dòng hàng có `reason: PRODUCT_WEIGHT_MISSING`) lệnh xác nhận vẫn kiểm tra lại mọi ô trong giao dịch. Thứ tự ưu tiên (Existing SKU First): 1 ô có cùng mã hàng cùng lô, 2 cùng mã hàng lô khác, 3 ô trống, 4 ô đang có mã hàng khác (ô ghép). Thứ tự 3 và 4 đổi ngày 10/12/2026 theo yêu cầu người dùng; trước đó ô ghép đứng trước ô trống. Trong mỗi nhóm dùng Best Fit: ô có sức chứa nhỏ nhất mà nhận đủ toàn bộ lượng còn lại; hòa thì theo mã dãy kệ, tầng, khoang, mã ô. Không ô nào nhận đủ thì chia nhiều ô (lấp ô lớn nhất trong nhóm rồi tiếp tục) và báo unplacedQtyBase. Ô một đơn vị không lọt (fitsDimensions = false) bị loại và đếm vào dimensionMismatchCount. Ô thiếu kích thước, ô có tồn mà sản phẩm thiếu kích thước, ô đang khóa kiểm kê không được gợi ý (đếm trong excluded). Hợp đồng chi tiết trong [BF04_API.md](putaway/PUTAWAY_API.md). Màn cất hàng: nút "Gợi ý vị trí" điền sẵn các ô; mỗi ô có nhãn P1–P4 theo nhóm ưu tiên, nhãn mất khi người dùng đổi ô; lượng chưa có chỗ báo bằng hộp và tên đơn vị trong danh mục.
+GET /api/putaway/tasks/:id/putaway-suggestions chỉ đọc, không ghi và không giữ chỗ; (09/12/2026: kho `ENFORCED` mà sản phẩm chưa có `unitWeightKg` thì mọi ô có giới hạn tải báo `PRODUCT_WEIGHT_MISSING` thay vì `NO_ROOM`, và dòng hàng có `reason: PRODUCT_WEIGHT_MISSING`) lệnh xác nhận vẫn kiểm tra lại mọi ô trong giao dịch. Thứ tự ưu tiên (Existing SKU First): 1 ô có cùng mã hàng cùng lô, 2 cùng mã hàng lô khác, 3 ô trống, 4 ô đang có mã hàng khác (ô ghép). Thứ tự 3 và 4 đổi ngày 10/12/2026 theo yêu cầu người dùng; trước đó ô ghép đứng trước ô trống. Trong mỗi nhóm dùng Best Fit: ô có sức chứa nhỏ nhất mà nhận đủ toàn bộ lượng còn lại; hòa thì theo mã dãy kệ, tầng, khoang, mã ô. Không ô nào nhận đủ thì chia nhiều ô (lấp ô lớn nhất trong nhóm rồi tiếp tục) và báo unplacedQtyBase. Ô một đơn vị không lọt (fitsDimensions = false) bị loại và đếm vào dimensionMismatchCount. Ô thiếu kích thước, ô có tồn mà sản phẩm thiếu kích thước, ô đang khóa kiểm kê không được gợi ý (đếm trong excluded). Hợp đồng chi tiết trong [hợp đồng cất hàng](putaway/PUTAWAY_API.md). Màn cất hàng: nút "Gợi ý vị trí" điền sẵn các ô; mỗi ô có nhãn P1–P4 theo nhóm ưu tiên, nhãn mất khi người dùng đổi ô; lượng chưa có chỗ báo bằng hộp và tên đơn vị trong danh mục.
 
 ## Giao diện và dữ liệu
 
@@ -45,7 +49,7 @@ Sơ đồ kệ vẽ khối hàng theo thể tích đã dùng, không vẽ đế 
 
 ## Cảnh báo và xác nhận
 
-verifyCapacity tính lại tồn sau thao tác ngay trong giao dịch. BF04 cất hàng và BF03 xác nhận chuyển cho bỏ qua cảnh báo dung lượng. Các ràng buộc lô, quyền, khóa kiểm kê, phiên bản và số lượng vẫn bắt buộc.
+Trong giao dịch, `verifyCapacity` tính lại thể tích sau khi cộng lượng thực chuyển. Cất hàng và chuyển vị trí cho phép xác nhận cảnh báo vượt tổng thể tích. Kích thước từng đơn vị, lô, quyền, khóa kiểm kê, phiên bản, số lượng và quy tắc tải trọng vẫn bắt buộc.
 
 Giữ tên API RACK_FIT_WARNING và acceptedRackFit để không phá hợp đồng gửi lệnh. Nội dung đã đổi sang thể tích. Một cảnh báo cho mỗi vị trí, gồm locationId, locationCode, quantityBase, maxQuantityBase, unitVolumeMm3, capacityVolumeMm3, occupiedVolumeMm3, excessVolumeMm3, message; ô nhiều mã hàng thêm productCount và để null các trường số lượng của một mã (09/12/2026). Cảnh báo trả HTTP 400 với code RACK_FIT_WARNING. Token gắn với các điều kiện này. Lần đầu bị cảnh báo không ghi tồn. Chấp nhận token đúng mới ghi; token cũ khi dung lượng thay đổi cần xác nhận lại. UI đối chiếu vị trí và thể tích vượt để một lần bấm bỏ qua hoàn tất, không lặp cảnh báo giống nhau.
 
@@ -95,7 +99,7 @@ Màn Thêm sản phẩm và API tạo sản phẩm yêu cầu khối lượng m�
 - Ảnh hưởng dữ liệu hiện có: không có. Mọi kho hiện có ở `MONITOR`, không thao tác nào bị chặn vì tải trọng cho đến khi Chủ kho bật `ENFORCED` sau khi báo cáo sẵn sàng đủ. Ô tạo từ bản vẽ 3D hoặc "Thêm tầng" trong kho đã ENFORCED chưa có `maxLoadKg` nên chưa nhận hàng cho đến khi nhập tải trọng. Seed demo (`src/seeds`) chưa có hai trường này.
 - Chưa kiểm tải: hàng hỏng trả về trong giao hàng (`delivery-stock.js`) và chênh lệch tăng khi chốt kiểm kê (ghi nhận số đếm thực tế).
 
-**Thể tích, kích thước, tải trọng, chỗ đã giữ, tồn đang có là năm số riêng:** thể tích vẫn là cảnh báo bỏ qua được (`RACK_FIT_WARNING`); kích thước một đơn vị (`fitsDimensions`) chỉ là điều kiện cần; tải trọng là chặn cứng; chỗ đã giữ của lệnh khác cộng vào thể tích (cảnh báo có `reservedVolumeMm3`) chỉ ở các ô tăng tồn trong giao dịch này và cộng vào tải trọng.
+Cảnh báo `RACK_FIT_WARNING` chỉ áp dụng cho tổng thể tích. Tải trọng chặn thao tác ở chế độ `ENFORCED`. Phần lệnh khác đang giữ chỗ được cộng vào tải trọng và phần thể tích của ô tăng tồn trong giao dịch (`reservedVolumeMm3`).
 
 **Đọc:** `GET /api/warehouse-catalogue/:id` thêm mỗi vị trí STORAGE `reservedVolumeMm3` và `load: { status, reason?, maxLoadKg, occupiedKg, reservedKg, remainingKg }`; bảng ô 3D hiện dòng "Tải trọng" và "Lệnh cất khác đang giữ". Gợi ý cất hàng và kiểm chỗ BF04 (`storageBins`, `allocateBins`, `binRoom`) trừ chỗ lệnh khác đã giữ và, chỉ ở kho ENFORCED, giới hạn số lượng theo tải còn lại; ô có giới hạn tải không nhận mã thiếu khối lượng. Ứng viên gợi ý có `loadStatus`, `load` và `maxByLoadBase`; `excluded.loadBlocked` đếm ô hết tải. `GET /api/warehouse-catalogue/:id` thêm `weightEnforcement` và `load.enforced` cho từng ô.
 

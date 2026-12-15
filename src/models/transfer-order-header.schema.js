@@ -7,7 +7,8 @@ export function createTransferOrderHeaderSchema() {
     {
       ...warehouse(),
       taskKind: code(["PUTAWAY", "PICK", "RELOCATE", "QUARANTINE", "UNPICK"]),
-      assignedTo: ref("User"),
+      // Put-away is shared by the receiving warehouse, including tasks opened by a colleague.
+      assignedTo: ref("User", function () { return this.taskKind !== "PUTAWAY"; }),
     },
     embeddedOptions,
   );
