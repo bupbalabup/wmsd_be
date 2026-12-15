@@ -410,6 +410,31 @@ test('UTC-RR-011 sửa RR đã gửi và lưu snapshot của phiên bản mới'
   assert.equal(String(submissions.at(-1).lines[0].qtyBase), '15');
 });
 
+test('UT-MTD-RR-23 sửa RR đã duyệt chưa có PO sẽ gửi lại và bỏ hiệu lực duyệt cũ', async (t) => {
+  const user = actor('SALES');
+  const doc = replenishment(user, { workflowStatus: 'APPROVED', version: 2 });
+  doc.header.approvedRevision = 1;
+  doc.header.latestDecisionId = id();
+  doc.items[0].approvedQtyBase = '10';
+  const originalLineId = String(doc.items[0]._id);
+  const writes = mockExisting(t, user, doc);
+  mockEmptySupply(t);
+  read(t, PurchaseOrder, 'findOne', null);
+  read(t, Warehouse, 'findById', warehouse);
+
+  const result = await updateReplenishment(user, doc._id, editInput(doc, '12'));
+  assert.deepEqual([result.id, result.workflowStatus, result.version], [doc.id, 'SUBMITTED', 3]);
+  assert.equal(writes.mock.callCount(), 1);
+  const [filter, { $set }] = writes.mock.calls[0].arguments;
+  assert.equal(filter.version, 2);
+  assert.equal($set.header.approvedRevision, undefined);
+  assert.equal($set.header.latestDecisionId, undefined);
+  assert.equal(String($set.items[0]._id), originalLineId);
+  assert.equal($set.items[0].approvedQtyBase, undefined);
+  assert.equal($set.submissions.at(-1).documentVersion, 3);
+  assert.equal(String($set.submissions.at(-1).lines[0].qtyBase), '12');
+});
+
 test('UTC-RR-013 kho trên RR đã cấp mã là bất biến', async (t) => {
   const alternateWarehouse = id();
   const user = actor('SALES', [warehouse._id, alternateWarehouse]);
@@ -530,4 +555,17 @@ test('UTC-RR-034 xem chi tiết RR của người khác trong cùng kho trả 40
   await assert.rejects(getReplenishment(actor('SALES'), doc._id), {
     statusCode: 404, message: 'Không tìm thấy dữ liệu',
   });
+});
+
+test('UT-MTD-RR-24 Thủ kho mặc định bị chặn đọc RR trước khi truy vấn chứng từ', async (t) => {
+  const user = actor('WAREHOUSE');
+  const doc = replenishment(user);
+  mockTransaction(t);
+  const list = t.mock.method(ReplenishmentRequest, 'aggregate', async () => []);
+  const detail = read(t, ReplenishmentRequest, 'findById', doc);
+
+  await assert.rejects(listReplenishments(user, { page: 1, limit: 10 }), { statusCode: 403 });
+  await assert.rejects(getReplenishment(user, doc._id), { statusCode: 403 });
+  assert.equal(list.mock.callCount(), 0);
+  assert.equal(detail.mock.callCount(), 0);
 });

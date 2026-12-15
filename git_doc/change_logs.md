@@ -1,8 +1,92 @@
+## 15/12/2026 — Nối khe hở thanh kích hoạt ở sơ đồ tạo phiếu xuất BF01
+
+- Nối bốn thanh xử lý chung tại vạch phân nhánh chọn lô ở trang 25 và giữ các thanh con theo nhánh. Rà cả 23 sơ đồ tuần tự và đối chiếu vị trí đầu mũi tên. [Sơ đồ BF01](docs/04_so_do/WMSD_BF01_Diagrams.drawio) · [Hướng dẫn đọc](docs/04_so_do/WMSD_BF01_Diagrams_Review.md)
+
 ## 15/12/2026 — Truy xuất lô và chứng từ nguồn của khách trả hàng
 
 - Bổ sung liên kết phiếu xuất bán, phiếu nhập mua, lệnh cất hàng và tài khoản thực hiện trong lịch sử lô. Kế toán có thể mở đề nghị khách trả từ chứng từ ghi có cùng kho khi có quyền xem.
 - Kiểm tra trên Atlas với lô L-ded57229 và chứng từ CN-1512-04. Ba ca ITC-RT-001, ST_RT_01 và ST_RT_03 đạt. Ghi thêm một viên sau khi đã ghi đủ bốn viên bị từ chối. Đã chạy 10 test backend, 14 test frontend và kiểm tra TypeScript.
 - Liên kết chứng từ ghi có chỉ áp dụng khi nguồn là đề nghị khách trả. Sự kiện cũ thiếu tên tài khoản hiển thị dấu gạch ngang.
+
+## 15/12/2026 — Nối thanh kích hoạt actor đến phản hồi theo nhánh trong BF01
+
+- Nối thanh actor qua mép khung khi lượt thao tác tiếp diễn trong nhánh đầu. Các nhánh thay thế có đoạn riêng và đóng tại phản hồi. Trang hủy phiếu xuất có đoạn gửi và nhận theo đúng vai trò đã chọn. [Sơ đồ BF01](docs/04_so_do/WMSD_BF01_Diagrams.drawio)
+- Đồng bộ hướng dẫn đọc. Đã render 28 trang, kiểm 25 lifeline actor, 100 điểm neo và 68 phản hồi kết thúc đúng thanh. Đối chiếu 5 sơ đồ lớp với bản trước. Validator báo 0 lỗi cấu trúc và 4 cảnh báo giao tuyến có sẵn ở sơ đồ lớp. [Hướng dẫn đọc](docs/04_so_do/WMSD_BF01_Diagrams_Review.md)
+
+## 15/12/2026 — Loại ca BF04 khỏi lượt chạy unit test
+
+- Xóa tám ca skip của luồng chuyển liên kho đã gỡ. Lượt Report 5.1 chạy 176 ca với 171 đạt và 5 skip. Toàn bộ unit test chạy 273 ca với 268 đạt và 5 skip. Cả hai lượt có 0 lỗi. [Hướng dẫn chạy theo báo cáo](docs/09_phat_trien/GITHUB_ACTIONS_CI.md#đối-chiếu-184-mã-trong-report-51)
+
+## 15/12/2026 — Lệnh chạy riêng unit test của Report 5.1
+
+- Thêm `npm run test:unit:report5.1` để chạy các mã `UTC-` trong phạm vi 184 ca của báo cáo. Đã chạy lệnh Node trong script, kết quả 171 đạt, 13 skip và 0 lỗi. [Hướng dẫn chạy theo báo cáo](docs/09_phat_trien/GITHUB_ACTIONS_CI.md#đối-chiếu-184-mã-trong-report-51)
+
+## 15/12/2026 — Cập nhật ba luồng tuần tự BF01 sau review
+
+- Tab 03 mô tả đánh giá và gửi duyệt lại RR ở `SUBMITTED` hoặc `APPROVED`. Tab 17 bổ sung hủy cặp hồ sơ cất hàng đủ điều kiện trong giao dịch đảo. Tab 25 tách chọn lô đủ cả dòng và phân bổ qua nhiều lô. [Draw.io BF01](docs/04_so_do/WMSD_BF01_Diagrams.drawio)
+- Đồng bộ ba khối Mermaid và diễn giải nghiệp vụ. Đã render đủ 28 trang, đối chiếu 25 tab còn lại và kiểm nhãn, điểm neo ở ba tab sửa. Validator báo 0 lỗi cấu trúc và 4 cảnh báo giao tuyến đã có ở sơ đồ lớp. [Hướng dẫn đọc](docs/04_so_do/WMSD_BF01_Diagrams_Review.md)
+
+## 15/12/2026 — Thay 15 hình tuần tự BF01 trong Report 4 theo mức thiết kế tổng quan
+
+- Thay đúng 15 hình đang chèn ở mục II.4 và II.5 bằng bản có nhãn phản hồi nghiệp vụ. Giữ tiêu đề, kiểu đoạn, font và lề của báo cáo. [Report 4](https://docs.google.com/document/d/1-TCgdv736-AAyBH4MC6-pKlxsgtwj7rWT0nmd4x6yZQ/edit?tab=t.0#heading=h.hm5bqm3t57k4)
+- Đã xuất PDF 63 trang, khớp 15 hình với nguồn Draw.io và giữ nội dung 34 ảnh còn lại. Đã kiểm từng hình cùng trang với tiêu đề và 44 số trang trong mục lục. [Sơ đồ nguồn](docs/04_so_do/WMSD_BF01_Diagrams.drawio)
+
+## 15/12/2026 — Chuẩn hóa nhãn phản hồi và khung tuần tự BF01
+
+- Bổ sung nhãn theo kết quả nghiệp vụ ở 118 đường qua Controller, Router và màn hình, cùng 24 đường trả về từ MongoDB. Thể hiện nhất quán các thao tác đã nêu qua Model và MongoDB. Rà self-call và thêm 11 phản hồi có dữ liệu sử dụng ở bước sau. [Sơ đồ BF01](docs/04_so_do/WMSD_BF01_Diagrams.drawio)
+- Căn lại khung theo phạm vi tương tác, dùng lifeline nét đứt cho actor bên trong `alt` và giữ thanh hệ thống liền ở nhánh đầu khi tác vụ tiếp diễn. Đã đối chiếu hướng dẫn đọc, render đủ 28 trang, kiểm 68 phản hồi về actor và xác nhận 5 trang lớp giống bản nguồn. Validator báo 0 lỗi cấu trúc và 4 cảnh báo giao tuyến đã có ở các sơ đồ lớp. [Hướng dẫn đọc](docs/04_so_do/WMSD_BF01_Diagrams_Review.md)
+
+## 15/12/2026 — Cập nhật hình BF01 và tách bước tạo nháp nhập mua trong Report 4
+
+- Thay 18 hình BF01 theo vị trí hiện có và thêm **Create Purchase Receipt Draft** trước **Post Goods Receipt**. Giữ font, kiểu tiêu đề và lề của báo cáo. Ba mục nhập mua cũ giữ đích liên kết sau khi đổi số. [Mục Purchase Receipt trong Report 4](https://docs.google.com/document/d/1-TCgdv736-AAyBH4MC6-pKlxsgtwj7rWT0nmd4x6yZQ/edit?tab=t.0#heading=h.d0yj40oqd5ez)
+- Đã làm mới mục lục và đối chiếu 44 số trang. Bản PDF 63 trang khớp 19 hình với nguồn Draw.io, tiêu đề và hình nằm cùng trang. Ba mươi ảnh ngoài phạm vi vẫn ở vị trí cũ trong tài liệu. [Sơ đồ nguồn](docs/04_so_do/WMSD_BF01_Diagrams.drawio)
+
+## 15/12/2026 — Nối thanh kích hoạt qua mép khung trong sơ đồ BF01
+
+- Bỏ khoảng hở nơi thao tác đang diễn ra đi qua mép khung `alt`. Giữ điểm kết thúc thanh tại phản hồi của từng nhánh. Đồng bộ quy ước trong [hướng dẫn đọc](docs/04_so_do/WMSD_BF01_Diagrams_Review.md).
+- Đã render 28 trang, đối chiếu 156 điểm nối liền và 363 đầu thanh tại phản hồi. Validator báo 0 lỗi cấu trúc và 4 cảnh báo giao tuyến đã có của sơ đồ lớp. [Sơ đồ BF01](docs/04_so_do/WMSD_BF01_Diagrams.drawio)
+
+## 15/12/2026 — Bổ sung thanh kích hoạt cho actor trong sơ đồ BF01
+
+- Bổ sung thanh cho 25 actor trên 23 sơ đồ tuần tự theo kế hoạch đã duyệt. Các lượt thao tác độc lập có đoạn riêng và mỗi phản hồi kết thúc đoạn tương ứng. Chuẩn hóa hệ tọa độ của ba đường tự gọi trên trang 15 và 28, giữ nguyên tuyến hiển thị. [Sơ đồ BF01](docs/04_so_do/WMSD_BF01_Diagrams.drawio)
+- Cập nhật cách đọc lifeline và thanh kích hoạt. Đã kiểm 103 đoạn trên PDF đủ 28 trang, 100 mũi tên gửi và nhận của actor, cùng năm trang đại diện ở chế độ vừa trang và 100% trong Draw.io. Validator báo 0 lỗi cấu trúc và 4 cảnh báo giao tuyến sơ đồ lớp đã có. [Hướng dẫn đọc](docs/04_so_do/WMSD_BF01_Diagrams_Review.md)
+
+## 14/12/2026 — Trả phản hồi trong từng nhánh của sơ đồ tuần tự BF01
+
+- Đưa chuỗi phản hồi Service, Controller, Router nếu có, Boundary và actor vào nhánh xử lý tương ứng. Các ca phát lại, ghi thành công và thất bại có phản hồi riêng. Trang hủy phiếu xuất kết thúc tại đúng vai trò đã thao tác. Tách các đoạn thanh thực thi theo nhánh và giữ đường sống xuyên suốt. [Sơ đồ BF01](docs/04_so_do/WMSD_BF01_Diagrams.drawio)
+- Đồng bộ 23 sơ đồ tuần tự trong hướng dẫn. Đã đối chiếu 62 chuỗi phản hồi qua Controller, kiểm thanh thực thi kết thúc tại mũi tên phản hồi và render đủ 28 trang. Validator báo 0 lỗi cấu trúc và 4 cảnh báo giao tuyến đã có ở sơ đồ lớp trang 1 và 6. [Hướng dẫn đọc](docs/04_so_do/WMSD_BF01_Diagrams_Review.md)
+
+## 14/12/2026 — Tách tạo nháp khỏi ghi nhập trong sơ đồ BF01
+
+- Thêm **Create Purchase Receipt Draft** ở trang 14 theo demo đã duyệt. Tách rõ bước lưu cặp ARR/INS ở `DRAFT` và mở lại bản nháp. Trang 15 **Post Goods Receipt** giữ ID tab cũ và rút còn 6 lifeline, 23 thông điệp. Sơ đồ mô tả phát lại kết quả của lệnh đã ghi, ghi tồn tại `STAGING`, cập nhật PO, tạo việc cất hàng khi đủ điều kiện và rollback khi lỗi. [Sơ đồ BF01](docs/04_so_do/WMSD_BF01_Diagrams.drawio)
+- Đồng bộ 28 sơ đồ Mermaid và cập nhật số trang trong hướng dẫn. Đã render đủ 28 trang, kiểm 5 lifeline của trang tạo nháp và 6 lifeline của trang ghi nhập. Validator báo 0 lỗi cấu trúc và 4 cảnh báo giao tuyến class đã có. Giữ nguyên ID và XML của 26 tab còn lại. [Hướng dẫn đọc](docs/04_so_do/WMSD_BF01_Diagrams_Review.md)
+
+## 14/12/2026 — Rà bố cục UML BF01 và chọn actor cho luồng chính
+
+- Trang 5 vẽ Chủ cửa hàng hủy RR đã duyệt. Trang 7–12 vẽ Kế toán tạo và quản lý PO từ RR đã duyệt. Trang 15, 25 và 27 vẽ Nhân viên kho. Trang 26 giữ ba vai trò được mô tả cho thao tác hủy phiếu xuất nháp. Đồng bộ tên vai trò, nhánh thao tác và kết quả trong hướng dẫn đọc. [Sơ đồ BF01](docs/04_so_do/WMSD_BF01_Diagrams.drawio) · [Hướng dẫn đọc](docs/04_so_do/WMSD_BF01_Diagrams_Review.md)
+- Gom nhãn và đường phân nhánh vào khung UML, gắn điểm neo vào thanh thực thi và chỉnh tuyến nối trong sơ đồ lớp. Validator giảm từ 1.620 xuống 4 cảnh báo giao tuyến. Bốn điểm giao còn lại nằm ở trang lớp RR và PO, được thể hiện bằng cầu vượt trên bản render. Kiểm tra đủ 27 trang PDF, 24 lifeline actor và 27 khối Mermaid.
+
+## 14/12/2026 — Chuẩn hóa actor, lifeline và thông điệp UML trong BF01
+
+- Chuẩn hóa 22 sơ đồ tuần tự và 5 sơ đồ lớp, giữ tên, ID và thứ tự 27 trang. Tách actor theo điều kiện người lập, trạng thái RR và nguồn PO. Thêm nhánh vai trò có quyền cất hàng hoặc xử lý phiếu xuất trực tiếp. Mỗi actor có đường sống riêng và nhận lại đúng phản hồi của thao tác đã thực hiện. [Draw.io BF01](docs/04_so_do/WMSD_BF01_Diagrams.drawio)
+- Nhãn lời gọi mô tả hành động, lời gọi nội bộ dùng ngoặc rỗng, sơ đồ lớp giữ kiểu trả về. Reply dùng giá trị, trạng thái, kết quả nhìn thấy hoặc để trống khi phù hợp. Đồng bộ 27 sơ đồ Mermaid trong hướng dẫn đọc. [Hướng dẫn đọc](docs/04_so_do/WMSD_BF01_Diagrams_Review.md)
+- Đã xuất PDF 27 trang, kiểm hiển thị 34 đường sống actor và đối chiếu nhãn với XML. Kiểm tra cấu trúc Draw.io ghi nhận 0 lỗi. Các cảnh báo hình học gồm khung, nhãn, điểm neo và đường nối, đã đối chiếu với bản render. Kiểm tra tài liệu đạt.
+
+## 14/12/2026 — Chuẩn hóa sơ đồ BF01 và thu gọn hình ghi nhập (đợt 13)
+
+- Đã chuẩn hóa độ đậm của nhãn trên 27 tab, chỉnh đường phân ngăn và đường nối ở 5 sơ đồ lớp, đồng thời giữ thứ tự tab và các đầu quan hệ. Sơ đồ SO thể hiện kiểm thiếu hàng trên màn hình, điều kiện mở lại hoặc hủy, chốt thiếu và đường ghi xuất `DIRECT`. [Draw.io BF01](docs/04_so_do/WMSD_BF01_Diagrams.drawio) · [Hướng dẫn đọc](docs/04_so_do/WMSD_BF01_Diagrams_Review.md)
+- Tab **1.3.2.1 Post Goods Receipt** bắt đầu ở nháp đã lưu và kết thúc ở kết quả ghi nhập. Đã thay 18 hình tại các vị trí có sẵn trong Report 4, làm mới mục lục và kiểm từng hình cùng tiêu đề trên PDF 68 trang. [Post Goods Receipt trong Report 4](https://docs.google.com/document/d/1-TCgdv736-AAyBH4MC6-pKlxsgtwj7rWT0nmd4x6yZQ/edit?tab=t.0#heading=h.ubl3s64w7y7)
+- Kiểm tra tài liệu đạt. Ba bộ integration test BE về đơn bán, phiếu xuất bán và ghi nhập đạt 120/120 ca.
+
+## 14/12/2026 — Cập nhật sơ đồ BF01 và Sales Order trong Report 4 (đợt 11)
+
+- Đã thay 13 hình ở II.4 bằng bản BF01 đã chuẩn hóa và thêm mục II.5 Sales Order gồm sơ đồ lớp, tạo nháp và sửa nháp. Đã làm mới mục lục và đọc lại cấu trúc tài liệu. Giữ nguyên ID các tiêu đề cũ và 40 hình ngoài danh mục thay. [Report 4, mục II.5](https://docs.google.com/document/d/1-TCgdv736-AAyBH4MC6-pKlxsgtwj7rWT0nmd4x6yZQ/edit?tab=t.0#heading=h.z0k4vkd5hc6s)
+- Đã kiểm 16 hình với nguồn trên PDF 68 trang. Mục II.5 bắt đầu ở trang 51 với sơ đồ lớp xuất từ tab 17 của tệp Draw.io hiện hành. Hình Draft and Post Purchase Receipt và tiêu đề cùng nằm ở trang 48.
+
+## 14/12/2026 — Chuẩn hóa UML và phản hồi đến người dùng trong BF01 (đợt 12)
+
+- Theo yêu cầu ngày 14/12, đã chỉnh trực tiếp bộ sơ đồ BF01. Dùng hình trụ `:MongoDB`, diễn đạt thông điệp bằng kết quả nghiệp vụ và vẽ phản hồi từ màn hình về đúng tác nhân. Tách tạo và sửa nháp đơn bán thành hai trang, rà activation, thứ tự phản hồi và ký pháp của 5 sơ đồ lớp. [Draw.io BF01](docs/04_so_do/WMSD_BF01_Diagrams.drawio) · [Hướng dẫn đọc](docs/04_so_do/WMSD_BF01_Diagrams_Review.md)
+- Đã kiểm 26 ID trang gốc, 22 sequence, 79 phản hồi đến tác nhân và xuất PDF 27 trang bằng Draw.io. `npm run docs:check` đạt. Phần đưa hình vào Report 4 thuộc đợt 11.
 
 ## 14/12/2026 — Bảng chuyển vị trí dùng chung cách nhập với cất hàng
 
@@ -68,10 +152,6 @@
 
 - Thời gian làm mới thông báo 30 → 15 giây; sửa tham chiếu II.6 → II.5, II.10.1 → II.9.26–II.9.31; JOB-02 trỏ III.15.1. Sơ đồ chưa sửa được liệt kê ở mục 26 của CHANGES_SESSION.md.
 
-## 13/12/2026 — Report 1 và Report 3 theo luồng hiện tại
-
-- Trên Drive: viết lại mô tả quy trình bán, mua, trả hàng trong Report 1 và bổ sung phạm vi FE; đồng bộ mã FE, điều kiện xác nhận đơn, số điện thoại bắt buộc và quy trình di chuyển hàng trong Report 3. Không đổi mã nguồn, API hay dữ liệu.
-
 ## 14/12/2026 — Refactor Sales Order về một luồng nghiệp vụ
 
 - **Mô hình & Shared (`be/src/models/`, `be/src/shared/utils/`, `be/src/modules/notifications/`)**:
@@ -99,6 +179,10 @@
 - Đặt đơn vị cạnh số lượng trả NCC. Quy đổi theo lô khi lấy hàng. Bộ đếm thực nhận tính cả dòng tách bao bì. Giữ nguyên API, quyền và xử lý tồn kho. Xem [luồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
 - 78 kiểm thử giao diện đạt. TypeScript, ESLint các tệp sửa và bản dựng sản xuất đạt. Đã thử tìm, xóa lọc trên Chromium 390 px và lọc trạng thái trên máy tính.
 - Atlas demo với hai sản phẩm mỗi luồng. Khách trả hiển thị 1 Hộp + 4 Viên cùng lô, nhập kho và cất đủ. Trả NCC chặn xuất trước duyệt, tự chọn khu tập kết khi đóng gói, một lần Xuất kho hoàn tất đơn. Kế toán không cần xác nhận. Chưa đánh giá lại hiệu năng 50 phiên.
+
+## 13/12/2026 — Report 1 và Report 3 theo luồng hiện tại
+
+- Trên Drive: viết lại mô tả quy trình bán, mua, trả hàng trong Report 1 và bổ sung phạm vi FE; đồng bộ mã FE, điều kiện xác nhận đơn, số điện thoại bắt buộc và quy trình di chuyển hàng trong Report 3. Không đổi mã nguồn, API hay dữ liệu.
 
 ## 13/12/2026 — Chặn Owner kế thừa quyền tạo, ghi sổ và đảo Phiếu Nhập Khác
 

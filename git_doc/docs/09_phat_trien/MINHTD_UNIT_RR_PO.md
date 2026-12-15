@@ -10,21 +10,21 @@ Mở PowerShell trong thư mục backend. Nếu checkout chưa có dependencies,
 Set-Location 'D:\Ky_9\SEP490\src\be'
 
 # Chạy cả RR và PO
-node --test test/unit/purchasing/replenishment.test.js test/unit/purchasing/purchase-order.test.js
+node --test test/unit/replenishments/replenishment.test.js test/unit/purchase-orders/purchase-order.test.js
 
 # Chạy riêng RR hoặc PO
-node --test test/unit/purchasing/replenishment.test.js
-node --test test/unit/purchasing/purchase-order.test.js
+node --test test/unit/replenishments/replenishment.test.js
+node --test test/unit/purchase-orders/purchase-order.test.js
 
 # Chạy đúng một mã ca trong Report 5.1
-node --test --test-name-pattern "UTC-PO-006" test/unit/purchasing/purchase-order.test.js
+node --test --test-name-pattern "UTC-PO-006" test/unit/purchase-orders/purchase-order.test.js
 ```
 
 Hai suite dùng `node:test` và mock Mongoose. Chỉ cần Node và dependencies của backend. Có thể chạy khi server, MongoDB và frontend đang tắt. Các tác vụ được gọi trực tiếp qua hàm backend với dữ liệu giả lập tại kho `KTEST`.
 
 Kết quả `ok` nghĩa là các assertion của bài chạy đều đúng. Với ca từ chối, `ok` thường có nghĩa hàm đã trả đúng lỗi nghiệp vụ. Nếu thấy `not ok`, đọc tên ca và chênh lệch giữa `actual` và `expected`. Tổng số bài chạy cao hơn tổng mã trên sheet vì hai suite còn giữ các bài hồi quy chỉ có mã nội bộ.
 
-Kết quả đối chiếu ngày 14/12/2026 là **85/85 bài chạy đạt**, gồm 44 bài RR và 41 bài PO. Log có đủ 64 mã Report 5.1.
+Kết quả đối chiếu ngày 15/12/2026 là **91/91 bài chạy đạt**, gồm 46 bài RR và 45 bài PO. Log có đủ 64 mã Report 5.1.
 
 ## Đọc một test từ sheet sang code
 
@@ -37,14 +37,14 @@ Kết quả đối chiếu ngày 14/12/2026 là **85/85 bài chạy đạt**, g�
 
 ### Ví dụ 1 — `UTC-PO-021` chốt đủ lượng còn thiếu
 
-1. Tìm `UTC-PO-021` trong [purchase-order.test.js](../../../test/unit/purchasing/purchase-order.test.js). Ca nằm trong bảng dữ liệu dùng chung với `UTC-PO-022`.
+1. Tìm `UTC-PO-021` trong [purchase-order.test.js](../../../test/unit/purchase-orders/purchase-order.test.js). Ca nằm trong bảng dữ liệu dùng chung với `UTC-PO-022`.
 2. Fixture tạo đơn đặt 10 viên, trạng thái `PARTIAL`. Mock trả một phiếu nhập đã ghi 6 viên, nên còn 4 viên.
 3. Test gọi `closeRemainder` với ID dòng PO, `qty='4'`, `unit='Viên'`, phiên bản hiện tại và lý do.
 4. Assertion kiểm ba điều độc lập. Kết quả trả về là `CLOSED`, dòng PO lưu `cancelledRemainderQtyBase=4` và header có `closedAt`. Ca `UTC-PO-022` dùng cùng setup nhưng chốt 2 viên, vì vậy PO vẫn `PARTIAL` và `closedAt` để trống.
 
 ### Ví dụ 2 — `UTC-RR-012` chặn ghi bằng phiên bản cũ
 
-1. Tìm mã trong [replenishment.test.js](../../../test/unit/purchasing/replenishment.test.js). RR đang ở phiên bản 2. Lần gọi đầu gửi `expectedVersion=1` với dữ liệu sửa hợp lệ.
+1. Tìm mã trong [replenishment.test.js](../../../test/unit/replenishments/replenishment.test.js). RR đang ở phiên bản 2. Lần gọi đầu gửi `expectedVersion=1` với dữ liệu sửa hợp lệ.
 2. `assert.rejects` kiểm lỗi 409 và `details.currentVersion=2`. `writes.mock.callCount() === 0` xác nhận không gọi lệnh lưu RR bằng phiên bản cũ.
 3. Test gửi lại cùng nội dung với `expectedVersion=2`. Lần này RR lên phiên bản 3, ID dòng giữ nguyên và số lượng đổi thành 12 viên. Hai lần gọi giúp phân biệt lỗi do phiên bản với lỗi do dữ liệu.
 
@@ -74,11 +74,21 @@ Test lưu một RR và giữ bản ghi thao tác trong mock. Lần gọi lại c
 
 - `UTC-PO-006` kiểm hạn mức **theo từng dòng RR**. PO đầu dùng 4/10 viên, PO tiếp theo có thể đặt 6 viên. Lệnh tạo sau khi đã đặt đủ mới bị chặn.
 - `UTC-PO-001–004` và `UTC-PO-010` dùng mã hiện hành `ĐMH`, `Viên` và `Hộp`. Đơn vị số lượng đặt và đơn vị tính giá là hai trường riêng. Fixture hộp 4 viên dùng giá 50.000 đồng/viên, tương đương 200.000 đồng/hộp.
-- `UTC-PO-028` kiểm lệnh hủy phát sinh đúng lệnh gỡ `replenishmentRequestId`. Khả năng đặt thêm theo hạn mức được kiểm riêng trong `UTC-PO-006`.
+- `UTC-PO-028` kiểm lệnh hủy phát sinh đúng lệnh gỡ `replenishmentRequestId`. `UT-MTD-PO-25` kiểm PO đã hủy không chiếm hạn mức khi lập PO mới. `UTC-PO-006` kiểm việc lập thêm PO khi RR vẫn còn hạn mức.
 - `UTC-RR-015` trả **Sản phẩm không hoạt động** từ bước đánh giá lại dòng hàng, trước bước lưu snapshot gửi duyệt.
 - `UTC-RR-033–034` dùng Sales, Accountant và Owner theo quyền đọc RR đang cấp trong backend. Warehouse Staff mặc định bị chặn ngay ở tầng quyền đọc, trước bộ lọc theo người lập.
 - `UTC-RR-005` mô phỏng quyền đã bị thu hồi với `KTEST`. `UTC-RR-013` dùng ID giả thứ hai chỉ để đi tới nhánh bảo vệ kho bất biến của chứng từ đã cấp mã.
 - `UTC-RR-007` gửi nguồn `MANUAL_OTHER` theo schema tạo RR hiện hành. Điều kiện có RR đang mở vẫn sinh `OPEN_REQUEST` và yêu cầu người dùng xác nhận nhu cầu độc lập.
+
+## Ca hồi quy bổ sung
+
+| Mã nội bộ | Hành vi đã kiểm |
+| --- | --- |
+| `UT-MTD-RR-23` | Sửa RR đã duyệt chưa có PO sẽ gửi lại, giữ ID dòng và bỏ hiệu lực duyệt cũ. |
+| `UT-MTD-RR-24` | Thủ kho mặc định bị từ chối đọc danh sách và chi tiết RR trước khi truy vấn chứng từ. |
+| `UT-MTD-PO-25` | PO đã hủy không chiếm hạn mức của dòng RR. |
+| `UT-MTD-PO-26` | PO đang mở có phiếu nhập nháp liên kết không hủy được, kể cả khi không tìm thấy hồ sơ hàng đến. |
+| `UT-MTD-PO-27–28` | Thu hồi được PO khi hồ sơ nhận đã hủy. Hồ sơ nhận còn hiệu lực chặn thu hồi. |
 
 ## Viết thêm một ca tương tự
 

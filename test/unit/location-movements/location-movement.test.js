@@ -11,7 +11,9 @@ import {
   cancelLocationMovement, confirmLocationMovement, createLocationMovement,
   editLocationMovement, getLocationMovement, listLocationMovements,
 } from '../../../src/modules/location-movements/location-movement.service.js';
-import { listSchema } from '../../../src/modules/location-movements/location-movement.validation.js';
+import {
+  createBody as createMove, listSchema,
+} from '../../../src/modules/location-movements/location-movement.validation.js';
 import { ERROR_CODES } from '../../../src/shared/utils/ApiError.js';
 import {
   captureSaves, captureVersionWrites, mockCommand, mockDocumentNumbers, mockTransaction,
@@ -19,6 +21,244 @@ import {
 } from '../../helpers/unit-persistence.js';
 import { actor, baseLine, id, product, warehouse } from '../../helpers/unit-purchasing.js';
 import { lot, packagingSnapshot } from '../../helpers/unit-stock.js';
+
+const hexId = n => n.toString(16).padStart(24, '0');
+const scopedUser = (code = 'WAREHOUSE') => ({
+  isActive: true,
+  warehouseIds: [hexId(1)],
+  roleId: { code, isActive: true },
+});
+const rejectedWith = code => error => error.statusCode === code;
+
+test('UTC-HD-050 | UC-68 Normal | listLocationMovements | One open relocation in the assigned warehouse | Returns the scoped relocation with its warehouse and open count', async t => {
+  mockTransaction(t);
+  const currentActor = scopedUser('WAREHOUSE');
+  const currentWarehouse = { _id: hexId(1), code: 'N', name: 'North' };
+  const move = { _id: 'M-1', documentNo: 'M-1', workflowStatus: 'OPEN', header: { warehouseId: currentWarehouse._id, taskKind: 'RELOCATE' } };
+  t.mock.method(TransferOrder, 'aggregate', async ([{ $match }]) => {
+    assert.deepEqual($match, { 'header.taskKind': 'RELOCATE', 'header.warehouseId': { $in: currentActor.warehouseIds } });
+    return [{ items: [move], total: [{ value: 1 }], summary: [{ _id: 'OPEN', count: 1 }], warehouses: [currentWarehouse] }];
+  });
+  read(t, Warehouse, 'find', [currentWarehouse]);
+  const result = await listLocationMovements(currentActor, { page: 1, limit: 10 });
+  assert.equal(result.total, 1);
+  assert.equal(result.summary.incomplete, 1);
+  assert.deepEqual(result.items.map(row => [row.id, row.workflowStatus, row.warehouse.name]), [['M-1', 'OPEN', 'North']]);
+});
+
+test('UTC-HD-051 | UC-69 Normal | getLocationMovement | Relocation of 8 pieces from A1 to B2 for lot LOT-7 | Returns the source, destination, lot and line quantity', async t => {
+  mockTransaction(t);
+  const currentActor = scopedUser('WAREHOUSE');
+  const warehouseId = hexId(1), fromLoc = hexId(2), toLoc = hexId(3), lotId = hexId(4);
+  const document = {
+    _id: 'M-1',
+    header: { taskKind: 'RELOCATE', warehouseId },
+    items: [{ _id: 'line-1', qtyBase: '8', lotId, details: { fromLocationId: fromLoc, toLocationId: toLoc } }],
+  };
+  t.mock.method(TransferOrder, 'findById', value => {
+    assert.equal(value, document._id);
+    return query(document);
+  });
+  read(t, StockTransaction, 'find', []);
+  read(t, Warehouse, 'find', [{ _id: warehouseId, code: 'N', name: 'North' }]);
+  read(t, WarehouseLocation, 'find', [{ _id: toLoc, warehouseId, code: 'B2' }, { _id: fromLoc, warehouseId, code: 'A1' }]);
+  read(t, ProductBatch, 'find', [{ _id: lotId, manufacturerLot: 'LOT-7' }]);
+  const result = await getLocationMovement(currentActor, document._id);
+  assert.equal(result.id, document._id);
+  assert.deepEqual(
+    result.items.map(line => [line._id, line.fromLocation.code, line.toLocation.code, line.lot.manufacturerLot, line.qtyBase]),
+    [['line-1', 'A1', 'B2', 'LOT-7', '8']],
+  );
+});
+
+test('UTC-HD-013 | UC-70 Boundary | Create move for one piece then zero pieces | Validation accepts one and rejects zero', () => {
+  const line = {
+    sourceBalanceId: hexId(4),
+    sourceBalanceVersion: 1,
+    toLocationId: hexId(7),
+    enteredUnit: 'Viên',
+    enteredQty: '1',
+  };
+  const input = {
+    idempotencyKey: 'move',
+    warehouseId: hexId(1),
+    reason: 'Restock',
+    lines: [line],
+  };
+  assert.equal(createMove.safeParse(input).success, true);
+  assert.equal(
+    createMove.safeParse({ ...input, lines: [{ ...line, enteredQty: '0' }] }).success,
+    false,
+  );
+});
+
+test('UTC-HD-019 | UC-68 Abnormal | Actor lacks the read permission | Service rejects the list with 403', async () => {
+  await assert.rejects(
+    listLocationMovements(scopedUser('ADMIN'), {}),
+    rejectedWith(403),
+  );
+});
+
+test('UTC-HD-039 | UC-68 Boundary | No matching documents | List and summary counts are zero', async t => {
+  mockTransaction(t);
+  read(t, TransferOrder, 'aggregate', [
+    { summary: [], total: [], items: [], warehouses: [] },
+  ]);
+  const result = await listLocationMovements(scopedUser('WAREHOUSE'), {
+    page: 1,
+    limit: 20,
+  });
+  assert.equal(result.total, 0);
+  assert.deepEqual(result.items, []);
+  assert.deepEqual(result.summary, {
+    total: 0,
+    incomplete: 0,
+    completed: 0,
+    cancelled: 0,
+  });
+});
+
+test('UTC-HD-041 | UC-69 Abnormal | Transfer order belongs to another task type | Relocation detail returns 404', async t => {
+  mockTransaction(t);
+  read(t, TransferOrder, 'findById', {
+    header: { warehouseId: hexId(1), taskKind: 'PUTAWAY' },
+  });
+  await assert.rejects(
+    getLocationMovement(scopedUser('WAREHOUSE'), hexId(7)),
+    rejectedWith(404),
+  );
+});
+
+for (const [caseId, kind, pending] of [
+  ['UTC-HD-043', 'Normal', 0],
+  ['UTC-HD-044', 'Boundary', 1],
+  ['UTC-HD-045', 'Abnormal', 2],
+]) {
+  test(`${caseId} | UC-70 ${kind} | Request 4 of 5 pieces with ${pending} already planned | ${pending === 2 ? 'Excess demand rejected without saving a movement' : 'Version 1 OPEN relocation saved for four pieces'}`, async t => {
+    const currentWarehouse = { _id: hexId(1), name: 'Warehouse', isActive: true };
+    const location = {
+      _id: hexId(2),
+      warehouseId: hexId(1),
+      code: 'A1',
+      isActive: true,
+      isPickable: true,
+    };
+    const point = { _id: hexId(3), type: 'LOCATION', locationId: hexId(2) };
+    const balanceRow = {
+      _id: hexId(4),
+      holdingPointId: hexId(3),
+      quantityBase: '100.125',
+      ownerType: 'STORE',
+      qualityStatus: 'GOOD',
+      version: 2,
+      batch: {
+        _id: hexId(5),
+        manufacturerLot: 'LOT',
+        identificationStatus: 'VERIFIED',
+      },
+      product: {
+        _id: hexId(6),
+        name: 'Tile',
+        sku: 'SKU',
+        baseUnit: 'Viên',
+        isActive: true,
+        lengthMm: 600,
+        widthMm: 600,
+        heightMm: 10,
+      },
+    };
+    const currentProduct = { ...balanceRow.product, wholeBaseUnits: true };
+
+    const currentActor = { ...scopedUser('WAREHOUSE'), _id: hexId(10) };
+    mockCommand(t, currentActor);
+    mockDocumentNumbers(t, { ...currentWarehouse, code: 'W1' }, [TransferOrder]);
+    const saved = captureSaves(t, TransferOrder);
+    read(t, User, 'updateMany', { matchedCount: 1 });
+    read(t, Product, 'findOne', currentProduct);
+    read(t, Conversion, 'findOne', null);
+    const currentBatch = { ...balanceRow.batch, productId: currentProduct._id, piecesPerCarton: 1 };
+    const target = {
+      ...location,
+      _id: hexId(7),
+      locationType: 'STORAGE',
+      usableLengthMm: 1200,
+      usableWidthMm: 1000,
+      rack: { heightMm: 800 },
+    };
+    const stock = {
+      ...balanceRow,
+      batchId: currentBatch._id,
+      holdingPointId: point._id,
+      quantityBase: '5',
+      packagingPortions: [
+        { _id: hexId(11), quantityBase: '4', packagingState: 'LOOSE' },
+        { _id: hexId(12), quantityBase: '1', packagingState: 'LOOSE' },
+      ],
+    };
+    read(t, InventoryBalance, 'findById', stock);
+    read(t, StockHoldingPoint, 'findById', point);
+    read(t, ProductBatch, 'findById', currentBatch);
+    read(t, ProductBatch, 'find', [currentBatch]);
+    read(t, ProductBatch, 'findOne', currentBatch);
+    read(t, ProductBatch, 'updateOne', { matchedCount: 1 });
+    read(t, Product, 'findById', currentProduct);
+    read(t, Product, 'find', [currentProduct]);
+    read(t, WarehouseLocation, 'findById', location);
+    read(t, WarehouseLocation, 'findOne', target);
+    read(
+      t,
+      TransferOrder,
+      'find',
+      pending
+        ? [
+            {
+              _id: hexId(15),
+              items: [
+                {
+                  _id: hexId(16),
+                  qtyBase: String(pending),
+                  details: { sourceBalanceId: balanceRow._id },
+                },
+              ],
+            },
+          ]
+        : [],
+    );
+    read(t, StockTransaction, 'find', []);
+    read(t, StockReservation, 'find', []);
+    read(t, DefectReport, 'find', []);
+    read(t, WarehouseLocation, 'find', [location, target]);
+    read(t, Warehouse, 'findOneAndUpdate', currentWarehouse);
+    read(t, WarehouseLocation, 'findOneAndUpdate', target);
+    read(t, Warehouse, 'exists', currentWarehouse);
+    read(t, StocktakeLocationLock, 'exists', null);
+    const result = createLocationMovement(currentActor, {
+      warehouseId: hexId(1),
+      idempotencyKey: 'r1-move',
+      reason: 'Refill',
+      lines: [
+        {
+          sourceBalanceId: balanceRow._id,
+          sourceBalanceVersion: balanceRow.version,
+          toLocationId: target._id,
+          enteredQty: '4',
+          enteredUnit: 'Viên',
+        },
+      ],
+    });
+    if (pending === 2) {
+      await assert.rejects(result, /Tồn nguồn đã được lập lệnh khác/);
+      assert.equal(saved.length, 0);
+    } else {
+      const receipt = await result;
+      assert.equal(receipt.workflowStatus, 'OPEN');
+      assert.equal(receipt.version, 1);
+      assert.equal(saved.length, 1);
+      assert.equal(String(saved[0].items[0].qtyBase), '4');
+      assert.equal(saved[0].header.taskKind, 'RELOCATE');
+    }
+  });
+}
 
 const testWarehouse = { ...warehouse, code: 'KHO1', weightEnforcement: 'MONITOR' };
 const batch = { ...lot, manufacturerLot: 'LOT-01' };
