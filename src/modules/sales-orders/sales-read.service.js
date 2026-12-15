@@ -1,5 +1,5 @@
 import { SalesOrder, WarehouseIssueRequest, DeliveryOrder, SalesGoodsIssue, FailedDeliveryReceipt,
-  StockReservation, StockTransaction, DeliverySchedule, Warehouse, WarehouseLocation, TransferOrder, Attachment, ExternalReference,
+  StockReservation, StockTransaction, DeliverySchedule, Warehouse, WarehouseLocation, TransferOrder,
   InventoryBalance, StockHoldingPoint, Product, ProductBatch, ReplenishmentRequest } from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
 import { currentSalesReplenishmentFilter } from '../../models/replenishment-request.model.js';
@@ -11,9 +11,6 @@ import { same } from '../../shared/utils/document-command.js';
 import { escapeRegex } from '../../shared/utils/domain.js';
 import { effectiveQuantities } from '../../shared/utils/stock-ledger-read.js';
 import { remainingReservation } from '../../shared/utils/stock.js';
-import { cloudinary } from '../../config/cloudinary.js';
-import { syncAllocationChain } from './reservation-tree.js';
-import { lineProgress, orderReferences } from './sales-progress.service.js';
 import { productAvailability } from '../../shared/utils/product-availability.js';
 import { SIMPLE_COMMITTED_STATUSES, lineQuantities, salesGoodsIssues } from './sales-commitments.js';
 import { canReadReplenishment } from '../replenishments/replenishment.access.js';
@@ -195,76 +192,11 @@ async function simpleSalesDetail(user, order, session) {
   return hasCustomSalesScope(user) ? hideInternalReferences(result) : result;
 }
 
-export async function getSalesOrder(user,id){
-  requirePermission(user,'sales_order:read');
-  return transaction(async session=>{
-    const order=await orderSource(user,id,session);
-    if (order.header.flow === 'SIMPLE') return simpleSalesDetail(user, order, session);
-    const scoped = !hasNamedSalesScope(user);
-    const requests=await WarehouseIssueRequest.find({'header.salesOrderId':id,...(scoped && assignedRequests(user))}).session(session).lean();
-    const deliveries=await DeliveryOrder.find({'header.issueRequestId':{$in:requests.map(row=>row._id)},...(scoped&&{'header.warehouseId':{$in:user.warehouseIds||[]}})}).session(session).lean();
-    const deliveryIds=deliveries.map(d=>d._id);
-    const issues=await SalesGoodsIssue.find({$or:[{'header.deliveryOrderId':{$in:deliveryIds}},{'header.salesOrderId':order._id,...(scoped&&{'header.warehouseId':{$in:user.warehouseIds||[]}})}]}).session(session);
-    const issueIds=issues.flatMap(d=>d.items.map(i=>i._id));
-    const returns=await FailedDeliveryReceipt.find({'items.details.salesIssueLineId':{$in:issueIds}}).session(session);
-    const tasks=await TransferOrder.find({'sources.subjectCollection':'sales_goods_issues','sources.documentId':{$in:issues.map(i=>i._id)}}).session(session);
-    const confirmations=(order.deliveryConfirmations||[]).map(c=>({...dto(c),items:c.items.filter(i=>issueIds.some(id=>same(id,i.details.salesIssueLineId))).map(dto)})).filter(c=>c.items.length);
-    const result={...dto(order),issueRequests:requests.map(dto),outboundDeliveries:deliveries.map(dto),goodsIssues:issues.map(dto),failedDeliveryReceipts:returns.map(dto),tasks:tasks.map(dto),deliveryConfirmations:confirmations};
-    // Schedule-driven flow: warehouse staff see only the deliveries of their own warehouses.
-    const schedule=await DeliverySchedule.findOne({salesOrderId:id}).session(session).lean();
-    const visible=(schedule?.deliveries??[]).filter(d=>!scoped||(user.warehouseIds||[]).some(w=>same(w,d.warehouseId)));
-    // Phương án A: reflect any moved reservation chains in PLANNED/ON_HOLD deliveries when viewing SO.
-    const syncedVisible=[];
-    for(const d of visible){
-      if(['PLANNED','ON_HOLD'].includes(d.status)){
-        const lines=[];
-        for(const l of d.lines){
-          const resolved=[];
-          for(const a of l.allocations)resolved.push(...(await syncAllocationChain(a,session)).allocations);
-          lines.push({...l,allocations:resolved});
-        }
-        syncedVisible.push({...d,lines});
-      }else syncedVisible.push(d);
-    }
-    const places=syncedVisible.length?await WarehouseLocation.find({_id:{$in:syncedVisible.flatMap(d=>d.lines.flatMap(l=>l.allocations.map(a=>a.locationId)))}}).select('code name').session(session).lean():[];
-    const warehouses = visible.length ? await Warehouse.find({ _id: { $in: visible.map(d => d.warehouseId) } }).select("code name").session(session).lean() : [];
-    const deliverySchedule=schedule&&{...dto(schedule),deliveries:syncedVisible.map(d=>({...dto(d),warehouseName:warehouses.find(w=>same(w._id,d.warehouseId))?.name,lines:d.lines.map(l=>({...dto(l),allocations:l.allocations.map(a=>({...dto(a),locationCode:places.find(p=>same(p._id,a.locationId))?.code}))}))}))};
-    const references=await orderReferences(order,session);
-    result.references=references;
-    result.canEdit=order.workflowStatus==='OPEN'&&!references.length&&Boolean(schedule)&&same(order.createdBy,user._id);
-    result.lineProgress=await lineProgress(order,schedule,session,scoped ? issues : undefined);
-    result.deliveryOrders=(await DeliveryOrder.find({'header.salesOrderId':id,...(scoped&&{'header.warehouseId':{$in:user.warehouseIds||[]}})}).session(session).lean()).map(dto);
-    result.hasOnHoldDo=result.deliveryOrders.some(d=>d.workflowStatus==='ON_HOLD');
-    if(scoped){
-      const allowed=new Set([...requests.flatMap(row=>row.items.map(item=>String(item.details.salesOrderLineId))), ...issues.flatMap(row=>row.items.map(item=>String(item.salesOrderItemId))) , ...visible.flatMap(d=>d.lines.map(l=>String(l.soLineId)))]);
-      const visibleIds=new Map([
-        ['sales_goods_issues',new Set(issues.map(doc=>String(doc._id)))],
-        ['delivery_orders',new Set(result.deliveryOrders.map(doc=>String(doc._id)))],
-        ['warehouse_issue_requests',new Set(requests.map(doc=>String(doc._id)))],
-      ]);
-      result.references=references.filter(ref=>visibleIds.get(ref.type)?.has(ref.id));
-      result.items=result.items.filter(item=>allowed.has(String(item._id)));
-      result.lineProgress=result.lineProgress.filter(row=>allowed.has(row.lineId));
-      result.deliverySchedule=deliverySchedule;
-      delete result.paymentConfirmations;delete result.evidenceIds;delete result.externalReferenceIds;
-      return scopedSalesDto(user, result);
-    }
-    const receipts=await FailedDeliveryReceipt.find({workflowStatus:'POSTED','demandReopenings.salesOrderLineId':{$in:order.items.map(i=>i._id)}}).session(session);
-    const reopenedSources=receipts.flatMap(receipt=>(receipt.demandReopenings||[]).filter(r=>order.items.id(r.salesOrderLineId)).map(row=>{
-      const cancelled=(order.cancellations||[]).filter(c=>same(c.reopeningReceiptLineId,row.receiptLineId)).reduce((n,c)=>n.plus(String(c.cancelledQtyBase)),exact('0'));
-      const reused=(receipt.commitmentTransfers||[]).filter(c=>same(c.reopeningReceiptLineId,row.receiptLineId)).reduce((n,c)=>n.plus(String(c.quantityBase)),exact('0'));
-      return {...dto(row),receiptDocumentNo:receipt.documentNo,availableQtyBase:exact(row.reopenedQtyBase).minus(cancelled).minus(reused).toFixed()};
-    }));
-    const source=await ExternalReference.findById(order.header.externalReferenceId).session(session).lean();
-    const evidence=await Attachment.find({ownerDocumentType:'sales_orders',ownerDocumentId:id,status:'ATTACHED'}).select('_id mediaType originalName uploadedAt').session(session).lean();
-    return {...result,source:source?dto(source):null,evidence:evidence.map(dto),deliverySchedule,reopenedSources};
+export async function getSalesOrder(user, id) {
+  requirePermission(user, 'sales_order:read');
+  return transaction(async session => {
+    const order = await SalesOrder.findOne({ _id: id, 'header.flow': 'SIMPLE' }).session(session);
+    if (!order || !inSimpleSalesOrderScope(user, order)) throw notFoundError();
+    return simpleSalesDetail(user, order, session);
   });
-}
-export async function getSalesEvidence(user,id,evidenceId){
-  requirePermission(user,'sales_order:read');if(!hasNamedSalesScope(user))throw notFoundError();
-  await orderSource(user,id);
-  const evidence=await Attachment.findOne({_id:evidenceId,ownerDocumentType:'sales_orders',ownerDocumentId:id,status:'ATTACHED'});
-  if(!evidence||!evidence.storageKey.startsWith('sep490/sales-source/'))throw notFoundError();
-  const expiresAt=Math.floor(Date.now()/1000)+60;
-  return {url:cloudinary.utils.private_download_url(evidence.storageKey,evidence.mediaType.split('/')[1],{resource_type:'image',type:'authenticated',expires_at:expiresAt}),expiresAt:new Date(expiresAt*1000).toISOString()};
 }

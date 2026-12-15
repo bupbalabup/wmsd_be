@@ -19,8 +19,7 @@ export const manualCreateBody = operation.extend({ expectedVersion: z.literal(1)
   referenceNo: z.string().trim().min(1).max(160), reasonText: z.string().trim().min(1).max(500).optional(), customerName: z.string().trim().min(1).max(160).optional(), customerPhone: z.string().trim().max(30).optional(), note: note.optional(),
   lines: rows(z.object({ productId: objectId, qtyBase: qty.optional(), quantity: qty.optional(), conversionId: objectId.optional(), note: note.optional() }).refine(v => (!!v.qtyBase !== !!v.quantity) && (!v.conversionId || !!v.quantity), 'Supply a base quantity or entered quantity with its conversion'), 'productId'),
 }).strict().refine(v => v.issueKind !== 'OTHER' || !!v.reasonText, 'Specify the other issue reason');
-export const directCreateBody = operation.extend({ salesOrderId: documentIdentifier, warehouseId: objectId, note: note.optional(), lines: z.array(z.object({ salesOrderLineId: objectId, sourceBalanceId: objectId, qtyBase: qty }).strict()).min(1).max(100).refine(lines => new Set(lines.map(r => r.salesOrderLineId + ':' + r.sourceBalanceId)).size === lines.length) }).strict();
-export const createBody = z.union([directCreateBody, manualCreateBody.refine(v => v.issueKind !== 'OTHER' || !!v.reasonText, 'Specify the other issue reason'), legacyCreateBody]);
+export const createBody = z.union([manualCreateBody, legacyCreateBody]);
 const evidenceIds = z.array(objectId).min(1).max(20);
 export const customerReceiptBody = operation.extend({ recipientName: z.string().trim().min(1).max(160), receivedAt: z.iso.datetime(), evidenceIds, lines: rows(z.object({ lineId: objectId, qtyBase: qty }), 'lineId') }).strict();
 export const undeliveredBody = operation.extend({ reason: note.min(1), evidenceIds, lines: rows(z.object({ lineId: objectId, qtyBase: qty, locationId: objectId, qualityCode: z.enum(['GOOD', 'DAMAGED', 'BLOCKED']), portions }), 'lineId') }).strict();

@@ -4,6 +4,8 @@ Store stock supplier returns open a goods issue directly from an Owner-approved 
 
 Sales creates a draft issue from their own confirmed or partially issued `SIMPLE` order through [the sales order command](sales-orders/README.md#warehouse-issue-orders-and-short-closure). Warehouse opens the draft in its assigned warehouse, can revise quantities and sources, and posts issue stock. The Goods Issue create endpoint and direct options support eligible legacy orders. Warehouse can still create a standalone `OTHER` issue.
 
+Since 14 December 2026 the standalone creation form offers other issues, supplier returns and scrap according to permissions. Warehouse Staff can no longer select an older order from this form. `GET /goods-issues/direct-options` and the `salesOrderId` creation payload have been removed. Order-linked drafts start at `POST /sales-orders/:id/goods-issues`. Existing issues keep their source document number and their own history. Printing a goods issue remains available.
+
 ## Issue drafts from SIMPLE orders
 
 Each issue line locks its exact base quantity on one balance. `StockReservation.demandRef` identifies the SO and SO line, and `executionRef` identifies the issue and issue line. Issue lines display the SO sale unit and conversion snapshot. Stock quantities in the API are decimal strings in base units.
@@ -31,18 +33,9 @@ Validation: focused sales/return contract tests and the local direct-sales trans
 
 Current contract: [customer document snapshots](CUSTOMER_DOCUMENT_SNAPSHOTS.md).
 
-# Sales goods issue from a Customer Purchase Request — 26 November 2026
+## Historical order-linked issues from 26 November 2026
 
-User decision (26/11/2026): on the goods issue screen, "Xuất bán hàng" starts from a customer purchase request. Warehouse picks the request, sees what is still to deliver and issues at most that much now; the rest stays open, so one request is delivered in one or more goods issues (rounds). This reuses the SO-linked DIRECT path below with these changes:
-
-- Requests with a delivery schedule are no longer rejected by `POST /goods-issues` with `salesOrderId` or skipped by `GET /goods-issues/direct-options` (the delivery-order screens are detached). Requests with an active legacy issue request are still excluded.
-- For scheduled orders, the usable quantity is the source balance's free stock plus the request's own open delivery-plan reservations. Posting calls `takeStock` with the request as `reservationDocumentId`, so those holds are consumed first and stock is not counted twice.
-- `direct-options` order rows add `customerName`; line rows add `lotCode`, `enteredUnit`, `baseUnitsPerUnit`, `orderedQtyBase` and `heldByBalance` (`{balanceId: qtyBase}` held for that line). Stock sources also list balances that only hold stock for a listed request (`availableQtyBase` stays the free quantity and may be 0).
-- The cap per line is unchanged: ordered minus non-cancelled issued, plus quantity received back as undelivered, minus cancellations.
-- Delivery-schedule statuses are not advanced by these issues. Editing the request is locked once an issue references it (see [delivery schedule](SALES_DELIVERY_SCHEDULE.md)).
-- FE: the create form fills one row per open line with the full remainder in cartons and the first usable location; Warehouse lowers the quantity or adds rows from other locations. The detail page opens the DIRECT workspace (post, customer receipt, undelivered receipt), and DIRECT sales issues are visible again in the list.
-
-Sales cannot create goods issues (user decision 26/11/2026): `POST /goods-issues` rejects the SALES role for every kind with 403 "Sales không lập phiếu xuất; Kho lập phiếu xuất từ yêu cầu mua hàng của khách", the seed no longer grants `goods_issue:create` to SALES (existing databases keep the grant until an administrator removes it, but the service check applies), and the FE hides the create action and shows that message to Sales. Standalone external-reference SALE issues created earlier stay readable and keep their approval and posting commands.
+The former Warehouse order picker has been retired. The following lifecycle describes issues created before the switch to SIMPLE.
 
 On the issue detail the quantity editor works in the request's unit (carton): detail rows of a direct issue add `saleUnit`, `saleUnitName` and `baseUnitsPerSaleUnit` from the request line, the input converts cartons to base units and the commands still receive `qtyBase`.
 
@@ -77,8 +70,6 @@ All routes are below `/api`. Authentication, current permissions, record and war
 
 | Endpoint | Input / permission |
 |---|---|
-| GET `/goods-issues/direct-options` | `goods_issue:create`; active orders with remaining quantities and eligible stock in assigned warehouses; up to 100 recent orders |
-| POST `/goods-issues` | `goods_issue:create`; `{salesOrderId, warehouseId, expectedVersion: order.version, idempotencyKey, note?, lines:[{salesOrderLineId, sourceBalanceId, qtyBase}]}`; Sales cannot execute |
 | POST `/goods-issues/:id/post` | `goods_issue:post`; `{expectedVersion, idempotencyKey, recipientName, vehiclePlate?}`; DIRECT DRAFT posts without picking; vehiclePlate is a legacy input and is not used by DIRECT |
 | POST `/goods-issues/:id/customer-receipt` | `delivery_confirmation:confirm` AND SALES; `{expectedVersion, idempotencyKey, recipientName, receivedAt: ISO timestamp, evidenceIds, lines:[{lineId,qtyBase}]}` |
 | POST `/goods-issues/:id/receive-undelivered` | `failed_delivery:post`; `{expectedVersion, idempotencyKey, reason, evidenceIds, lines:[{lineId,qtyBase,locationId,qualityCode: GOOD|DAMAGED|BLOCKED,portions?}]}` |
@@ -136,11 +127,9 @@ Standalone SALE was introduced on 16 November, paused for the 17 November SO-lin
 
 Decision history: UC-71 is Create goods issue and UC-72 is Update goods issue. The 17 November SO-linked flow replaced the mandatory SO → WIR → OD prerequisite for its records. The 25 November standalone flow is an independent external-reference path and does not create an SO, WIR or OD.
 
-## One create form, five reasons
+## Historical standalone issue form from 25 November 2026
 
-`/goods-issues/create` first selects the issue reason and its reference. Sales
-(the existing `SALES` role, called Sale Order by the user) sees only **Xuất bán**.
-Warehouse Staff sees other reasons only with the matching execution permission.
+This table records the original five reasons. The current web form is described at the top of this page.
 
 | Reason | Reference and input | Existing execution contract |
 |---|---|---|

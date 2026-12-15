@@ -1,10 +1,10 @@
 import { exact } from '../../models/model-utils.js';
 import { notFoundError, validationError } from '../../shared/utils/ApiError.js';
 import { findUom, isCartonLine, loadCartonCodes } from '../../shared/utils/conversions.js';
-import { checkVersion, command, same, saveVersion } from '../../shared/utils/document-command.js';
+import { checkVersion, command, saveVersion } from '../../shared/utils/document-command.js';
 import { keepsItemConversion, makeItem } from '../../shared/utils/document-items.js';
 import { saigonDateOnly } from '../../shared/utils/domain.js';
-import { orderSource } from './sales-read.service.js';
+import { SalesOrder } from '../../models/runtime.js';
 
 export function draftHeader(input, saved) {
   const unchanged = saved?.neededOn && saigonDateOnly(saved.neededOn) === input.neededOn;
@@ -60,8 +60,8 @@ export async function buildDraftItems(lines, session, previous = []) {
 }
 
 export async function authorizeDraftReplay(id, actor, session) {
-  const order = await orderSource(actor, id, session, { replay: true });
-  if (!same(order.createdBy, actor._id)) throw notFoundError();
+  const order = await SalesOrder.findOne({ _id: id, 'header.flow': 'SIMPLE', createdBy: actor._id }).session(session);
+  if (!order) throw notFoundError();
   return order;
 }
 
@@ -70,7 +70,7 @@ export function updateDraftSalesOrder(user, id, input) {
     const order = await authorizeDraftReplay(id, actor, session);
     checkVersion(order, input.expectedVersion);
     const statusBefore = order.workflowStatus;
-    if (order.header.flow !== 'SIMPLE' || statusBefore !== 'DRAFT') {
+    if (statusBefore !== 'DRAFT') {
       throw validationError('Đơn không còn ở trạng thái Nháp');
     }
 

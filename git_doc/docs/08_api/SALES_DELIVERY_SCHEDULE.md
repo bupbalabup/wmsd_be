@@ -1,6 +1,6 @@
 # Sales order delivery schedule
 
-This contract applies to orders with an existing delivery schedule. Orders with `header.flow = SIMPLE` use their own draft, reservation and cancellation commands. See the [sales order contract](sales-orders/README.md).
+This document records the historical schedule workflow. As of 14 December 2026, scheduled orders cannot be created, opened, edited or cancelled through the sales order API. Existing schedules and references remain stored. See the [current sales order contract](sales-orders/README.md).
 
 A scheduled order has one schedule. Its FIFO reservations point to the `LG` schedule ID paired with the order number. Legacy orders with no schedule still use their direct goods issues or issue requests. Requests to issue directly, edit the remainder, or cancel the remainder of a scheduled order are rejected.
 

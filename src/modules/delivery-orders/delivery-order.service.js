@@ -10,7 +10,6 @@ import { validationError, notFoundError } from '../../shared/utils/ApiError.js';
 import { vnDay, vnMidnight } from '../../shared/utils/vn-date.js';
 import { beginStock, sourceContext, freeQuantity, remainingReservation } from '../../shared/utils/stock.js';
 import { escapeRegex } from '../../shared/utils/domain.js';
-import { settle } from '../sales-orders/sales-schedule.service.js';
 import { syncAllocationChain, releaseReservationTree } from '../sales-orders/reservation-tree.js';
 import { takeForDelivery, deductForIssueReport, reserveReplacementPick } from './delivery-stock.js';
 import { createInAppNotification } from './delivery-notifications.js';
@@ -175,7 +174,8 @@ export function confirmHandover(user, id, input) {
     schedule.updatedBy = actor._id;
     const order = await m.SalesOrder.findById(schedule.salesOrderId).session(session);
     const before = order.workflowStatus;
-    settle(order, schedule.deliveries);
+    const activeDeliveries = schedule.deliveries.filter(row => row.status !== 'CANCELLED');
+    order.workflowStatus = activeDeliveries.length && activeDeliveries.every(row => row.status === 'HANDED_OVER') ? 'COMPLETED' : 'OPEN';
     if (order.workflowStatus !== before) { order.updatedBy = actor._id; await saveVersion(order, order.version, session); }
     const saved = await saveVersion(doc, input.expectedVersion, session);
     await saveVersion(schedule, schedule.version, session);

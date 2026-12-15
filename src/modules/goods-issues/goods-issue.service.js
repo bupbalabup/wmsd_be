@@ -83,7 +83,6 @@ async function moveReservation(parent, document, item, quantity, actor, session)
   }).save({ session });
 }
 export function createIssue(user, input) {
-  if (input.salesOrderId) return direct.create(user, input);
   if (input.issueKind) return createManualIssue(user, input);
   return command(user, 'CREATE_GOODS_ISSUE', 'goods_issue:create', input.deliveryOrderId, input, replay, async (session, actor) => {
     if (sales(actor)) throw forbiddenError('Sales phải tạo phiếu chờ duyệt bằng mã đơn tham chiếu');

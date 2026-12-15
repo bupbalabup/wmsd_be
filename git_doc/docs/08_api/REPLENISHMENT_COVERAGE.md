@@ -71,10 +71,10 @@ Mỗi dòng có `productId` và có thể có `id`, `source`, `lotId`, `enteredU
 `POST /evaluate` nhận các loại nguồn lịch sử sau để client có thể đánh giá lại RR cũ.
 
 - `MANUAL_OTHER` là nguồn mặc định. `STOCK_THRESHOLD` là loại lý do theo ngưỡng sản phẩm/kho.
-- `SALES_SHORTAGE` gửi `documentType` là `sales_orders` hoặc `warehouse_issue_requests`, cùng `documentId`, `itemId` và `version`. Server kiểm quyền đọc, dòng nguồn hợp lệ và sản phẩm khớp. WIR giữ tham chiếu WIR và thêm liên kết SO gốc. Khi gửi lại, dùng các trường đầu vào của source, bỏ ba trường SO do server bổ sung.
+- `SALES_SHORTAGE` gửi `documentType` là `warehouse_issue_requests`, cùng `documentId`, `itemId` và `version`. Server kiểm quyền đọc, dòng nguồn hợp lệ và sản phẩm khớp. WIR giữ tham chiếu WIR và thêm liên kết SO gốc. Khi gửi lại, dùng các trường đầu vào của source, bỏ ba trường SO do server bổ sung.
 - `STOCKTAKE_LOW_STOCK` gửi `documentType: "stocktakes"`, `documentId` và `version`. Server kiểm quyền đọc, sản phẩm, kho nhận và kiểm kê đã chốt có thời điểm hoàn tất.
 
-Với nguồn `SALES_SHORTAGE` trỏ tới SO có `header.flow = SIMPLE`, trực tiếp hoặc qua WIR, server trả HTTP 400 cho cả yêu cầu với thông báo `Đơn bán luồng mới không làm nguồn yêu cầu mua hàng`. Khi lập RR từ lượng thiếu của đơn `SIMPLE`, gửi `MANUAL_OTHER` hoặc bỏ `source`.
+Từ 14/12/2026, API đánh giá từ chối nguồn `SALES_SHORTAGE` trỏ thẳng tới `sales_orders` với HTTP 400. Nguồn WIR vẫn phải qua kiểm tra quyền và dòng nguồn, kể cả kiểm tra loại đơn liên quan. Nhân viên bán hàng lập RR cho đơn `SIMPLE` theo [quy trình từ đơn nháp](#yêu-cầu-mua-hàng-từ-đơn-bán-simple).
 
 Response `data` là mảng theo thứ tự dòng đầu vào.
 

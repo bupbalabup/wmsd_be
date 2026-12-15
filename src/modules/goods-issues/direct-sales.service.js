@@ -7,13 +7,12 @@ import { ERROR_CODES, scopeError } from '../../shared/utils/ApiError.js';
 import { canAccessWarehouse, hasPermission } from '../../shared/utils/access.js';
 import { loadCartonCodes } from '../../shared/utils/conversions.js';
 import { findUnit } from '../../shared/utils/units.js';
-import { dto } from '../../shared/utils/persistence.js';
 import { freeQuantity, guardLocations, remainingReservation, restorableDispatchBalances } from '../../shared/utils/stock.js';
 import { cartonFactor, cartonFree, lineQuantities, netIssuedByLine, remainingSalesQuantity, SIMPLE_COMMITTED_STATUSES } from '../sales-orders/sales-commitments.js';
 import { authorizeSalesFulfillment } from '../sales-orders/sales-status.service.js';
 import { issueLineHolds, createIssueLineHold, releaseIssueLineHolds } from './direct-sales-holds.js';
 import { sellableBalances, sortByWarehouseLotAge } from '../../shared/utils/sellable-stock.js';
-const { m, exact, same, command, checkVersion, saveVersion, requireWarehouseAccess, requirePermission, validationError, notFoundError, sum } = s;
+const { m, exact, same, command, checkVersion, saveVersion, requireWarehouseAccess, validationError, notFoundError, sum } = s;
 const role = user => currentRole(user)?.code;
 const replay = (id, user, session) => access(user, id, session);
 const active = doc => !['CANCELLED', 'CLOSED', 'COMPLETED', 'DELIVERED'].includes(doc.workflowStatus);
@@ -108,31 +107,6 @@ async function appendIssueLine(issue, order, item, row, actor, key, session) {
     salesOrderItemId: item._id, sources: [sourceLink(order, item, row.qtyBase)],
   }));
   if (isSimple) await createIssueLineHold(issue, issue.items.at(-1), quantity, actor._id, key, session);
-}
-
-export function create(user, input) {
-  return command(user, 'CREATE_DIRECT_ISSUE', 'goods_issue:create', input.salesOrderId, input, replay, async (session, actor) => {
-    if (role(actor) === 'SALES') throw new s.ApiError(403, 'Kho lập phiếu xuất từ yêu cầu mua hàng của khách');
-    requireWarehouseAccess(actor, input.warehouseId);
-    if (!await m.Warehouse.exists({ _id: input.warehouseId, isActive: true }).session(session)) throw validationError('Kho không hoạt động');
-    const order = await m.SalesOrder.findById(input.salesOrderId).session(session);
-    if (!order || !active(order)) throw validationError('Yêu cầu mua hàng của khách đã kết thúc');
-    if (simple(order)) throw validationError('Sales tạo lệnh xuất kho trên đơn bán');
-    checkVersion(order, input.expectedVersion);
-    if (await m.WarehouseIssueRequest.exists({ 'header.salesOrderId': order._id, workflowStatus: { $nin: ['CANCELLED', 'CLOSED'] } }).session(session)) throw validationError('Đơn đang có yêu cầu xuất cũ; hoàn tất hoặc hủy yêu cầu trước');
-    const issue = await draftIssue(order, input.warehouseId, actor, input.note, session);
-    for (const row of input.lines) {
-      const item = order.items.id(row.salesOrderLineId);
-      if (!item) throw validationError('Dòng không thuộc yêu cầu mua hàng của khách');
-      await s.lockSource(order, item, session);
-      const planned = sum(issue.items.filter(i => same(i.salesOrderItemId, item._id)));
-      if (exact(row.qtyBase).plus(planned).gt(await remainingOrder(order, item, session))) throw validationError('Vượt số lượng yêu cầu mua hàng của khách còn được xuất');
-      await appendIssueLine(issue, order, item, row, actor, input.idempotencyKey, session);
-    }
-    await issue.save({ session });
-    await saveVersion(order, order.version, session);
-    return { document: issue };
-  });
 }
 
 async function assertCartonQuantity(item, quantity, factor, session) {
@@ -560,47 +534,4 @@ export async function draftSourceOptions(issue, order, reservations, session) {
     options.sort((a, b) => Number(same(b.lotId, item.lotId)) - Number(same(a.lotId, item.lotId)));
     return [String(item._id), options];
   }));
-}
-
-export async function options(user, query) {
-  requirePermission(user, 'goods_issue:create');
-  return s.transaction(async session => {
-    const warehouses = await m.Warehouse.find({ isActive: true, ...(role(user) !== 'OWNER' && { _id: { $in: user.warehouseIds || [] } }) }).select('code name').session(session);
-    const orders = await m.SalesOrder.find({
-      ...(query.salesOrderId && { _id: query.salesOrderId }),
-      'header.flow': { $ne: 'SIMPLE' }, workflowStatus: { $nin: ['CANCELLED', 'CLOSED', 'COMPLETED', 'DELIVERED'] },
-      ...(role(user) === 'SALES' && { createdBy: user._id }),
-    }).sort({ createdAt: -1 }).limit(100).session(session);
-    const choices = [];
-    const held = await m.StockReservation.find({ 'demandRef.documentId': { $in: orders.map(order => order._id) } }).session(session).lean();
-    const lots = new Map((await m.ProductBatch.find({ _id: { $in: orders.flatMap(order => order.items.map(item => item.lotId)).filter(Boolean) } }).select('manufacturerLot').session(session).lean()).map(lot => [String(lot._id), lot.manufacturerLot]));
-    const productIds = [...new Set(orders.flatMap(order => order.items.map(item => String(item.productId))))];
-    const warehouseIds = warehouses.map(w => w._id).filter(id => !query.warehouseId || same(id, query.warehouseId));
-    const sources = await sortByWarehouseLotAge(await sellableBalances({ productIds, warehouseIds, includeHeld: held.length > 0 }, session), session);
-    for (const order of orders) {
-      if (await m.WarehouseIssueRequest.exists({ 'header.salesOrderId': order._id, workflowStatus: { $nin: ['CANCELLED', 'CLOSED'] } }).session(session)) continue;
-      const lines = [];
-      for (const item of order.items) {
-        const left = await remainingOrder(order, item, session);
-        if (!left.gt(0)) continue;
-        // Only scheduled sales use the order's own holds as a source.
-        const heldByBalance = {};
-        for (const row of held.filter(r => same(r.demandRef?.itemId, item._id))) {
-          const qty = remainingReservation(row);
-          if (qty.gt(0)) heldByBalance[String(row.balanceId)] = exact(heldByBalance[String(row.balanceId)] ?? '0').plus(qty).toFixed();
-        }
-        lines.push({ id: String(item._id), productId: String(item.productId), lotId: item.lotId && String(item.lotId), lotCode: item.lotId ? lots.get(String(item.lotId)) ?? null : null,
-          name: item.productNameSnapshot, unit: item.baseUnitSnapshot, enteredUnit: item.enteredUnit, baseUnitsPerUnit: String(item.baseUnitsPerUnit),
-          orderedQtyBase: String(item.qtyBase), remainingQtyBase: left.toFixed(), heldByBalance });
-      }
-      if (lines.length) choices.push({ id: String(order._id), documentNo: order.documentNo, version: order.version, customerName: order.header?.customerName ?? null, lines });
-    }
-    const legacyHeldBalances = new Set(held.filter(row => remainingReservation(row).gt(0)).map(row => String(row.balanceId)));
-    const stockSources = sources.filter(row => row.free.gt(0) || legacyHeldBalances.has(String(row.balance._id)))
-      .map(({ balance, batch, productId, warehouseId, locationCode, free }) => ({
-        id: String(balance._id), productId, lotId: String(batch._id), warehouseId: String(warehouseId),
-        label: `${locationCode} · ${batch.manufacturerLot} · ${free.toFixed()}`, availableQtyBase: free.toFixed(),
-      }));
-    return { warehouses: warehouses.map(dto), orders: choices, stockSources };
-  });
 }

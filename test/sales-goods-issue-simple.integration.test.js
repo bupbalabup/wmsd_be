@@ -452,8 +452,7 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
       idempotencyKey: key(), expectedVersion: fresh.version, salesOrderId: String(order._id), warehouseId: String(fx.warehouse._id),
       lines: [{ salesOrderLineId: String(order.items[0]._id), sourceBalanceId: String(balance._id), qtyBase: '1' }],
     }, fx.worker), 400);
-    const options = expectStatus(await api('GET', `/goods-issues/direct-options?warehouseId=${fx.warehouse._id}`, undefined, fx.worker));
-    assert.ok(!options.orders.some((row) => row.id === String(order._id)), 'direct-options không liệt kê SO SIMPLE');
+    expectStatus(await api('GET', `/goods-issues/direct-options?warehouseId=${fx.warehouse._id}`, undefined, fx.worker), 400);
 
     const other = await manualIssue(product, 1);
     expectOk(await pickManual(other, balance, 1));

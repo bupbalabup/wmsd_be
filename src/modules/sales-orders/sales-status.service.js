@@ -10,24 +10,15 @@ import { availability, salesAvailabilityLine } from './sales-availability.js';
 import { authorizeDraftReplay } from './sales-draft.service.js';
 import { lineQuantities, salesGoodsIssues } from './sales-commitments.js';
 
-function requireSimple(order) {
-  if (order.header.flow !== 'SIMPLE') throw validationError('Thao tác chỉ áp dụng cho đơn bán theo luồng mới');
-}
-
 export async function authorizeSalesFulfillment(id, actor, session) {
   if (currentRole(actor)?.code !== 'SALES') throw forbiddenError('Chỉ Sales được thực hiện thao tác này');
-  const order = await authorizeDraftReplay(id, actor, session);
-  requireSimple(order);
-  return order;
+  return authorizeDraftReplay(id, actor, session);
 }
 
 function simpleOrderCommand(user, id, input, code, permission, work, authorize = authorizeDraftReplay) {
-  return command(user, code, permission, id, input, async (id, actor, session) => {
-    requireSimple(await authorize(id, actor, session));
-  }, async (session, actor) => {
+  return command(user, code, permission, id, input, authorize, async (session, actor) => {
     const order = await authorize(id, actor, session);
     checkVersion(order, input.expectedVersion);
-    requireSimple(order);
     const statusBefore = order.workflowStatus;
     const extra = await work(order, session, actor);
     order.updatedBy = actor._id;

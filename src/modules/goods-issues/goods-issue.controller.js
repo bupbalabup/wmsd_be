@@ -9,7 +9,6 @@ const respond = (action, statusCode = 200) => catchAsync(async (req, res) => {
 });
 const command = action => respond((user, { params, body }) => action(user, params.id, body));
 
-export const directOptions = respond((user, { query }) => direct.options(user, query));
 export const options = respond((user, { query }) => service.issueOptions(user, query));
 export const list = respond((user, { query }) => service.listIssues(user, query));
 export const create = respond((user, { body }) => service.createIssue(user, body), 201);

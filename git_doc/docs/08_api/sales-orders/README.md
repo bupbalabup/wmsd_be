@@ -1,8 +1,8 @@
 # Sales orders
 
-The [HieuDT contract](../HIEUDT_ITERATIONS_NATIVE.md) covers orders using legacy execution, including remainder edits, WIR/OD, picking and permissions.
+As of 14 December 2026 the user has retired the old sales order workflow. The web app and the `/api/sales-orders` endpoints serve only documents with `header.flow = SIMPLE`. The list applies this condition before search, pagination and totals. A link to an older order returns 404. The order list, Excel export and detail page exclude these orders. The order screen no longer produces invoice previews. Warehouse Staff can still print a goods issue.
 
-The web app uses `/orders` for sales orders. It hides and blocks the retired `/sales-delivery`, `/delivery-schedules` and `/delivery-orders` screens and their child URLs. The legacy API contracts continue to apply to their existing callers.
+Existing documents keep their IDs and links for goods issues, returns and audit history. No migration, cancellation or stock movement is required. The web app continues to block `/sales-delivery`, `/delivery-schedules` and `/delivery-orders`.
 
 The SIMPLE order form takes the customer name, phone and delivery address on the order; there is no customer directory ([decision 12/12/2026](../CUSTOMER_DOCUMENT_SNAPSHOTS.md#no-customer-directory-12122026)). Customer returns can include several goods issues from one purchase request and warehouse. See the [return source contract](../RETURN_WORKFLOWS_NATIVE.md#purchase-request-and-goods-issue-links).
 
@@ -14,10 +14,8 @@ Implemented routes (authenticated):
 | UC-47 | GET /api/sales-orders/options/products?q=… | sales_order:create |
 | UC-47 | GET /api/sales-orders/options/products/:productId | sales_order:create |
 | UC-47 | POST /api/sales-orders/availability | sales_order:create |
-| UC-47 evidence | POST /api/sales-orders/source-evidence | sales_order:create |
 | UC-45 | GET /api/sales-orders | sales_order:read |
 | UC-46 | GET /api/sales-orders/:id | sales_order:read |
-| UC-46 evidence | GET /api/sales-orders/:id/evidence/:evidenceId | sales_order:read, source scope |
 | UC-48 | PUT /api/sales-orders/:id or POST /api/sales-orders/:id/update | sales_order:update |
 | | POST /api/sales-orders/:id/confirm | sales_order:update |
 | | POST /api/sales-orders/:id/reopen | sales_order:update |
@@ -113,15 +111,11 @@ On `SIMPLE` order detail, each line includes `productSkuSnapshot` when its catal
 
 The order's creator can [create a replenishment request from a saved draft](../REPLENISHMENT_COVERAGE.md#yêu-cầu-mua-hàng-từ-đơn-bán-simple). The RR can supply several POs under its approved line limits. SO confirmation, reopening and cancellation leave the RR and its POs in their existing workflow states. A stored link remains readable after confirmation or cancellation, subject to the same document permissions.
 
-## Legacy execution and source evidence
+## Retired order commands
 
-The legacy commands `POST /api/sales-orders/:id/update-remainder`, `POST /api/sales-orders/:id/cancel-remainder` and `POST /api/sales-orders/:id/issue-requests` apply to legacy orders. For an authorized creator of a `SIMPLE` order they return HTTP 400 with `Đơn bán theo luồng mới, dùng nút trên màn đơn bán`. They return 404 when a caller with the route permission does not own the order.
+Order creation and both update URLs use the draft contract above. The scheduled payload, remainder edits, issue-request creation, source image upload and order evidence download have been removed from the sales order API. The previous [delivery schedule specification](../SALES_DELIVERY_SCHEDULE.md) describes historical documents.
 
-The [Goods Issue contract](../GOODS_ISSUES.md) covers Warehouse execution and the legacy direct issue form. See the [replenishment evaluation contract](../REPLENISHMENT_COVERAGE.md) for replenishment source eligibility.
-
-Both update URLs continue to accept the [scheduled order contract](../SALES_DELIVERY_SCHEDULE.md) for pre-existing orders without `header.flow`. The historical source-evidence route still accepts a multipart `file` up to 5 MB and issues an actor-bound signed receipt valid for 24 hours. The draft create schema has no evidence receipt field.
-
-The HieuDT contract covers legacy cancellation, WIR/OD creation and picking. [Goods Issue UC-69–72](../GOODS_ISSUES.md) covers GI list/detail, standalone draft create/edit/cancel and handover posting.
+Use the [goods issue workflow](../GOODS_ISSUES.md#issue-drafts-from-simple-orders) to issue against an order. New replenishment requests from a draft use the [linked order workflow](../REPLENISHMENT_COVERAGE.md#yêu-cầu-mua-hàng-từ-đơn-bán-simple).
 
 ## Scope and input
 
@@ -129,7 +123,7 @@ OWNER and ACCOUNTANT can read all orders. SALES can create orders and can read, 
 
 Legacy delivery picking can show the document number of a `SIMPLE` order holding stock at a source location. Opening the order still requires `sales_order:read` and the applicable order scope.
 
-The SO list accepts `status` as one uppercase code or up to ten comma-separated codes. It searches the order number, customer name and customer phone with a literal case-insensitive `q`, within the reader's scope. List rows include `header.neededOn` and, for drafts in the new flow, `header.flow`.
+The SO list accepts `status` as one uppercase code or up to ten comma-separated codes. It searches the order number, customer name and customer phone with a literal case-insensitive `q`, within the reader's scope. List rows include `header.neededOn` and `header.flow = SIMPLE`.
 
 The OD list accepts optional literal case-insensitive document-number search `q`, `warehouseId`, `salesOrderId`, `issueRequestId`,
 uppercase `status`, ISO date-time `from`/`to` (inclusive creation-time range),
@@ -162,20 +156,6 @@ Document metadata contains `id`, `documentNo`, `documentKind`, `workflowStatus`,
 
 Progress is returned for `CONFIRMED`, `PARTIAL` and `COMPLETED` orders. The shelf, availability and shortage fields apply only to `CONFIRMED` and `PARTIAL`.
 
-Legacy SO detail contains source reference metadata, line conversion snapshots,
-WIR/OD history, cancellations, failed-delivery reopenings and payment
-confirmation metadata. Warehouse responses omit external-source and evidence
-metadata. Evidence entries never expose storage keys, hashes or download URLs.
-Internal notes and financial amounts are not projected.
-
-Legacy SO detail also returns the following fields:
-
-- `references`: goods issues, delivery orders and warehouse issue requests that reference the request and are not cancelled or rejected, each `{type,label,id,documentNo,workflowStatus,path}`.
-- `canEdit`: true when the request is `OPEN`, has a delivery schedule, has no `references` and the viewer created it.
-- `lineProgress`: one row per line with `orderedQtyBase`, `issuedQtyBase` (posted goods issues after reversals), `returnedUndeliveredQtyBase` (posted failed-delivery receipts), `deliveredQtyBase` (issued minus returned), `cancelledQtyBase`, `remainingQtyBase`, `reservedQtyBase` (open holds for the request), `availableQtyBase` (free stock of the lot in the plan's warehouses, or every active warehouse without a plan), `shortageQtyBase` (remaining minus reserved minus available, never below 0), the lot code, conversion snapshot, and the posted `issues` with their quantity. Scoped users see only the rows of the lines they may see.
-The evidence endpoint applies the same source access rules, excludes Warehouse,
-and returns a signed private download URL valid for 60 seconds with no-store headers.
-
 OD detail contains WIR/SO links, lines, reservations, picking task references,
 GI/POD/failed-delivery receipt histories and replacement commitment transfers.
 For each line, `grossIssuedQtyBase` is ledger-posted GI quantity after full
@@ -192,4 +172,4 @@ are not repaired or silently overwritten by read APIs.
 
 ## Tests
 
-`test/product-availability.integration.test.js` covers the receipt-to-issue flow, physical locks, competing commitments, PO shortages, lot estimates and the migration. `test/sales-order-simple.integration.test.js` covers draft and status commands. It also checks legacy execution and replenishment evaluation with `SIMPLE` and legacy orders. Set `RUN_NATIVE_API_TESTS=1` and run `node --test test/sales-order-simple.integration.test.js` against the local MongoDB replica set. See the [isolated local test guide](../../09_phat_trien/HIEUDT_LOCAL_TESTS.md).
+`test/product-availability.integration.test.js` covers the receipt-to-issue flow, physical locks, competing commitments, PO shortages, lot estimates and the migration. `test/sales-order-simple.integration.test.js` covers draft and status commands. It checks exclusion of historical orders, rejection of retired commands and shared put-away by two Warehouse Staff accounts. Set `RUN_NATIVE_API_TESTS=1` and run `node --test test/sales-order-simple.integration.test.js` against the local MongoDB replica set. See the [isolated local test guide](../../09_phat_trien/HIEUDT_LOCAL_TESTS.md).
