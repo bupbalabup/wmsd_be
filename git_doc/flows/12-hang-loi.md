@@ -18,7 +18,8 @@
 - **LOI-01.** Không giữ vượt số lượng có thể sử dụng tại số dư nguồn. Khi vị trí đang bị khóa để kiểm kê, phiếu lỗi phải tham chiếu đúng đợt đang giữ khóa.
 - **LOI-02.** Ghi lỗi và đề xuất chưa cho phép tiêu hủy. Nếu phương án bị từ chối, không thực hiện theo quyết định cũ.
 - **LOI-03.** Lượng thực hiện lũy kế không vượt lượng được duyệt. Khi thực hiện từng phần, tiếp tục giữ phần chưa giải quyết.
-- **LOI-04.** Các sai lệch đã gắn với kiểm kê phải được xử lý theo [phiếu kiểm kê](13-kiem-ke.md) để không trừ tồn hai lần.
+- **LOI-04.** Trong lúc [kiểm kê](13-kiem-ke.md), chưa được đề xuất xử lý hàng lỗi thuộc phiếu. Nếu số đếm khớp sổ, chủ cửa hàng chốt phiếu mà không thay đổi tồn. Khi phiếu hoàn tất hoặc được hủy hợp lệ, hàng lỗi vẫn bị giữ. Nhân viên kho mở báo cáo hàng lỗi và chọn **Đề xuất xử lý mới**. Báo cáo lưu mã kiểm kê gốc.
+- **LOI-05.** Khi đổi phẩm cấp từng phần, ưu tiên phần hàng có sẵn đúng số lượng. Không tự mở hộp nguyên. Chọn vị trí cách ly cho hàng hỏng.
 
 ## Tác động tồn kho
 

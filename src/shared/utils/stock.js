@@ -393,18 +393,23 @@ export function splitPortions(
   portions,
   quantity,
   actorId,
-  { allowOpening = false, allowLooseSplit = false } = {},
+  { allowOpening = false, allowLooseSplit = false, preferExactPortion = false } = {},
 ) {
   let remaining = exact(quantity);
   const kept = [],
     taken = [];
-  const ordered = allowOpening
+  let ordered = allowOpening
     ? [...portions].sort(
         (a, b) =>
           Number(a.packagingState === "SEALED") -
           Number(b.packagingState === "SEALED"),
       )
     : portions;
+  if (preferExactPortion) {
+    const index = ordered.findIndex(p => exact(p.quantityBase).eq(remaining));
+    if (index > 0)
+      ordered = [ordered[index], ...ordered.slice(0, index), ...ordered.slice(index + 1)];
+  }
   for (const original of ordered) {
     const portion = original.toObject ? original.toObject() : { ...original };
     const available = exact(portion.quantityBase);

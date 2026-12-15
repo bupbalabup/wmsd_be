@@ -258,7 +258,7 @@ export async function takeStock(balanceId,quantity,itemId,posting,user,session,{
  const own=reservations.filter(r=>same(r.demandRef.documentId,reservationDocumentId)),other=reservations.filter(r=>!same(r.demandRef.documentId,reservationDocumentId));
  const blocked=await heldQuantity(balanceId,session,holdId),pending=await unreservedPendingTaskQuantity(balanceId,session);
  if(amount.plus(sum(other.map(r=>({qtyBase:remainingReservation(r)})))).plus(blocked).plus(pending).gt(before))throw validationError('Không đủ tồn tự do hoặc tồn đang bị chặn');
- const {kept,taken}=splitPortions(balance.packagingPortions,amount,user._id,{allowOpening});balance.quantityBase=before.minus(amount).toFixed();
+ const {kept,taken}=splitPortions(balance.packagingPortions,amount,user._id,{allowOpening,preferExactPortion:!!holdId&&!allowOpening});balance.quantityBase=before.minus(amount).toFixed();
  // Keep subdocument identity when consuming an earlier arrival, as moveStock does.
  retainPortions(balance,kept);
  await balance.validate();

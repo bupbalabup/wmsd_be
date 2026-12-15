@@ -35,6 +35,8 @@ Store Owner xác định những vị trí cần kiểm kê. Nhân viên kho đ�
 
 ## Tác động tồn kho
 
+Khi kiểm đủ 12 viên nhưng có 4 viên nghi lỗi, ghi nhận đủ 12 viên và lập báo cáo hàng lỗi cho 4 viên. Khi chốt phiếu, hệ thống mở khóa vị trí, giữ nguyên tồn 12 và chỉ cho phép sử dụng 8 viên. Kho tiếp tục xử lý 4 viên theo [quy trình hàng lỗi](12-hang-loi.md). Dòng đang bị giữ mà có chênh lệch vẫn bị chặn. Kiểm tra và đếm lại trước khi chốt.
+
 Sổ ghi 100 viên, lần đầu đếm 97, đếm lại 98. Gửi kết quả vẫn giữ số sổ 100. Sau khi Store Owner duyệt lần cuối, hệ thống ghi giảm 2 viên, không cộng dồn hai lần chênh lệch.
 
 ## Đối chiếu với ứng dụng
