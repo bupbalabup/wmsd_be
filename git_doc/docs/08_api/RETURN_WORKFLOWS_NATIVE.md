@@ -442,6 +442,10 @@ Large choices open searchable, paginated record tables. Changing warehouse, part
 
 `GET /lots/:id/trace/records?section=documents|movements|reservations|evidence|history&page=1&limit=10` loads one bounded trace section. It uses the same warehouse and Accountant purchasing restrictions as the existing trace route, scanning only source identities before fetching the selected page. In the `documents` section, `recordType` distinguishes `CUSTOMER_RETURN_REQUEST` from `CUSTOMER_RETURN_RECEIPT`, whose `documentKind` is the same. Private storage fields and financial snapshots are excluded. The older full trace endpoint remains compatible. See the [UX review and verification record](RETURN_WORKFLOWS_UX_REVIEW_2026-11-07.md).
 
+The trace document list includes `taskKind` for transfer orders. Only `PUTAWAY` opens the putaway task. A posted sale issue opens its goods issue and a purchase receipt opens the receipt with `kind=PURCHASE`. History shows `actorName` from the recorded username. Older events without a username display a dash.
+
+`GET /external-references` includes `returnId` on a credit note linked directly to a readable customer return in the same warehouse. The source link opens that request. References without an accessible matching request have no link.
+
 ## Packaging, locks and stock
 
 `InventoryBalance` uses holdingPointId/batchId/qualityStatus/ownerType/ownerId/quantityBase plus packagingPortions. STORE has no external owner ID; CUSTOMER/SUPPLIER stock has its actual owner. Every stock-changing command preserves exact quantities, acquires sorted location operation guards, checks LOCKED stocktake scopes, updates balance versions and packaging, records StockTransaction.movements, and checks destination capacity within its transaction.
