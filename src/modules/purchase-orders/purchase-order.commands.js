@@ -1,5 +1,5 @@
 import { lockProducts } from "../../shared/utils/product-availability.js";
-import { notifyCommitmentShortage } from "../sales-orders/sales-commitment-notifications.js";
+import { notifyCommitmentShortage } from "../../shared/utils/sales-commitment-notifications.js";
 import {
   PurchaseOrder,
   ReplenishmentRequest,

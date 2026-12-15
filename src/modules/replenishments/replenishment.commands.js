@@ -44,7 +44,7 @@ import {
   hash,
 } from "../../shared/utils/document-command.js";
 import { keepsItemConversion, makeItem } from "../../shared/utils/document-items.js";
-import { authorizeDraftReplay } from "../sales-orders/sales-draft.service.js";
+import { authorizeOwnedSalesOrder } from "../sales-orders/sales-order.access.js";
 import {
   evaluateLines,
   reviewRequired,
@@ -410,10 +410,7 @@ const currentSalesReplenishmentConflict = () =>
 
 async function linkedSalesOrder(id, actor, session) {
   requirePermission(actor, "sales_order:update");
-  const order = await authorizeDraftReplay(id, actor, session);
-  if (order.header.flow !== "SIMPLE")
-    throw validationError("Chỉ liên kết yêu cầu mua hàng với đơn bán theo luồng mới");
-  return order;
+  return authorizeOwnedSalesOrder(id, actor, session);
 }
 
 async function linkDraftSalesOrder(id, actor, session) {

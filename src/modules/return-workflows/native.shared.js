@@ -120,8 +120,8 @@ export function canWithdrawReturn(doc, user) {
 }
 export function customerReturnPrice(sourceItem, order) {
  const snapshot = sourceItem?.salePriceSnapshot;
- if (!order || order.header.flow === 'SIMPLE' || !order.currencyCode || snapshot?.unitSellingPrice == null
-     || !exact(snapshot.baseUnitsPerSaleUnit ?? '0').gt(0)) return undefined;
+ if (!order || !order.currencyCode || snapshot?.unitSellingPrice == null
+     || !exact(snapshot.unitSellingPrice).gt(0) || !exact(snapshot.baseUnitsPerSaleUnit ?? '0').gt(0)) return undefined;
  return { amount: String(snapshot.unitSellingPrice), unit: snapshot.saleUnit,
   baseUnitsPerUnit: String(snapshot.baseUnitsPerSaleUnit), currencyCode: order.currencyCode };
 }

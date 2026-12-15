@@ -144,7 +144,6 @@ export const sourceSchema = z.discriminatedUnion('triggerType', [
   manualSourceSchema,
   z.object({ triggerType: z.literal('STOCK_THRESHOLD') }).strict(),
   z.object({ triggerType: z.literal('STOCKTAKE_LOW_STOCK'), documentType: z.literal('stocktakes'), documentId: documentIdentifier, version: expectedVersion }).strict(),
-  z.object({ triggerType: z.literal('SALES_SHORTAGE'), documentType: z.literal('warehouse_issue_requests'), documentId: documentIdentifier, itemId: objectIdSchema, version: expectedVersion }).strict(),
 ]);
 // Deprecated coverage fields remain accepted for existing clients.
 const assessmentFields = {

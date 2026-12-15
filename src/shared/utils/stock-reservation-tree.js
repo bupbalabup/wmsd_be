@@ -1,8 +1,7 @@
 import * as m from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
-import { validationError, versionConflict } from '../../shared/utils/ApiError.js';
-import { same, newId } from '../../shared/utils/document-command.js';
-import { remainingReservation, sourceContext } from '../../shared/utils/stock.js';
+import { validationError, versionConflict } from './ApiError.js';
+import { remainingReservation } from './stock.js';
 
 // Traverse any StockReservation splits/relocations (previousReservationId) rooted at `rootReservationId`.
 export async function resolveActiveReservations(rootReservationId, session) {
@@ -64,36 +63,4 @@ export async function releaseReservationTree(rootReservationId, quantity, actor,
     if (res.matchedCount !== 1) throw versionConflict('Giữ hàng đã thay đổi');
     left = left.minus(take);
   }
-}
-
-// Sync one schedule allocation along its moved reservation chain (Phương án A).
-export async function syncAllocationChain(allocation, session) {
-  if (!allocation?.reservationId) return { changed: false, allocations: [allocation] };
-  const { active } = await resolveActiveReservations(allocation.reservationId, session);
-  if (active.length === 1 && same(active[0]._id, allocation.reservationId) && same(active[0].balanceId, allocation.balanceId)) {
-    return { changed: false, allocations: [allocation] };
-  }
-  const needed = exact(allocation.qtyBase);
-  const totalOpen = active.reduce((sum, row) => sum.plus(remainingReservation(row)), exact('0'));
-  if (totalOpen.lt(needed)) return { changed: false, allocations: [allocation] };
-  let left = needed;
-  const mapped = [];
-  let reusedOriginalId = false;
-  for (const row of active) {
-    if (!left.gt(0)) break;
-    const open = remainingReservation(row);
-    const take = open.lt(left) ? open : left;
-    if (!take.gt(0)) continue;
-    const ctx = await sourceContext(row.balanceId, session).catch(() => null);
-    const allocId = !reusedOriginalId ? (reusedOriginalId = true, allocation._id) : newId();
-    mapped.push({
-      _id: allocId,
-      balanceId: row.balanceId,
-      locationId: ctx?.location?._id ?? allocation.locationId,
-      qtyBase: take.toFixed(),
-      reservationId: row._id,
-    });
-    left = left.minus(take);
-  }
-  return { changed: true, allocations: mapped };
 }

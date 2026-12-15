@@ -4,7 +4,7 @@ import { same } from '../../shared/utils/document-command.js';
 
 /** Receipt lines a putaway TO has to store. Purchase receipts contain only inspected and accepted GOOD stock. */
 export function putawayRows(receipt) {
-  if (receipt.documentKind === 'CUSTOMER_RETURN') return receipt.items.filter(item => item.qualityCode === 'GOOD');
+  if (['CUSTOMER_RETURN', 'OTHER'].includes(receipt.documentKind)) return receipt.items.filter(item => item.qualityCode === 'GOOD');
   return receipt.documentKind === 'PURCHASE' ? receipt.items
     : receipt.items.filter(item => item.details.qualityCode !== 'DAMAGED');
 }

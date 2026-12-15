@@ -1,0 +1,72 @@
+import { SalesOrder } from '../../models/runtime.js';
+import { ApiError, notFoundError } from '../../shared/utils/ApiError.js';
+import { formatApiResponse } from '../../shared/utils/ApiResponse.js';
+import { catchAsync } from '../../shared/utils/catchAsync.js';
+import { same } from '../../shared/utils/document-command.js';
+import { getProductOption, searchProductOptions } from '../../shared/utils/product-options.js';
+import { createFromSalesOrder } from '../goods-issues/direct-sales.service.js';
+import * as readService from './sales-order.read.service.js';
+import * as service from './sales-order.service.js';
+import { detailParams, salesOrderListQuery } from './sales-order.validation.js';
+
+export const PRODUCT_OPTION_ACCESS = { permission: 'sales_order:create' };
+
+const parse = (schema, value) => {
+  const result = schema.safeParse(value);
+  if (!result.success) throw new ApiError(400, 'ID hoặc bộ lọc không hợp lệ');
+  return result.data;
+};
+
+export const requireOwnedSalesOrder = catchAsync(async (req, _res, next) => {
+  const { id } = parse(detailParams, req.params);
+  const order = await SalesOrder.findById(id).select('createdBy').lean();
+  if (!order || !same(order.createdBy, req.user._id)) throw notFoundError();
+  next();
+});
+
+export const searchProducts = catchAsync(async (req, res) => {
+  const data = await searchProductOptions(req.user, req.validated.query.q, PRODUCT_OPTION_ACCESS);
+  formatApiResponse(res, { data });
+});
+
+export const getProduct = catchAsync(async (req, res) => {
+  const data = await getProductOption(req.user, req.validated.params.productId, PRODUCT_OPTION_ACCESS);
+  formatApiResponse(res, { data });
+});
+
+export const list = catchAsync(async (req, res) => {
+  const data = await readService.listSalesOrders(req.user, parse(salesOrderListQuery, req.query));
+  formatApiResponse(res, { data });
+});
+
+export const detail = catchAsync(async (req, res) => {
+  const data = await readService.getSalesOrder(req.user, parse(detailParams, req.params).id);
+  formatApiResponse(res, { data });
+});
+
+export const create = catchAsync(async (req, res) => {
+  const data = await service.createSalesOrder(req.user, req.validated.body);
+  formatApiResponse(res, { statusCode: data.replayed ? 200 : 201, data });
+});
+
+export const availability = catchAsync(async (req, res) => {
+  const data = await service.checkSalesAvailability(req.user, req.validated.body);
+  formatApiResponse(res, { data });
+});
+
+const runStatus = (handler) => catchAsync(async (req, res) => {
+  const { params, body } = req.validated;
+  formatApiResponse(res, { data: await handler(req.user, params.id, body) });
+});
+
+export const confirm = runStatus(service.confirmSalesOrder);
+export const reopen = runStatus(service.reopenSalesOrder);
+export const closeShort = runStatus(service.closeShortSalesOrder);
+export const update = runStatus(service.updateDraftSalesOrder);
+export const cancel = runStatus(service.cancelSalesOrder);
+
+export const createGoodsIssue = catchAsync(async (req, res) => {
+  const { params, body } = req.validated;
+  const data = await createFromSalesOrder(req.user, params.id, body);
+  formatApiResponse(res, { statusCode: data.replayed ? 200 : 201, data });
+});

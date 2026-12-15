@@ -26,7 +26,6 @@ import {
   idString,
 } from "./replenishment.access.js";
 import { currentRole } from "../../shared/utils/userRole.js";
-import { lineProgress } from "../sales-orders/sales-progress.service.js";
 
 export const activeRequests = ["DRAFT", "SUBMITTED", "APPROVED"];
 const number = (value) => exact(value == null ? "0" : String(value));
@@ -75,59 +74,6 @@ export function reviewRequired(
 export async function resolveSource(line, warehouseId, user, session) {
   let source = line.source ?? { triggerType: "MANUAL_OTHER" };
   if (source.triggerType === "MANUAL_OTHER") return source;
-  if (source.triggerType === "SALES_SHORTAGE") {
-    if (
-      !["sales_orders", "warehouse_issue_requests"].includes(
-        source.documentType,
-      )
-    )
-      throw validationError("Loại chứng từ nguồn bán không hợp lệ");
-    let id = source.documentId,
-      itemId = source.itemId,
-      authorizedViaWir = false;
-    if (source.documentType === "warehouse_issue_requests") {
-      const wir = await m.WarehouseIssueRequest.findById(id).session(session);
-      if (!wir) throw notFoundError("Không tìm thấy nguồn WIR");
-      if (!canReadRelated(wir, user)) throw forbiddenError();
-      if (["CANCELLED", "REJECTED"].includes(wir.workflowStatus))
-        throw reviewRequired([], "Nguồn WIR không còn hiệu lực", [
-          { lineNo: line.lineNo, message: "Nguồn WIR không còn hiệu lực" },
-        ]);
-      source = { ...source, version: wir.version };
-      const item = wir.items.id(itemId);
-      if (!item || !same(item.productId, line.productId))
-        throw validationError("Dòng WIR không khớp sản phẩm");
-      const link = item.sources?.find(
-        (s) => s.subjectCollection === "sales_orders",
-      );
-      itemId = item.details?.salesOrderLineId ?? link?.itemId;
-      id = wir.header.salesOrderId ?? link?.documentId;
-      authorizedViaWir = true;
-    }
-    const so = id && (await m.SalesOrder.findById(id).session(session));
-    if (!so) throw notFoundError("Không tìm thấy nguồn SO");
-    if (!authorizedViaWir && !canReadRelated(so, user)) throw forbiddenError();
-    if (so.header?.flow === "SIMPLE")
-      throw validationError("Đơn bán luồng mới không làm nguồn yêu cầu mua hàng");
-    const item = so.items.id(itemId);
-    if (
-      !item ||
-      ["CANCELLED", "REJECTED", "COMPLETED"].includes(so.workflowStatus)
-    )
-      throw reviewRequired([], "Dòng nhu cầu SO không còn hiệu lực", [
-        { lineNo: line.lineNo, message: "Dòng nhu cầu SO không còn hiệu lực" },
-      ]);
-    if (!same(item.productId, line.productId))
-      throw validationError("Sản phẩm không khớp dòng SO");
-    if (source.documentType === "sales_orders")
-      source = { ...source, version: so.version };
-    return {
-      ...source,
-      salesOrderId: String(so._id),
-      salesOrderItemId: String(item._id),
-      salesOrderVersion: so.version,
-    };
-  }
   if (!["STOCK_THRESHOLD", "STOCKTAKE_LOW_STOCK"].includes(source.triggerType))
     throw validationError("Loại nguồn chưa được hỗ trợ");
   if (source.triggerType === "STOCKTAKE_LOW_STOCK") {
@@ -543,11 +489,9 @@ export async function suggestLines(user, input, session, options = {}) {
     products.map((product) => [idString(product._id), product]),
   );
 
-  // shortcut: the public suggestion API accepts manual lines only. Keep the sales-source path until legacy sources are retired.
   const minStockPairs = [];
   const minStockSeen = new Set();
   for (const line of input.lines) {
-    if (line.source?.triggerType === "SALES_SHORTAGE") continue;
     const product = productById.get(idString(line.productId));
     if (!product?.isActive) continue;
     const pairKey = `${idString(product._id)}:${warehouseKey}`;
@@ -560,89 +504,11 @@ export async function suggestLines(user, input, session, options = {}) {
   }
   const stocks = await availableStocks(minStockPairs, session);
 
-  const wirIds = [
-    ...new Set(
-      input.lines
-        .filter(
-          (line) =>
-            line.source?.triggerType === "SALES_SHORTAGE" &&
-            line.source.documentType === "warehouse_issue_requests" &&
-            productById.get(idString(line.productId))?.isActive &&
-            isQueryableDocumentId(String(line.source.documentId ?? "")),
-        )
-        .map((line) => idString(line.source.documentId)),
-    ),
-  ];
-  const wirs = wirIds.length
-    ? await m.WarehouseIssueRequest.find({ _id: { $in: wirIds } }).session(
-        session,
-      )
-    : [];
-  const wirById = new Map(wirs.map((wir) => [idString(wir._id), wir]));
-
-  const resolvedSales = input.lines.map((line) => {
-    if (line.source?.triggerType !== "SALES_SHORTAGE") return null;
-    const product = productById.get(idString(line.productId));
-    if (!product?.isActive) return null;
-    const source = line.source;
-    if (source.documentType === "warehouse_issue_requests") {
-      const wir = wirById.get(idString(source.documentId));
-      if (
-        !wir ||
-        !canReadRelated(wir, user) ||
-        ["CANCELLED", "REJECTED"].includes(wir.workflowStatus)
-      )
-        return { unavailable: true };
-      const wirItem = wir.items.id(source.itemId);
-      if (!wirItem || !same(wirItem.productId, line.productId))
-        return { unavailable: true };
-      const link = wirItem.sources?.find(
-        (s) => s.subjectCollection === "sales_orders",
-      );
-      const soId = wir.header?.salesOrderId ?? link?.documentId;
-      const soItemId = wirItem.details?.salesOrderLineId ?? link?.itemId;
-      if (!soId || !soItemId || !isQueryableDocumentId(String(soId)))
-        return { unavailable: true };
-      return {
-        soId: idString(soId),
-        soItemId: idString(soItemId),
-        authorizedViaWir: true,
-      };
-    }
-    if (
-      source.documentType === "sales_orders" &&
-      isQueryableDocumentId(String(source.documentId ?? ""))
-    ) {
-      return {
-        soId: idString(source.documentId),
-        soItemId: idString(source.itemId),
-        authorizedViaWir: false,
-      };
-    }
-    return { unavailable: true };
-  });
-
-  const soIds = [
-    ...new Set(
-      resolvedSales
-        .filter((entry) => entry && !entry.unavailable)
-        .map((entry) => entry.soId),
-    ),
-  ];
-  const salesOrders = soIds.length
-    ? await m.SalesOrder.find({ _id: { $in: soIds } }).session(session)
-    : [];
-  const soById = new Map(salesOrders.map((so) => [idString(so._id), so]));
-  const progressBySoId = new Map();
-
   const result = [];
   for (const [index, line] of input.lines.entries()) {
     const lineNo = index + 1;
     const productId = idString(line.productId) ?? String(line.productId);
-    const basis =
-      line.source?.triggerType === "SALES_SHORTAGE"
-        ? "SALES_SHORTAGE"
-        : "MIN_STOCK";
+    const basis = "MIN_STOCK";
     const product = productById.get(productId);
     if (!product?.isActive) {
       result.push({
@@ -653,59 +519,6 @@ export async function suggestLines(user, input, session, options = {}) {
         availableQtyBase: null,
         minimumQtyBase: null,
         status: "PRODUCT_INACTIVE",
-      });
-      continue;
-    }
-
-    if (basis === "SALES_SHORTAGE") {
-      const ref = resolvedSales[index];
-      const so = ref && !ref.unavailable ? soById.get(ref.soId) : null;
-      const soItem = so?.items.id(ref.soItemId);
-      if (
-        !so ||
-        (!ref.authorizedViaWir && !canReadRelated(so, user)) ||
-        ["CANCELLED", "REJECTED", "COMPLETED"].includes(so.workflowStatus) ||
-        !soItem ||
-        !same(soItem.productId, product._id)
-      ) {
-        result.push({
-          lineNo,
-          productId,
-          basis,
-          suggestedQtyBase: null,
-          availableQtyBase: null,
-          minimumQtyBase: null,
-          status: "SOURCE_UNAVAILABLE",
-        });
-        continue;
-      }
-      const soKey = idString(so._id);
-      if (!progressBySoId.has(soKey)) {
-        progressBySoId.set(soKey, await lineProgress(so, null, session));
-      }
-      const progressRow = progressBySoId
-        .get(soKey)
-        .find((row) => same(row.lineId, soItem._id));
-      if (!progressRow) {
-        result.push({
-          lineNo,
-          productId,
-          basis,
-          suggestedQtyBase: null,
-          availableQtyBase: null,
-          minimumQtyBase: null,
-          status: "SOURCE_UNAVAILABLE",
-        });
-        continue;
-      }
-      result.push({
-        lineNo,
-        productId,
-        basis,
-        suggestedQtyBase: progressRow.shortageQtyBase,
-        availableQtyBase: progressRow.availableQtyBase,
-        minimumQtyBase: null,
-        status: "OK",
       });
       continue;
     }

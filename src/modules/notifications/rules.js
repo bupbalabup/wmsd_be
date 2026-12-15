@@ -48,8 +48,7 @@ async function customerReceiptNotice({ op, doc }) {
 }
 
 export const rules = {
-  POST_GOODS_ISSUE: direct('Hàng đã xuất kho, chờ xác nhận khách nhận'),
-  RECEIVE_UNDELIVERED_ISSUE: direct('Hàng chưa giao đã nhập lại kho'),
+  POST_GOODS_ISSUE: direct('Hàng đã xuất kho'),
   CREATE_REPLENISHMENT: submitted,
   SUBMIT_REPLENISHMENT: submitted,
   UPDATE_REPLENISHMENT: ({ op, doc }) => op.statusBefore === 'APPROVED' ? [

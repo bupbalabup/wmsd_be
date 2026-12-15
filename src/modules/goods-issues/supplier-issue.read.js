@@ -3,7 +3,7 @@ import { requireWarehouseAccess, hasPermission, isOwner, canAccessWarehouse } fr
 import { dto } from '../../shared/utils/persistence.js';
 import { addFallbackPiecesPerCarton, enrichLineItems } from '../../shared/utils/document-items.js';
 import { escapeRegex } from '../../shared/utils/domain.js';
-import { redactPrices } from '../sales-orders/sales-read.service.js';
+import { redactPrices } from '../../shared/utils/redact-prices.js';
 import { findUnit } from '../../shared/utils/units.js';
 
 const supplierCollection = m.SupplierReturn.collection.name;

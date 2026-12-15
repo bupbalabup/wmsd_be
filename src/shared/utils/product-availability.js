@@ -1,7 +1,7 @@
 import { Product, SalesOrder, Warehouse } from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
 import { incomingByProduct } from '../../modules/purchase-orders/purchase-order.service.js';
-import { committedByProduct } from '../../modules/sales-orders/sales-commitments.js';
+import { COMMITTED_SALES_ORDER_STATUSES, committedByProduct } from './sales-commitments.js';
 import { ApiError } from './ApiError.js';
 import { sellableBalances } from './sellable-stock.js';
 
@@ -24,10 +24,13 @@ export async function productAvailability(productIds, session, { excludeOrderId,
   const committed = await committedByProduct(ids, session, { excludeOrderId });
 
   const heldOrderIds = [...new Set(balances.flatMap(row => [...(row.salesHolds?.keys() ?? [])]))];
-  const simpleOrderIds = heldOrderIds.length
-    ? await SalesOrder.distinct('_id', { _id: { $in: heldOrderIds }, 'header.flow': 'SIMPLE' }).session(session)
+  const committedOrderIds = heldOrderIds.length
+    ? await SalesOrder.distinct('_id', {
+        _id: { $in: heldOrderIds },
+        workflowStatus: { $in: COMMITTED_SALES_ORDER_STATUSES },
+      }).session(session)
     : [];
-  const simpleOrders = new Set(simpleOrderIds.map(String));
+  const committedOrdersSet = new Set(committedOrderIds.map(String));
   const result = new Map(ids.map(id => [id, {
     onHand: exact(0), staging: exact(0), stagingFree: exact(0), storage: exact(0), otherUse: exact(0), committed: committed.get(id) ?? exact(0),
     incomingDocs: [...(incoming.get(id)?.values() ?? [])], lotsByWarehouse: new Map(),
@@ -36,9 +39,9 @@ export async function productAvailability(productIds, session, { excludeOrderId,
 
   for (const { productId, balance, free, salesHolds, warehouseId, batch, locationCode, locationType, staging, blocked } of balances) {
     const row = result.get(productId);
-    let simpleHeld = exact(0);
+    let committedHeld = exact(0);
     for (const [orderId, quantity] of salesHolds ?? []) {
-      if (simpleOrders.has(orderId)) simpleHeld = simpleHeld.plus(quantity);
+      if (committedOrdersSet.has(orderId)) committedHeld = committedHeld.plus(quantity);
     }
     const quantity = exact(balance.quantityBase);
     row.onHand = row.onHand.plus(quantity);
@@ -54,7 +57,7 @@ export async function productAvailability(productIds, session, { excludeOrderId,
       continue;
     }
     row.storage = row.storage.plus(quantity);
-    row.otherUse = row.otherUse.plus(quantity.minus(free).minus(blocked ? 0 : simpleHeld));
+    row.otherUse = row.otherUse.plus(quantity.minus(free).minus(blocked ? 0 : committedHeld));
     if (!free.gt(0)) continue;
     const lots = row.lotsByWarehouse.get(String(warehouseId)) ?? new Map();
     addProductQuantity(lots, balance.batchId, free);

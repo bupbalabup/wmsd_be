@@ -24,7 +24,7 @@ import { nextDocumentFields } from '../../shared/utils/document-number.js';
 import { command, checkVersion, saveVersion, same } from '../../shared/utils/document-command.js';
 import { copyItem, sourceLink } from '../../shared/utils/document-copy.js';
 
-const putawayKinds = ['PURCHASE', 'CUSTOMER_RETURN'];
+const putawayKinds = ['PURCHASE', 'CUSTOMER_RETURN', 'OTHER'];
 const receivingBin = item => item.destinationLocationId ?? item.details?.receivingLocationId;
 const find = async (Model, id, session) => { const row = await Model.findById(id).session(session); if (!row) throw notFoundError(); return row; };
 async function taskReplay(id, user, session) {
@@ -214,7 +214,7 @@ async function planPutaway(task, requirement, receipt, destinations, session, { 
 export function createRequirement(user, id, input) {
   return command(user, 'CREATE_TRANSFER_REQUIREMENT', 'stock_transfer:read', id, input, taskReplay, async (session, actor) => {
     const source = await find(GoodsReceipt, id, session);
-    if (source.documentKind !== 'PURCHASE') throw notFoundError();
+    if (!['PURCHASE', 'OTHER'].includes(source.documentKind)) throw notFoundError();
     requirePermission(actor, 'stock_transfer:receive');
     const warehouseId = source.header.warehouseId; requireWarehouseAccess(actor, warehouseId);
     if (source.workflowStatus !== 'POSTED' || !source.stockTransactionId ||

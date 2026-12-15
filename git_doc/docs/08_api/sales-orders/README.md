@@ -1,10 +1,10 @@
 # Sales orders
 
-As of 14 December 2026 the user has retired the old sales order workflow. The web app and the `/api/sales-orders` endpoints serve only documents with `header.flow = SIMPLE`. The list applies this condition before search, pagination and totals. A link to an older order returns 404. The order list, Excel export and detail page exclude these orders. The order screen no longer produces invoice previews. Warehouse Staff can still print a goods issue.
+All sales orders follow one unified workflow (`DRAFT` → `CONFIRMED` → `PARTIAL` → `COMPLETED` | `CANCELLED`) implemented by the 7-file `src/modules/sales-orders/` module (`README.md`, `sales-order.access.js`, `sales-order.validation.js`, `sales-order.service.js`, `sales-order.read.service.js`, `sales-order.controller.js`, `sales-order.routes.js`). Legacy `header.flow` branching, delivery-schedule endpoints, `/outbound-deliveries`, `/delivery-schedules`, `/delivery-orders`, and `delivery-orders/` module have been removed; `/api/picking-tasks/:id/confirm` is hosted by `goods-issues/sales-picking.routes.js` (`GET /api/picking-tasks` and `/api/picking-tasks/:id` return 404).
 
-Existing documents keep their IDs and links for goods issues, returns and audit history. No migration, cancellation or stock movement is required. The web app continues to block `/sales-delivery`, `/delivery-schedules` and `/delivery-orders`.
+The web app uses `/orders` for sales orders. It blocks `/sales-delivery`, `/delivery-schedules`, `/delivery-orders`, `/outbound-deliveries`, and `/picking-tasks` and their child URLs.
 
-The SIMPLE order form takes the customer name, phone and delivery address on the order; there is no customer directory ([decision 12/12/2026](../CUSTOMER_DOCUMENT_SNAPSHOTS.md#no-customer-directory-12122026)). Customer returns can include several goods issues from one purchase request and warehouse. See the [return source contract](../RETURN_WORKFLOWS_NATIVE.md#purchase-request-and-goods-issue-links).
+The order form takes the customer name, phone and delivery address on the order; there is no customer directory ([decision 12/12/2026](../CUSTOMER_DOCUMENT_SNAPSHOTS.md#no-customer-directory-12122026)). Customer returns can include several goods issues from one purchase request and warehouse. See the [return source contract](../RETURN_WORKFLOWS_NATIVE.md#purchase-request-and-goods-issue-links).
 
 Implemented routes (authenticated):
 
@@ -22,12 +22,12 @@ Implemented routes (authenticated):
 | | POST /api/sales-orders/:id/goods-issues | sales_order:update |
 | | POST /api/sales-orders/:id/close-short | sales_order:update |
 | | POST /api/sales-orders/:id/cancel | sales_order:cancel |
-| UC-49 | GET /api/outbound-deliveries | outbound_delivery:read |
-| UC-50 | GET /api/outbound-deliveries/:id | outbound_delivery:read |
+
+Retired routes returning 404: `GET /api/sales-orders/options`, `POST /api/sales-orders/source-evidence`, `GET /api/sales-orders/:id/evidence/:evidenceId`, `GET /api/sales-orders/:id/evidence/:evidenceId/download`, `POST /api/sales-orders/:id/update-remainder`, `POST /api/sales-orders/:id/cancel-remainder`, `POST /api/sales-orders/:id/issue-requests`, `/api/outbound-deliveries*`, `/api/delivery-schedules*`, `/api/delivery-orders*`.
 
 ## Draft orders
 
-`POST /api/sales-orders` creates a `DRAFT` with `header.flow = SIMPLE`. The order and its internal `PAPER` reference with empty `items` commit together. Saving a draft creates no delivery schedule, stock reservation or stock movement.
+`POST /api/sales-orders` creates a `DRAFT` sales order (without `header.flow`). The order and its internal `PAPER` reference with empty `items` commit together. Saving a draft creates no delivery schedule, stock reservation or stock movement.
 
 | Body field | Type and constraints | Required |
 | --- | --- | --- |
@@ -56,14 +56,14 @@ The `/orders/create` form submits the draft payload documented above.
 
 ## Availability and commitments
 
-`POST /api/sales-orders/availability` accepts `{ lines, excludeOrderId? }`. Submit 1–100 draft lines with `productId`, `enteredUnit` and `enteredQty`. Only the creator can exclude their own `SIMPLE` order. Repeated products are grouped in base units. The first row supplies the unit for displaying shortage.
+`POST /api/sales-orders/availability` accepts `{ lines, excludeOrderId? }`. Submit 1–100 draft lines with `productId`, `enteredUnit` and `enteredQty`. Only the creator can exclude their own `DRAFT` order. Repeated products are grouped in base units. The first row supplies the unit for displaying shortage.
 
 | Field | Meaning |
 | --- | --- |
 | `onHandBase` | `stagingBase + storageBase` for stock owned by the store with GOOD quality and a verified lot in active locations of active warehouses. |
 | `stagingBase`, `storageBase` | Physical quantities in STAGING and STORAGE. Each partial putaway moves only the confirmed quantity between them. |
-| `otherUseBase` | Unpickable or locked shelf stock plus other reservations, pending picks and defect holds. SIMPLE issue reservations on eligible shelves are already covered by the commitment. |
-| `committedBase` | Remaining `SIMPLE` lines in `CONFIRMED` or `PARTIAL`. Uses ordered quantity less net posted issues and quantities closed short. Net issues account for failed-delivery returns credited back to demand. |
+| `otherUseBase` | Unpickable or locked shelf stock plus other reservations, pending picks and defect holds. Direct SO issue reservations on eligible shelves are already covered by the commitment. |
+| `committedBase` | Remaining order lines in `CONFIRMED` or `PARTIAL`. Uses ordered quantity less net posted issues and quantities closed short. |
 | `incomingBase` | Outstanding quantity on `OPEN` and `PARTIAL` POs at active warehouses. Draft receipts leave this quantity in incoming. |
 | `incomingDocs` | PO summaries with `id`, `documentNo`, `expectedOn` and outstanding `quantityBase` for the product. |
 | `availableBase` | `storageBase − otherUseBase − committedBase`. Confirmation fails with 409 if shelf stock is insufficient, even when purchases or staged goods cover the gap. |
@@ -79,13 +79,13 @@ The `/orders/create` form submits the draft payload documented above.
 
 All three commands require the route permission, creator scope, `expectedVersion` and `idempotencyKey`. Cancel also requires a nonblank reason of at most 2000 characters. Identical retries recover the original operation receipt. An insufficient confirmation returns 409 `ERR-SO-409-001` with `details.lines` in the availability response shape. The draft stays editable and may link to an RR while short.
 
-Order confirmation, independent issue picking and inter-warehouse transfer allocations use the same transactional product lock. Only a direct issue draft selects and locks an inventory balance for a `SIMPLE` order. The [goods issue contract](../GOODS_ISSUES.md) describes the physical lock and the deployment script.
+Order confirmation, independent issue picking and transfer allocations use the same transactional product lock. Only a direct issue draft selects and locks an inventory balance for a sales order. The [goods issue contract](../GOODS_ISSUES.md) describes the physical lock and the deployment script.
 
 PO cancellation, closing a PO remainder or returning a PO to draft may reduce supply below committed sales. The order creator receives one in-app shortage notification per affected order and product per Vietnam calendar day. Reversals, stocktake and defect holds may also reduce available supply. Detail reflects current supply when read.
 
 ## Warehouse issue orders and short closure
 
-The Sales creator can create a draft issue from a `SIMPLE` order in `CONFIRMED` or `PARTIAL`. Each command creates one draft, reserves the selected balances and advances the SO version. The SO status and the sales quantity commitment stay the same until Warehouse posts the issue. [Issue editing and posting](../GOODS_ISSUES.md#issue-drafts-from-simple-orders)
+The Sales creator can create a draft issue from a sales order in `CONFIRMED` or `PARTIAL`. Each command creates one draft, reserves the selected balances and advances the SO version. The SO status and the sales quantity commitment stay the same until Warehouse posts the issue. [Issue editing and posting](../GOODS_ISSUES.md#issue-drafts-from-sales-orders-direct)
 
 | Body field | Create issue | Close short |
 | --- | --- | --- |
@@ -103,41 +103,30 @@ Both commands use the standard operation receipt. Create returns 201 with the **
 
 Close short requires `PARTIAL` with every draft issue resolved. The command records each line's outstanding quantity in `closedShortQtyBase`, stores `shortClosedAt`, `shortClosedBy` and `shortCloseReason`, and finishes the order as `COMPLETED`. The remaining sales commitment ends when the order closes.
 
-## Replenishment for SIMPLE orders
+## Replenishment for sales orders
 
-On `SIMPLE` order detail, each line includes `productSkuSnapshot` when its catalogue product still exists. The server resolves the SKU at read time, including for existing, confirmed and cancelled orders. The product name remains the stored `productNameSnapshot`.
+On order detail, each line includes `productSkuSnapshot` when its catalogue product still exists. The server resolves the SKU at read time, including for existing, confirmed and cancelled orders. The product name remains the stored `productNameSnapshot`.
 
-`GET /api/sales-orders/:id` returns `hasReplenishment` on `SIMPLE` orders. A current RR is in `DRAFT`, `SUBMITTED`, `APPROVED` or `CLOSED`. When the caller can also read the linked RR within their warehouse and record scope, the detail includes `replenishment: { id, documentNo, workflowStatus }`. A cancelled or rejected RR remains linked on its own detail for historical lookup and no longer counts towards `hasReplenishment`.
+`GET /api/sales-orders/:id` returns `hasReplenishment` on sales orders. A current RR is in `DRAFT`, `SUBMITTED`, `APPROVED` or `CLOSED`. When the caller can also read the linked RR within their warehouse and record scope, the detail includes `replenishment: { id, documentNo, workflowStatus }`. A cancelled or rejected RR remains linked on its own detail for historical lookup and no longer counts towards `hasReplenishment`.
 
-The order's creator can [create a replenishment request from a saved draft](../REPLENISHMENT_COVERAGE.md#yêu-cầu-mua-hàng-từ-đơn-bán-simple). The RR can supply several POs under its approved line limits. SO confirmation, reopening and cancellation leave the RR and its POs in their existing workflow states. A stored link remains readable after confirmation or cancellation, subject to the same document permissions.
-
-## Retired order commands
-
-Order creation and both update URLs use the draft contract above. The scheduled payload, remainder edits, issue-request creation, source image upload and order evidence download have been removed from the sales order API. The previous [delivery schedule specification](../SALES_DELIVERY_SCHEDULE.md) describes historical documents.
-
-Use the [goods issue workflow](../GOODS_ISSUES.md#issue-drafts-from-simple-orders) to issue against an order. New replenishment requests from a draft use the [linked order workflow](../REPLENISHMENT_COVERAGE.md#yêu-cầu-mua-hàng-từ-đơn-bán-simple).
+The order's creator can [create a replenishment request from a saved draft](../REPLENISHMENT_COVERAGE.md#yêu-cầu-mua-hàng-từ-đơn-bán). The RR can supply several POs under its approved line limits. SO confirmation, reopening and cancellation leave the RR and its POs in their existing workflow states. A stored link remains readable after confirmation or cancellation, subject to the same document permissions.
 
 ## Scope and input
 
-OWNER and ACCOUNTANT can read all orders. SALES can create orders and can read, update or cancel its own orders. The fixed permission catalogue reserves `sales_order:create`, `sales_order:update` and `sales_order:cancel` for SALES. WAREHOUSE has no `sales_order:read` grant, and its delivery access remains scoped to assigned warehouses. The API returns 403 when a supported role lacks the required permission, and 404 when the order is outside the caller's scope or does not exist. Accounts with a historical role outside the five fixed roles receive 401.
+OWNER and ACCOUNTANT can read all orders. SALES can create orders and can read, update or cancel their own orders. On `PUT /api/sales-orders/:id`, `POST /api/sales-orders/:id/update`, and `POST /api/sales-orders/:id/cancel`, ownership (`requireOwnedSalesOrder`) is checked before request body validation (another Sales user gets 404). The fixed permission catalogue reserves `sales_order:create`, `sales_order:update` and `sales_order:cancel` for SALES. WAREHOUSE has no `sales_order:read` grant. The API returns 403 when a supported role lacks the required permission, and 404 when the order is outside the caller's scope or does not exist. Accounts with a historical role outside the five fixed roles receive 401.
 
-Legacy delivery picking can show the document number of a `SIMPLE` order holding stock at a source location. Opening the order still requires `sales_order:read` and the applicable order scope.
+[Goods Issue](../GOODS_ISSUES.md) covers GI list/detail, standalone draft create/edit/cancel, `DIRECT` SO issue editing/posting, and `POST /api/picking-tasks/:id/confirm` for manual/OTHER picking tasks.
 
-The SO list accepts `status` as one uppercase code or up to ten comma-separated codes. It searches the order number, customer name and customer phone with a literal case-insensitive `q`, within the reader's scope. List rows include `header.neededOn` and `header.flow = SIMPLE`.
-
-The OD list accepts optional literal case-insensitive document-number search `q`, `warehouseId`, `salesOrderId`, `issueRequestId`,
-uppercase `status`, ISO date-time `from`/`to` (inclusive creation-time range),
-`page` (default 1) and `limit` (default 20, maximum 100). Invalid or unknown
-parameters return 400. List totals are computed after access filtering.
+The SO list accepts `status` as one uppercase code or up to ten comma-separated codes. It searches the order number, customer name and customer phone with a literal case-insensitive `q`, within the reader's scope. List rows include `header.neededOn` and omit deprecated `header.flow`.
 
 ## Response contract
 
 Standard `{success,message,data}` envelope. List data contains
 `{items,total,page,limit}`. Decimal quantities are strings; IDs are strings.
 Document metadata contains `id`, `documentNo`, `documentKind`, `workflowStatus`,
-`version`, `createdAt`. The runtime field is `workflowStatus` (not `status`). Stored workflow status is not recalculated by GET.
+`version`, `createdAt`. The runtime field is `workflowStatus` (not `status`). Stored workflow status is not recalculated by GET; `SalesOrder.toObject` strips historical `header.flow` on read.
 
-`SIMPLE` detail includes confirmation, cancellation and short-closure metadata when present, alongside the order header and line snapshots. Each item includes `holds`, an array of `{ warehouseCode, locationCode, lotCode, qtyBase }` for open reservations. The quantity is a decimal string. Missing warehouse, location or lot references yield a null code.
+Order detail includes confirmation, cancellation and short-closure metadata when present, alongside the order header and line snapshots (without external-source or evidence metadata). Each item includes `holds`, an array of `{ warehouseCode, locationCode, lotCode, qtyBase }` for open reservations. The quantity is a decimal string. Missing warehouse, location or lot references yield a null code.
 
 `goodsIssues[]` lists the visible issue documents with `id`, `documentNo`, `workflowStatus`, `postedAt` (null before posting), `version` and `canCancel`. Use this issue version for cancellation. For the creator of a `CONFIRMED` or `PARTIAL` order, `goodsIssueWarehouseError` is a Vietnamese string when the warehouse lookup blocks creation. In that case the response omits `pickableQtyBase` from each line. Each `lineProgress[]` row includes `lineId` and `productId`.
 
@@ -156,15 +145,6 @@ Document metadata contains `id`, `documentNo`, `documentKind`, `workflowStatus`,
 
 Progress is returned for `CONFIRMED`, `PARTIAL` and `COMPLETED` orders. The shelf, availability and shortage fields apply only to `CONFIRMED` and `PARTIAL`.
 
-OD detail contains WIR/SO links, lines, reservations, picking task references,
-GI/POD/failed-delivery receipt histories and replacement commitment transfers.
-For each line, `grossIssuedQtyBase` is ledger-posted GI quantity after full
-batch reversals; `returnedFailedDeliveryQtyBase` is ledger-posted GR-FD quantity
-after reversals; `netIssuedQtyBase` is their difference. `deliveredQtyBase`
-comes from confirmed POD lines. Replacement ODs keep their original WIR/SO-line
-identity; their commitments are not added to original customer demand.
-Different product/base-UOM quantities are never summed into one document total.
-
 Reads use a MongoDB snapshot transaction, requiring a replica set or Atlas.
 They do not change documents, stock, reservations, ledger or status. Cross-document
 source identities are validated before projecting details. Historical inconsistencies
@@ -172,4 +152,4 @@ are not repaired or silently overwritten by read APIs.
 
 ## Tests
 
-`test/product-availability.integration.test.js` covers the receipt-to-issue flow, physical locks, competing commitments, PO shortages, lot estimates and the migration. `test/sales-order-simple.integration.test.js` covers draft and status commands. It checks exclusion of historical orders, rejection of retired commands and shared put-away by two Warehouse Staff accounts. Set `RUN_NATIVE_API_TESTS=1` and run `node --test test/sales-order-simple.integration.test.js` against the local MongoDB replica set. See the [isolated local test guide](../../09_phat_trien/HIEUDT_LOCAL_TESTS.md).
+`test/product-availability.integration.test.js` covers the receipt-to-issue flow, physical locks, competing commitments, PO shortages and lot estimates. `test/sales-order-simple.integration.test.js` covers draft, status, ownership-before-validation, retired-route 404s, and search/notification scope. Set `RUN_NATIVE_API_TESTS=1` and run `node --test test/sales-order-simple.integration.test.js` against the local MongoDB replica set. See the [isolated local test guide](../../09_phat_trien/HIEUDT_LOCAL_TESTS.md).

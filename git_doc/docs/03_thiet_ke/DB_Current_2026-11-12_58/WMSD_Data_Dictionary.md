@@ -1,38 +1,12 @@
-# Từ điển dữ liệu hiện hành — 12/11/2026
+# Từ điển dữ liệu hiện hành
 
-Runtime đăng ký 59 collection. Dòng nhúng có ID ổn định và thuộc collection của chứng từ cha. Mongoose ref biểu diễn liên kết ở lớp ứng dụng. Các bổ sung và tương thích của luồng trả hàng được mô tả trong [RETURN_WORKFLOWS_NATIVE](../../08_api/RETURN_WORKFLOWS_NATIVE.md). DocumentIdentity hỗ trợ mã chứng từ kiểu String và ObjectId lịch sử. [Quy tắc ID](../../08_api/DOCUMENT_IDENTITIES.md)
+Runtime đăng ký 54 collection. Dòng nhúng có ID ổn định trong collection cha. Mongoose ref biểu diễn liên kết ở lớp ứng dụng. DocumentIdentity hỗ trợ mã phiếu mới dạng chuỗi và ObjectId lịch sử. [Quy tắc ID](../../08_api/DOCUMENT_IDENTITIES.md)
 
-stocktake_snapshots lưu tùy chọn conditionNote (chuỗi tối đa 2000 ký tự), correctsEmptyCountId (tham chiếu stocktake_counts) và correctionReason (chuỗi tối đa 2000 ký tự) cho lô phát hiện được thêm trước khi đếm.
+`products.baseUnit` và `conversions.uomId` lưu mã Hộp, Viên hoặc Mét vuông. Dòng chứng từ giữ hệ số và quy cách đã dùng. [Hợp đồng quy đổi](../../08_api/CONVERSIONS.md)
 
-## uoms
+API giới hạn gán tối đa một kho hoạt động theo tài khoản. `goods_receipts` dùng chung cho PURCHASE, CUSTOMER_RETURN, FAILED_DELIVERY và OTHER. Phiếu mua hoặc khách trả đủ điều kiện sinh cất hàng qua ITR và TO. [Hướng dẫn đọc sơ đồ](WMSD_Overview_Relationships.md) · [Hợp đồng trả hàng](../../08_api/RETURN_WORKFLOWS_NATIVE.md)
 
-Model: [uom.model.js](../../../../src/models/uom.model.js).
-
-| Trường | Kiểu | Bắt buộc | Liên kết |
-|---|---|---|---|
-| `code` | String | true |  |
-| `name` | String | true |  |
-| `isActive` | Boolean | true |  |
-| `isCarton` | Boolean | true |  |
-| `areaMm2` | Decimal128 | false |  |
-| `_id` | ObjectId | false |  |
-| `createdAt` | Date | false |  |
-| `updatedAt` | Date | false |  |
-
-Indexes:
-
-```json
-[
-  [
-    {
-      "code": 1
-    },
-    {
-      "unique": true
-    }
-  ]
-]
-```
+`stocktake_snapshots` lưu tùy chọn `conditionNote` (tối đa 2000 ký tự), `correctsEmptyCountId` và `correctionReason` (tối đa 2000 ký tự) cho lô phát hiện được thêm trước khi đếm.
 
 ## conversions
 
@@ -42,7 +16,7 @@ Model: [conversion.model.js](../../../../src/models/conversion.model.js).
 |---|---|---|---|
 | `productId` | ObjectId | true | Product |
 | `productBatchId` | ObjectId | false | ProductBatch |
-| `uomId` | String (mã đơn vị `Hộp`/`Viên`/`Mét vuông`) | true | — |
+| `uomId` | String | true |  |
 | `basePerUnit` | Decimal128 | true |  |
 | `version` | Number | true |  |
 | `validFrom` | Date | true |  |
@@ -152,8 +126,6 @@ Indexes:
 
 Model: [role.model.js](../../../../src/models/role.model.js).
 
-Mã vai trò thuộc tập `OWNER`, `ACCOUNTANT`, `WAREHOUSE`, `SALES` và `ADMIN`. Quyền hiệu lực lấy từ [catalogue trong mã](../../../../src/seeds/data/permissions.data.js).
-
 | Trường | Kiểu | Bắt buộc | Liên kết |
 |---|---|---|---|
 | `code` | String | true |  |
@@ -182,40 +154,7 @@ Indexes:
 ]
 ```
 
-## permissions
-
-Schema lịch sử. Runtime dùng [catalogue quyền trong mã](../../../../src/seeds/data/permissions.data.js).
-
-| Trường | Kiểu | Bắt buộc | Liên kết |
-|---|---|---|---|
-| `code` | String | true |  |
-| `name` | String | true |  |
-| `description` | String | false |  |
-| `featureCode` | String | false |  |
-| `isActive` | Boolean | true |  |
-| `_id` | ObjectId | false |  |
-| `createdAt` | Date | false |  |
-| `updatedAt` | Date | false |  |
-
-Indexes:
-
-```json
-[
-  [
-    {
-      "code": 1
-    },
-    {
-      "unique": true,
-      "_autoIndex": false
-    }
-  ]
-]
-```
-
 ## warehouses
-
-Khi triển khai, unique index trên `isActive` lọc `isActive: true` giới hạn một kho hoạt động.
 
 Model: [warehouse.model.js](../../../../src/models/warehouse.model.js).
 
@@ -230,13 +169,13 @@ Model: [warehouse.model.js](../../../../src/models/warehouse.model.js).
 | `clearHeightMm` | Number | false |  |
 | `isActive` | Boolean | true |  |
 | `stockOperationVersion` | Number | true |  |
-| `openingCutoffAt` | Date | false | Mốc tồn đầu của kho (27/11/2026) |
-| `openingClosedAt` | Date | false | Thời điểm chốt tồn đầu |
+| `openingCutoffAt` | Date | false |  |
+| `openingClosedAt` | Date | false |  |
 | `openingClosedBy` | ObjectId | false | User |
 | `layout3d` | Mixed | false |  |
 | `layout3dApplied` | Mixed | false |  |
 | `layout3dAppliedAt` | Date | false |  |
-| `weightEnforcement` | String | false | MONITOR (mặc định khi thiếu) / ENFORCED — 09/12/2026 |
+| `weightEnforcement` | String | false |  |
 | `weightEnforcementChangedAt` | Date | false |  |
 | `weightEnforcementChangedBy` | ObjectId | false | User |
 | `_id` | ObjectId | false |  |
@@ -275,14 +214,19 @@ Model: [warehouse-location.model.js](../../../../src/models/warehouse-location.m
 | `isActive` | Boolean | true |  |
 | `version` | Number | true |  |
 | `operationVersion` | Number | true |  |
+| `rackSetupPending` | Boolean | false |  |
+| `rack` | Embedded | false |  |
+| `rack.code` | String | true |  |
+| `rack.level` | Number | true |  |
+| `rack.bay` | Number | true |  |
+| `rack.heightMm` | Number | true |  |
+| `rack.liftMm` | Number | true |  |
 | `usableLengthMm` | Number | false |  |
 | `usableWidthMm` | Number | false |  |
 | `maxLoadKg` | Decimal128 | false |  |
 | `_id` | ObjectId | false |  |
 | `createdAt` | Date | false |  |
 | `updatedAt` | Date | false |  |
-
-09/12/2026: `maxLoadKg` là tải trọng tối đa (kg) của ô, số dương, tối đa 3 chữ số thập phân. Tùy chọn trong schema (tài liệu cũ hợp lệ); chỉ bắt buộc và chỉ chặn khi kho ở chế độ `weightEnforcement = ENFORCED`; kho MONITOR (mặc định) chỉ báo tình trạng. Quy tắc: [RACK_STORAGE.md](../../08_api/RACK_STORAGE.md).
 
 Indexes:
 
@@ -296,13 +240,27 @@ Indexes:
     {
       "unique": true
     }
+  ],
+  [
+    {
+      "warehouseId": 1,
+      "rack.code": 1,
+      "rack.level": 1,
+      "rack.bay": 1
+    },
+    {
+      "unique": true,
+      "partialFilterExpression": {
+        "rack.code": {
+          "$exists": true
+        }
+      }
+    }
   ]
 ]
 ```
 
 ## products
-
-`stockLockSeq` (integer ≥ 0, mặc định 0) là bộ đếm nội bộ của giao dịch kiểm nguồn hàng cho đơn bán, soạn phiếu xuất độc lập và chuyển kho. MongoDB tạo trường ở lần ghi đầu trên sản phẩm cũ.
 
 Model: [product.model.js](../../../../src/models/product.model.js).
 
@@ -317,14 +275,15 @@ Model: [product.model.js](../../../../src/models/product.model.js).
 | `origin` | String | false |  |
 | `description` | String | false |  |
 | `imageUrls` | Array | false |  |
-| `baseUnit` | String | true | Hộp, Viên hoặc Mét vuông. Không đổi sau khi tạo. |
+| `baseUnit` | String | true |  |
 | `wholeBaseUnits` | Boolean | true |  |
 | `lengthMm` | Decimal128 | true |  |
 | `widthMm` | Decimal128 | true |  |
 | `heightMm` | Decimal128 | true |  |
-| `unitWeightKg` | Decimal128 | true | Dương, tối đa 3 chữ số thập phân. Dữ liệu cũ thiếu khối lượng cần bổ sung trước khi cập nhật. |
+| `unitWeightKg` | Decimal128 | true |  |
 | `color` | String | true |  |
 | `isActive` | Boolean | true |  |
+| `stockLockSeq` | Number | true |  |
 | `_id` | ObjectId | false |  |
 | `createdAt` | Date | false |  |
 | `updatedAt` | Date | false |  |
@@ -368,36 +327,6 @@ Indexes:
     {
       "unique": true,
       "sparse": true
-    }
-  ]
-]
-```
-
-## customers
-
-Model: [customer.model.js](../../../../src/models/customer.model.js).
-
-| Trường | Kiểu | Bắt buộc | Liên kết |
-|---|---|---|---|
-| `code` | String | true |  |
-| `name` | String | true |  |
-| `phone` | String | true |  |
-| `address` | String | false |  |
-| `_id` | ObjectId | false |  |
-| `createdAt` | Date | false |  |
-| `updatedAt` | Date | false |  |
-
-Indexes:
-
-```json
-[
-  [
-    {
-      "code": 1
-    },
-    {
-      "unique": true,
-      "_autoIndex": false
     }
   ]
 ]
@@ -496,6 +425,11 @@ Model: [inventory-balance.model.js](../../../../src/models/inventory-balance.mod
 | `qualityStatus` | String | true |  |
 | `ownerType` | String | true |  |
 | `ownerId` | ObjectId | false |  |
+| `fitAcceptedFor` | String | false |  |
+| `measuredLoad` | Embedded | false |  |
+| `measuredLoad.lengthMm` | Decimal128 | true |  |
+| `measuredLoad.widthMm` | Decimal128 | true |  |
+| `measuredLoad.heightMm` | Decimal128 | true |  |
 | `quantityBase` | Decimal128 | true |  |
 | `version` | Number | true |  |
 | `_id` | ObjectId | false |  |
@@ -561,6 +495,29 @@ Model: [stock-transaction.model.js](../../../../src/models/stock-transaction.mod
 | `movements` | Array | false |  |
 | `movements[].transactionId` | ObjectId | true | StockTransaction |
 | `movements[].lineNo` | Number | true |  |
+| `movements[].dispatchPortions` | Array | false |  |
+| `movements[].dispatchPortions[].packagingState` | String | true |  |
+| `movements[].dispatchPortions[].packagingSnapshot` | Embedded | false |  |
+| `movements[].dispatchPortions[].packagingSnapshot.packageUnit` | String | true |  |
+| `movements[].dispatchPortions[].packagingSnapshot.baseUnitsPerPackage` | Decimal128 | true |  |
+| `movements[].dispatchPortions[].packagingSnapshot.outerLengthMm` | Decimal128 | false |  |
+| `movements[].dispatchPortions[].packagingSnapshot.outerWidthMm` | Decimal128 | false |  |
+| `movements[].dispatchPortions[].packagingSnapshot.outerHeightMm` | Decimal128 | false |  |
+| `movements[].dispatchPortions[].packagingKey` | String | false |  |
+| `movements[].dispatchPortions[].sealedPackCount` | Number | false |  |
+| `movements[].dispatchPortions[].quantityBase` | Decimal128 | true |  |
+| `movements[].dispatchPortions[].createdBy` | ObjectId | true | User |
+| `movements[].dispatchPortions[].updatedBy` | ObjectId | false | User |
+| `movements[].dispatchPortions[]._id` | ObjectId | false |  |
+| `movements[].dispatchPortions[].createdAt` | Date | false |  |
+| `movements[].dispatchPortions[].updatedAt` | Date | false |  |
+| `movements[].dispatchPortions[].measuredVolumeMm3` | Decimal128 | false |  |
+| `movements[].dispatchPortions[].volumeUpperBoundMm3` | Decimal128 | false |  |
+| `movements[].dispatchPortions[].extraOccupiedVolumeMm3` | Decimal128 | false |  |
+| `movements[].dispatchReservations` | Array | false |  |
+| `movements[].dispatchReservations[].reservationId` | ObjectId | true | StockReservation |
+| `movements[].dispatchReservations[].quantity` | Decimal128 | true |  |
+| `movements[].dispatchReservations[]._id` | ObjectId | false |  |
 | `movements[].packagingPortionIds` | Array | false |  |
 | `movements[].sourceLineId` | ObjectId | true |  |
 | `movements[].fromBalanceId` | ObjectId | false | InventoryBalance |
@@ -842,8 +799,6 @@ Indexes:
 
 ## return_quantity_claims
 
-The append-only `RECEIPT_REVERSED` event restores the quantity available for a replacement customer receipt while preserving the original source claim.
-
 Model: [return-quantity-claim.model.js](../../../../src/models/return-quantity-claim.model.js).
 
 | Trường | Kiểu | Bắt buộc | Liên kết |
@@ -899,6 +854,9 @@ Model: [stocktake-snapshot.model.js](../../../../src/models/stocktake-snapshot.m
 | `discoveredAt` | Date | false |  |
 | `discoveredBy` | ObjectId | false | User |
 | `evidenceIds` | Array | false |  |
+| `conditionNote` | String | false |  |
+| `correctsEmptyCountId` | ObjectId | false | StocktakeCount |
+| `correctionReason` | String | false |  |
 | `_id` | ObjectId | false |  |
 | `createdAt` | Date | false |  |
 | `updatedAt` | Date | false |  |
@@ -1025,6 +983,7 @@ Model: [notification.model.js](../../../../src/models/notification.model.js).
 | `sourceType` | String | true |  |
 | `sourceVersion` | Number | true |  |
 | `warehouseIds` | Array | false |  |
+| `targetAction` | String | false |  |
 | `title` | String | true |  |
 | `message` | String | true |  |
 | `occurredAt` | Date | true |  |
@@ -1214,13 +1173,13 @@ Model: [operation-record.model.js](../../../../src/models/operation-record.model
 | `subjectType` | String | true |  |
 | `versionBefore` | Number | true |  |
 | `versionAfter` | Number | true |  |
+| `statusBefore` | String | false |  |
 | `resultRefs` | Array | false |  |
-| `resultRefs[].documentType` | String | true | `stock_reservations` được chấp nhận cho biên nhận xác nhận đơn bán `SIMPLE`. |
+| `resultRefs[].documentType` | String | true |  |
 | `resultRefs[].itemId` | ObjectId | false |  |
 | `resultRefs[].revision` | Number | false |  |
 | `resultRefs[].documentId` | DocumentIdentity | true |  |
 | `resultCode` | String | true |  |
-| `statusBefore` | String, tối đa 60 ký tự | false | Trạng thái trước lệnh. Lệnh hủy RR lưu `DRAFT`, `SUBMITTED` hoặc `APPROVED` để kiểm lại quyền khi gửi lại. |
 | `completedAt` | Date | true |  |
 | `stockTransactionId` | ObjectId | false | StockTransaction |
 | `decisionId` | ObjectId | false | ApprovalHistory |
@@ -1302,7 +1261,6 @@ Model: [external-reference.model.js](../../../../src/models/external-reference.m
 | `correlationId` | String | true |  |
 | `verifiedBy` | ObjectId | false | User |
 | `verifiedAt` | Date | false |  |
-| `customerId` | ObjectId | false | Customer |
 | `customerName` | String | false |  |
 | `customerPhone` | String | false |  |
 | `warehouseId` | ObjectId | false | Warehouse |
@@ -1362,7 +1320,7 @@ Indexes:
 
 ## product_batches
 
-Model: [product-batch.model.js](../../../../src/models/product-batch.model.js). Khóa duy nhất là `productId + manufacturerLot`. Schema lưu Tone tùy chọn để đọc lô cũ. API yêu cầu Tone khi tạo lô `VERIFIED`.
+Model: [product-batch.model.js](../../../../src/models/product-batch.model.js).
 
 | Trường | Kiểu | Bắt buộc | Liên kết |
 |---|---|---|---|
@@ -1375,6 +1333,13 @@ Model: [product-batch.model.js](../../../../src/models/product-batch.model.js). 
 | `verifiedAt` | Date | false |  |
 | `verifiedBy` | ObjectId | false | User |
 | `manufacturedOn` | Date | false |  |
+| `stacking` | Embedded | false |  |
+| `stacking.cartonsPerLayer` | Number | true |  |
+| `stacking.maxLayers` | Number | true |  |
+| `stacking.lengthMm` | Decimal128 | true |  |
+| `stacking.widthMm` | Decimal128 | true |  |
+| `stacking.baseHeightMm` | Decimal128 | true |  |
+| `stacking.layerHeightMm` | Decimal128 | true |  |
 | `piecesPerCarton` | Number | true |  |
 | `cartonLengthMm` | Decimal128 | true |  |
 | `cartonWidthMm` | Decimal128 | true |  |
@@ -1403,8 +1368,6 @@ Indexes:
 
 Model: [replenishment-request.model.js](../../../../src/models/replenishment-request.model.js).
 
-RR tạo từ đơn bán có tối đa một `header.salesOrderId`. BE kiểm đơn `SIMPLE` đang Nháp, người tạo và quyền của hai chứng từ khi ghi. Trường bất biến, không mặc định. Index unique partial `rr_current_sales_order_unique` theo `header.salesOrderId` áp dụng cho giá trị BSON string hoặc ObjectId khi RR ở `DRAFT`, `SUBMITTED`, `APPROVED` hoặc `CLOSED`. RR `CANCELLED` và `REJECTED` vẫn giữ liên kết, nên một SO có thể có nhiều RR trong lịch sử. RR thủ công và dữ liệu cũ thiếu trường tương thích trực tiếp.
-
 | Trường | Kiểu | Bắt buộc | Liên kết |
 |---|---|---|---|
 | `documentNo` | String | true |  |
@@ -1430,11 +1393,11 @@ RR tạo từ đơn bán có tối đa một `header.salesOrderId`. BE kiểm đ
 | `header.neededOn` | Date | true |  |
 | `header.triggerReason` | String | true |  |
 | `header.creationKey` | String | true |  |
-| `header.salesOrderId` | DocumentIdentity | false | SalesOrder |
 | `header.submittedBy` | ObjectId | false | User |
 | `header.submittedAt` | Date | false |  |
 | `header.approvedRevision` | Number | false |  |
 | `header.latestDecisionId` | ObjectId | false | ApprovalHistory |
+| `header.salesOrderId` | DocumentIdentity | false | SalesOrder |
 | `updatedBy` | ObjectId | false | User |
 | `evidenceIds` | Array | false |  |
 | `cancelledBy` | ObjectId | false | User |
@@ -1480,25 +1443,22 @@ RR tạo từ đơn bán có tối đa một `header.salesOrderId`. BE kiểm đ
 | `items[].approvedQtyBase` | Decimal128 | false |  |
 | `items[].requiredBatchId` | ObjectId | false | ProductBatch |
 | `items[].neededBy` | Date | false |  |
-| `items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `items[].{INSPECTION}.details` | Embedded | true |  |
+| `items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `items[].{DISPOSITION}.details` | Embedded | true |  |
+| `items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `submissions` | Array | false |  |
 | `submissions[].documentVersion` | Number | true |  |
 | `submissions[].submittedBy` | ObjectId | true | User |
@@ -1613,6 +1573,31 @@ Indexes:
       "_id": -1
     },
     {}
+  ],
+  [
+    {
+      "header.salesOrderId": 1
+    },
+    {
+      "name": "rr_current_sales_order_unique",
+      "unique": true,
+      "partialFilterExpression": {
+        "header.salesOrderId": {
+          "$type": [
+            "string",
+            "objectId"
+          ]
+        },
+        "workflowStatus": {
+          "$in": [
+            "DRAFT",
+            "SUBMITTED",
+            "APPROVED",
+            "CLOSED"
+          ]
+        }
+      }
+    }
   ]
 ]
 ```
@@ -1692,34 +1677,31 @@ Model: [purchase-order.model.js](../../../../src/models/purchase-order.model.js)
 | `items[].createdAt` | Date | false |  |
 | `items[].updatedAt` | Date | false |  |
 | `items[]._id` | ObjectId | false |  |
-| `items[].priceUnit` | String | true | Mã Uom của giá mua, tối đa 60 ký tự. |
-| `items[].priceUnitsPerBase` | Decimal128 | true | Số đơn vị giá trong một đơn vị gốc tại lúc lưu, dương, precision 24, scale 12. |
-| `items[].unitPurchasePrice` | Decimal128 | true | Đơn giá trên một `priceUnit`. |
+| `items[].priceUnit` | String | true |  |
+| `items[].priceUnitsPerBase` | Decimal128 | true |  |
+| `items[].unitPurchasePrice` | Decimal128 | true |  |
 | `items[].lineAmount` | Decimal128 | true |  |
 | `items[].note` | String | false |  |
 | `items[].evidenceIds` | Array | false |  |
 | `items[].requestItemId` | ObjectId | false |  |
 | `items[].cancelledRemainderQtyBase` | Decimal128 | false |  |
 | `items[].cancellationDecisionId` | ObjectId | false | ApprovalHistory |
-| `items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `items[].{INSPECTION}.details` | Embedded | true |  |
+| `items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `items[].{DISPOSITION}.details` | Embedded | true |  |
+| `items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `totalAmount` | Decimal128 | true |  |
 | `currency` | String | true |  |
 | `_id` | DocumentIdentity | false |  |
@@ -1858,25 +1840,22 @@ Model: [goods-arrival.model.js](../../../../src/models/goods-arrival.model.js).
 | `items[].observedLabel` | String | false |  |
 | `items[].lotLabelSnapshot` | String | false |  |
 | `items[].packagingCondition` | String | false |  |
-| `items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `items[].{INSPECTION}.details` | Embedded | true |  |
+| `items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `items[].{DISPOSITION}.details` | Embedded | true |  |
+| `items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `_id` | DocumentIdentity | false |  |
 
 Indexes:
@@ -1991,25 +1970,22 @@ Model: [goods-inspection.model.js](../../../../src/models/goods-inspection.model
 | `items[]._id` | ObjectId | false |  |
 | `items[].note` | String | false |  |
 | `items[].evidenceIds` | Array | false |  |
-| `items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `items[].{INSPECTION}.details` | Embedded | true |  |
+| `items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `items[].{DISPOSITION}.details` | Embedded | true |  |
+| `items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `_id` | DocumentIdentity | false |  |
 
 Indexes:
@@ -2123,6 +2099,7 @@ Model: [goods-receipt.model.js](../../../../src/models/goods-receipt.model.js).
 | `items[].purchaseOrderItemId` | ObjectId | false |  |
 | `items[].arrivalItemId` | ObjectId | false |  |
 | `items[].inspectionResultId` | ObjectId | false |  |
+| `items[].cartonQtyBase` | Decimal128 | false |  |
 | `items[].destinationLocationId` | ObjectId | false | WarehouseLocation |
 | `items[].custodyReceiptRef` | Embedded | false |  |
 | `items[].custodyReceiptRef.documentType` | String | true |  |
@@ -2133,35 +2110,73 @@ Model: [goods-receipt.model.js](../../../../src/models/goods-receipt.model.js).
 | `items[].supplierScheduleId` | ObjectId | false |  |
 | `items[].qualityCode` | String | false |  |
 | `items[].inspectionId` | DocumentIdentity | false |  |
-| `items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `items[].{INSPECTION}.details` | Embedded | true |  |
+| `items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `items[].{DISPOSITION}.details` | Embedded | true |  |
+| `items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `_id` | DocumentIdentity | false |  |
-| `{PurchaseReceipt}.header` | Embedded | true |  |
-| `{CustomerReturnReceipt}.header` | Embedded | true |  |
-| `{FailedDeliveryReceipt}.header` | Embedded | true |  |
-| `{FailedDeliveryReceipt}.demandReopenings` | Array | false |  |
-| `{FailedDeliveryReceipt}.commitmentTransfers` | Array | false |  |
-| `{TransferReceipt}.header` | Embedded | true |  |
-| `{OtherGoodsReceipt}.header` | Embedded | true |  |
-| `{OtherGoodsReceipt}.approvedVersion` | Number | false |  |
-| `{OtherGoodsReceipt}.approvalDecisionId` | ObjectId | false | ApprovalHistory |
+| `{PURCHASE}.header` | Embedded | true |  |
+| `{PURCHASE}.header.warehouseId` | ObjectId | true | Warehouse |
+| `{PURCHASE}.header.receiptKind` | String | true |  |
+| `{PURCHASE}.header.supplierId` | ObjectId | false | Supplier |
+| `{PURCHASE}.header.receivedAt` | Date | false |  |
+| `{PURCHASE}.header.purchaseOrderId` | DocumentIdentity | false | PurchaseOrder |
+| `{PURCHASE}.header.arrivalId` | DocumentIdentity | false | GoodsArrival |
+| `{CUSTOMER_RETURN}.header` | Embedded | true |  |
+| `{CUSTOMER_RETURN}.header.warehouseId` | ObjectId | true | Warehouse |
+| `{CUSTOMER_RETURN}.header.receiptKind` | String | true |  |
+| `{CUSTOMER_RETURN}.header.receivedAt` | Date | false |  |
+| `{CUSTOMER_RETURN}.header.operationId` | ObjectId | false | OperationRecord |
+| `{CUSTOMER_RETURN}.header.returnId` | DocumentIdentity | false | CustomerReturn |
+| `{FAILED_DELIVERY}.header` | Embedded | true |  |
+| `{FAILED_DELIVERY}.header.warehouseId` | ObjectId | true | Warehouse |
+| `{FAILED_DELIVERY}.header.receiptKind` | String | true |  |
+| `{FAILED_DELIVERY}.header.receivedAt` | Date | false |  |
+| `{FAILED_DELIVERY}.header.receivedBy` | ObjectId | false | User |
+| `{FAILED_DELIVERY}.header.goodsIssueId` | DocumentIdentity | false | SalesGoodsIssue |
+| `{FAILED_DELIVERY}.header.failedDeliveryId` | DocumentIdentity | false | FailedDelivery |
+| `{FAILED_DELIVERY}.demandReopenings` | Array | false |  |
+| `{FAILED_DELIVERY}.demandReopenings[].receiptLineId` | ObjectId | true |  |
+| `{FAILED_DELIVERY}.demandReopenings[].stockTransactionId` | ObjectId | true | StockTransaction |
+| `{FAILED_DELIVERY}.demandReopenings[].salesOrderLineId` | ObjectId | true |  |
+| `{FAILED_DELIVERY}.demandReopenings[].issueRequestLineId` | ObjectId | true |  |
+| `{FAILED_DELIVERY}.demandReopenings[].deliveryOrderLineId` | ObjectId | true |  |
+| `{FAILED_DELIVERY}.demandReopenings[].goodsIssueLineId` | ObjectId | true |  |
+| `{FAILED_DELIVERY}.demandReopenings[].reopenedQtyBase` | Decimal128 | true |  |
+| `{FAILED_DELIVERY}.demandReopenings[].sourceVersion` | Number | true |  |
+| `{FAILED_DELIVERY}.demandReopenings[]._id` | ObjectId | false |  |
+| `{FAILED_DELIVERY}.demandReopenings[].createdAt` | Date | false |  |
+| `{FAILED_DELIVERY}.demandReopenings[].updatedAt` | Date | false |  |
+| `{FAILED_DELIVERY}.commitmentTransfers` | Array | false |  |
+| `{FAILED_DELIVERY}.commitmentTransfers[].reopeningReceiptLineId` | ObjectId | true |  |
+| `{FAILED_DELIVERY}.commitmentTransfers[].fromDeliveryOrderLineId` | ObjectId | true |  |
+| `{FAILED_DELIVERY}.commitmentTransfers[].toDeliveryOrderLineId` | ObjectId | true |  |
+| `{FAILED_DELIVERY}.commitmentTransfers[].quantityBase` | Decimal128 | true |  |
+| `{FAILED_DELIVERY}.commitmentTransfers[].sourceVersion` | Number | true |  |
+| `{FAILED_DELIVERY}.commitmentTransfers[].targetVersion` | Number | true |  |
+| `{FAILED_DELIVERY}.commitmentTransfers[].transferredBy` | ObjectId | true | User |
+| `{FAILED_DELIVERY}.commitmentTransfers[].transferredAt` | Date | true |  |
+| `{FAILED_DELIVERY}.commitmentTransfers[].operationId` | ObjectId | true | OperationRecord |
+| `{FAILED_DELIVERY}.commitmentTransfers[]._id` | ObjectId | false |  |
+| `{FAILED_DELIVERY}.commitmentTransfers[].createdAt` | Date | false |  |
+| `{FAILED_DELIVERY}.commitmentTransfers[].updatedAt` | Date | false |  |
+| `{OTHER}.header` | Embedded | true |  |
+| `{OTHER}.header.warehouseId` | ObjectId | true | Warehouse |
+| `{OTHER}.header.reason` | String | true |  |
+| `{OTHER}.approvedVersion` | Number | false |  |
+| `{OTHER}.approvalDecisionId` | ObjectId | false | ApprovalHistory |
 
 Indexes:
 
@@ -2272,7 +2287,6 @@ Model: [transfer-order.model.js](../../../../src/models/transfer-order.model.js)
 | `postedBy` | ObjectId | false | User |
 | `postedAt` | Date | false |  |
 | `destinationReservations` | Array | false |  |
-| `destinationReservations[]._id` | ObjectId | false |  |
 | `destinationReservations[].locationId` | ObjectId | true | WarehouseLocation |
 | `destinationReservations[].receiptLineId` | ObjectId | true |  |
 | `destinationReservations[].productId` | ObjectId | true | Product |
@@ -2288,6 +2302,7 @@ Model: [transfer-order.model.js](../../../../src/models/transfer-order.model.js)
 | `destinationReservations[].releaseReasonCode` | String | false |  |
 | `destinationReservations[].releaseNote` | String | false |  |
 | `destinationReservations[].releasedBy` | ObjectId | false | User |
+| `destinationReservations[]._id` | ObjectId | false |  |
 | `createdAt` | Date | false |  |
 | `updatedAt` | Date | false |  |
 | `items` | Array | false |  |
@@ -2322,25 +2337,22 @@ Model: [transfer-order.model.js](../../../../src/models/transfer-order.model.js)
 | `items[]._id` | ObjectId | false |  |
 | `items[].note` | String | false |  |
 | `items[].evidenceIds` | Array | false |  |
-| `items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `items[].{INSPECTION}.details` | Embedded | true |  |
+| `items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `items[].{DISPOSITION}.details` | Embedded | true |  |
+| `items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `_id` | DocumentIdentity | false |  |
 
 Indexes:
@@ -2396,157 +2408,17 @@ Indexes:
         }
       }
     }
-  ]
-]
-```
-
-
-09/12/2026: `destinationReservations` (schema [destination-reservation.schema.js](../../../../src/models/destination-reservation.schema.js)) giữ chỗ ô đích cho TO PUTAWAY: `status` ACTIVE / CONSUMED / RELEASED / EXPIRED, `closeReason` CONFIRMED / REPLANNED / TASK_FINISHED / CANCELLED / TTL / RELEASED_BY_USER; bỏ từng giữ chỗ ghi `releaseReasonCode` (PLAN_CHANGED / LOCATION_UNAVAILABLE / GOODS_NOT_READY / OTHER), `releaseNote`, `releasedBy`. Index `{ destinationReservations.locationId: 1, destinationReservations.status: 1 }` lọc riêng ACTIVE. Quy tắc: [BF04_API.md](../../08_api/transfers/BF04_API.md).
-## warehouse_transfer_requests
-
-Model: [warehouse-transfer-request.model.js](../../../../src/models/warehouse-transfer-request.model.js).
-
-| Trường | Kiểu | Bắt buộc | Liên kết |
-|---|---|---|---|
-| `documentNo` | String | true |  |
-| `documentKind` | String | true |  |
-| `workflowStatus` | String | true |  |
-| `version` | Number | true |  |
-| `createdBy` | ObjectId | true | User |
-| `occurredAt` | Date | false |  |
-| `note` | String | false |  |
-| `externalReferenceIds` | Array | false |  |
-| `sources` | Array | false |  |
-| `sources[].subjectCollection` | String | true |  |
-| `sources[].relationCode` | String | true |  |
-| `sources[].handoverId` | ObjectId | false |  |
-| `sources[].createdAt` | Date | false |  |
-| `sources[].updatedAt` | Date | false |  |
-| `sources[].itemId` | ObjectId | false |  |
-| `sources[].linkedQty` | Decimal128 | false |  |
-| `sources[]._id` | ObjectId | false |  |
-| `sources[].documentId` | DocumentIdentity | true |  |
-| `header` | Embedded | true |  |
-| `header.sourceWarehouseId` | ObjectId | true | Warehouse |
-| `header.destinationWarehouseId` | ObjectId | true | Warehouse |
-| `header.neededOn` | Date | false |  |
-| `header.approvedVersion` | Number | false |  |
-| `header.approvedRevision` | Number | false |  |
-| `header.requestedBy` | ObjectId | false | User |
-| `header.requestedAt` | Date | false |  |
-| `header.reason` | String | false |  |
-| `header.approvalStatus` | String | false |  |
-| `header.reviewedBy` | ObjectId | false | User |
-| `header.reviewedAt` | Date | false |  |
-| `header.rejectionReason` | String | false |  |
-| `header.closedBy` | ObjectId | false | User |
-| `header.closedAt` | Date | false |  |
-| `header.closureMode` | String | false |  |
-| `header.closureReason` | String | false |  |
-| `updatedBy` | ObjectId | false | User |
-| `evidenceIds` | Array | false |  |
-| `cancelledBy` | ObjectId | false | User |
-| `cancelledAt` | Date | false |  |
-| `cancelReason` | String | false |  |
-| `createdAt` | Date | false |  |
-| `updatedAt` | Date | false |  |
-| `items` | Array | false |  |
-| `items[].lineNo` | Number | true |  |
-| `items[].lineKind` | String | true |  |
-| `items[].productId` | ObjectId | true | Product |
-| `items[].lotId` | ObjectId | false | ProductBatch |
-| `items[].enteredUnit` | String | true |  |
-| `items[].baseUnitSnapshot` | String | true |  |
-| `items[].baseUnitsPerUnit` | Decimal128 | true |  |
-| `items[].packagingSnapshot` | Embedded | false |  |
-| `items[].packagingSnapshot.packageUnit` | String | true |  |
-| `items[].packagingSnapshot.baseUnitsPerPackage` | Decimal128 | true |  |
-| `items[].packagingSnapshot.outerLengthMm` | Decimal128 | false |  |
-| `items[].packagingSnapshot.outerWidthMm` | Decimal128 | false |  |
-| `items[].packagingSnapshot.outerHeightMm` | Decimal128 | false |  |
-| `items[].enteredQty` | Decimal128 | true |  |
-| `items[].qtyBase` | Decimal128 | true |  |
-| `items[].productNameSnapshot` | String | true |  |
-| `items[].sources` | Array | false |  |
-| `items[].sources[].subjectCollection` | String | true |  |
-| `items[].sources[].relationCode` | String | true |  |
-| `items[].sources[].handoverId` | ObjectId | false |  |
-| `items[].sources[].createdAt` | Date | false |  |
-| `items[].sources[].updatedAt` | Date | false |  |
-| `items[].sources[].itemId` | ObjectId | false |  |
-| `items[].sources[].linkedQty` | Decimal128 | false |  |
-| `items[].sources[]._id` | ObjectId | false |  |
-| `items[].sources[].documentId` | DocumentIdentity | true |  |
-| `items[].createdAt` | Date | false |  |
-| `items[].updatedAt` | Date | false |  |
-| `items[]._id` | ObjectId | false |  |
-| `items[].note` | String | false |  |
-| `items[].evidenceIds` | Array | false |  |
-| `items[].approvedQtyBase` | Decimal128 | false |  |
-| `items[].lotLabelSnapshot` | String | false |  |
-| `items[].sourceLocations` | Array | false |  |
-| `items[].sourceLocations[].sourceBalanceId` | ObjectId | true | InventoryBalance |
-| `items[].sourceLocations[].locationId` | ObjectId | true | WarehouseLocation |
-| `items[].sourceLocations[].locationCode` | String | true |  |
-| `items[].sourceLocations[].qtyBase` | Decimal128 | true |  |
-| `items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `_id` | DocumentIdentity | false |  |
-
-Indexes:
-
-```json
-[
+  ],
   [
     {
-      "documentNo": 1
+      "destinationReservations.locationId": 1,
+      "destinationReservations.status": 1
     },
     {
-      "unique": true,
-      "_autoIndex": false
+      "partialFilterExpression": {
+        "destinationReservations.status": "ACTIVE"
+      }
     }
-  ],
-  [
-    {
-      "items._id": 1
-    },
-    {}
-  ],
-  [
-    {
-      "sources.documentId": 1
-    },
-    {}
-  ],
-  [
-    {
-      "items.sources.itemId": 1
-    },
-    {}
-  ],
-  [
-    {
-      "workflowStatus": 1,
-      "createdAt": -1
-    },
-    {}
   ]
 ]
 ```
@@ -2619,25 +2491,22 @@ Model: [internal-transfer-requirement.model.js](../../../../src/models/internal-
 | `items[]._id` | ObjectId | false |  |
 | `items[].note` | String | false |  |
 | `items[].evidenceIds` | Array | false |  |
-| `items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `items[].{INSPECTION}.details` | Embedded | true |  |
+| `items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `items[].{DISPOSITION}.details` | Embedded | true |  |
+| `items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `_id` | DocumentIdentity | false |  |
 
 Indexes:
@@ -2697,229 +2566,9 @@ Indexes:
 ]
 ```
 
-## transfer_dispatches
-
-Model: [transfer-dispatch.model.js](../../../../src/models/transfer-dispatch.model.js).
-
-| Trường | Kiểu | Bắt buộc | Liên kết |
-|---|---|---|---|
-| `documentNo` | String | true |  |
-| `documentKind` | String | true |  |
-| `workflowStatus` | String | true |  |
-| `version` | Number | true |  |
-| `createdBy` | ObjectId | true | User |
-| `occurredAt` | Date | false |  |
-| `note` | String | false |  |
-| `externalReferenceIds` | Array | false |  |
-| `sources` | Array | false |  |
-| `sources[].subjectCollection` | String | true |  |
-| `sources[].relationCode` | String | true |  |
-| `sources[].handoverId` | ObjectId | false |  |
-| `sources[].createdAt` | Date | false |  |
-| `sources[].updatedAt` | Date | false |  |
-| `sources[].itemId` | ObjectId | false |  |
-| `sources[].linkedQty` | Decimal128 | false |  |
-| `sources[]._id` | ObjectId | false |  |
-| `sources[].documentId` | DocumentIdentity | true |  |
-| `header` | Embedded | true |  |
-| `header.dispatchedBy` | ObjectId | true | User |
-| `header.dispatchedAt` | Date | true |  |
-| `header.approvedRevision` | Number | false |  |
-| `header.sourceWarehouseId` | ObjectId | false | Warehouse |
-| `header.destinationWarehouseId` | ObjectId | false | Warehouse |
-| `header.mixedLots` | Boolean | false |  |
-| `header.mixedLotAcceptedBy` | ObjectId | false | User |
-| `header.shortPickReason` | String | false |  |
-| `header.requestId` | DocumentIdentity | true |  |
-| `updatedBy` | ObjectId | false | User |
-| `evidenceIds` | Array | false |  |
-| `cancelledBy` | ObjectId | false | User |
-| `cancelledAt` | Date | false |  |
-| `cancelReason` | String | false |  |
-| `stockTransactionId` | ObjectId | false | StockTransaction |
-| `postedBy` | ObjectId | false | User |
-| `postedAt` | Date | false |  |
-| `createdAt` | Date | false |  |
-| `updatedAt` | Date | false |  |
-| `items` | Array | false |  |
-| `items[].lineNo` | Number | true |  |
-| `items[].lineKind` | String | true |  |
-| `items[].productId` | ObjectId | true | Product |
-| `items[].lotId` | ObjectId | false | ProductBatch |
-| `items[].enteredUnit` | String | true |  |
-| `items[].baseUnitSnapshot` | String | true |  |
-| `items[].baseUnitsPerUnit` | Decimal128 | true |  |
-| `items[].packagingSnapshot` | Embedded | false |  |
-| `items[].packagingSnapshot.packageUnit` | String | true |  |
-| `items[].packagingSnapshot.baseUnitsPerPackage` | Decimal128 | true |  |
-| `items[].packagingSnapshot.outerLengthMm` | Decimal128 | false |  |
-| `items[].packagingSnapshot.outerWidthMm` | Decimal128 | false |  |
-| `items[].packagingSnapshot.outerHeightMm` | Decimal128 | false |  |
-| `items[].enteredQty` | Decimal128 | true |  |
-| `items[].qtyBase` | Decimal128 | true |  |
-| `items[].productNameSnapshot` | String | true |  |
-| `items[].sources` | Array | false |  |
-| `items[].sources[].subjectCollection` | String | true |  |
-| `items[].sources[].relationCode` | String | true |  |
-| `items[].sources[].handoverId` | ObjectId | false |  |
-| `items[].sources[].createdAt` | Date | false |  |
-| `items[].sources[].updatedAt` | Date | false |  |
-| `items[].sources[].itemId` | ObjectId | false |  |
-| `items[].sources[].linkedQty` | Decimal128 | false |  |
-| `items[].sources[]._id` | ObjectId | false |  |
-| `items[].sources[].documentId` | DocumentIdentity | true |  |
-| `items[].createdAt` | Date | false |  |
-| `items[].updatedAt` | Date | false |  |
-| `items[]._id` | ObjectId | false |  |
-| `items[].note` | String | false |  |
-| `items[].evidenceIds` | Array | false |  |
-| `items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `handovers` | Array | false |  |
-| `handovers[].documentNo` | String | true |  |
-| `handovers[].documentKind` | String | true |  |
-| `handovers[].workflowStatus` | String | true |  |
-| `handovers[].version` | Number | true |  |
-| `handovers[].createdBy` | ObjectId | true | User |
-| `handovers[].occurredAt` | Date | false |  |
-| `handovers[].note` | String | false |  |
-| `handovers[].externalReferenceIds` | Array | false |  |
-| `handovers[].sources` | Array | false |  |
-| `handovers[].sources[].subjectCollection` | String | true |  |
-| `handovers[].sources[].relationCode` | String | true |  |
-| `handovers[].sources[].handoverId` | ObjectId | false |  |
-| `handovers[].sources[].createdAt` | Date | false |  |
-| `handovers[].sources[].updatedAt` | Date | false |  |
-| `handovers[].sources[].itemId` | ObjectId | false |  |
-| `handovers[].sources[].linkedQty` | Decimal128 | false |  |
-| `handovers[].sources[]._id` | ObjectId | false |  |
-| `handovers[].sources[].documentId` | DocumentIdentity | true |  |
-| `handovers[].header` | Embedded | true |  |
-| `handovers[].header.recipientName` | String | true |  |
-| `handovers[].header.handedOverAt` | Date | true |  |
-| `handovers[].header.confirmedBy` | ObjectId | true | User |
-| `handovers[].header.vehiclePlate` | String | false |  |
-| `handovers[].header.driverName` | String | false |  |
-| `handovers[].header.driverPhone` | String | false |  |
-| `handovers[].header.note` | String | false |  |
-| `handovers[].header.relatedDocumentId` | DocumentIdentity | true |  |
-| `handovers[].createdAt` | Date | false |  |
-| `handovers[].updatedAt` | Date | false |  |
-| `handovers[].items` | Array | false |  |
-| `handovers[].items[].lineNo` | Number | true |  |
-| `handovers[].items[].lineKind` | String | true |  |
-| `handovers[].items[].productId` | ObjectId | true | Product |
-| `handovers[].items[].lotId` | ObjectId | false | ProductBatch |
-| `handovers[].items[].enteredUnit` | String | true |  |
-| `handovers[].items[].baseUnitSnapshot` | String | true |  |
-| `handovers[].items[].baseUnitsPerUnit` | Decimal128 | true |  |
-| `handovers[].items[].packagingSnapshot` | Embedded | false |  |
-| `handovers[].items[].packagingSnapshot.packageUnit` | String | true |  |
-| `handovers[].items[].packagingSnapshot.baseUnitsPerPackage` | Decimal128 | true |  |
-| `handovers[].items[].packagingSnapshot.outerLengthMm` | Decimal128 | false |  |
-| `handovers[].items[].packagingSnapshot.outerWidthMm` | Decimal128 | false |  |
-| `handovers[].items[].packagingSnapshot.outerHeightMm` | Decimal128 | false |  |
-| `handovers[].items[].enteredQty` | Decimal128 | true |  |
-| `handovers[].items[].qtyBase` | Decimal128 | true |  |
-| `handovers[].items[].productNameSnapshot` | String | true |  |
-| `handovers[].items[].sources` | Array | false |  |
-| `handovers[].items[].sources[].subjectCollection` | String | true |  |
-| `handovers[].items[].sources[].relationCode` | String | true |  |
-| `handovers[].items[].sources[].handoverId` | ObjectId | false |  |
-| `handovers[].items[].sources[].createdAt` | Date | false |  |
-| `handovers[].items[].sources[].updatedAt` | Date | false |  |
-| `handovers[].items[].sources[].itemId` | ObjectId | false |  |
-| `handovers[].items[].sources[].linkedQty` | Decimal128 | false |  |
-| `handovers[].items[].sources[]._id` | ObjectId | false |  |
-| `handovers[].items[].sources[].documentId` | DocumentIdentity | true |  |
-| `handovers[].items[].createdAt` | Date | false |  |
-| `handovers[].items[].updatedAt` | Date | false |  |
-| `handovers[].items[]._id` | ObjectId | false |  |
-| `handovers[].items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `handovers[]._id` | DocumentIdentity | false |  |
-| `_id` | DocumentIdentity | false |  |
-
-Indexes:
-
-```json
-[
-  [
-    {
-      "documentNo": 1
-    },
-    {
-      "unique": true,
-      "_autoIndex": false
-    }
-  ],
-  [
-    {
-      "items._id": 1
-    },
-    {}
-  ],
-  [
-    {
-      "sources.documentId": 1
-    },
-    {}
-  ],
-  [
-    {
-      "items.sources.itemId": 1
-    },
-    {}
-  ],
-  [
-    {
-      "workflowStatus": 1,
-      "createdAt": -1
-    },
-    {}
-  ]
-]
-```
-
 ## sales_orders
 
 Model: [sales-order.model.js](../../../../src/models/sales-order.model.js).
-
-Đơn `SIMPLE` lưu ngày giao ở đầu ngày Việt Nam, giữ nguyên mã dòng khi sửa và không lưu lô trên dòng. Tham chiếu `PAPER` do BE tạo với danh sách dòng nguồn rỗng. Các trường giá bắt buộc lưu giá trị giữ chỗ `0` và `VND`. Các trường mới đều tùy chọn và không yêu cầu cập nhật chứng từ đã lưu. [Hợp đồng đơn bán](../../08_api/sales-orders/README.md)
 
 | Trường | Kiểu | Bắt buộc | Liên kết |
 |---|---|---|---|
@@ -2943,24 +2592,22 @@ Model: [sales-order.model.js](../../../../src/models/sales-order.model.js).
 | `sources[].documentId` | DocumentIdentity | true |  |
 | `header` | Embedded | true |  |
 | `header.externalReferenceId` | ObjectId | true | ExternalReference |
-| `header.flow` | String | false | Enum `SIMPLE`. Bỏ trống với đơn theo luồng cũ. |
-| `header.customerId` | ObjectId | false | Customer |
 | `header.customerName` | String | false |  |
 | `header.customerPhone` | String | false |  |
 | `header.neededOn` | Date | true |  |
-| `header.deliveryAddressSnapshot` | String | false | Tùy chọn từ 26/11/2026 (yêu cầu mua hàng của khách không bắt buộc địa chỉ). |
+| `header.deliveryAddressSnapshot` | String | false |  |
 | `header.recipientName` | String | false |  |
 | `header.recipientPhone` | String | false |  |
 | `updatedBy` | ObjectId | false | User |
 | `evidenceIds` | Array | false |  |
-| `confirmedAt` | Date | false | Để trống khi lưu nháp. |
-| `confirmedBy` | ObjectId | false | User, để trống khi lưu nháp. |
-| `shortClosedAt` | Date | false | Thời điểm Sales chốt thiếu đơn SIMPLE. |
-| `shortClosedBy` | ObjectId | false | User thực hiện chốt thiếu. |
-| `shortCloseReason` | String | false | Lý do chốt thiếu, tối đa 2000 ký tự. |
+| `confirmedAt` | Date | false |  |
+| `confirmedBy` | ObjectId | false | User |
 | `cancelledBy` | ObjectId | false | User |
 | `cancelledAt` | Date | false |  |
 | `cancelReason` | String | false |  |
+| `shortClosedAt` | Date | false |  |
+| `shortClosedBy` | ObjectId | false | User |
+| `shortCloseReason` | String | false |  |
 | `createdAt` | Date | false |  |
 | `updatedAt` | Date | false |  |
 | `items` | Array | false |  |
@@ -2998,26 +2645,23 @@ Model: [sales-order.model.js](../../../../src/models/sales-order.model.js).
 | `items[].note` | String | false |  |
 | `items[].evidenceIds` | Array | false |  |
 | `items[].priceRevision` | Number | false |  |
-| `items[].closedShortQtyBase` | Decimal128 | false | Lượng chốt thiếu theo đơn vị gốc, không âm. Khi chưa có giá trị, số liệu tiến độ dùng 0. |
-| `items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `items[].closedShortQtyBase` | Decimal128 | false |  |
+| `items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `items[].{INSPECTION}.details` | Embedded | true |  |
+| `items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `items[].{DISPOSITION}.details` | Embedded | true |  |
+| `items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `orderAmount` | Decimal128 | true |  |
 | `currencyCode` | String | true |  |
 | `paymentConfirmations` | Array | false |  |
@@ -3092,25 +2736,22 @@ Model: [sales-order.model.js](../../../../src/models/sales-order.model.js).
 | `paymentConfirmations[].items[]._id` | ObjectId | false |  |
 | `paymentConfirmations[].items[].note` | String | false |  |
 | `paymentConfirmations[].items[].evidenceIds` | Array | false |  |
-| `paymentConfirmations[].items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `paymentConfirmations[].items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `paymentConfirmations[].items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `paymentConfirmations[].items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `paymentConfirmations[].items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `paymentConfirmations[].items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `paymentConfirmations[].items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `paymentConfirmations[].items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `paymentConfirmations[].items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `paymentConfirmations[].items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `paymentConfirmations[].items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `paymentConfirmations[].items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `paymentConfirmations[].items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `paymentConfirmations[].items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `paymentConfirmations[].items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `paymentConfirmations[].items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `paymentConfirmations[].items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `paymentConfirmations[].items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `paymentConfirmations[].items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `paymentConfirmations[].items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `paymentConfirmations[].items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `paymentConfirmations[].items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `paymentConfirmations[].items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `paymentConfirmations[].items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `paymentConfirmations[].items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `paymentConfirmations[].items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `paymentConfirmations[].items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `paymentConfirmations[].items[].{INSPECTION}.details` | Embedded | true |  |
+| `paymentConfirmations[].items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `paymentConfirmations[].items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `paymentConfirmations[].items[].{DISPOSITION}.details` | Embedded | true |  |
+| `paymentConfirmations[].items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `paymentConfirmations[].items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `paymentConfirmations[].items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `paymentConfirmations[].items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `paymentConfirmations[]._id` | DocumentIdentity | false |  |
 | `cancellations` | Array | false |  |
 | `cancellations[].salesOrderLineId` | ObjectId | true |  |
@@ -3194,25 +2835,22 @@ Model: [sales-order.model.js](../../../../src/models/sales-order.model.js).
 | `deliveryConfirmations[].items[]._id` | ObjectId | false |  |
 | `deliveryConfirmations[].items[].note` | String | false |  |
 | `deliveryConfirmations[].items[].evidenceIds` | Array | false |  |
-| `deliveryConfirmations[].items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `deliveryConfirmations[].items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `deliveryConfirmations[].items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `deliveryConfirmations[].items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `deliveryConfirmations[].items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `deliveryConfirmations[].items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `deliveryConfirmations[].items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `deliveryConfirmations[].items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `deliveryConfirmations[].items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `deliveryConfirmations[].items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `deliveryConfirmations[].items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `deliveryConfirmations[].items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `deliveryConfirmations[].items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `deliveryConfirmations[].items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `deliveryConfirmations[].items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `deliveryConfirmations[].items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `deliveryConfirmations[].items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `deliveryConfirmations[].items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `deliveryConfirmations[].items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `deliveryConfirmations[].items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `deliveryConfirmations[].items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `deliveryConfirmations[].items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `deliveryConfirmations[].items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `deliveryConfirmations[].items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `deliveryConfirmations[].items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `deliveryConfirmations[].items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `deliveryConfirmations[].items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `deliveryConfirmations[].items[].{INSPECTION}.details` | Embedded | true |  |
+| `deliveryConfirmations[].items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `deliveryConfirmations[].items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `deliveryConfirmations[].items[].{DISPOSITION}.details` | Embedded | true |  |
+| `deliveryConfirmations[].items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `deliveryConfirmations[].items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `deliveryConfirmations[].items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `deliveryConfirmations[].items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `deliveryConfirmations[]._id` | DocumentIdentity | false |  |
 | `_id` | DocumentIdentity | false |  |
 
@@ -3319,7 +2957,7 @@ Model: [warehouse-issue-request.model.js](../../../../src/models/warehouse-issue
 | `header` | Embedded | true |  |
 | `header.requestedWarehouseId` | ObjectId | true | Warehouse |
 | `header.neededOn` | Date | true |  |
-| `header.deliveryAddressSnapshot` | String | false | Tùy chọn từ 26/11/2026, theo yêu cầu mua hàng của khách. |
+| `header.deliveryAddressSnapshot` | String | false |  |
 | `header.salesOrderVersion` | Number | false |  |
 | `header.requestedBy` | ObjectId | false | User |
 | `header.requestedAt` | Date | false |  |
@@ -3363,25 +3001,22 @@ Model: [warehouse-issue-request.model.js](../../../../src/models/warehouse-issue
 | `items[]._id` | ObjectId | false |  |
 | `items[].note` | String | false |  |
 | `items[].evidenceIds` | Array | false |  |
-| `items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `items[].{INSPECTION}.details` | Embedded | true |  |
+| `items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `items[].{DISPOSITION}.details` | Embedded | true |  |
+| `items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `_id` | DocumentIdentity | false |  |
 
 Indexes:
@@ -3531,25 +3166,22 @@ Model: [delivery-order.model.js](../../../../src/models/delivery-order.model.js)
 | `items[]._id` | ObjectId | false |  |
 | `items[].note` | String | false |  |
 | `items[].evidenceIds` | Array | false |  |
-| `items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `items[].{INSPECTION}.details` | Embedded | true |  |
+| `items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `items[].{DISPOSITION}.details` | Embedded | true |  |
+| `items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `_id` | DocumentIdentity | false |  |
 
 Indexes:
@@ -3687,9 +3319,8 @@ Model: [sales-goods-issue.model.js](../../../../src/models/sales-goods-issue.mod
 | `header.warehouseId` | ObjectId | true | Warehouse |
 | `header.issueKind` | String | true |  |
 | `header.fulfillmentMode` | String | false |  |
-| `header.customerId` | ObjectId | false | Customer |
-| `header.customerName` | String | false | Snapshot khách trên SALE độc lập |
-| `header.customerPhone` | String | false | Snapshot liên hệ khách trên SALE độc lập |
+| `header.customerName` | String | false |  |
+| `header.customerPhone` | String | false |  |
 | `header.referenceNo` | String | false |  |
 | `header.reasonText` | String | false |  |
 | `header.issuedToName` | String | false |  |
@@ -3754,31 +3385,28 @@ Model: [sales-goods-issue.model.js](../../../../src/models/sales-goods-issue.mod
 | `items[].evidenceIds` | Array | false |  |
 | `items[].salesOrderItemId` | ObjectId | false |  |
 | `items[].sourceBalanceId` | ObjectId | false | InventoryBalance |
-| `items[].deliveredQtyBase` | Decimal128 | false |  |
 | `items[].salePriceSnapshot` | Embedded | false |  |
 | `items[].salePriceSnapshot.saleUnit` | String | true |  |
 | `items[].salePriceSnapshot.baseUnitsPerSaleUnit` | Decimal128 | true |  |
 | `items[].salePriceSnapshot.unitSellingPrice` | Decimal128 | true |  |
 | `items[].salePriceSnapshot.salesOrderRevision` | Number | true |  |
-| `items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `items[].deliveredQtyBase` | Decimal128 | false |  |
+| `items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `items[].{INSPECTION}.details` | Embedded | true |  |
+| `items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `items[].{DISPOSITION}.details` | Embedded | true |  |
+| `items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `handovers` | Array | false |  |
 | `handovers[].documentNo` | String | true |  |
 | `handovers[].documentKind` | String | true |  |
@@ -3839,25 +3467,22 @@ Model: [sales-goods-issue.model.js](../../../../src/models/sales-goods-issue.mod
 | `handovers[].items[].createdAt` | Date | false |  |
 | `handovers[].items[].updatedAt` | Date | false |  |
 | `handovers[].items[]._id` | ObjectId | false |  |
-| `handovers[].items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `handovers[].items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `handovers[].items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `handovers[].items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `handovers[].items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `handovers[].items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `handovers[].items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `handovers[].items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `handovers[].items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `handovers[].items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `handovers[].items[].{INSPECTION}.details` | Embedded | true |  |
+| `handovers[].items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `handovers[].items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `handovers[].items[].{DISPOSITION}.details` | Embedded | true |  |
+| `handovers[].items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `handovers[].items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `handovers[].items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `handovers[].items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `handovers[]._id` | DocumentIdentity | false |  |
 | `_id` | DocumentIdentity | false |  |
 
@@ -3985,25 +3610,22 @@ Model: [defect-report.model.js](../../../../src/models/defect-report.model.js).
 | `items[].balanceId` | ObjectId | false | InventoryBalance |
 | `items[].ownerType` | String | false |  |
 | `items[].ownerId` | ObjectId | false |  |
-| `items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `items[].{INSPECTION}.details` | Embedded | true |  |
+| `items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `items[].{DISPOSITION}.details` | Embedded | true |  |
+| `items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `inspections` | Array | false |  |
 | `inspections[].itemId` | ObjectId | true |  |
 | `inspections[].performedBy` | ObjectId | true | User |
@@ -4102,25 +3724,22 @@ Model: [defect-report.model.js](../../../../src/models/defect-report.model.js).
 | `resolutionPlans[].items[].note` | String | false |  |
 | `resolutionPlans[].items[].evidenceIds` | Array | false |  |
 | `resolutionPlans[].items[].approvedQtyBase` | Decimal128 | false |  |
-| `resolutionPlans[].items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{INSPECTION}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{DISPOSITION}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `resolutionPlans[].reviewDecisions` | Array | false |  |
 | `resolutionPlans[].reviewDecisions[].decisionId` | ObjectId | true | ApprovalHistory |
 | `resolutionPlans[].reviewDecisions[].revision` | Number | true |  |
@@ -4269,25 +3888,22 @@ Model: [stock-scrap-record.model.js](../../../../src/models/stock-scrap-record.m
 | `items[]._id` | ObjectId | false |  |
 | `items[].note` | String | false |  |
 | `items[].evidenceIds` | Array | false |  |
-| `items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `items[].{INSPECTION}.details` | Embedded | true |  |
+| `items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `items[].{DISPOSITION}.details` | Embedded | true |  |
+| `items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `_id` | DocumentIdentity | false |  |
 
 Indexes:
@@ -4445,25 +4061,22 @@ Model: [stocktake.model.js](../../../../src/models/stocktake.model.js).
 | `items[]._id` | ObjectId | false |  |
 | `items[].note` | String | false |  |
 | `items[].evidenceIds` | Array | false |  |
-| `items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `items[].{INSPECTION}.details` | Embedded | true |  |
+| `items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `items[].{DISPOSITION}.details` | Embedded | true |  |
+| `items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `resolutionPlans` | Array | false |  |
 | `resolutionPlans[].documentNo` | String | true |  |
 | `resolutionPlans[].documentKind` | String | true |  |
@@ -4534,25 +4147,22 @@ Model: [stocktake.model.js](../../../../src/models/stocktake.model.js).
 | `resolutionPlans[].items[]._id` | ObjectId | false |  |
 | `resolutionPlans[].items[].note` | String | false |  |
 | `resolutionPlans[].items[].evidenceIds` | Array | false |  |
-| `resolutionPlans[].items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `resolutionPlans[].items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{INSPECTION}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{DISPOSITION}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `resolutionPlans[].items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `resolutionPlans[].selectedCounts` | Array | false |  |
 | `resolutionPlans[].selectedCounts[].snapshotId` | ObjectId | true | StocktakeSnapshot |
 | `resolutionPlans[].selectedCounts[].countId` | ObjectId | true | StocktakeCount |
@@ -4731,25 +4341,22 @@ Model: [stock-adjustment.model.js](../../../../src/models/stock-adjustment.model
 | `items[].beforeQty` | Decimal128 | false |  |
 | `items[].afterQty` | Decimal128 | false |  |
 | `items[].reason` | String | false |  |
-| `items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `items[].{INSPECTION}.details` | Embedded | true |  |
+| `items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `items[].{DISPOSITION}.details` | Embedded | true |  |
+| `items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `_id` | DocumentIdentity | false |  |
 
 Indexes:
@@ -4864,25 +4471,22 @@ Model: [failed-delivery.model.js](../../../../src/models/failed-delivery.model.j
 | `items[].note` | String | false |  |
 | `items[].evidenceIds` | Array | false |  |
 | `items[].holderName` | String | false |  |
-| `items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `items[].{INSPECTION}.details` | Embedded | true |  |
+| `items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `items[].{DISPOSITION}.details` | Embedded | true |  |
+| `items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `_id` | DocumentIdentity | false |  |
 
 Indexes:
@@ -5000,25 +4604,22 @@ Model: [stock-quality-change.model.js](../../../../src/models/stock-quality-chan
 | `items[].toBalanceId` | ObjectId | false | InventoryBalance |
 | `items[].previousQuality` | String | false |  |
 | `items[].targetQuality` | String | false |  |
-| `items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `items[].{INSPECTION}.details` | Embedded | true |  |
+| `items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `items[].{DISPOSITION}.details` | Embedded | true |  |
+| `items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `_id` | DocumentIdentity | false |  |
 
 Indexes:
@@ -5064,12 +4665,6 @@ Indexes:
 
 ## customer_returns
 
-The optional `header.plannedDate` stores the expected customer arrival as a calendar date (`YYYY-MM-DD`).
-
-The optional `pendingInspection` object stores the validated inspection form and the warehouse actor and timestamp until confirmation or cancellation.
-
-When present, header.customerAddress records the address at request creation. Item details may carry saleUnitPrice, saleUnit, saleBaseUnitsPerUnit and saleCurrencyCode from the sale snapshot.
-
 Model: [customer-return.model.js](../../../../src/models/customer-return.model.js).
 
 | Trường | Kiểu | Bắt buộc | Liên kết |
@@ -5094,11 +4689,14 @@ Model: [customer-return.model.js](../../../../src/models/customer-return.model.j
 | `sources[].documentId` | DocumentIdentity | true |  |
 | `header` | Embedded | true |  |
 | `header.warehouseId` | ObjectId | true | Warehouse |
-| `header.customerId` | ObjectId | false | Customer |
 | `header.customerName` | String | false |  |
 | `header.customerPhone` | String | false |  |
+| `header.customerAddress` | String | false |  |
+| `header.salesOrderReference` | String | false |  |
 | `header.intakeMode` | String | false |  |
-| `header.salesOrderReference` | String | false | Plain-text reference only, max 100 characters |
+| `header.arrivalMode` | String | false |  |
+| `header.inspectionMode` | String | false |  |
+| `header.plannedDate` | String | false |  |
 | `header.financialFollowupStatus` | String | true |  |
 | `header.openedBy` | ObjectId | false | User |
 | `header.openedAt` | Date | false |  |
@@ -5141,25 +4739,23 @@ Model: [customer-return.model.js](../../../../src/models/customer-return.model.j
 | `items[]._id` | ObjectId | false |  |
 | `items[].note` | String | false |  |
 | `items[].evidenceIds` | Array | false |  |
-| `items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `items[].{INSPECTION}.details` | Embedded | true |  |
+| `items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `items[].{DISPOSITION}.details` | Embedded | true |  |
+| `items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `items[].{ADJUSTMENT}.details` | Embedded | true |  |
+| `pendingInspection` | Mixed | false |  |
 | `decisions` | Array | false |  |
 | `decisions[].decisionId` | ObjectId | true | ApprovalHistory |
 | `decisions[].revision` | Number | true |  |
@@ -5175,18 +4771,26 @@ Model: [customer-return.model.js](../../../../src/models/customer-return.model.j
 | `handbacks[].recordedAt` | Date | true |  |
 | `handbacks[].evidenceIds` | Array | false |  |
 | `handbacks[]._id` | ObjectId | false |  |
+| `inspectionCorrections` | Array | false |  |
+| `inspectionCorrections[].returnVersion` | Number | true |  |
+| `inspectionCorrections[].retiredLineIds` | Array | false |  |
+| `inspectionCorrections[].reason` | String | true |  |
+| `inspectionCorrections[].correctedBy` | ObjectId | true | User |
+| `inspectionCorrections[].correctedAt` | Date | true |  |
+| `arrivalExceptionPending` | Boolean | false |  |
+| `shortClosure` | Embedded | false |  |
+| `shortClosure.closedBy` | ObjectId | true | User |
+| `shortClosure.closedAt` | Date | true |  |
+| `shortClosure.reason` | String | true |  |
+| `shortClosure.lines` | Array | false |  |
+| `shortClosure.lines[].lineId` | ObjectId | true |  |
+| `shortClosure.lines[].qtyBase` | Decimal128 | true |  |
 | `inspections` | Array | false |  |
 | `inspections[].returnLineId` | ObjectId | true |  |
 | `inspections[].inspectionNo` | Number | true |  |
-| `inspectionCorrections` | Array | false | Superseded arrival history |
-| `inspectionCorrections[].returnVersion` | Number | true | Superseded inspection version |
-| `inspectionCorrections[].retiredLineIds` | Array of ObjectId | false | Historical split lines on the same return |
-| `inspectionCorrections[].reason` | String | true | |
-| `inspectionCorrections[].correctedBy` | ObjectId | true | User |
-| `inspectionCorrections[].correctedAt` | Date | true | |
-| `inspections[].arrivalSourceLineId` | ObjectId | false | Original request line for a split |
-| `inspections[].replacesReturnVersion` | Number | false | Previous result of the same arrival |
 | `inspections[].returnVersion` | Number | true |  |
+| `inspections[].arrivalSourceLineId` | ObjectId | false |  |
+| `inspections[].replacesReturnVersion` | Number | false |  |
 | `inspections[].warehouseId` | ObjectId | true | Warehouse |
 | `inspections[].inspectedBy` | ObjectId | true | User |
 | `inspections[].inspectedAt` | Date | true |  |
@@ -5194,9 +4798,10 @@ Model: [customer-return.model.js](../../../../src/models/customer-return.model.j
 | `inspections[].portions[].quantityBase` | Decimal128 | true |  |
 | `inspections[].portions[].packagingCondition` | String | true |  |
 | `inspections[].portions[].packagingState` | String | false |  |
-| `inspections[].portions[].installationStatus` | String | true |  |
+| `inspections[].portions[].qualityCode` | String | false |  |
+| `inspections[].portions[].installationStatus` | String | false |  |
 | `inspections[].portions[].damageCause` | String | true |  |
-| `inspections[].portions[].deadlineStatus` | String | true |  |
+| `inspections[].portions[].deadlineStatus` | String | false |  |
 | `inspections[].portions[].deadlineReference` | String | false |  |
 | `inspections[].portions[].eligibilityStatus` | String | true |  |
 | `inspections[].portions[].reason` | String | true |  |
@@ -5265,12 +4870,6 @@ Indexes:
 
 ## supplier_returns
 
-When header.stockOrder is true, item details use phase STOCK_ORDER and unitReturnPrice in VND per base unit. These items omit originLineId. Receipt-linked records use their original phases and source fields.
-
-The optional `header.plannedDate` stores the expected handover as a calendar date (`YYYY-MM-DD`). Supplier inspection `draftDispatchIds` preserve references to the stock drafts generated for that batch.
-
-New requests set `header.inspectionRequired`. Optional `preDispatchInspections` store independent IDs, status, quantities, condition, evidence and linked dispatch IDs. Optional line `details.shortClosedQty` stores the portion closed by Kế toán. Supplier dispatch stock movements retain optional `dispatchPortions` and `dispatchReservations` for exact reversal.
-
 Model: [supplier-return.model.js](../../../../src/models/supplier-return.model.js).
 
 | Trường | Kiểu | Bắt buộc | Liên kết |
@@ -5296,10 +4895,13 @@ Model: [supplier-return.model.js](../../../../src/models/supplier-return.model.j
 | `header` | Embedded | true |  |
 | `header.warehouseId` | ObjectId | true | Warehouse |
 | `header.supplierId` | ObjectId | true | Supplier |
-| `header.relatedStocktakeId` | DocumentIdentity | false | Stocktake in the same warehouse |
 | `header.agreementReference` | String | false |  |
 | `header.agreedAt` | Date | false |  |
+| `header.inspectionRequired` | Boolean | false |  |
+| `header.stockOrder` | Boolean | false |  |
+| `header.plannedDate` | String | false |  |
 | `header.financialFollowupStatus` | String | true |  |
+| `header.relatedStocktakeId` | DocumentIdentity | false | Stocktake |
 | `updatedBy` | ObjectId | false | User |
 | `evidenceIds` | Array | false |  |
 | `cancelledBy` | ObjectId | false | User |
@@ -5339,25 +4941,43 @@ Model: [supplier-return.model.js](../../../../src/models/supplier-return.model.j
 | `items[]._id` | ObjectId | false |  |
 | `items[].note` | String | false |  |
 | `items[].evidenceIds` | Array | false |  |
-| `items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `items[].{INSPECTION}.details` | Embedded | true |  |
+| `items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `items[].{DISPOSITION}.details` | Embedded | true |  |
+| `items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `items[].{ADJUSTMENT}.details` | Embedded | true |  |
+| `preDispatchInspections` | Array | false |  |
+| `preDispatchInspections[]._id` | ObjectId | true |  |
+| `preDispatchInspections[].status` | String | true |  |
+| `preDispatchInspections[].inspectedBy` | ObjectId | true | User |
+| `preDispatchInspections[].inspectedAt` | Date | true |  |
+| `preDispatchInspections[].note` | String | true |  |
+| `preDispatchInspections[].draftDispatchIds` | Array | false |  |
+| `preDispatchInspections[].dispatchIds` | Array | false |  |
+| `preDispatchInspections[].reversedDispatchIds` | Array | false |  |
+| `preDispatchInspections[].evidenceIds` | Array | false |  |
+| `preDispatchInspections[].lines` | Array | false |  |
+| `preDispatchInspections[].lines[].itemId` | ObjectId | true | item |
+| `preDispatchInspections[].lines[].qtyBase` | Decimal128 | true |  |
+| `preDispatchInspections[].lines[].condition` | String | true |  |
+| `preDispatchInspections[].lines[].qualityCode` | String | false |  |
+| `preDispatchInspections[].lines[].packagingCondition` | String | false |  |
+| `preDispatchInspections[].lines[].parts` | Array | false |  |
+| `preDispatchInspections[].lines[].parts[].qtyBase` | Decimal128 | true |  |
+| `preDispatchInspections[].lines[].parts[].condition` | String | true |  |
+| `preDispatchInspections[].lines[].parts[].qualityCode` | String | false |  |
+| `preDispatchInspections[].lines[].parts[].packagingCondition` | String | false |  |
 | `agreements` | Array | false |  |
 | `agreements[].itemId` | ObjectId | true |  |
 | `agreements[].agreedQtyBase` | Decimal128 | true |  |
@@ -5414,8 +5034,6 @@ Indexes:
 
 ## supplier_return_issues
 
-Stock return issue items can store sourceBalanceId and stagedBalanceId pointing to inventory balances. The optional header.stagingLocationId identifies the warehouse location selected at Pack.
-
 Model: [supplier-return-issue.model.js](../../../../src/models/supplier-return-issue.model.js).
 
 | Trường | Kiểu | Bắt buộc | Liên kết |
@@ -5441,6 +5059,7 @@ Model: [supplier-return-issue.model.js](../../../../src/models/supplier-return-i
 | `header` | Embedded | true |  |
 | `header.warehouseId` | ObjectId | true | Warehouse |
 | `header.issueKind` | String | true |  |
+| `header.stagingLocationId` | ObjectId | false | WarehouseLocation |
 | `header.issuedAt` | Date | false |  |
 | `header.issuedBy` | ObjectId | false | User |
 | `header.receivedByName` | String | false |  |
@@ -5488,25 +5107,25 @@ Model: [supplier-return-issue.model.js](../../../../src/models/supplier-return-i
 | `items[]._id` | ObjectId | false |  |
 | `items[].note` | String | false |  |
 | `items[].evidenceIds` | Array | false |  |
-| `items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `items[].sourceBalanceId` | ObjectId | false | InventoryBalance |
+| `items[].stagedBalanceId` | ObjectId | false | InventoryBalance |
+| `items[].cartonQtyBase` | Decimal128 | false |  |
+| `items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `items[].{INSPECTION}.details` | Embedded | true |  |
+| `items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `items[].{DISPOSITION}.details` | Embedded | true |  |
+| `items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `acknowledgements` | Array | false |  |
 | `acknowledgements[].documentNo` | String | true |  |
 | `acknowledgements[].documentKind` | String | true |  |
@@ -5572,25 +5191,22 @@ Model: [supplier-return-issue.model.js](../../../../src/models/supplier-return-i
 | `acknowledgements[].items[]._id` | ObjectId | false |  |
 | `acknowledgements[].items[].note` | String | false |  |
 | `acknowledgements[].items[].evidenceIds` | Array | false |  |
-| `acknowledgements[].items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{INSPECTION}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{DISPOSITION}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `acknowledgements[].reconciliations` | Array | false |  |
 | `acknowledgements[].reconciliations[].itemId` | ObjectId | true |  |
 | `acknowledgements[].reconciliations[].performedBy` | ObjectId | true | User |
@@ -5648,150 +5264,6 @@ Indexes:
       "unique": true,
       "sparse": true
     }
-  ]
-]
-```
-
-## stock_discrepancies
-
-Model: [stock-discrepancy.model.js](../../../../src/models/stock-discrepancy.model.js).
-
-| Trường | Kiểu | Bắt buộc | Liên kết |
-|---|---|---|---|
-| `documentNo` | String | true |  |
-| `documentKind` | String | true |  |
-| `workflowStatus` | String | true |  |
-| `version` | Number | true |  |
-| `createdBy` | ObjectId | true | User |
-| `occurredAt` | Date | false |  |
-| `note` | String | false |  |
-| `externalReferenceIds` | Array | false |  |
-| `sources` | Array | false |  |
-| `sources[].subjectCollection` | String | true |  |
-| `sources[].relationCode` | String | true |  |
-| `sources[].handoverId` | ObjectId | false |  |
-| `sources[].createdAt` | Date | false |  |
-| `sources[].updatedAt` | Date | false |  |
-| `sources[].itemId` | ObjectId | false |  |
-| `sources[].linkedQty` | Decimal128 | false |  |
-| `sources[]._id` | ObjectId | false |  |
-| `sources[].documentId` | DocumentIdentity | true |  |
-| `header` | Embedded | true |  |
-| `header.sourceRef` | Embedded | false |  |
-| `header.sourceRef.documentType` | String | true |  |
-| `header.sourceRef.itemId` | ObjectId | false |  |
-| `header.sourceRef.revision` | Number | false |  |
-| `header.sourceRef.documentId` | DocumentIdentity | true |  |
-| `header.warehouseId` | ObjectId | false | Warehouse |
-| `header.reportedBy` | ObjectId | false | User |
-| `header.reportedAt` | Date | false |  |
-| `header.resolutionMode` | String | false |  |
-| `header.liableParty` | String | false |  |
-| `updatedBy` | ObjectId | false | User |
-| `evidenceIds` | Array | false |  |
-| `cancelledBy` | ObjectId | false | User |
-| `cancelledAt` | Date | false |  |
-| `cancelReason` | String | false |  |
-| `createdAt` | Date | false |  |
-| `updatedAt` | Date | false |  |
-| `items` | Array | false |  |
-| `items[].lineNo` | Number | true |  |
-| `items[].lineKind` | String | true |  |
-| `items[].productId` | ObjectId | true | Product |
-| `items[].lotId` | ObjectId | false | ProductBatch |
-| `items[].enteredUnit` | String | true |  |
-| `items[].baseUnitSnapshot` | String | true |  |
-| `items[].baseUnitsPerUnit` | Decimal128 | true |  |
-| `items[].packagingSnapshot` | Embedded | false |  |
-| `items[].packagingSnapshot.packageUnit` | String | true |  |
-| `items[].packagingSnapshot.baseUnitsPerPackage` | Decimal128 | true |  |
-| `items[].packagingSnapshot.outerLengthMm` | Decimal128 | false |  |
-| `items[].packagingSnapshot.outerWidthMm` | Decimal128 | false |  |
-| `items[].packagingSnapshot.outerHeightMm` | Decimal128 | false |  |
-| `items[].enteredQty` | Decimal128 | true |  |
-| `items[].qtyBase` | Decimal128 | true |  |
-| `items[].productNameSnapshot` | String | true |  |
-| `items[].sources` | Array | false |  |
-| `items[].sources[].subjectCollection` | String | true |  |
-| `items[].sources[].relationCode` | String | true |  |
-| `items[].sources[].handoverId` | ObjectId | false |  |
-| `items[].sources[].createdAt` | Date | false |  |
-| `items[].sources[].updatedAt` | Date | false |  |
-| `items[].sources[].itemId` | ObjectId | false |  |
-| `items[].sources[].linkedQty` | Decimal128 | false |  |
-| `items[].sources[]._id` | ObjectId | false |  |
-| `items[].sources[].documentId` | DocumentIdentity | true |  |
-| `items[].createdAt` | Date | false |  |
-| `items[].updatedAt` | Date | false |  |
-| `items[]._id` | ObjectId | false |  |
-| `items[].note` | String | false |  |
-| `items[].evidenceIds` | Array | false |  |
-| `items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
-| `resolutionEvents` | Array | false |  |
-| `resolutionEvents[].itemId` | ObjectId | true |  |
-| `resolutionEvents[].performedBy` | ObjectId | true | User |
-| `resolutionEvents[].performedAt` | Date | true |  |
-| `resolutionEvents[].quantityBase` | Decimal128 | true |  |
-| `resolutionEvents[].transactionId` | ObjectId | false | StockTransaction |
-| `resolutionEvents[].evidenceIds` | Array | false |  |
-| `resolutionEvents[].note` | String | false |  |
-| `_id` | DocumentIdentity | false |  |
-
-Indexes:
-
-```json
-[
-  [
-    {
-      "documentNo": 1
-    },
-    {
-      "unique": true,
-      "_autoIndex": false
-    }
-  ],
-  [
-    {
-      "items._id": 1
-    },
-    {}
-  ],
-  [
-    {
-      "sources.documentId": 1
-    },
-    {}
-  ],
-  [
-    {
-      "items.sources.itemId": 1
-    },
-    {}
-  ],
-  [
-    {
-      "workflowStatus": 1,
-      "createdAt": -1
-    },
-    {}
   ]
 ]
 ```
@@ -5873,25 +5345,22 @@ Model: [custody-receipt.model.js](../../../../src/models/custody-receipt.model.j
 | `items[]._id` | ObjectId | false |  |
 | `items[].note` | String | false |  |
 | `items[].evidenceIds` | Array | false |  |
-| `items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `items[].{INSPECTION}.details` | Embedded | true |  |
+| `items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `items[].{DISPOSITION}.details` | Embedded | true |  |
+| `items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `_id` | DocumentIdentity | false |  |
 
 Indexes:
@@ -6013,25 +5482,22 @@ Model: [custody-release.model.js](../../../../src/models/custody-release.model.j
 | `items[]._id` | ObjectId | false |  |
 | `items[].note` | String | false |  |
 | `items[].evidenceIds` | Array | false |  |
-| `items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `items[].{INSPECTION}.details` | Embedded | true |  |
+| `items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `items[].{DISPOSITION}.details` | Embedded | true |  |
+| `items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `acknowledgements` | Array | false |  |
 | `acknowledgements[].documentNo` | String | true |  |
 | `acknowledgements[].documentKind` | String | true |  |
@@ -6097,25 +5563,22 @@ Model: [custody-release.model.js](../../../../src/models/custody-release.model.j
 | `acknowledgements[].items[]._id` | ObjectId | false |  |
 | `acknowledgements[].items[].note` | String | false |  |
 | `acknowledgements[].items[].evidenceIds` | Array | false |  |
-| `acknowledgements[].items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `acknowledgements[].items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{INSPECTION}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{DISPOSITION}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `acknowledgements[].items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `acknowledgements[].reconciliations` | Array | false |  |
 | `acknowledgements[].reconciliations[].itemId` | ObjectId | true |  |
 | `acknowledgements[].reconciliations[].performedBy` | ObjectId | true | User |
@@ -6260,25 +5723,22 @@ Model: [stock-reversal.model.js](../../../../src/models/stock-reversal.model.js)
 | `items[]._id` | ObjectId | false |  |
 | `items[].note` | String | false |  |
 | `items[].evidenceIds` | Array | false |  |
-| `items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `items[].{INSPECTION}.details` | Embedded | true |  |
+| `items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `items[].{DISPOSITION}.details` | Embedded | true |  |
+| `items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `approvalDecision` | Embedded | false |  |
 | `approvalDecision.decisionId` | ObjectId | true | ApprovalHistory |
 | `approvalDecision.revision` | Number | true |  |
@@ -6355,7 +5815,7 @@ Model: [opening-stock.model.js](../../../../src/models/opening-stock.model.js).
 | `sources[].documentId` | DocumentIdentity | true |  |
 | `header` | Embedded | true |  |
 | `header.warehouseId` | ObjectId | false | Warehouse |
-| `header.openingImportSource` | String | false | FILE hoặc MANUAL (27/11/2026) |
+| `header.openingImportSource` | String | false |  |
 | `header.cutoverKey` | String | false |  |
 | `header.openingAt` | Date | false |  |
 | `header.coveredLocationIds` | Array | false |  |
@@ -6413,26 +5873,27 @@ Model: [opening-stock.model.js](../../../../src/models/opening-stock.model.js).
 | `items[].ownerId` | ObjectId | false |  |
 | `items[].qualityStatus` | String | false |  |
 | `items[].packagingState` | String | false |  |
+| `items[].measuredLoad` | Embedded | false |  |
+| `items[].measuredLoad.lengthMm` | Decimal128 | true |  |
+| `items[].measuredLoad.widthMm` | Decimal128 | true |  |
+| `items[].measuredLoad.heightMm` | Decimal128 | true |  |
 | `items[].measuredVolumeMm3` | Decimal128 | false |  |
-| `items[].{DocumentLine_REPLENISHMENT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_ORDER}.details` | Embedded | true |  |
-| `items[].{DocumentLine_OUTBOUND_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SALES_GOODS_ISSUE}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ST_RESOLUTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_INSPECTION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_RECEIPT}.details` | Embedded | true |  |
-| `items[].{DocumentLine_TRANSFER_OUTBOUND}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ISSUE_REQUEST}.details` | Embedded | true |  |
-| `items[].{DocumentLine_WAREHOUSE_TASK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISPOSITION}.details` | Embedded | true |  |
-| `items[].{DocumentLine_CUSTOMER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_RETURN}.details` | Embedded | true |  |
-| `items[].{DocumentLine_SUPPLIER_ACK}.details` | Embedded | true |  |
-| `items[].{DocumentLine_DISCREPANCY}.details` | Embedded | true |  |
-| `items[].{DocumentLine_ADJUSTMENT}.details` | Embedded | true |  |
+| `items[].{REPLENISHMENT}.details` | Embedded | true |  |
+| `items[].{SALES_ORDER}.details` | Embedded | true |  |
+| `items[].{OUTBOUND_DELIVERY}.details` | Embedded | true |  |
+| `items[].{SALES_GOODS_ISSUE}.details` | Embedded | true |  |
+| `items[].{DELIVERY_CONFIRMATION}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY}.details` | Embedded | true |  |
+| `items[].{FAILED_DELIVERY_RECEIPT}.details` | Embedded | true |  |
+| `items[].{ST_RESOLUTION}.details` | Embedded | true |  |
+| `items[].{INSPECTION}.details` | Embedded | true |  |
+| `items[].{ISSUE_REQUEST}.details` | Embedded | true |  |
+| `items[].{WAREHOUSE_TASK}.details` | Embedded | true |  |
+| `items[].{DISPOSITION}.details` | Embedded | true |  |
+| `items[].{CUSTOMER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_RETURN}.details` | Embedded | true |  |
+| `items[].{SUPPLIER_ACK}.details` | Embedded | true |  |
+| `items[].{ADJUSTMENT}.details` | Embedded | true |  |
 | `_id` | DocumentIdentity | false |  |
 
 Indexes:
@@ -6472,70 +5933,6 @@ Indexes:
       "createdAt": -1
     },
     {}
-  ]
-]
-```
-
-## sales_invoices
-
-Schema lịch sử. FE dựng bản in của đơn cũ có giá từ dữ liệu chi tiết đơn bán.
-
-| Trường | Kiểu | Bắt buộc | Liên kết |
-|---|---|---|---|
-| `invoiceNo` | String | true |  |
-| `customerId` | ObjectId | true | Customer |
-| `customerSnapshot.name` | String | true |  |
-| `customerSnapshot.phone` | String | true |  |
-| `currencyCode` | String | true |  |
-| `items` | Array | false |  |
-| `items[].salesOrderItemId` | ObjectId | true |  |
-| `items[].goodsIssueItemId` | ObjectId | true |  |
-| `items[].goodsIssueNo` | String | true |  |
-| `items[].issuedAt` | Date | true |  |
-| `items[].productId` | ObjectId | true | Product |
-| `items[].productNameSnapshot` | String | true |  |
-| `items[].issuedQtyBase` | Decimal128 | true |  |
-| `items[].billedQtyBase` | Decimal128 | true |  |
-| `items[].saleUnit` | String | true |  |
-| `items[].baseUnitsPerSaleUnit` | Decimal128 | true |  |
-| `items[].unitSellingPrice` | Decimal128 | true |  |
-| `items[].lineAmount` | Decimal128 | true |  |
-| `items[]._id` | ObjectId | false |  |
-| `items[].goodsIssueId` | DocumentIdentity | true | SalesGoodsIssue |
-| `totalAmount` | Decimal128 | true |  |
-| `status` | String | true |  |
-| `createdBy` | ObjectId | true | User |
-| `issuedBy` | ObjectId | false | User |
-| `issuedAt` | Date | false |  |
-| `version` | Number | true |  |
-| `_id` | ObjectId | false |  |
-| `createdAt` | Date | false |  |
-| `updatedAt` | Date | false |  |
-| `salesOrderId` | DocumentIdentity | true | SalesOrder |
-
-Indexes:
-
-```json
-[
-  [
-    {
-      "invoiceNo": 1
-    },
-    {
-      "unique": true,
-      "_autoIndex": false
-    }
-  ],
-  [
-    {
-      "salesOrderId": 1
-    },
-    {
-      "unique": true,
-      "partialFilterExpression": {
-        "status": "ISSUED"
-      }
-    }
   ]
 ]
 ```
@@ -6643,42 +6040,6 @@ Indexes:
 ]
 ```
 
-## api_endpoints
-
-Schema lịch sử. API và màn danh mục đã được gỡ. [Hợp đồng quản trị hệ thống](../../08_api/SYSTEM_ADMIN.md#danh-mục-api)
-
-| Trường | Kiểu | Bắt buộc | Liên kết |
-|---|---|---|---|
-| `method` | String | true |  |
-| `url` | String | true |  |
-| `name` | String | true |  |
-| `description` | String | false |  |
-| `module` | String | false |  |
-| `source` | String | true |  |
-| `isPresent` | Boolean | true |  |
-| `isActive` | Boolean | true |  |
-| `discoveredAt` | Date | false |  |
-| `updatedBy` | ObjectId | false | User |
-| `_id` | ObjectId | false |  |
-| `createdAt` | Date | false |  |
-| `updatedAt` | Date | false |  |
-
-Indexes:
-
-```json
-[
-  [
-    {
-      "method": 1,
-      "url": 1
-    },
-    {
-      "unique": true
-    }
-  ]
-]
-```
-
 ## error_logs
 
 Model: [error-log.model.js](../../../../src/models/error-log.model.js).
@@ -6732,9 +6093,3 @@ Indexes:
   ]
 ]
 ```
-
-## Lưu theo ô kệ ngày 05/12/2026
-
-Ô kệ có địa chỉ kho/kệ/tầng/ô ngang và chứa tối đa một pallet của một lô. Chiều cao sử dụng lấy từ tầng sau khi trừ khoảng nâng. Quy cách lô và số đo thực tế xác định kích thước cả khối gồm đế. [Quy cách và cách chuyển đổi](../../08_api/RACK_STORAGE.md).
-
-`inventory_balances.fitAcceptedFor` (String, tùy chọn) ghi cấu hình kích thước ô đã xác nhận cho số dư hiện tại. Khi hết hàng, trường được xóa về null.

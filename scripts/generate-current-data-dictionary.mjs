@@ -13,7 +13,19 @@ for(const file of await readdir(modelDirectory)) {
   if(collection)sourceFiles.set(collection,file);
 }
 await mkdir(directory,{recursive:true});
-let md='# Từ điển dữ liệu hiện hành — 12/11/2026\n\n'+models.size+' collection. Dòng nhúng có ID ổn định; không phải collection độc lập. Mongoose ref là liên kết ứng dụng, không phải foreign key do MongoDB kiểm. Native return workflow additions and compatibility are documented in [RETURN_WORKFLOWS_NATIVE](../../08_api/RETURN_WORKFLOWS_NATIVE.md). DocumentIdentity = String mã phiếu mới hoặc ObjectId lịch sử; xem [quy tắc ID](../../08_api/DOCUMENT_IDENTITIES.md).\n\n';
+let md = [
+  '# Từ điển dữ liệu hiện hành',
+  '',
+  `Runtime đăng ký ${models.size} collection. Dòng nhúng có ID ổn định trong collection cha. Mongoose ref biểu diễn liên kết ở lớp ứng dụng. DocumentIdentity hỗ trợ mã phiếu mới dạng chuỗi và ObjectId lịch sử. [Quy tắc ID](../../08_api/DOCUMENT_IDENTITIES.md)`,
+  '',
+  '`products.baseUnit` và `conversions.uomId` lưu mã Hộp, Viên hoặc Mét vuông. Dòng chứng từ giữ hệ số và quy cách đã dùng. [Hợp đồng quy đổi](../../08_api/CONVERSIONS.md)',
+  '',
+  'API giới hạn gán tối đa một kho hoạt động theo tài khoản. `goods_receipts` dùng chung cho PURCHASE, CUSTOMER_RETURN, FAILED_DELIVERY và OTHER. Phiếu mua hoặc khách trả đủ điều kiện sinh cất hàng qua ITR và TO. [Hướng dẫn đọc sơ đồ](WMSD_Overview_Relationships.md) · [Hợp đồng trả hàng](../../08_api/RETURN_WORKFLOWS_NATIVE.md)',
+  '',
+  '`stocktake_snapshots` lưu tùy chọn `conditionNote` (tối đa 2000 ký tự), `correctsEmptyCountId` và `correctionReason` (tối đa 2000 ký tự) cho lô phát hiện được thêm trước khi đếm.',
+  '',
+  '',
+].join('\n');
 const snapshot=[];
 for(const [name,Model] of models){
   const fields=[];
@@ -24,8 +36,16 @@ for(const [name,Model] of models){
       fields.push({path:full,type:path.instance,required:typeof path.options.required==='function'?'conditional':Boolean(path.options.required),target});
       if(path.schema)walk(path.schema,full+(path.instance==='Array'?'[].':'.'));
     });
-    for(const [kind,child] of Object.entries(schema.discriminators||{})) {
-      child.eachPath((key,path)=>{if(!schema.path(key))fields.push({path:prefix+'{'+kind+'}.'+key,type:path.instance,required:Boolean(path.options.required),target:path.options.ref||''});});
+    for (const [name, child] of Object.entries(schema.discriminators ?? {})) {
+      const kind = child.discriminatorMapping?.value ?? name;
+      child.eachPath((key, path) => {
+        if (schema.path(key)) return;
+        const full = `${prefix}{${kind}}.${key}`;
+        fields.push({ path: full, type: path.instance, required: Boolean(path.options.required), target: path.options.ref ?? '' });
+        if (!prefix && path.schema) {
+          walk(path.schema, full + (path.instance === 'Array' ? '[].' : '.'));
+        }
+      });
     }
   }
   walk(Model.schema);

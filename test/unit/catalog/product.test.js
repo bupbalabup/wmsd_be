@@ -11,6 +11,7 @@ const updatedAt = new Date('2026-12-11T05:00:00Z');
 const fields = {
   sku: product.sku, name: product.name, manufacturerCode: 'WMSD', categoryId: String(category._id),
   baseUnit: 'Viên', wholeBaseUnits: true, lengthMm: '600', widthMm: '600', heightMm: '10', color: 'Xám',
+  unitWeightKg: '2',
 };
 
 function productDoc(extra = {}) {
@@ -64,7 +65,7 @@ test('UT-MTD-CAT-04 tạo sản phẩm với đúng công dụng, ĐVT và kích
   const conversions = captureSaves(t, Conversion);
   t.mock.method(AppSetting, 'findOneAndUpdate', async () => ({ value: { isActive: true } }));
   const saves = captureSaves(t, Product);
-  const result = await createProduct(owner, { ...fields, unitWeightKg: '2' });
+  const result = await createProduct(owner, fields);
   assert.equal(saves.length, 1);
   assert.equal(result.categoryId, String(category._id));
   assert.equal(result.baseUnit, 'Viên');
@@ -75,7 +76,7 @@ test('UT-MTD-CAT-04 tạo sản phẩm với đúng công dụng, ĐVT và kích
 
 test('UT-MTD-CAT-05 từ chối payload tạo SP thiếu baseUnit', () => {
   const { baseUnit, ...missingUnit } = fields;
-  const result = createProductSchema.safeParse({ body: { ...missingUnit, unitWeightKg: '2' }, query: {}, params: {} });
+  const result = createProductSchema.safeParse({ body: missingUnit, query: {}, params: {} });
   assert.equal(result.success, false);
   assert.deepEqual(result.error.issues.map(({ path }) => path), [['body', 'baseUnit']]);
 });

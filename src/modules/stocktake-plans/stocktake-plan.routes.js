@@ -5,8 +5,7 @@ import { catchAsync } from '../../shared/utils/catchAsync.js';
 import { formatApiResponse } from '../../shared/utils/ApiResponse.js';
 import { validationError } from '../../shared/utils/ApiError.js';
 import { documentIdentifier } from '../../shared/utils/document-id.validation.js';
-import { objectId } from '../sales-orders/sales.validation.js';
-import { operation } from '../sales-orders/sales-execution.validation.js';
+import { objectId, operation } from '../../shared/utils/document-query.validation.js';
 import * as service from './stocktake-plan.service.js';
 
 function parse(schema, value) {

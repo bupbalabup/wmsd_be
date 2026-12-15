@@ -2,7 +2,7 @@
 
 Từ 14/12/2026, mọi Warehouse Staff có quyền tại kho nhận được mở, lập kế hoạch và xác nhận [lệnh cất hàng](docs/08_api/putaway/PUTAWAY_API.md). Nhân viên khác trong kho có thể cất tiếp phần còn lại. Người tạo và người xác nhận được lưu riêng. Quy tắc này cũng áp dụng khi cất hàng khách trả.
 
-Theo yêu cầu cùng ngày, [đơn bán](docs/08_api/sales-orders/README.md) chỉ dùng luồng `SIMPLE`. Sales lập lệnh xuất từ đơn đã xác nhận hoặc đã xuất một phần. Warehouse Staff kiểm tra và ghi xuất. Giữ chứng từ và liên kết lịch sử để tra soát.
+Xem quy trình bán hàng tại [tài liệu đơn bán](docs/08_api/sales-orders/README.md).
 
 12/12/2026. Người quản lý PO có thể [gửi email thủ công cho NCC](docs/08_api/NOTIFICATIONS.md#email-đơn-mua-gửi-nhà-cung-cấp) khi đơn nháp, đang mở hoặc đã nhận một phần. Gửi thư giữ nguyên trạng thái PO.
 

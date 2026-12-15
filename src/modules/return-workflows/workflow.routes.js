@@ -21,7 +21,6 @@ for(const [resource,[,permission]] of Object.entries(resources)){
 for(const [resource,permission,schema,handler,file] of [
  ['defects','defect:create',v.defectCreateSchema,controller.createDefect,true],
  ['customer-returns','customer_return:create',v.customerCreateSchema,controller.createCustomerReturn,false],
- ['failed-deliveries','failed_delivery:inspect',v.failedCreateSchema,controller.createFailedDelivery,true],
  ['supplier-returns','supplier_return:create',v.supplierCreateSchema,controller.createSupplierReturn,false],
 ])router.post(`/${resource}`,authenticate,checkPermission(permission),...(file?[uploadSingleImage,multipart]:[]),validate(schema),handler);
 for(const [path,permission,schema,handler] of [
@@ -32,7 +31,6 @@ for(const [path,permission,schema,handler] of [
  ['customer-returns/:id/reassess','customer_return:inspect',v.reassessSchema,controller.reassessCustomerReturn],
  ['customer-returns/:id/receipt','customer_return:post',v.receiptSchema,controller.receiveCustomerReturn],
  ['customer-returns/:id/handback','customer_return:post',v.dispatchSchema,controller.handBackCustomerReturn],
- ['failed-deliveries/:id/inspect','failed_delivery:inspect',v.failedInspectionSchema,controller.inspectFailedDelivery],['failed-deliveries/:id/receipt','failed_delivery:post',v.failedReceiptSchema,controller.receiveFailedDelivery],
  ['supplier-returns/:id/review','supplier_return:review',v.requestReviewSchema,controller.reviewSupplierRequest],
  ['supplier-returns/:id/agreement','supplier_return:record_agreement',v.agreementSchema,controller.supplierAgreement],['supplier-returns/:id/dispatch','supplier_return:dispatch',v.dispatchSchema,controller.dispatchSupplierReturn],
  ['supplier-returns/:id/acknowledgement','supplier_return:record_agreement',v.ackSchema,controller.acknowledgeSupplierReturn],['supplier-returns/:id/close','supplier_return:close',v.closeSchema,controller.closeSupplierReturn],

@@ -4,7 +4,7 @@ import { authenticate } from '../../middlewares/auth.js';
 import { catchAsync } from '../../shared/utils/catchAsync.js';
 import { formatApiResponse } from '../../shared/utils/ApiResponse.js';
 import { validationError } from '../../shared/utils/ApiError.js';
-import { objectId } from '../sales-orders/sales.validation.js';
+import { objectId } from '../../shared/utils/document-query.validation.js';
 import { ALL_GROUPS, operationalReport, reportOptions } from './operational-reports.service.js';
 
 export const warehouseIdsParam = z.string()
