@@ -1,0 +1,35 @@
+# Báo cáo, truy vết và tiện ích
+
+[Danh sách nghiệp vụ](../README.md) · [Bảng UC](../USE_CASES.md) · UC-146–UC-158, UC-161
+
+**Mục tiêu.** Giúp người dùng tìm được chứng từ gốc, đối chiếu biến động và xác định ai đã thực hiện thao tác.
+
+**Phạm vi.** Đối chiếu biến động sau [xuất bán, bước 7](09-ban-hang.md), [nhận mua, bước 8](04-mua-hang.md) và [chốt kiểm kê, bước 8](13-kiem-ke.md). Báo cáo đọc dữ liệu đã ghi nhận.
+
+## Cách xử lý
+
+1. Tìm nhanh theo mã hoặc tên. Mở kết quả trong chức năng sở hữu bản ghi. Store Owner dùng bảng điều hành để theo dõi công việc và cảnh báo.
+2. Chọn phạm vi kho và kỳ báo cáo. Xem bảng cân đối tồn hoặc sổ biến động. Mở dòng giao dịch để theo dõi chứng từ, lô và vị trí liên quan.
+3. Tra cứu một lô từ lần nhận, các lượt cất và chuyển vị trí đến xuất bán, trả hàng hoặc điều chỉnh. Đối chiếu lượng theo cùng đơn vị gốc.
+4. Khi cần điều tra thao tác, người đủ quyền xem nhật ký hệ thống. Administrator xem tình trạng hệ thống, mở chi tiết lỗi và ghi nhận xử lý. Người nhận thông báo mở chứng từ liên quan theo quyền hiện tại.
+
+## Quy tắc nghiệp vụ
+
+- **BC-01.** Tìm nhanh chỉ trả kết quả từ nhóm người dùng được đọc. Mở trực tiếp đường dẫn vẫn phải qua kiểm tra của nghiệp vụ đích.
+- **BC-02.** Theo dịch vụ báo cáo, Store Owner, Warehouse Staff và Accountant có thể xem hai nhóm `stockBalance` và `stockLedger`. Phạm vi dữ liệu theo quyền kho. Không tự suy ra quyền truy cập chứng từ chi tiết từ quyền xem báo cáo.
+- **BC-03.** Store Owner cấu hình các ngưỡng số và số dòng hiển thị. Đổi cấu hình không sửa giao dịch kho đã ghi sổ.
+- **BC-04.** Với nhập tệp, kiểm tra mẫu, dòng lỗi và quyền tạo trước khi lưu. Xuất Excel hoặc in PDF sử dụng dữ liệu được phép xem. Không coi bản xuất là chứng từ nguồn mới.
+- **BC-05.** Phân biệt nhật ký thao tác, giao dịch kho và nhật ký lỗi kỹ thuật. Thông báo đã đọc không có nghĩa là chứng từ đã được duyệt. Lịch sử phiếu nhập khác là dữ liệu nghiệp vụ riêng.
+- **BC-06.** Khi đối chiếu một kỳ cần giữ cùng kho, mặt hàng, lô, đơn vị và thời điểm cắt số liệu. Cất và chuyển giữa hai ô tạo các dòng tăng, giảm theo vị trí nhưng triệt tiêu ở tổng kho.
+
+- **BC-06.** USA-03 và SEC-04. Khi báo sự cố, dùng tám ký tự cuối của ID và thời điểm xảy ra. Màn giám sát hiển thị nguồn, số lần và hướng xử lý. Khi đánh dấu đã xử lý, nhật ký kiểm toán chỉ ghi mã tra cứu của sự cố, không chép lỗi kỹ thuật.
+
+## Tác động tồn kho
+
+Xem, lọc, tải báo cáo hoặc đánh dấu thông báo không thay đổi tồn. Ví dụ đầu kỳ 100 viên, nhập 40, xuất 25, điều chỉnh giảm 2, chuyển nội bộ 15. Cuối kỳ toàn kho là 113 viên.
+
+## Đối chiếu với ứng dụng
+
+Các đường dẫn chính trên FE gồm `/owner`, `/reports/stock-balance`, `/inventory/movements`, `/lots/:id/trace`, `/system/audit-logs`, `/system/monitor`, `/notifications`.
+
+[operational-reports.service.js](../../src/modules/operational-reports/operational-reports.service.js) · [period-stock-balance.js](../../src/modules/operational-reports/period-stock-balance.js) · [search.service.js](../../src/modules/search/search.service.js) · [native.trace.js](../../src/modules/return-workflows/native.trace.js) · [dashboard.routes.js](../../src/modules/dashboard/dashboard.routes.js) · [audit-log.service.js](../../src/modules/system/audit-log.service.js) · [monitor.service.js](../../src/modules/system/monitor.service.js) · [system-settings.service.js](../../src/modules/settings/system-settings.service.js) · [notifications](../../src/modules/notifications)

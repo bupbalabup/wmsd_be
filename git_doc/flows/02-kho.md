@@ -1,0 +1,32 @@
+# Kho, kệ và tồn đầu kỳ
+
+[Danh sách nghiệp vụ](../README.md) · [Bảng UC](../USE_CASES.md) · UC-45–UC-58, UC-75–UC-80
+
+**Mục tiêu.** Thiết lập vị trí lưu hàng và ghi nhận số lượng thực có trước khi vận hành. Store Owner quản lý sơ đồ kho và tồn đầu kỳ.
+
+**Phạm vi.** Thiết lập ô cho [kiểm kê, bước 2](13-kiem-ke.md), [chuyển vị trí, bước 1](08-chuyen-vi-tri.md) và [cất hàng sau khi mua, bước 9](04-mua-hang.md). Tồn đầu kỳ là nghiệp vụ thiết lập riêng.
+
+## Cách xử lý
+
+1. Chọn kho hoạt động, khai báo mặt bằng và chiều cao sử dụng. Lưu bản thiết kế rồi áp dụng khi bố trí hợp lệ.
+2. Tạo khu vực, kệ, tầng và ô. Cấu hình kích thước, trạng thái, khả năng lấy hàng và giới hạn tải trọng.
+3. Lập phiếu tồn đầu kỳ theo cùng một mốc kiểm đếm của kho. Nhập hoặc tải dữ liệu, kiểm tra sản phẩm, lô, vị trí, quy cách và số lượng.
+4. Đối chiếu thực tế rồi ghi sổ phiếu hợp lệ. Hủy nháp không dùng. Khi mọi nháp đã xử lý, chủ cửa hàng đóng kỳ khởi tạo.
+
+## Quy tắc nghiệp vụ
+
+- **KHO-01.** Chỉ một kho hoạt động tại một thời điểm. Tài khoản có tối đa một kho được phân công. Không điều chuyển giữa hai kho.
+- **KHO-02.** Phân biệt ô STORAGE dùng để lưu hàng, STAGING để tập kết, QUARANTINE để cách ly và CUSTODY để giữ hộ. Không tự chọn ô đang ngừng hoạt động làm đích. Ô trên tầng kệ phải nằm trong giới hạn của kho.
+- **KHO-03.** Kéo, xoay hoặc sửa sơ đồ không xác nhận một giao dịch chuyển hàng. Trước khi ngừng dùng hoặc xóa vị trí, kiểm tra tồn, khóa và các tham chiếu đang sử dụng vị trí.
+- **KHO-04.** Chỉ Store Owner lập, ghi sổ và đóng tồn đầu kỳ. Phiếu nháp còn mở chặn đóng kỳ. Sau khi đóng, xử lý sai lệch qua kiểm kê.
+- **KHO-05.** Khi bật bắt buộc tải trọng, kiểm tra dữ liệu cân nặng và giới hạn của ô. Xem [cách tính sức chứa](07-cat-hang.md).
+
+## Tác động tồn kho
+
+Chỉ các dòng được ghi sổ mới xác lập số dư. Không cộng lại cùng một lượng khi người dùng gửi lại cùng thao tác. Đóng kỳ không tạo thêm một lần nhập.
+
+## Đối chiếu với ứng dụng
+
+Các đường dẫn chính trên FE gồm `/warehouses`, `/warehouses/:id/design`, `/settings/opening-stocks`.
+
+[service.js](../../src/modules/warehouse-stock/service.js) · [service.js](../../src/modules/opening-stock/service.js)

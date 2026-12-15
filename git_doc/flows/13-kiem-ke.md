@@ -1,0 +1,44 @@
+# Kiểm kê
+
+[Sổ tay nghiệp vụ](../README.md) · [Tra cứu UC](../USE_CASES.md) · UC-113–UC-123, UC-125–UC-134
+
+[Report 1 · IV.3 · Hình 2 · Stocktake](https://docs.google.com/document/d/1NkInRSYMBba8Ra-CYzVD7hbh35DRsaz35CrSIqytg4U/edit#heading=h.dcd8ct8jr6ns)
+
+## Luồng chính
+
+**Đường đi khi không cần đếm lại.** 1 → 2 → 3 → 4 → 5 → 6 → 8.
+
+Store Owner xác định những vị trí cần kiểm kê. Nhân viên kho đếm theo số liệu đã chụp tại thời điểm kích hoạt. Chủ cửa hàng quyết định đếm lại hay chốt từng dòng.
+
+| Bước | Người thực hiện | Thao tác và kết quả |
+|---|---|---|
+| 1. Create Stocktake Plan | Store Owner | Chọn kho, vị trí, ngày bắt đầu và chu kỳ tháng, quý hoặc năm. Lập kế hoạch chưa khóa ô. |
+| 2. Create Stocktake Session | Store Owner | Tạo phiếu cho kỳ cần đếm và xác định phạm vi. Phiếu ở trạng thái `PLANNED`. Kiểm kê đột xuất bắt đầu tại đây. |
+| 3. Activate Stocktake Session | Warehouse Staff | Kích hoạt phiếu. Hệ thống chụp số sổ và khóa các ô trong phạm vi. Phiếu chuyển sang `COUNTING`. |
+| 4. Count and Enter Actual Quantity | Warehouse Staff | Đếm theo ô, sản phẩm, lô và đơn vị. Nhập số thực đếm, xác nhận ô trống và ghi hàng phát hiện thêm. Hệ thống lưu từng lần đếm. |
+| 5. Submit Stocktake Results | Warehouse Staff | Khi các dòng cần đếm đã đủ, gửi kết quả. Phiếu chuyển sang `RECONCILING`. Các ô vẫn khóa và số dư chưa thay đổi. |
+| 6. Review Differences | Store Owner | So sánh số sổ đã chụp với lần đếm mới nhất. Cần đếm lại thì chọn dòng và sang bước 7. Nếu đủ căn cứ chốt, sang bước 8. |
+| 7. Recount Selected Lines | Warehouse Staff | Chỉ đếm lại các dòng được yêu cầu. Quay lại bước 5 để gửi rồi qua bước 6 để đối chiếu lại. |
+| 8. Approve Differences | Store Owner | Chốt từng nhóm hoặc tất cả dòng đủ điều kiện. Dòng khớp không sinh điều chỉnh. Dòng lệch được duyệt mới cập nhật tồn. Chốt hết thì phiếu `COMPLETED` và mở khóa. |
+
+**Vòng đếm lại.** Bước 6 → 7 → 5 → 6 có thể lặp nhiều lần. Mọi Warehouse Staff còn quyền tại kho đều có thể tiếp tục. Hệ thống lưu người thực hiện và thời điểm của từng lần đếm.
+
+## Quy tắc nghiệp vụ
+
+- **KK-01 · Bước 1–2.** Kế hoạch đang hoạt động mới được sinh phiếu trong kỳ đủ điều kiện. Mỗi kỳ chỉ có một phiếu chưa hủy. Sửa kế hoạch không thay đổi phạm vi phiếu đã sinh.
+- **KK-02 · Bước 2–8.** Không chỉ định người đếm. Mọi Warehouse Staff đang hoạt động cùng kho có thể tiếp tục. Lưu người kích hoạt, người thực hiện mỗi lần đếm và người gửi. Store Owner không đếm thay và không duyệt dòng do mình đếm.
+- **KK-03 · Bước 3–4.** Vị trí phải hợp lệ khi kích hoạt. Không cho xuất hoặc chuyển khỏi ô đang bị khóa. Số 0 là kết quả đếm, còn bỏ trống là chưa đếm. Không dùng số dư hiện tại để thay số sổ đã ghi nhận.
+- **KK-04 · Bước 4 và 7.** Nếu phát hiện hàng ngoài sổ, đối chiếu sản phẩm, lô và phạm vi rồi ghi dòng có số sổ 0. Nếu vị trí đã xác nhận trống, sửa xác nhận có lý do và giữ lịch sử. Không nhân đôi dòng đã có.
+- **KK-05 · Bước 5–6.** Chênh lệch = lượng thực đếm mới nhất − lượng sổ khi kích hoạt. Gửi kết quả không bắt buộc người đếm nhập lý do cho mọi chênh lệch. Chưa hoàn tất chỉ vì tất cả dòng đều khớp.
+- **KK-06 · Bước 6–8.** Không đếm lại dòng đã chốt. Dòng khớp không sinh điều chỉnh. Dòng lệch đã duyệt chỉ ghi một lần. Có thể tra cứu phương án xử lý cũ qua UC-123. Không bắt lập phương án đó trong luồng hiện hành.
+- **KK-07 · Bước 2–8.** Khi còn PLANNED, COUNTING hoặc RECONCILING, không thu hồi quyền của nhân viên kho cuối cùng. Xem [quyền truy cập](14-tai-khoan.md).
+
+## Tác động tồn kho
+
+Sổ ghi 100 viên, lần đầu đếm 97, đếm lại 98. Gửi kết quả vẫn giữ số sổ 100. Sau khi Store Owner duyệt lần cuối, hệ thống ghi giảm 2 viên, không cộng dồn hai lần chênh lệch.
+
+## Đối chiếu với ứng dụng
+
+Các đường dẫn chính trên FE gồm `/stocktake-plans`, `/stocktakes`, `/stocktakes/:id`.
+
+[stocktake-plan.service.js](../../src/modules/stocktake-plans/stocktake-plan.service.js) · [stocktake-commands.service.js](../../src/modules/stocktake-closure/stocktake-commands.service.js) · [stocktake-reconciliation.service.js](../../src/modules/stocktake-closure/stocktake-reconciliation.service.js) · [stocktake-count-sheet.service.js](../../src/modules/stocktake-closure/stocktake-count-sheet.service.js)

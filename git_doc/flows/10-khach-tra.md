@@ -1,0 +1,43 @@
+# Khách trả hàng
+
+[Sổ tay nghiệp vụ](../README.md) · [Tra cứu UC](../USE_CASES.md) · UC-99–UC-104, UC-159–UC-160 · Cất hàng theo UC-70–UC-74
+
+[Report 1 · IV.6 · Hình 5 · Customer Return](https://docs.google.com/document/d/1NkInRSYMBba8Ra-CYzVD7hbh35DRsaz35CrSIqytg4U/edit#heading=h.8fzgyvtgo2mq)
+
+## Luồng chính
+
+**Đường đi khi được duyệt và khách trả đủ.** 1 → duyệt → 2 → 3 → 4.
+
+Khách muốn trả lại một phần hoặc toàn bộ hàng đã mua. Sales Staff xác định nguồn bán. Store Owner duyệt trước khi kho nhận hàng. Mỗi đợt nhận có phiếu và lệnh cất riêng.
+
+| Bước | Người thực hiện | Thao tác và kết quả |
+|---|---|---|
+| 1. Create Customer Return Request | Sales Staff | Tìm khách theo số điện thoại, chọn đơn bán hoàn tất và các dòng đã xuất. Kiểm tra lô và lượng còn được trả. Nhập lượng, lý do rồi gửi duyệt. |
+| Duyệt đề nghị? | Store Owner | Đồng ý thì sang bước 2. Nếu trả về, ghi lý do để người lập quyết định sửa hay hủy. |
+| Sửa đề nghị? | Sales Staff | Nếu sửa, gửi lại cho Store Owner duyệt. Nếu hủy, giải phóng lượng đã giữ cho yêu cầu và kết thúc. Người lập cũng có thể rút đề nghị đủ điều kiện trước khi kho bắt đầu nhập. |
+| 2. Create Goods Receipt | Warehouse Staff | Đối chiếu hàng thực nhận với lô đã xuất. Lập phiếu cho đợt này, thể hiện hộp nguyên và viên lẻ của cùng lô trên cùng dòng. |
+| 3. Post Goods Receipt | Warehouse Staff | Ghi sổ phần chấp nhận vào khu tập kết do hệ thống chọn. WMSD tạo lệnh cất riêng. Nhu cầu đơn bán gốc không thay đổi. |
+| 4. Put Away Goods | Warehouse Staff | Mở [lệnh cất từ phiếu nhập](07-cat-hang.md). Chọn ô và xác nhận lượng thực cất. |
+| Còn lượng khách chưa trả? | Warehouse Staff | Đã nhận đủ thì kết thúc. Nếu còn thiếu, chuyển cho Sales Staff xác định có đợt tiếp theo hay không. |
+| Khách có trả tiếp? | Sales Staff | Nếu có, quay lại bước 2 khi hàng tới. Nếu khách ngừng trả, sang bước 5. |
+| 5. Close Return Short | Sales Staff | Xử lý xong các đợt, nháp và yêu cầu sửa đang mở. Nhập lý do chốt thiếu. WMSD giải phóng phần khách chưa mang đến và kết thúc yêu cầu. |
+
+**Nguồn khác ở bước 1.** Có thể dùng phiếu xuất độc lập đủ điều kiện hoặc nguồn bán trước đây đã xác minh. Xem KH-01 và KH-02. Chỉ hàng thực nhận đã ghi sổ ở bước 3 mới làm tăng tồn.
+
+## Quy tắc nghiệp vụ
+
+- **KH-01 · Bước 1–3.** Số lượng được yêu cầu phụ thuộc dòng nguồn sau khi trừ phần đã trả và phần đang được yêu cầu khác giữ. Không cộng lại cùng một phần đã xử lý.
+- **KH-02 · Bước 1.** Với bán hàng ngoài hệ thống, Accountant hoặc Store Owner có quyền kiểm tra chứng cứ, thông tin khách, sản phẩm, lô và lượng đã bán. Một tham chiếu ngoài tự nó không tạo tồn kho hay khoản thanh toán.
+- **KH-03 · Bước 2–3.** Thao tác kết hợp cần đồng thời quyền kiểm tra và ghi sổ. Không tự động nhập lại phần bị từ chối. Tổng các lần nhận không vượt phần đã chấp nhận của nguồn.
+- **KH-04 · Bước 2–3.** Khi sửa lần nhận mới nhất, hủy bản nháp hoặc đảo phiếu đã ghi đủ điều kiện trước. Giữ mã lần nhận và lịch sử. Nếu không còn nhận phần thiếu, xử lý phần dư theo trạng thái và quyền của yêu cầu.
+- **KH-05 · Bước 3–4.** Hàng đã ghi sổ vào STAGING. Lệnh cất của khách trả được sinh từ nghiệp vụ nhận, không tạo thêm lệnh thủ công trùng nguồn.
+
+## Tác động tồn kho
+
+Đã bán 12 hộp, đã nhận trả 3 và có yêu cầu khác đang giữ 2 hộp chưa nhận. Nếu các điều kiện khác đều đạt thì yêu cầu mới còn tối đa 7 hộp. Duyệt yêu cầu chưa làm tăng tồn vật lý.
+
+## Đối chiếu với ứng dụng
+
+Các đường dẫn chính trên FE gồm `/returns`, `/external-references`, `/receipts`.
+
+[customer-arrivals.js](../../src/modules/return-workflows/customer-arrivals.js) · [direct-customer-return.js](../../src/modules/return-workflows/direct-customer-return.js) · [native.read.js](../../src/modules/return-workflows/native.read.js) · [return-reversal.js](../../src/modules/return-workflows/return-reversal.js)
