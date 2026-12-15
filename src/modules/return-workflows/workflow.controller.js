@@ -21,7 +21,7 @@ export const context = send(async req=>{const doc=await read.parent(req.user,req
 export const list = resource => catchAsync(async(req,res)=>{const result=await read.list(req.user,resource,req.validated.query);formatApiResponse(res,{data:result.items,meta:{total:result.total,page:result.page,limit:result.limit}});});
 export const detail = resource => send(req=>read.detail(req.user,resource,req.params.id));
 const create = (fn, file) => send(async req=>{
- if(file&&!req.file)throw validationError('Cáº§n áº£nh chá»©ng cá»©');const stored=file?await read.storeFile(req.file):undefined;
+ if(file&&!req.file)throw validationError('Vui lòng đính kèm ảnh làm bằng chứng.');const stored=file?await read.storeFile(req.file):undefined;
  try { const result=await fn(req.user,req.body,stored); if(result.replayed&&stored)await evidenceStorage.destroy(stored.storageKey,stored.mediaType==='application/pdf'?'raw':'image');return result; }catch(error){if(stored&&[400,403,404,409,422].includes(error.statusCode))await evidenceStorage.destroy(stored.storageKey,stored.mediaType==='application/pdf'?'raw':'image').catch(()=>{});throw error;}
 });
 export const createDefect = create(service.createDefect, true);
@@ -49,7 +49,7 @@ export const uploadEvidence = send(req=>read.uploadEvidence(req.user,req.params.
 export const downloadEvidence = send(req=>{v.id.parse(req.params.evidenceId);return read.downloadEvidence(req.user,req.params.id,req.params.evidenceId);});
 export const traceLot = send(req=>read.traceLot(req.user,req.params.id));
 export const lotRecords = catchAsync(async(req,res)=>{const result=await traceRecords(req.user,req.params.id,req.validated.query);res.set('Cache-Control','no-store');formatApiResponse(res,{data:{items:result.items,lot:result.lot},meta:{total:result.total,page:result.page,limit:result.limit}});});
-export const lotEvidence = send(async req=>{v.id.parse(req.params.evidenceId);const trace=await read.traceLot(req.user,req.params.id),attachment=trace.evidence.find(e=>e._id===req.params.evidenceId);if(!attachment)throw validationError('Chá»©ng cá»© ngoÃ i pháº¡m vi lÃ´');return read.downloadEvidence(req.user,attachment.ownerDocumentId,attachment._id);});
+export const lotEvidence = send(async req=>{v.id.parse(req.params.evidenceId);const trace=await read.traceLot(req.user,req.params.id),attachment=trace.evidence.find(e=>e._id===req.params.evidenceId);if(!attachment)throw validationError('Tệp này không thuộc lô hàng đang xem. Hãy chọn lại tệp.');return read.downloadEvidence(req.user,attachment.ownerDocumentId,attachment._id);});
 export const listExternalReferences = send(async req => {
   const warehouses = req.user.warehouseIds ?? [];
   const { page, limit } = req.validated.query;

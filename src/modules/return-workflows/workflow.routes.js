@@ -9,7 +9,7 @@ import * as controller from './workflow.controller.js';
 
 const uploadSingleImage = multer({ storage: multer.memoryStorage(), defParamCharset: 'utf8', limits: { fileSize: 5 * 1024 * 1024, files: 1 } }).single('file');
 const router=Router();
-const multipart=(req,_res,next)=>{try{if(typeof req.body.payload==='string')req.body=JSON.parse(req.body.payload);next();}catch{next(validationError('Biá»ƒu máº«u khÃ´ng há»£p lá»‡'));}};
+const multipart=(req,_res,next)=>{try{if(typeof req.body.payload==='string')req.body=JSON.parse(req.body.payload);next();}catch{next(validationError('Không đọc được biểu mẫu. Hãy kiểm tra thông tin rồi gửi lại.'));}};
 router.get('/return-workflows/options',authenticate,validate(v.optionsSchema),controller.options);
 router.get('/return-workflows/inspections', authenticate, validate(v.returnInspectionListSchema), controller.returnInspections);
 router.get('/return-workflows/lookup',authenticate,validate(v.lookupSchema),controller.lookupRecords);

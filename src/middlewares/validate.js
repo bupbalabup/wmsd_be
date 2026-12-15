@@ -16,15 +16,12 @@ export const validate = (schema) => (req, _res, next) => {
     next();
   } catch (error) {
     if (!error.issues) {
-      return next(validationError(error.message || "Dữ liệu không hợp lệ"));
+      return next(validationError("Không đọc được thông tin đã nhập. Hãy kiểm tra lại."));
     }
     const fieldErrors = error.issues.map((issue) => ({
       path: issue.path.join("."),
       message: issue.message,
     }));
-    const summary = fieldErrors
-      .map((issue) => `${issue.path}: ${issue.message}`)
-      .join(", ");
-    next(validationError(summary, fieldErrors));
+    next(validationError(fieldErrors[0]?.message || "Hãy kiểm tra lại các mục đã nhập.", fieldErrors));
   }
 };
