@@ -39,8 +39,9 @@ const oid = objectId;
 const text = z.string().trim().min(1).max(2000);
 const nonnegative = decimalStringSchema();
 const scope = z.object({ locationIds: z.array(oid).min(1).max(5000), batchIds: z.array(oid).max(5000).optional(), productIds: z.array(oid).max(5000).optional() }).strict();
-const createBody = z.object({ idempotencyKey: text.max(70), warehouseId: oid, reason: text, plannedAt: z.iso.datetime({ offset: true }).optional(), assignedCounterIds: z.array(oid).min(1), scope, note: z.string().max(2000).optional() }).strict();
-const updateBody = operation.extend({ reason: text.optional(), plannedAt: z.iso.datetime({ offset: true }).optional(), assignedCounterIds: z.array(oid).min(1).optional(), scope: scope.optional(), note: z.string().max(2000).optional() }).strict();
+// Older clients may send assignedCounterIds. It no longer grants or limits access.
+const createBody = z.object({ idempotencyKey: text.max(70), warehouseId: oid, reason: text, plannedAt: z.iso.datetime({ offset: true }).optional(), assignedCounterIds: z.array(oid).optional(), scope, note: z.string().max(2000).optional() }).strict();
+const updateBody = operation.extend({ reason: text.optional(), plannedAt: z.iso.datetime({ offset: true }).optional(), assignedCounterIds: z.array(oid).optional(), scope: scope.optional(), note: z.string().max(2000).optional() }).strict();
 const activateBody = operation.strict();
 const entry = z.object({ enteredQty: nonnegative, enteredUnit: z.enum(UNIT_CODES), baseUnitsPerUnit: qty, quantityBase: nonnegative }).strict();
 const discovered = z.object({ locationId: oid, batchId: oid, ownerType: z.enum(['STORE', 'SUPPLIER', 'CUSTOMER']), ownerId: oid.optional(), qualityStatus: z.enum(QUALITY_CODES) }).strict();
@@ -69,7 +70,7 @@ router.get('/', catchAsync(async (req, res) => formatApiResponse(res, { data: aw
 // Literal segments are registered before `/:id` so they are not parsed as a stocktake identifier.
 router.get('/resolution-plans', catchAsync(async (req, res) => formatApiResponse(res, { data: await resolution.listResolutionPlans(req.user, parse(resolutionListQuery, req.query)) })));
 router.get('/resolution-plans/:planId', catchAsync(async (req, res) => formatApiResponse(res, { data: await resolution.getResolutionPlan(req.user, parse(oid, req.params.planId)) })));
-// One JPEG/PNG/PDF (max 5 MB) per request; the service checks the step, assignment and real file content.
+// One JPEG/PNG/PDF (max 5 MB) per request; the service checks the step, warehouse scope and real file content.
 const multipart = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 0 } }).single('file');
 router.post('/:id/evidence', (req, res, next) => multipart(req, res, e => next(e ? new ApiError(e.code === 'LIMIT_FILE_SIZE' ? 413 : 400, 'Một tệp JPEG/PNG/PDF tối đa 5 MB') : undefined)),
     catchAsync(async (req, res) => formatApiResponse(res, { data: await evidence.uploadStocktakeEvidence(req.user, parse(documentIdentifier, req.params.id), req.file) })));

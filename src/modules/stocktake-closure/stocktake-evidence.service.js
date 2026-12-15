@@ -3,7 +3,7 @@ import * as m from '../../models/runtime.js';
 import { evidenceStorage, inspectFile } from '../../shared/utils/evidence-storage.js';
 import { requirePermission, requireWarehouseAccess } from '../../shared/utils/access.js';
 import { ApiError, notFoundError, validationError } from '../../shared/utils/ApiError.js';
-import { newId, same } from '../../shared/utils/document-command.js';
+import { newId } from '../../shared/utils/document-command.js';
 
 // Found-not-in-book counts (COUNTING) accept only ATTACHED evidence owned by the stocktake and uploaded by the
 // acting counter. Uploading creates exactly that record without touching the stocktake, so the client's
@@ -27,8 +27,6 @@ export async function uploadStocktakeEvidence(user, id, file) {
     if (!permission)
         throw validationError('Đợt kiểm kê không ở bước cần bằng chứng');
     requirePermission(user, permission);
-    if (!document.header.assignedCounterIds.some(counterId => same(counterId, user._id)))
-        throw validationError('Bạn không được phân công trong đợt kiểm kê này');
     const type = await inspectFile(file);
     const uploadId = newId();
     const storageKey = `sep490/stocktake-evidence/${uploadId}${type.resourceType === 'raw' ? '.pdf' : ''}`;

@@ -192,6 +192,8 @@ const permissions = [
 ];
 
 const ownerInheritanceExclusions = new Set([
+  'stocktake:update',
+  'stocktake:reconcile',
   'sales_order:create',
   'sales_order:update',
   'sales_order:cancel',

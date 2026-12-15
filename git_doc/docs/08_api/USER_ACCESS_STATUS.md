@@ -2,7 +2,14 @@
 
 `PATCH /api/users/:id/status` cần quyền `user:update`. Payload `{ "isActive": false, "reason": "Lý do khoá" }` bắt buộc lý do sau khi cắt khoảng trắng (1–2000 ký tự). Mở khoá dùng `{ "isActive": true }`. Không được tự khoá tài khoản hiện tại.
 
-Từ 06/12/2026, khóa tài khoản hoặc đổi vai trò kiểm tra công việc kho đang mở. Gỡ một kho chỉ kiểm chứng từ liên quan kho đó. Áp dụng cho người lập/yêu cầu/duyệt đơn chuyển kho đang xử lý, người lập hoặc được giao lệnh chuyển vị trí, lấy hàng, cất hàng, người lập phiếu xuất chuyển nháp và phiếu tồn đầu nháp. Khi có việc, API trả HTTP 409 kèm mã chứng từ để quản trị viên phối hợp hoàn tất hoặc hủy theo nghiệp vụ. Chứng từ đã kết thúc giữ liên kết tới tài khoản trong lịch sử.
+## Thu hồi quyền kho từ 15/12/2026
+
+Khi gỡ kho, đổi vai trò hoặc khóa tài khoản, hệ thống kiểm tra quyền cũ trước khi lưu. Gỡ kho chỉ xét kho bị gỡ. Không có bước bàn giao thủ công.
+
+- Lệnh chuyển vị trí và cất hàng ở trạng thái `OPEN` hoặc `PARTIAL`, phiếu kiểm kê ở trạng thái `PLANNED` hoặc `COUNTING` là việc chung của nhân viên kho. Nếu còn nhân viên Warehouse Staff đang hoạt động cùng kho, họ có thể tiếp tục trên chứng từ hiện tại. Giữ nguyên lịch sử và kết quả đã ghi.
+- Nếu còn việc chung mà thay đổi sẽ thu hồi quyền của nhân viên kho cuối cùng, API trả 409 `LAST_WAREHOUSE_STAFF` kèm mã kho và mã chứng từ. Phân công nhân viên khác vào kho hoặc hoàn tất công việc trước khi thử lại. Hai yêu cầu thu hồi đồng thời được kiểm tra tuần tự trong giao dịch.
+- Lệnh cá nhân khác như lấy hàng còn mở và tồn đầu kỳ nháp vẫn chặn theo người lập hoặc người phụ trách như trước. Quyền sửa và hủy lệnh chuyển vị trí vẫn thuộc người lập có quyền truy cập kho.
+- Sau khi gỡ kho, tài khoản còn hoạt động vẫn có thể đăng nhập. Yêu cầu thao tác tại kho cũ bị từ chối (403) nếu người dùng không còn phạm vi truy cập. Khóa tài khoản làm mất quyền đăng nhập và các yêu cầu tiếp theo trả 401.
 
 Backend lưu `users.lockReason` khi khoá và trả trường này trong danh sách/chi tiết người dùng. Backend ghi `LOCK_USER` khi tài khoản chuyển sang trạng thái khoá hoặc khi lý do sau khi cắt khoảng trắng thay đổi trên tài khoản đang khoá. Mở khoá xoá lý do hiện tại và ghi `UNLOCK_USER` khi trạng thái đổi. Dữ liệu khoá từ trước có thể chưa có lý do. `PUT /api/users/:id` chỉ sửa thông tin, role và kho.
 

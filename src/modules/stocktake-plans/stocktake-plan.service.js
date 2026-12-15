@@ -6,7 +6,7 @@ import { ApiError, ERROR_CODES, validationError, notFoundError } from '../../sha
 import { nextDocumentFields } from '../../shared/utils/document-number.js';
 import { escapeRegex } from '../../shared/utils/movement-list.js';
 import { notBeforeSaigonToday, saigonDateOnly } from '../../shared/utils/domain.js';
-import { validateCounters, validateScope, dedupe, createStocktakeSlip } from '../stocktake-closure/stocktake-commands.service.js';
+import { validateScope, dedupe, createStocktakeSlip } from '../stocktake-closure/stocktake-commands.service.js';
 import { occurrence, firstPeriodAfter, dueState, canGenerate, reminderWindowMs } from './stocktake-plan.schedule.js';
 
 // Recurring stocktake plans (user decision 22 Nov 2026 following lecturer feedback). A plan posts no stock and
@@ -69,7 +69,6 @@ export function createStocktakePlan(user, input) {
         if (!warehouse)
             throw validationError('Kho không hoạt động hoặc không tồn tại');
         requireWarehouseAccess(actor, warehouse._id);
-        await validateCounters(session, warehouse._id, input.assignedCounterIds);
         const scope = await checkedScope(session, warehouse._id, input.scope);
         const startDate = new Date(input.startDate), endDate = input.endDate ? new Date(input.endDate) : null;
         if (!notBeforeSaigonToday(startDate))
@@ -87,7 +86,7 @@ export function createStocktakePlan(user, input) {
             ...(input.note != null && { note: input.note }),
             header: {
                 warehouseId: warehouse._id, title: input.title, ...(input.reason != null && { reason: input.reason }), scope,
-                assignedCounterIds: dedupe(input.assignedCounterIds), frequency: input.frequency, startDate, ...(endDate && { endDate }),
+                frequency: input.frequency, startDate, ...(endDate && { endDate }),
                 nextPeriodNo: 0, nextDueAt: occurrence(startDate, input.frequency, 0), reminderDays: input.reminderDays ?? 7, generatedCount: 0,
             },
         }).save({ session });
@@ -111,10 +110,6 @@ export function updateStocktakePlan(user, id, input) {
             plan.note = input.note;
         if (input.reminderDays != null)
             header.reminderDays = input.reminderDays;
-        if (input.assignedCounterIds) {
-            await validateCounters(session, header.warehouseId, input.assignedCounterIds);
-            header.assignedCounterIds = dedupe(input.assignedCounterIds);
-        }
         if (input.scope)
             header.scope = await checkedScope(session, header.warehouseId, input.scope);
         if (input.endDate !== undefined) {
@@ -180,7 +175,7 @@ export function generateStocktakeFromPlan(user, id, input) {
             throw validationError('Khu vực của kế hoạch không có vị trí nào có tồn của hàng cần kiểm');
         const slip = await createStocktakeSlip(session, actor, {
             warehouseId: header.warehouseId, reason: header.reason ?? `${header.title} - kỳ ${periodNo + 1}`, plannedAt: dueAt.toISOString(),
-            assignedCounterIds: header.assignedCounterIds.map(String), note: plan.note,
+            note: plan.note,
             scope: { locationIds, batchIds: header.scope.batchIds.map(String), productIds: header.scope.productIds.map(String), areaCodes: header.scope.areaCodes },
         }, { planId: plan._id, periodNo, dueAt });
         header.lastGeneratedAt = now;
@@ -254,11 +249,10 @@ export async function getStocktakePlan(user, id) {
     if (!plan)
         throw notFoundError();
     requireWarehouseAccess(user, plan.header.warehouseId);
-    const [slips, warehouses, locations, counters] = await Promise.all([
+    const [slips, warehouses, locations] = await Promise.all([
         m.Stocktake.find({ 'header.planId': plan._id }).sort({ 'header.planPeriodNo': -1 }).select('documentNo workflowStatus version header.planPeriodNo header.planPeriodDueAt header.plannedAt header.completedAt').lean(),
         m.Warehouse.find({ _id: plan.header.warehouseId }).select('_id code name').lean(),
         m.WarehouseLocation.find({ warehouseId: plan.header.warehouseId, isActive: true, $or: [{ _id: { $in: plan.header.scope.locationIds } }, { areaCode: { $in: plan.header.scope.areaCodes } }] }).select('_id code name areaCode').lean(),
-        m.User.find({ _id: { $in: plan.header.assignedCounterIds } }).select('_id username fullName').lean(),
     ]);
     // Earlier periods whose slips are all CANCELLED can be generated again (POST /:id/generate with periodNo).
     const byPeriod = new Map();
@@ -271,7 +265,6 @@ export async function getStocktakePlan(user, id) {
         lookups: {
             warehouses: warehouses.map(row => ({ id: String(row._id), code: row.code, name: row.name })),
             locations: locations.map(row => ({ id: String(row._id), code: row.code, name: row.name, areaCode: row.areaCode ?? null })),
-            counters: counters.map(row => ({ id: String(row._id), username: row.username, fullName: row.fullName })),
         },
     };
 }

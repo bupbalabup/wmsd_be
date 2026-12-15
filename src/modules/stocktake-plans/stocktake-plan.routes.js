@@ -23,11 +23,11 @@ const scope = z.object({
 const createBody = z.object({
     idempotencyKey: text.max(70), warehouseId: objectId, title: z.string().trim().min(1).max(200), reason: text.optional(),
     frequency: z.enum(['MONTHLY', 'QUARTERLY', 'YEARLY']), startDate: datetime, endDate: datetime.optional(), reminderDays: z.number().int().min(0).max(90).optional(),
-    assignedCounterIds: z.array(objectId).min(1), scope, note: z.string().max(2000).optional(),
+    assignedCounterIds: z.array(objectId).optional(), scope, note: z.string().max(2000).optional(),
 }).strict();
 const updateBody = operation.extend({
     title: z.string().trim().min(1).max(200).optional(), reason: text.optional(), endDate: datetime.nullable().optional(), reminderDays: z.number().int().min(0).max(90).optional(),
-    assignedCounterIds: z.array(objectId).min(1).optional(), scope: scope.optional(), note: z.string().max(2000).optional(),
+    assignedCounterIds: z.array(objectId).optional(), scope: scope.optional(), note: z.string().max(2000).optional(),
 }).strict();
 const transitionBody = operation.extend({ reason: text.optional() }).strict();
 // periodNo (optional) regenerates an earlier period whose slips were all cancelled; omitted = the next due period.

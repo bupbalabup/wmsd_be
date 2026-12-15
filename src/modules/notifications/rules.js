@@ -6,10 +6,10 @@ const send = (title, permission, userId, warehouseId, message) => ({
 });
 const requester = (title, doc) => send(title, null, doc.createdBy, doc.header?.warehouseId);
 const slipMessage = (doc, detail) => [doc.documentNo, detail].filter(Boolean).join(' · ');
-const stocktakeCounters = (title, doc, message) => {
-  const userIds = doc.header?.assignedCounterIds ?? [];
-  return userIds.length ? [{ title, permission: null, userIds, warehouseId: doc.header?.warehouseId, ...(message ? { message } : {}) }] : [];
-};
+const stocktakeCounters = (title, doc, message) => [{
+  ...send(title, 'stocktake:update', null, doc.header.warehouseId, message),
+  roleCode: 'WAREHOUSE',
+}];
 const stocktakeOwners = (title, doc, message) => [
   send(title, 'stock_adjustment:post', null, doc.header?.warehouseId, message),
   ...(doc.createdBy ? [send(title, null, doc.createdBy, doc.header?.warehouseId, message)] : []),
@@ -67,14 +67,14 @@ export const rules = {
   SUBMIT_OTHER_RECEIPT: ({ op }) => op.resultCode === 'PENDING_APPROVAL'
     ? [send('Phiếu nhập khác chờ duyệt', 'goods_receipt_other:approve')] : [],
   APPROVE_OTHER_RECEIPT: ({ op, doc }) => [op.resultCode === 'APPROVED'
-    ? send('Phiếu nhập khác đã duyệt, chờ ghi nhập', 'goods_receipt_other:post', doc.createdBy)
-    : requester('Phiếu nhập khác đã có quyết định', doc)],
+    ? send('Phiếu nhập khác đã duyệt, chờ ghi nhập', 'goods_receipt_other:post', null, doc.header.warehouseId)
+    : send('Phiếu nhập khác đã trả về nháp', 'goods_receipt_other:create', null, doc.header.warehouseId)],
   POST_PURCHASE_RECEIPT: putaway,
   RECEIVE_GOODS_INSPECTION: putaway,
   CREATE_TRANSFER_REQUIREMENT: putaway,
-  CREATE_STOCKTAKE: ({ doc }) => stocktakeCounters('Phiếu kiểm kê mới được phân công', doc, slipMessage(doc, doc.header?.reason)),
+  CREATE_STOCKTAKE: ({ doc }) => stocktakeCounters('Kho có phiếu kiểm kê mới', doc, slipMessage(doc, doc.header?.reason)),
   GENERATE_STOCKTAKE_FROM_PLAN: ({ doc }) => stocktakeCounters('Phiếu kiểm kê định kỳ mới được tạo', doc, slipMessage(doc, doc.header?.reason)),
-  UPDATE_STOCKTAKE: ({ doc }) => stocktakeCounters('Phiếu kiểm kê được phân công đã cập nhật', doc, slipMessage(doc, doc.header?.reason)),
+  UPDATE_STOCKTAKE: ({ doc }) => stocktakeCounters('Phiếu kiểm kê đã cập nhật', doc, slipMessage(doc, doc.header?.reason)),
   ACTIVATE_STOCKTAKE: ({ doc }) => [
     ...stocktakeOwners('Phiếu kiểm kê đã bắt đầu đếm', doc, slipMessage(doc, 'Đã khóa vị trí kiểm kê')),
     ...stocktakeCounters('Phiếu kiểm kê đã bắt đầu đếm', doc, slipMessage(doc, 'Đã khóa vị trí kiểm kê')),
@@ -144,7 +144,10 @@ export async function resolveSource(event, op) {
     if (!doc) return null;
     return { doc, sourceType: 'transfer_orders', sourceId: doc._id, sourceVersion: doc.version };
   }
-  const Model = Object.values(m).find(Model => Model?.collection?.name === event.sourceType);
+  // All receipt types share a collection. The first exported discriminator only finds customer returns.
+  const Model = event.sourceType === 'goods_receipts'
+    ? m.GoodsReceipt
+    : Object.values(m).find(Model => Model?.collection?.name === event.sourceType);
   const original = await Model?.findById(event.sourceId).lean();
   if (!original) return null;
   let doc = original;

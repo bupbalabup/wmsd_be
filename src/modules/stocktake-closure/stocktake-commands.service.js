@@ -3,7 +3,7 @@ import { findUnit } from '../../shared/utils/units.js';
 import * as m from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
 import { command, checkVersion, saveVersion, same, newId } from '../../shared/utils/document-command.js';
-import { requirePermission, requireWarehouseAccess, canAccessWarehouse, isOwner, hasPermission } from '../../shared/utils/access.js';
+import { requirePermission, requireWarehouseAccess } from '../../shared/utils/access.js';
 import { validationError, notFoundError } from '../../shared/utils/ApiError.js';
 import { nextDocumentFields } from '../../shared/utils/document-number.js';
 import { dto } from '../../shared/utils/persistence.js';
@@ -23,12 +23,7 @@ export async function stocktakeOptions(user) {
         // Optional product filter of the scope (cycle count of selected tiles).
         m.Product.find({ isActive: true }).select('_id sku name').sort({ sku: 1 }).lean(),
     ]);
-    const warehouseIds = warehouses.map(w => w._id);
-    const ownerRole = await m.Role.findOne({ code: 'OWNER', isActive: true }).select('_id').lean();
-    const scope = [{ warehouseIds: { $in: warehouseIds } }];
-    if (ownerRole) scope.push({ roleId: ownerRole._id });
-    const users = await m.User.find({ isActive: true, $or: scope }).populate('roleId');
-    return { warehouses: warehouses.map(dto), locations: locations.map(dto), lockedLocationIds: locked.map(l => String(l.locationId)), products: products.map(p => ({ id: String(p._id), sku: p.sku, name: p.name })), stockedProductIdsByLocation: await stockedProductIdsByLocation(locations.map(l => l._id)), counters: users.filter(u => hasPermission(u, 'stocktake:update')).map(u => ({ id: String(u._id), fullName: u.fullName, warehouseIds: (isOwner(u) ? warehouseIds : u.warehouseIds).map(String) })) };
+    return { warehouses: warehouses.map(dto), locations: locations.map(dto), lockedLocationIds: locked.map(l => String(l.locationId)), products: products.map(p => ({ id: String(p._id), sku: p.sku, name: p.name })), stockedProductIdsByLocation: await stockedProductIdsByLocation(locations.map(l => l._id)) };
 }
 // Products that already have a balance row at each location (the same rows activation would snapshot),
 // so the planner can offer only products that exist in the chosen locations.
@@ -48,25 +43,7 @@ async function stockedProductIdsByLocation(locationIds) {
 }
 export async function scoped(user, id, session) { const document = await m.Stocktake.findById(id).session(session); if (!document)
     throw notFoundError(); requireWarehouseAccess(user, document.header.warehouseId); return document; }
-export function assigned(document, actor) {
-    if (!document.header.assignedCounterIds.some(id => same(id, actor._id)))
-        throw validationError('Bạn không được phân công trong đợt kiểm kê này');
-}
 export const dedupe = ids => [...new Set(ids.map(id => String(id)))];
-async function loadCounter(session, warehouseId, counterId) {
-    const counter = await m.User.findById(counterId).populate('roleId').session(session);
-    if (!counter || !counter.isActive)
-        throw validationError('Người đếm không tồn tại hoặc đã ngừng hoạt động');
-    if (!canAccessWarehouse(counter, warehouseId))
-        throw validationError('Người đếm không thuộc kho của đợt');
-    if (!hasPermission(counter, 'stocktake:update'))
-        throw validationError('Người đếm thiếu quyền ghi kết quả kiểm kê');
-    return counter;
-}
-export async function validateCounters(session, warehouseId, counterIds) {
-    for (const counterId of dedupe(counterIds))
-        await loadCounter(session, warehouseId, counterId);
-}
 export async function validateScope(session, warehouseId, scope) {
     const locations = await m.WarehouseLocation.find({ _id: { $in: scope.locationIds }, warehouseId, isActive: true }).session(session);
     if (new Set(locations.map(row => String(row._id))).size !== new Set(scope.locationIds.map(String)).size)
@@ -93,13 +70,12 @@ const scopeChanged = (next, current) => next.locationIds.join('|') !== current.l
     || next.productIds.join('|') !== (current.productIds || []).map(String).join('|');
 
 // Shared by POST /stocktakes (ad-hoc slip) and POST /stocktake-plans/:id/generate. Both run the same
-// warehouse, counter and scope validation inside the caller's transaction; `plan` only stamps the header.
+// warehouse and scope validation inside the caller's transaction; `plan` only stamps the header.
 export async function createStocktakeSlip(session, actor, input, plan) {
     const warehouse = await m.Warehouse.findOne({ _id: input.warehouseId, isActive: true }).session(session);
     if (!warehouse)
         throw validationError('Kho không hoạt động hoặc không tồn tại');
     requireWarehouseAccess(actor, warehouse._id);
-    await validateCounters(session, warehouse._id, input.assignedCounterIds);
     await validateScope(session, warehouse._id, input.scope);
     const scope = scopeRows(input.scope);
     if (!scope.locationIds.length)
@@ -121,7 +97,6 @@ export async function createStocktakeSlip(session, actor, input, plan) {
             scopeVersion: 1,
             scope,
             scopeLocationIds: scope.locationIds,
-            assignedCounterIds: dedupe(input.assignedCounterIds),
             ...(plan && { planId: plan.planId, planPeriodNo: plan.periodNo, planPeriodDueAt: plan.dueAt }),
         },
     }).save({ session });
@@ -141,10 +116,6 @@ export function updateStocktake(user, id, input) {
         if (document.workflowStatus !== 'PLANNED')
             throw validationError('Đợt đã kích hoạt hoặc hoàn tất; không thể sửa kế hoạch');
         const header = document.header;
-        if (input.assignedCounterIds) {
-            await validateCounters(session, header.warehouseId, input.assignedCounterIds);
-            header.assignedCounterIds = dedupe(input.assignedCounterIds);
-        }
         if (input.reason != null)
             header.reason = input.reason;
         if (input.plannedAt != null)
@@ -171,11 +142,10 @@ export function activateStocktake(user, id, input) {
         checkVersion(document, input.expectedVersion);
         if (document.workflowStatus !== 'PLANNED')
             throw validationError('Đợt không ở trạng thái kế hoạch');
-        assigned(document, actor);
         const header = document.header;
         const locations = header.scopeLocationIds;
-        if (!locations.length || !header.assignedCounterIds.length)
-            throw validationError('Phạm vi hoặc người đếm chưa được phân công');
+        if (!locations.length)
+            throw validationError('Chưa chọn vị trí kiểm kê');
         if (await m.StocktakeLocationLock.exists({ locationId: { $in: locations }, status: 'LOCKED' }).session(session))
             throw validationError('Có vị trí đang bị khóa bởi đợt kiểm kê khác');
         // Serialize against every physical-stock writer: bump each scoped location
@@ -345,7 +315,6 @@ export function registerDiscovery(user, id, input) {
         checkVersion(document, input.expectedVersion);
         if (document.workflowStatus !== 'COUNTING')
             throw validationError('Đợt không còn ở bước đếm; không nhận thêm hàng phát hiện');
-        assigned(document, actor);
         const snapshot = await discoverSnapshot(session, document, actor, {
             ...input, correctsEmptyCountId: input.emptyCountId,
         });
@@ -375,7 +344,6 @@ export function setCountReason(user, id, input) {
         if (document.workflowStatus !== 'COUNTING')
             throw validationError('Đợt không còn ở bước đếm; không đổi được lý do chênh lệch');
         checkVersion(document, input.expectedVersion);
-        assigned(document, actor);
         const header = document.header;
         const snapshot = await m.StocktakeSnapshot.findOne({ _id: input.snapshotId, stocktakeId: document._id, scopeVersion: header.scopeVersion }).session(session);
         if (!snapshot)
@@ -399,7 +367,6 @@ function recordCountCommand(user, id, input, operationCode) {
         if (document.workflowStatus !== 'COUNTING')
             throw validationError('Đợt không còn ở bước đếm; không nhận thêm kết quả');
         checkVersion(document, input.expectedVersion);
-        assigned(document, actor);
         if (operationCode === 'CORRECT_EMPTY_LOCATION' && (!input.correctsEmptyCountId || !input.discovered || !input.correctionReason?.trim()))
             throw validationError('Sửa xác nhận trống cần chọn lần xác nhận, ghi hàng phát hiện và lý do');
         const header = document.header;
@@ -499,7 +466,6 @@ export function reconcileStocktake(user, id, input) {
         checkVersion(document, input.expectedVersion);
         if (document.workflowStatus !== 'COUNTING')
             throw validationError('Đợt không ở bước đếm/đối chiếu');
-        assigned(document, actor);
         const header = document.header;
         const scope = { stocktakeId: document._id, scopeVersion: header.scopeVersion };
         const snapshots = await m.StocktakeSnapshot.find(scope).session(session);
