@@ -7,8 +7,8 @@ import { SNAPSHOT_FIELD } from './location-movement-snapshot.js';
  * 11/12/2026 (user request "thêm cả phần lịch sử hoạt động"): who created, edited, confirmed or cancelled one
  * relocation order (BF03) and when, newest first. Every command is audited on the order (transfer_orders):
  * CREATE_RELOCATION, EDIT_RELOCATION, CONFIRM_RELOCATION, CANCEL_RELOCATION; refused attempts (result REJECTED /
- * FAILED) are listed with their reason. A confirm carries the moved lines ({ lineId, qtyBase }) so the screen
- * shows product, lot and source → destination from the order it already holds. Orders created before audits
+ * FAILED) are listed with their reason. Confirmation snapshots preserve each split's quantity and target code.
+ * Older confirmations fall back to the ledger. Orders created before audits
  * existed get a "created" event from the order's own createdBy / createdAt.
  * 11/12/2026 (user request "phải xem được snapshot trước và sau"): each event also returns versionBefore /
  * versionAfter and `before` / `after`, the whole order as the command's audit kept it (null for events
@@ -47,7 +47,8 @@ export async function locationMovementActivity(user, id) {
     hasSnapshot: (audit.changes ?? []).some(change => change.field === SNAPSHOT_FIELD),
     before: (audit.changes ?? []).find(change => change.field === SNAPSHOT_FIELD)?.before ?? null,
     after: (audit.changes ?? []).find(change => change.field === SNAPSHOT_FIELD)?.after ?? null,
-    lines: (postingOf.get(String(audit.transactionId))?.movements ?? [])
+    lines: (audit.changes ?? []).find(change => change.field === SNAPSHOT_FIELD)?.after?.confirmedMoves
+      ?? (postingOf.get(String(audit.transactionId))?.movements ?? [])
       .map(move => ({ lineId: move.sourceLineId ? String(move.sourceLineId) : null, qtyBase: String(move.quantityBase) })),
   }));
   if (!audits.some(audit => audit.action === 'CREATE_RELOCATION' && (!audit.result || audit.result === 'SUCCESS'))) {

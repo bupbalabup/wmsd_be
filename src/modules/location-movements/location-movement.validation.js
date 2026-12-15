@@ -65,11 +65,12 @@ export const confirmSchema = z.object({ params: z.object({ id: documentIdentifie
   expectedVersion: z.number().int().min(1),
   idempotencyKey: z.string().trim().min(1).max(64).regex(/^[\w.-]+$/),
   acceptedRackFit: z.string().regex(/^[a-f0-9]{64}$/).optional(),
-  lines: z.array(z.object({ lineId: objectId, actualQtyBase: quantity, measuredLoad }).strict()).min(1).max(100),
+  lines: z.array(z.object({ lineId: objectId, actualQtyBase: quantity, toLocationId: objectId.optional(), measuredLoad }).strict()).min(1).max(100),
 }).strict().superRefine((body, ctx) => {
-  const ids = new Set();
+  const pairs = new Set();
   body.lines.forEach((line, index) => {
-    if (ids.has(line.lineId)) ctx.addIssue({ code: 'custom', path: ['lines', index], message: 'Duplicate line' });
-    ids.add(line.lineId);
+    const pair = `${line.lineId}:${line.toLocationId ?? ''}`;
+    if (pairs.has(pair)) ctx.addIssue({ code: 'custom', path: ['lines', index], message: 'Một dòng hàng không được chọn hai lần cùng vị trí đích' });
+    pairs.add(pair);
   });
 }) });
