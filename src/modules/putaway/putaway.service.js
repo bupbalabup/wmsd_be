@@ -1,6 +1,6 @@
 /**
  * Putaway (cất hàng): moves received good stock from the staging (tập kết) area into storage bins.
- * Reusable by any receipt that needs a putaway; sources are posted purchases and customer returns.
+ * UC-70–74. Eligible posted purchases, customer returns and Other Goods Receipts share put-away tasks.
  * 12/12/2026: split out of the removed inter-warehouse transfer module (BF04, backup branch
  * backup/warehouse-transfer-bf04). Command names and the TO/ITR collections are unchanged.
  */
@@ -210,7 +210,7 @@ async function planPutaway(task, requirement, receipt, destinations, session, { 
   return current;
 }
 
-/** Opens (or returns) the putaway TO of a posted purchase receipt. */
+/** UC-72. Manual creation is limited to PURCHASE and OTHER. Customer returns reuse the task created at posting. */
 export function createRequirement(user, id, input) {
   return command(user, 'CREATE_TRANSFER_REQUIREMENT', 'stock_transfer:read', id, input, taskReplay, async (session, actor) => {
     const source = await find(GoodsReceipt, id, session);
@@ -218,7 +218,7 @@ export function createRequirement(user, id, input) {
     requirePermission(actor, 'stock_transfer:receive');
     const warehouseId = source.header.warehouseId; requireWarehouseAccess(actor, warehouseId);
     if (source.workflowStatus !== 'POSTED' || !source.stockTransactionId ||
-      await StockTransaction.exists({ reversedTransactionId: source.stockTransactionId }).session(session)) throw validationError('Phiếu nhập mua chưa đủ điều kiện lập phiếu cất');
+      await StockTransaction.exists({ reversedTransactionId: source.stockTransactionId }).session(session)) throw validationError('Phiếu nhập chưa đủ điều kiện lập phiếu cất');
     const existing = await InternalTransferRequirement.findOne({ 'header.sourceDocumentId': source._id }).session(session);
     if (existing) {
       const task = await TransferOrder.findOne({ 'header.requirementId': existing._id }).session(session);

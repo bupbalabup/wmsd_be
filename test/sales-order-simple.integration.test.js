@@ -797,6 +797,56 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     return newUser(role._id);
   }
 
+  test('BF03 UC-68 chỉ hủy thay phần còn lại khi người lập mất quyền', async () => {
+    const { site, path, order, lineId, move, quantities } = await receivedRelocation();
+    const colleague = await newUser(site.worker.roleId._id, [site.warehouse._id]);
+    const admin = await warehouseAdmin();
+    const partial = expectStatus(await move(commandBody(order, { lines: [{ lineId, actualQtyBase: '10' }] })));
+    const allowed = async actor => expectStatus(await api('GET', path, undefined, actor)).canCancel;
+    const cancel = actor => post(path + '/cancel', commandBody(partial, { reason: 'Dừng phần còn lại' }), actor);
+    const assign = warehouseIds => api('PUT', '/users/' + site.worker._id, { warehouseIds }, admin);
+    assert.equal(await allowed(site.worker), true);
+    assert.equal(await allowed(colleague), false);
+    expectStatus(await assign([]));
+    assert.equal(await allowed(colleague), true);
+    expectStatus(await cancel(site.owner), 403);
+    expectStatus(await cancel(fx.worker), 403);
+    expectStatus(await assign([String(site.warehouse._id)]));
+    expectStatus(await cancel(colleague), 403);
+    expectStatus(await api('PATCH', '/users/' + site.worker._id + '/status', { isActive: false, reason: 'Nghỉ việc' }, admin));
+    assert.equal(expectStatus(await cancel(colleague)).workflowStatus, 'CANCELLED');
+    const saved = await m.TransferOrder.findById(order.id).orFail();
+    assert.equal(String(saved.createdBy), String(site.worker._id));
+    assert.equal(String(saved.cancelledBy), String(colleague._id));
+    assert.equal(saved.cancelReason, 'Dừng phần còn lại');
+    assert.deepEqual(await quantities(), [10, 10, 0]);
+    assert.equal(await allowed(colleague), false);
+  });
+
+  test('BF03 UC-144 và UC-145 bảo vệ nhân viên cuối cùng khi còn phiếu nhập khác', async () => {
+    const { worker, owner, warehouse, product, lot } = await createFixture();
+    const admin = await warehouseAdmin();
+    const receipt = expectStatus(await post('/goods-receipts/other', {
+      operationKey: key(), warehouseId: String(warehouse._id), reason: 'Hàng tặng',
+      lines: [{ productId: String(product._id), lotId: String(lot._id), enteredUnit: 'Viên', enteredQty: '2', qualityCode: 'GOOD' }],
+    }, worker));
+    const path = '/goods-receipts/other/' + enc(receipt.id);
+    const account = '/users/' + worker._id;
+    const blocked = async response => {
+      const r = await response;
+      expectStatus(r, 409);
+      assert.equal(r.body.code, 'LAST_WAREHOUSE_STAFF');
+      assert.ok(r.body.message.includes(receipt.id));
+    };
+    await blocked(api('PUT', account, { warehouseIds: [] }, admin));
+    expectStatus(await post(path + '/submit', { operationKey: key(), expectedVersion: 1 }, worker));
+    await blocked(api('PUT', account, { roleCode: 'SALES' }, admin));
+    expectStatus(await post(path + '/approve', { operationKey: key(), expectedVersion: 2, decision: 'APPROVE', reason: 'Đã kiểm tra' }, owner));
+    await blocked(api('PATCH', account + '/status', { isActive: false, reason: 'Nghỉ việc' }, admin));
+    await newUser(worker.roleId._id, [warehouse._id]);
+    expectStatus(await api('PUT', account, { warehouseIds: [] }, admin));
+  });
+
   test('BF03 Nhân viên cùng kho tiếp tục lệnh, chặn thu hồi đồng thời người cuối cùng', async () => {
     const { site, path, lineId, order, quantities } = await receivedRelocation();
     const colleague = await newUser(site.worker.roleId._id, [site.warehouse._id]);
@@ -857,6 +907,9 @@ describe('Phase 1–3 — Đơn bán SIMPLE (PLAN_ban_hang_2026-12-08 bản 12)'
     const reconcile = actor => post(path + '/reconcile', commandBody(counted), actor);
     expectStatus(await reconcile(colleague), 401);
     assert.equal(expectStatus(await reconcile(site.worker)).workflowStatus, 'RECONCILING');
+    const blocked = await lock(site.worker);
+    expectStatus(blocked, 409);
+    assert.equal(blocked.body.code, 'LAST_WAREHOUSE_STAFF');
   });
 
   test('T2-14 Kiểm kê vẫn kích hoạt khi SO chỉ giữ theo số lượng', async () => {

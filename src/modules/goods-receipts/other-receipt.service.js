@@ -1,3 +1,4 @@
+import { registerWarehouseWork } from '../../shared/utils/warehouse-work.js';
 import { nextDocumentFields } from '../../shared/utils/document-number.js';
 import { OtherGoodsReceipt, ApprovalHistory, WarehouseLocation } from "../../models/runtime.js";
 import { currentRole } from "../../shared/utils/userRole.js";
@@ -95,6 +96,7 @@ export function createOtherReceipt(user, input) {
     replay,
     async (session, actor) => {
       requireWarehouseAccess(actor, input.warehouseId);
+      await registerWarehouseWork([actor._id], session);
       if (!input.lines?.length) throw validationError("Phiếu phải có dòng hàng");
       const receipt = new OtherGoodsReceipt({
         ...await nextDocumentFields(OtherGoodsReceipt,'OTHER',input.warehouseId,session),
