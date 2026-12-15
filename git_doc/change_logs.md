@@ -1,3 +1,7 @@
+## 15/12/2026 — Ghi tên người kích hoạt kiểm kho
+
+Form kế hoạch giải thích việc phân công theo kho. Backend lưu tên cùng ID người kích hoạt và giao diện hiển thị trong chi tiết phiếu. Phiếu cũ đọc tên từ tài khoản liên quan.
+
 ## 15/12/2026 — Lịch sử và khôi phục nháp phiếu nhập khác
 
 - Theo quyết định người dùng, chỉ Warehouse Staff cùng kho được tiếp tục và khôi phục nháp. Store Owner xem lịch sử và duyệt độc lập hoặc trả về nháp. UC-17 và UC-41 bao gồm xem lịch sử và khôi phục.

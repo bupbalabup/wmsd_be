@@ -37,6 +37,7 @@ export function createStocktakeHeaderSchema() {
     lastReconciledBy: ref("User", false),
     lastReconciledAt: date(false),
     activatedBy: ref("User", false),
+    activatedByName: opt(160),
     activatedAt: date(false),
     closedBy: ref("User", false),
     closureReferenceId: id(false),

@@ -1,3 +1,7 @@
+## 15/12/2026 — Tên người kích hoạt phiếu kiểm kê
+
+Thêm trường tùy chọn `stocktakes.header.activatedByName`. Phiếu đã lưu vẫn đọc được. Không cần chuyển đổi dữ liệu.
+
 ## 15/12/2026 — Phạm vi thực hiện theo kho
 
 Không đổi schema. `assignedCounterIds` trên phiếu và kế hoạch kiểm kê giữ để tương thích dữ liệu cũ. Quyền đếm dựa trên vai trò và kho hiện tại. Với `RELOCATE`, nhân viên kho xác nhận được dù người lập là tài khoản khác. Quyền sửa và hủy vẫn xét `createdBy`. Chứng từ cũ không phải chuyển đổi.

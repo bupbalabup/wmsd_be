@@ -120,6 +120,16 @@ export async function getStocktake(user, id) {
     ]);
     // Catalogue labels are current metadata, never a replacement for frozen quantities/units.
     const batchIds = [...new Set(snapshots.map(row => String(row.batchId)))];
+    const legacyActivator = document.header.activatedBy && !document.header.activatedByName
+        ? await m.User.findById(document.header.activatedBy).select('fullName username').lean()
+        : null;
+    const header = dto(document).header;
+    if (legacyActivator)
+        header.activatedByName = legacyActivator.fullName || legacyActivator.username;
+    if (hideDraftCounts) {
+        header.countReasons = [];
+        header.selectedCounts = [];
+    }
     const [warehouses, locations, batches] = await Promise.all([
         m.Warehouse.find({ _id: document.header.warehouseId }).select('_id code name').lean(),
         m.WarehouseLocation.find({ _id: { $in: document.header.scopeLocationIds }, warehouseId: document.header.warehouseId }).select('_id warehouseId code name').lean(),
@@ -147,7 +157,7 @@ export async function getStocktake(user, id) {
     const context = { units: baseUnits, batches: new Map(batches.map(row => [String(row._id), row])), products: new Map(products.map(row => [String(row._id), row])) };
     return {
         ...dto(document),
-        ...(hideDraftCounts && { header: { ...dto(document).header, countReasons: [], selectedCounts: [] } }),
+        header,
         snapshots: snapshots.map(row => ({ ...dto(row), ...unitOf(baseUnits, row.baseUnitSnapshot) })),
         counts: counts.map(row => ({ ...dto(row), ...unitOf(baseUnits, row.baseUnitSnapshot) })),
         locks: locks.map(dto),

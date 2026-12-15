@@ -1,5 +1,7 @@
 # Stocktake plans (Kế hoạch kiểm kê) — API contract (22 November 2026)
 
+Khi lập kế hoạch, người lập chọn kho và phạm vi. Nhân viên kho được phân công tại kho của phiếu có thể kích hoạt. Phiếu ghi nhận tài khoản và tên người kích hoạt.
+
 Decision source: **User decision 22 Nov 2026 following lecturer feedback (separate plan/slip, remove blind count, simplified reconciliation, drop closing reason).** The lecturer asked to separate the recurring *plan* from the *slip* (phiếu) that is actually counted. Before this decision a "plan" was just a `Stocktake` document in status `PLANNED`; that status stays as the slip's pre-activation state. The slip lifecycle and the reconciliation redesign are in [STOCKTAKE_LIFECYCLE.md](STOCKTAKE_LIFECYCLE.md#redesign--22-november-2026-current-contract).
 
 Since 15 December 2026, Warehouse Staff at the plan's warehouse share the slips it generates. The form no longer asks for named counters. Legacy `assignedCounterIds` is accepted for compatibility and ignored when creating or updating a plan or generating a slip.

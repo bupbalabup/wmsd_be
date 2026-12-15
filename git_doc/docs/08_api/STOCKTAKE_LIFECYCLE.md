@@ -1,5 +1,9 @@
 # Vòng đời kiểm kê BF-04 — hợp đồng API native (13/11/2026)
 
+Form cảnh báo vị trí đang vướng và nêu mã phiếu trả nhà cung cấp nếu có. Khi kích hoạt, API kiểm tra lại theo phạm vi của phiếu và trả lý do theo vị trí. Người lập tự chỉnh phạm vi.
+
+Khi kích hoạt thành công, phiếu lưu `header.activatedBy` cùng `header.activatedByName`, là tên hiển thị tại thời điểm kích hoạt. Phiếu cũ có ID người kích hoạt được hiển thị theo tên hiện có khi đọc chi tiết.
+
 ## Nhóm thực hiện kiểm kê từ 15/12/2026
 
 Chủ cửa hàng lập phiếu hoặc tạo phiếu từ kế hoạch, yêu cầu đếm lại và duyệt chênh lệch. Mọi Warehouse Staff đang hoạt động thuộc kho trên phiếu có thể kích hoạt, in phiếu, ghi đếm, đếm lại, gửi bằng chứng và đối chiếu theo quyền và trạng thái. Chủ cửa hàng được in nhưng không nhập số đếm hay đối chiếu thay nhân viên kho.

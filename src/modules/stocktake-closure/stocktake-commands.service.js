@@ -23,11 +23,12 @@ export async function stocktakeOptions(user) {
         // Optional product filter of the scope (cycle count of selected tiles).
         m.Product.find({ isActive: true }).select('_id sku name').sort({ sku: 1 }).lean(),
     ]);
-    return { warehouses: warehouses.map(dto), locations: locations.map(dto), lockedLocationIds: locked.map(l => String(l.locationId)), products: products.map(p => ({ id: String(p._id), sku: p.sku, name: p.name })), stockedProductIdsByLocation: await stockedProductIdsByLocation(locations.map(l => l._id)) };
+    const stockByLocation = await stocktakeLocationOptions(locations.map(l => l._id));
+    return { ...stockByLocation, warehouses: warehouses.map(dto), locations: locations.map(dto), lockedLocationIds: locked.map(l => String(l.locationId)), products: products.map(p => ({ id: String(p._id), sku: p.sku, name: p.name })) };
 }
 // Products that already have a balance row at each location (the same rows activation would snapshot),
 // so the planner can offer only products that exist in the chosen locations.
-async function stockedProductIdsByLocation(locationIds) {
+async function stocktakeLocationOptions(locationIds) {
     const points = await m.StockHoldingPoint.find({ type: 'LOCATION', locationId: { $in: locationIds } }).select('_id locationId').lean();
     const pointLocation = new Map(points.map(point => [String(point._id), String(point.locationId)]));
     const balances = await m.InventoryBalance.find({ holdingPointId: { $in: points.map(point => point._id) } }).select('holdingPointId batchId').lean();
@@ -39,7 +40,59 @@ async function stockedProductIdsByLocation(locationIds) {
         if (locationId && productId)
             (byLocation[locationId] ??= new Set()).add(productId);
     }
-    return Object.fromEntries(Object.entries(byLocation).map(([locationId, ids]) => [locationId, [...ids]]));
+    const blockers = await stocktakeBlockers(balances, pointLocation);
+    return {
+        stockedProductIdsByLocation: Object.fromEntries(Object.entries(byLocation).map(([locationId, ids]) => [locationId, [...ids]])),
+        blockersByLocation: Object.fromEntries(Object.entries(blockers).map(([locationId, rows]) => [
+            locationId, rows.map(({ batchId, reason }) => ({ productId: batchProduct.get(String(batchId)), reason })),
+        ])),
+    };
+}
+async function stocktakeBlockers(balances, pointLocation, session) {
+    if (!balances.length) return {};
+    const balanceIds = balances.map(balance => balance._id);
+    const byId = new Map(balances.map(balance => [String(balance._id), balance]));
+    const blockers = {};
+    const add = (balanceId, reason) => {
+        const balance = byId.get(String(balanceId));
+        if (!balance) return;
+        const locationId = pointLocation.get(String(balance.holdingPointId));
+        if (locationId) (blockers[String(locationId)] ??= []).push({ batchId: balance.batchId, reason });
+    };
+    const reservations = (await m.StockReservation.find({ balanceId: { $in: balanceIds } }).session(session).lean())
+        .filter(row => remainingReservation(row).gt(0));
+    const supplierReturns = reservations.filter(row => row.demandRef.documentType === m.SupplierReturn.collection.name);
+    const returns = await m.SupplierReturn.find({ _id: { $in: supplierReturns.map(row => row.demandRef.documentId) } })
+        .select('documentNo').session(session).lean();
+    const returnCodes = new Map(returns.map(row => [String(row._id), row.documentNo || String(row._id)]));
+    for (const row of reservations) {
+        const isReturn = row.demandRef.documentType === m.SupplierReturn.collection.name;
+        const code = returnCodes.get(String(row.demandRef.documentId));
+        add(row.balanceId, isReturn
+            ? ['đang giữ hàng để trả nhà cung cấp', code && ('phiếu ' + code)].filter(Boolean).join(', ')
+            : 'đang có hàng được giữ cho chứng từ khác');
+    }
+    const tasks = await m.TransferOrder.find({
+        workflowStatus: { $in: ['OPEN', 'DRAFT', 'PARTIAL'] },
+        'items.details.sourceBalanceId': { $in: balanceIds },
+    }).select('items.details.sourceBalanceId').session(session).lean();
+    const taskBalanceIds = new Set(tasks.flatMap(task => task.items.map(item => String(item.details?.sourceBalanceId))));
+    const reports = await m.DefectReport.find({
+        holds: { $elemMatch: { status: 'ACTIVE', 'allocations.balanceId': { $in: balanceIds } } },
+    }).select('holds.status holds.allocations.balanceId').session(session).lean();
+    const heldBalanceIds = new Set(reports.flatMap(report => report.holds.filter(hold => hold.status === 'ACTIVE')
+        .flatMap(hold => hold.allocations.map(allocation => String(allocation.balanceId)))));
+    for (const id of taskBalanceIds) {
+        const balance = byId.get(id);
+        if (balance && (await pendingTaskQuantity(balance._id, session)).gt(0))
+            add(id, 'còn công việc chuyển kho chưa hoàn tất');
+    }
+    for (const id of heldBalanceIds) {
+        const balance = byId.get(id);
+        if (balance && (await heldQuantity(balance._id, session)).gt(0))
+            add(id, 'đang có hàng bị giữ do sự cố hoặc lỗi chất lượng');
+    }
+    return blockers;
 }
 export async function scoped(user, id, session) { const document = await m.Stocktake.findById(id).session(session); if (!document)
     throw notFoundError(); requireWarehouseAccess(user, document.header.warehouseId); return document; }
@@ -150,10 +203,12 @@ export function activateStocktake(user, id, input) {
             throw validationError('Có vị trí đang bị khóa bởi đợt kiểm kê khác');
         // Serialize against every physical-stock writer: bump each scoped location
         // before reading balances so frozen snapshots share the guardLocations boundary.
+        const locationCodes = new Map();
         for (const locationId of locations) {
             const location = await m.WarehouseLocation.findOneAndUpdate({ _id: locationId, warehouseId: header.warehouseId, isActive: true }, { $inc: { operationVersion: 1 } }, { session });
             if (!location)
                 throw validationError('Vị trí không hoạt động hoặc sai kho');
+            locationCodes.set(String(locationId), location.code);
         }
         const cutoffAt = new Date();
         const points = await m.StockHoldingPoint.find({ type: 'LOCATION', locationId: { $in: locations } }).session(session);
@@ -168,13 +223,12 @@ export function activateStocktake(user, id, input) {
             batchFilter.batchId = { $in: ids.length ? ids : [newId()] };
         }
         const balances = await m.InventoryBalance.find({ holdingPointId: { $in: points.map(point => point._id) }, ...batchFilter }).session(session);
-        for (const balance of balances) {
-            const reservations = await m.StockReservation.find({ balanceId: balance._id }).session(session);
-            if (reservations.some(row => remainingReservation(row).gt(0))
-                || (await pendingTaskQuantity(balance._id, session)).gt(0)
-                || (await heldQuantity(balance._id, session)).gt(0))
-                throw validationError('Còn lượng giữ hoặc công việc chưa xử lý trong phạm vi');
-        }
+        const blockers = await stocktakeBlockers(balances, pointLocation, session);
+        const affected = Object.entries(blockers).map(([id, rows]) =>
+            'Vị trí ' + locationCodes.get(id) + ' ' + [...new Set(rows.map(row => row.reason))].join(', '));
+        if (affected.length)
+            throw validationError('Chưa thể kích hoạt phiếu kiểm kho. ' + affected.join('. ') +
+                '. Xử lý các vướng mắc hoặc sửa phạm vi phiếu rồi thử lại.');
         const products = new Map();
         for (const balance of balances) {
             let product = products.get(String(balance.batchId));
@@ -215,6 +269,7 @@ export function activateStocktake(user, id, input) {
                 version: 1,
             }).save({ session });
         header.activatedBy = actor._id;
+        header.activatedByName = actor.fullName || actor.username;
         header.activatedAt = new Date();
         header.cutoffAt = cutoffAt;
         document.workflowStatus = 'COUNTING';

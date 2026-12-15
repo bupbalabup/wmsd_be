@@ -3992,6 +3992,7 @@ Model: [stocktake.model.js](../../../../src/models/stocktake.model.js).
 | `header.lastReconciledBy` | ObjectId | false | User |
 | `header.lastReconciledAt` | Date | false |  |
 | `header.activatedBy` | ObjectId | false | User |
+| `header.activatedByName` | String | false | Tên người kích hoạt tại thời điểm kích hoạt |
 | `header.activatedAt` | Date | false |  |
 | `header.closedBy` | ObjectId | false | User |
 | `header.closureReferenceId` | ObjectId | false |  |
