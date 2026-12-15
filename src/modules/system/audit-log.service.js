@@ -66,7 +66,7 @@ const dto = (event, actors) => {
     subjectType: event.subjectType,
     subjectLabel: SUBJECT_LABELS[event.subjectType] ?? event.subjectType,
     subjectId: String(event.subjectId),
-    reason: event.reason ?? null,
+    reason: event.action === "RESOLVE_ERROR_LOG" ? "Đã đánh dấu sự cố là đã xử lý." : event.reason ?? null,
     changeCount: event.changes?.length ?? 0,
     versionBefore: event.versionBefore ?? null,
     versionAfter: event.versionAfter ?? null,

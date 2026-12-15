@@ -6,7 +6,7 @@ inventoryDetail,
 } from "../../../src/modules/warehouse-stock/service.js";
 import { id, user, setup, rejectedWith } from "../../helpers/warehouse-unit.js";
 
-test("UTC-HD-009 | UC-64 Normal | Summary query with one balance of 13.75 pieces | One balance returned with available quantity 13.75", async () => {
+test("UTC-HD-009 | UC-59 Normal | Summary query with one balance of 13.75 pieces | One balance returned with available quantity 13.75", async () => {
   const balance = {
     _id: id(4),
     holdingPointId: id(3),
@@ -48,7 +48,7 @@ test("UTC-HD-009 | UC-64 Normal | Summary query with one balance of 13.75 pieces
   assert.equal(result.items[0].availableQtyBase, "13.75");
 });
 
-test("UTC-HD-010 | UC-65 Normal | Detail query for balance version 4 containing 7.5 pieces | Detail returns correct location, version and usable quantity", async () => {
+test("UTC-HD-010 | UC-60 Normal | Detail query for balance version 4 containing 7.5 pieces | Detail returns correct location, version and usable quantity", async () => {
   const warehouse = { _id: id(1), name: "Warehouse", isActive: true };
   const location = {
     _id: id(2),
@@ -86,11 +86,11 @@ test("UTC-HD-010 | UC-65 Normal | Detail query for balance version 4 containing 
   assert.equal(result.usableQtyBase, "7.5");
 });
 
-test(`UTC-HD-018 | UC-64 Abnormal | Actor lacks the read permission | Service rejects the list with 403`, async () => {
+test(`UTC-HD-018 | UC-59 Abnormal | Actor lacks the read permission | Service rejects the list with 403`, async () => {
   await assert.rejects(inventory(user("ADMIN"), {}), rejectedWith(403));
 });
 
-test("UTC-HD-036 | UC-64 Boundary | No balances match the filter | Total is zero and list is empty", async () => {
+test("UTC-HD-036 | UC-59 Boundary | No balances match the filter | Total is zero and list is empty", async () => {
   const warehouse = { _id: id(1), name: "Warehouse", isActive: true };
   const location = {
     _id: id(2),
@@ -111,7 +111,7 @@ test("UTC-HD-036 | UC-64 Boundary | No balances match the filter | Total is zero
   assert.deepEqual(result.items, []);
 });
 
-test("UTC-HD-037 | UC-65 Abnormal | Unknown balance ID | Detail returns 404", async () => {
+test("UTC-HD-037 | UC-60 Abnormal | Unknown balance ID | Detail returns 404", async () => {
   const warehouse = { _id: id(1), name: "Warehouse", isActive: true };
   const location = {
     _id: id(2),
@@ -126,7 +126,7 @@ test("UTC-HD-037 | UC-65 Abnormal | Unknown balance ID | Detail returns 404", as
   await assert.rejects(inventoryDetail(user(), id(90)), rejectedWith(404));
 });
 
-test("UTC-HD-038 | UC-65 Boundary | Balance contains zero pieces | Available and usable quantities are zero", async () => {
+test("UTC-HD-038 | UC-60 Boundary | Balance contains zero pieces | Available and usable quantities are zero", async () => {
   const warehouse = { _id: id(1), name: "Warehouse", isActive: true };
   const location = {
     _id: id(2),

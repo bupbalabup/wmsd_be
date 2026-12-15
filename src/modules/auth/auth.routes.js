@@ -6,6 +6,7 @@ import { loginSchema, forgotPasswordSchema, updateMeSchema, changePasswordSchema
 
 const router = Router();
 
+// UC-135 sign in, UC-136 sign out. UC-140 recovery is available before sign-in.
 router.post("/login", validate(loginSchema), login);
 // Public: emails a new random password to the account that owns the address.
 router.post("/forgot-password", validate(forgotPasswordSchema), forgotPassword);
@@ -15,6 +16,7 @@ router.post("/forgot-password/reset", validate(resetPasswordWithOtpSchema), rese
 // Cookie cleanup must also work when the access token is expired or missing.
 router.post("/logout", logout);
 router.get("/me", authenticate, getMe);
+// UC-137 profile, UC-138 password, UC-139 email.
 // Account owner only: the target is always req.user, never an id from the request.
 router.patch("/me", authenticate, validate(updateMeSchema), updateMe);
 router.post("/me/password", authenticate, validate(changePasswordSchema), changePassword);

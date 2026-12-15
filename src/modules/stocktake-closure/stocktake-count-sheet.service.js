@@ -8,7 +8,7 @@ const ids = rows => [...new Set(rows.filter(value => value != null).map(String))
 const byCode = (a, b) => String(a.code ?? '~').localeCompare(String(b.code ?? '~')) || a.locationId.localeCompare(b.locationId);
 
 /**
- * Count sheet built from the activation snapshot (UC-121). Read-only: no count, lock or current balance is
+ * Count sheet built from the activation snapshot (UC-118). Read-only: no count, lock or current balance is
  * read. Since 22 Nov 2026 the book quantity is no longer hidden from counters, so each row carries it with
  * the base unit code and name; printed sheets may still omit the column.
  */

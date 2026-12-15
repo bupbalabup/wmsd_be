@@ -10,7 +10,7 @@ import { dto } from '../../shared/utils/persistence.js';
 import { remainingReservation, pendingTaskQuantity, heldQuantity } from '../../shared/utils/stock.js';
 
 // Counting and reconciliation occur while frozen. A new count invalidates the selected
-// set; UC-93 close checks the latest count and exact approval content.
+// set; UC-127 close checks the latest count and exact approval content.
 // Stock found but absent from the book gets a DISCOVERED snapshot (book 0) backed by a
 // zero-quantity balance, so plan/review/close treat it like any other snapshot.
 export async function stocktakeOptions(user) {

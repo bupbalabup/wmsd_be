@@ -15,7 +15,7 @@ const router = Router();
 
 router.use(authenticate);
 
-// UC-95..97: chỉ vai trò có quyền user:* (mặc định là ADMIN) mới thao tác được.
+// UC-141–145: chỉ vai trò có quyền user:* (mặc định là ADMIN) mới thao tác được.
 router.get('/', checkPermission('user:read'), validate(userValidation.listUsersSchema), userController.listUsers);
 router.post('/', checkPermission('user:create'), validate(userValidation.createUserSchema), userController.createUser);
 router.get('/options',checkPermission('user:read'),catchAsync(async(req,res)=>{const [roles,warehouses]=await Promise.all([Role.find({code:{$in:Object.values(ROLE)},isActive:{$ne:false}}).select('code name').lean(),Warehouse.find({isActive:{$ne:false}}).select('code name').lean()]);formatApiResponse(res,{data:{roles:roles.map(r => ({ ...dto(r), name: displayRoleName(r.code, r.name) })),warehouses:warehouses.map(dto)}});}));

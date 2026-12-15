@@ -4,7 +4,7 @@ import { hasPermission, isOwner } from "../../shared/utils/access.js";
 import { escapeRegex } from "../../shared/utils/domain.js";
 import { salesOrderScopeFilter } from "../sales-orders/sales-order.access.js";
 
-// Global quick search (user decision 23/11/2026). Each group is searched only when the caller holds its read
+// UC-146. Global quick search. Each group is searched only when the caller holds its read
 // permission; documents are limited to the caller's assigned warehouses unless they are the store owner.
 // Opening a result still goes through the target screen's own server-side checks.
 

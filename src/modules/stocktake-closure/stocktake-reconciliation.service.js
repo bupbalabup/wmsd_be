@@ -9,7 +9,7 @@ import { scoped } from './stocktake-commands.service.js';
 
 // Simplified reconciliation (user decision 22 Nov 2026 following lecturer feedback). After the counter
 // reconciles (RECONCILING) the Owner either sends lines back for recounting or approves differences
-// ("Clear Difference", UC-93). There is no resolution plan, no execution record and no closing reason.
+// ("Clear Difference", UC-127). There is no resolution plan, no execution record and no closing reason.
 const FINAL_PLAN = ['REJECTED', 'CANCELLED', 'CLOSED'];
 // Sessions created before 22 Nov 2026 may still sit in the retired plan states; recount lets the Owner pull them back.
 const RECOUNTABLE = ['RECONCILING', 'PENDING_APPROVAL', 'APPROVED', 'IN_PROGRESS'];

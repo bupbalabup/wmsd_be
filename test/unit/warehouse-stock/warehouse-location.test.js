@@ -18,7 +18,7 @@ function noLocationContents() {
   }
 }
 
-test("UTC-HD-001 | UC-55 Normal | Scoped warehouse with 3 locations and 2 active | List returns 3 total locations and 2 active", async () => {
+test("UTC-HD-001 | UC-45 Normal | Scoped warehouse with 3 locations and 2 active | List returns 3 total locations and 2 active", async () => {
   const warehouse = { _id: id(1), name: "Warehouse", isActive: true };
   const reader = () => user("WAREHOUSE");
 
@@ -37,7 +37,7 @@ test("UTC-HD-001 | UC-55 Normal | Scoped warehouse with 3 locations and 2 active
   assert.equal(result.items[0].activeLocationCount, 2);
 });
 
-test("UTC-HD-002 | UC-56 Normal | Warehouse with assigned location A1 | Detail includes only locations queried for that warehouse", async () => {
+test("UTC-HD-002 | UC-46 Normal | Warehouse with assigned location A1 | Detail includes only locations queried for that warehouse", async () => {
   const warehouse = { _id: id(1), name: "Warehouse", isActive: true };
   const location = {
     _id: id(2),
@@ -62,7 +62,7 @@ test("UTC-HD-002 | UC-56 Normal | Warehouse with assigned location A1 | Detail i
   );
 });
 
-test("UTC-HD-003 | UC-57 Abnormal | Unknown storage location ID | Detail rejects lookup with 404", async () => {
+test("UTC-HD-003 | UC-47 Abnormal | Unknown storage location ID | Detail rejects lookup with 404", async () => {
   const warehouse = { _id: id(1), name: "Warehouse", isActive: true };
   const location = {
     _id: id(2),
@@ -101,7 +101,7 @@ test("UTC-HD-003 | UC-57 Abnormal | Unknown storage location ID | Detail rejects
   await assert.rejects(locationDetail(reader(), id(99)), rejectedWith(404));
 });
 
-test("UTC-HD-004 | UC-58 Normal | Create warehouse with 4000 mm length | Valid input normalizes length to 4000 as a string", () => {
+test("UTC-HD-004 | UC-48 Normal | Create warehouse with 4000 mm length | Valid input normalizes length to 4000 as a string", () => {
   const warehouseInput = {
     code: "W1",
     name: "North",
@@ -115,7 +115,7 @@ test("UTC-HD-004 | UC-58 Normal | Create warehouse with 4000 mm length | Valid i
   assert.equal(warehouseCreateBody.parse(warehouseInput).lengthMm, "4000");
 });
 
-test("UTC-HD-005 | UC-58 Boundary | Warehouse length 0 mm | Validation rejects zero length", () => {
+test("UTC-HD-005 | UC-48 Boundary | Warehouse length 0 mm | Validation rejects zero length", () => {
   const warehouseInput = {
     code: "W1",
     name: "North",
@@ -131,7 +131,7 @@ test("UTC-HD-005 | UC-58 Boundary | Warehouse length 0 mm | Validation rejects z
   );
 });
 
-test("UTC-HD-006 | UC-59 Abnormal | Update warehouse without version timestamp | Validation rejects missing timestamp and accepts a valid timestamp", () => {
+test("UTC-HD-006 | UC-49 Abnormal | Update warehouse without version timestamp | Validation rejects missing timestamp and accepts a valid timestamp", () => {
   const warehouseInput = {
     code: "W1",
     name: "North",
@@ -152,7 +152,7 @@ test("UTC-HD-006 | UC-59 Abnormal | Update warehouse without version timestamp |
   );
 });
 
-test("UTC-HD-007 | UC-60 Boundary | Valid rectangular floor then collinear floor points | Layout accepts rectangle and rejects zero-area floor", () => {
+test("UTC-HD-007 | UC-50 Boundary | Valid rectangular floor then collinear floor points | Layout accepts rectangle and rejects zero-area floor", () => {
   const layout = {
     points: [
       { x: 0, y: 0 },
@@ -177,7 +177,7 @@ test("UTC-HD-007 | UC-60 Boundary | Valid rectangular floor then collinear floor
   );
 });
 
-test("UTC-HD-008 | UC-61 Abnormal | Pickable STORAGE then QUARANTINE location | Validation accepts STORAGE and rejects pickable QUARANTINE", () => {
+test("UTC-HD-008 | UC-51 Abnormal | Pickable STORAGE then QUARANTINE location | Validation accepts STORAGE and rejects pickable QUARANTINE", () => {
   const input = {
     warehouseId: id(1),
     code: "B2",
@@ -196,14 +196,14 @@ test("UTC-HD-008 | UC-61 Abnormal | Pickable STORAGE then QUARANTINE location | 
   );
 });
 
-test(`UTC-HD-017 | UC-55 Abnormal | Actor lacks the read permission | Service rejects the list with 403`, async () => {
+test(`UTC-HD-017 | UC-45 Abnormal | Actor lacks the read permission | Service rejects the list with 403`, async () => {
   await assert.rejects(
     warehouseList(user("ADMIN"), {}),
     rejectedWith(403),
   );
 });
 
-test("UTC-HD-021 | UC-55 Boundary | Warehouse has no location-count record | Both counts default to zero", async () => {
+test("UTC-HD-021 | UC-45 Boundary | Warehouse has no location-count record | Both counts default to zero", async () => {
   const warehouse = { _id: id(1), name: "Warehouse", isActive: true };
   const reader = () => user("WAREHOUSE");
 
@@ -215,14 +215,14 @@ test("UTC-HD-021 | UC-55 Boundary | Warehouse has no location-count record | Bot
   assert.deepEqual([item.locationCount, item.activeLocationCount], [0, 0]);
 });
 
-test("UTC-HD-022 | UC-56 Abnormal | Warehouse ID does not exist | Detail returns 404", async () => {
+test("UTC-HD-022 | UC-46 Abnormal | Warehouse ID does not exist | Detail returns 404", async () => {
   const reader = () => user("WAREHOUSE");
 
   read(m.Warehouse, "findById", null);
   await assert.rejects(warehouseDetail(reader(), id(99)), rejectedWith(404));
 });
 
-test("UTC-HD-023 | UC-56 Boundary | Existing warehouse with zero locations | Detail includes an empty location list", async () => {
+test("UTC-HD-023 | UC-46 Boundary | Existing warehouse with zero locations | Detail includes an empty location list", async () => {
   const warehouse = { _id: id(1), name: "Warehouse", isActive: true };
   const reader = () => user("WAREHOUSE");
 
@@ -239,7 +239,7 @@ for (const [caseId, kind, qty, volume] of [
   ["UTC-HD-024", "Normal", "2", "120"],
   ["UTC-HD-025", "Boundary", "0", "0"],
 ]) {
-  test(`${caseId} | UC-57 ${kind} | Location contains ${qty} pieces | Stock list and occupied volume reflect the physical quantity`, async () => {
+  test(`${caseId} | UC-47 ${kind} | Location contains ${qty} pieces | Stock list and occupied volume reflect the physical quantity`, async () => {
     const warehouse = { _id: id(1), name: "Warehouse", isActive: true };
     const location = {
       _id: id(2),
@@ -304,7 +304,7 @@ for (const [caseId, kind, qty, volume] of [
   });
 }
 
-test("UTC-HD-026 | UC-58 Normal | Authorized user creates an active warehouse | One warehouse is saved and receipt identifies its ID and ACTIVE state", async () => {
+test("UTC-HD-026 | UC-48 Normal | Authorized user creates an active warehouse | One warehouse is saved and receipt identifies its ID and ACTIVE state", async () => {
   const warehouseInput = {
     code: "W1",
     name: "North",
@@ -325,7 +325,7 @@ test("UTC-HD-026 | UC-58 Normal | Authorized user creates an active warehouse | 
   assert.equal(result.workflowStatus, "ACTIVE");
 });
 
-test("UTC-HD-027 | UC-58 Abnormal | Actor has only read permission | Create returns 403 before saving any warehouse", async () => {
+test("UTC-HD-027 | UC-48 Abnormal | Actor has only read permission | Create returns 403 before saving any warehouse", async () => {
   const warehouseInput = {
     code: "W1",
     name: "North",
@@ -349,7 +349,7 @@ for (const [caseId, kind, offset] of [
   ["UTC-HD-028", "Normal", 0],
   ["UTC-HD-029", "Boundary", -1],
 ]) {
-  test(`${caseId} | UC-59 ${kind} | Update timestamp differs by ${offset} ms | ${offset ? "Stale write is rejected before persistence" : "Update is conditional on the current timestamp and returns the same warehouse ID"}`, async () => {
+  test(`${caseId} | UC-49 ${kind} | Update timestamp differs by ${offset} ms | ${offset ? "Stale write is rejected before persistence" : "Update is conditional on the current timestamp and returns the same warehouse ID"}`, async () => {
     const warehouseInput = {
       code: "W1",
       name: "North",
@@ -400,7 +400,7 @@ for (const [caseId, kind, x] of [
   ["UTC-HD-031", "Boundary", 8],
   ["UTC-HD-032", "Abnormal", 9],
 ]) {
-  test(`${caseId} | UC-60 ${kind} | Two-metre zone starts at x=${x} on a ten-metre floor | ${x > 8 ? "Applying the layout reports an out-of-floor zone" : "The full zone fits and layout can be applied"}`, () => {
+  test(`${caseId} | UC-50 ${kind} | Two-metre zone starts at x=${x} on a ten-metre floor | ${x > 8 ? "Applying the layout reports an out-of-floor zone" : "The full zone fits and layout can be applied"}`, () => {
     const issues = applicationIssues({
       points: [
         { x: 0, y: 0 },
@@ -417,7 +417,7 @@ for (const [caseId, kind, x] of [
   });
 }
 
-test("UTC-HD-033 | UC-61 Normal | Add first location to active warehouse without a layout | Location starts at version 1 and receipt returns its ID", async () => {
+test("UTC-HD-033 | UC-51 Normal | Add first location to active warehouse without a layout | Location starts at version 1 and receipt returns its ID", async () => {
   const warehouse = { _id: id(1), name: "Warehouse", isActive: true };
   const binInput = {
     warehouseId: id(1),
@@ -442,7 +442,7 @@ test("UTC-HD-033 | UC-61 Normal | Add first location to active warehouse without
   assert.equal(result.id, String(saved[0]._id));
 });
 
-test("UTC-HD-034 | UC-61 Abnormal | Warehouse became inactive before the first location save | Warehouse guard refuses creation and no location is saved", async () => {
+test("UTC-HD-034 | UC-51 Abnormal | Warehouse became inactive before the first location save | Warehouse guard refuses creation and no location is saved", async () => {
   const binInput = {
     warehouseId: id(1),
     code: "B2",
@@ -465,7 +465,7 @@ test("UTC-HD-034 | UC-61 Abnormal | Warehouse became inactive before the first l
   assert.equal(saved.length, 0);
 });
 
-test("UTC-HD-035 | UC-61 Boundary | Location code at 50 and 51 characters | Accepts the maximum length and rejects the first excess character", () => {
+test("UTC-HD-035 | UC-51 Boundary | Location code at 50 and 51 characters | Accepts the maximum length and rejects the first excess character", () => {
   const binInput = {
     warehouseId: id(1),
     code: "B2",

@@ -138,6 +138,6 @@ export async function resolveErrorLog(user, id) {
   const resolved = await ErrorLog.findOneAndUpdate({ _id: id, resolvedAt: null }, { $set: { resolvedAt: new Date(), resolvedBy: user._id } }, { new: true }).lean();
   const row = resolved ?? await ErrorLog.findById(id).lean();
   if (!row) throw notFoundError("Không tìm thấy lỗi");
-  if (resolved) await appendAudit({ actorId: user._id, action: "RESOLVE_ERROR_LOG", entityType: "error_logs", entityId: row._id, details: { reason: row.message.slice(0, 200) } }).catch(() => undefined);
+  if (resolved) await appendAudit({ actorId: user._id, action: "RESOLVE_ERROR_LOG", entityType: "error_logs", entityId: row._id, details: { reason: "Đã xử lý sự cố " + String(row._id).slice(-8) } }).catch(() => undefined);
   return { id: String(row._id), resolvedAt: row.resolvedAt ?? null };
 }
