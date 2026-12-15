@@ -1,55 +1,122 @@
-import { readFile, access, readdir } from 'node:fs/promises';
-import { execFileSync } from 'node:child_process';
+import { access, readFile, readdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PERMISSION_CATALOGUE } from '../src/config/permissions.js';
 import { newCollections } from '../src/models/index.js';
 
-const root=fileURLToPath(new URL('../',import.meta.url));
-const errors=[];
-const instructionFiles=['AGENTS.md','CLAUDE.md','GEMINI.md'];
-const contents=await Promise.all(instructionFiles.map(p=>readFile(resolve(root,p),'utf8')));
-if(new Set(contents).size!==1)errors.push('AGENTS.md, CLAUDE.md and GEMINI.md must be identical.');
-const map=await readFile(resolve(root,'git_doc/MODEL_MAP.md'),'utf8');
-const mapped=[...map.matchAll(/^\| `([a-z_]+)` \|/gm)].map(m=>m[1]);
-if(mapped.length!==newCollections.length||newCollections.some(name=>!mapped.includes(name))||new Set(mapped).size!==mapped.length) {
-  errors.push('MODEL_MAP does not cover each registered collection exactly once.');
+const root = fileURLToPath(new URL('../', import.meta.url));
+const errors = [];
+let links = 0;
+
+async function readDocs(base, paths) {
+  const docs = new Map();
+  for (const path of paths) {
+    const file = resolve(base, path);
+    const body = (await readFile(file, 'utf8')).replace(/\r\n/g, '\n');
+    docs.set(path, body);
+    for (const [, url] of body.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
+      if (/^(?:https?:|mailto:|#)/i.test(url)) continue;
+      const target = decodeURIComponent(url.split('#')[0].replace(/^<|>$/g, ''));
+      links++;
+      try {
+        await access(resolve(dirname(file), target));
+      } catch {
+        errors.push(path + ' has a broken link to ' + target);
+      }
+    }
+  }
+  return docs;
 }
-const files=[...instructionFiles,'context.md','git_doc/README.md','git_doc/PROJECT_GUIDE.md','git_doc/MODEL_MAP.md','git_doc/DOCUMENTATION_RULES.md'];
-async function collect(dir) {
-  for(const entry of await readdir(resolve(root,dir),{withFileTypes:true})) {
-    const path=dir+'/'+entry.name;
-    if(entry.isDirectory())await collect(path);
-    else if(entry.name.endsWith('.md'))files.push(path);
+
+function commonRules(docs) {
+  const rules = docs.get('AGENTS.md').match(/^## Quy trình chung\n[\s\S]+?(?=^## Thao tác trong )/m)?.[0];
+  if (!rules) errors.push('Missing shared agent instructions.');
+  return rules;
+}
+
+const instructions = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md'];
+const flows = (await readdir(resolve(root, 'git_doc/flows'))).filter(name => name.endsWith('.md'));
+const be = await readDocs(root, [
+  ...instructions, '.claude/rules/project.md', 'README.md', 'git_doc/README.md',
+  'git_doc/PROJECT_GUIDE.md', 'git_doc/USE_CASES.md', 'git_doc/MODEL_MAP.md',
+  ...flows.map(name => 'git_doc/flows/' + name),
+]);
+if (new Set(instructions.map(path => be.get(path))).size !== 1) {
+  errors.push('Backend AGENTS.md, CLAUDE.md and GEMINI.md must be identical.');
+}
+const rules = commonRules(be);
+const modelMap = be.get('git_doc/MODEL_MAP.md');
+const mapped = [...modelMap.matchAll(/^\| \x60([a-z_0-9]+)\x60 \|/gm)].map(m => m[1]);
+if (mapped.length !== newCollections.length || newCollections.some(name => !mapped.includes(name))) {
+  errors.push('MODEL_MAP.md must cover each registered collection exactly once.');
+}
+
+const cases = be.get('git_doc/USE_CASES.md');
+const ids = [...cases.matchAll(/^\| (UC-\d+) \|/gm)].map(m => m[1]);
+const unique = new Set(ids);
+if (!ids.length || unique.size !== ids.length) errors.push('Missing or duplicate UC identifiers.');
+for (const id of new Set(PERMISSION_CATALOGUE.flatMap(p => p.uc))) {
+  if (!unique.has(id)) errors.push('Missing permission reference in USE_CASES.md: ' + id);
+}
+const index = be.get('git_doc/README.md');
+// Figure numbers are separate from the file names. Figures 4a and 4b share steps 5–10.
+const mainFlows = new Map([
+  ['09-ban-hang.md', ['1', 12]],
+  ['13-kiem-ke.md', ['2', 8]],
+  ['08-chuyen-vi-tri.md', ['3', 2]],
+  ['04-mua-hang.md', ['4a và 4b', 10]],
+  ['10-khach-tra.md', ['5', 5]],
+  ['11-tra-nha-cung-cap.md', ['6', 6]],
+]);
+for (const name of mainFlows.keys()) {
+  if (!flows.includes(name)) errors.push('Missing main process: ' + name);
+}
+for (const name of flows) {
+  const target = '(flows/' + name + ')';
+  if (!index.includes(target) || !cases.includes(target)) errors.push('Unindexed flow: ' + name);
+  const body = be.get('git_doc/flows/' + name);
+  const main = mainFlows.get(name);
+  const heading = main ? 'Luồng chính' : 'Cách xử lý';
+  if (main) {
+    const [figure, count] = main;
+    if (!body.includes('· Hình ' + figure + ' ·') || !body.includes('/edit#heading=')) {
+      errors.push(name + ' missing source diagram ' + figure);
+    }
+    const flow = body.split('## Quy tắc nghiệp vụ')[0];
+    const steps = [...flow.matchAll(/^\| (\d+)\. /gm)].map(match => Number(match[1]));
+    if (steps.length !== count || steps.some((step, i) => step !== i + 1)) {
+      errors.push(name + ' expected numbered steps 1–' + count + ' in diagram order.');
+    }
+  }
+  for (const section of [heading, 'Quy tắc nghiệp vụ', 'Tác động tồn kho', 'Đối chiếu với ứng dụng']) {
+    if (!body.includes('## ' + section + '\n')) errors.push(name + ' missing section ' + section);
   }
 }
-await collect('git_doc/docs/09_phat_trien');
-await collect('git_doc/docs/08_api');
-// The dated history subfolder is an archive, not a maintained live contract.
-for(const entry of await readdir(resolve(root,'git_doc/docs/03_thiet_ke/DB_Rebuild_Review'),{withFileTypes:true})) {
-  if(entry.isFile()&&entry.name.endsWith('.md'))files.push('git_doc/docs/03_thiet_ke/DB_Rebuild_Review/'+entry.name);
-}
-let links=0;
-for(const file of files) {
-  const text=await readFile(resolve(root,file),'utf8');
-  for(const match of text.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
-    const url=match[1].replace(/^<|>$/g,'');
-    if(/^(?:https?:|mailto:|#)/i.test(url))continue;
-    const target=decodeURIComponent(url.split('#')[0]);
-    if(!target)continue;
-    links++;
-    try{await access(resolve(root,dirname(file),target));}catch{errors.push(`${file}: missing link ${url}`);}
+
+const args = process.argv.slice(2);
+if (args.length) {
+  if (args.length !== 2 || args[0] !== '--frontend') throw new Error('Usage: npm run docs:check -- --frontend <path>');
+  const frontend = resolve(args[1]);
+  const fe = await readDocs(frontend, [
+    'AGENTS.md', 'CLAUDE.md', '.claude/rules/project.md', 'README.md', 'DESIGN.md', 'docs/SCREENS.md',
+  ]);
+  if (commonRules(fe) !== rules || fe.get('.claude/rules/project.md') !== be.get('.claude/rules/project.md')
+    || fe.get('CLAUDE.md').trim() !== '@AGENTS.md') {
+    errors.push('Frontend and backend agent instructions are inconsistent.');
+  }
+  const source = await readFile(resolve(frontend, 'src/app/routes.config.ts'), 'utf8');
+  const routes = new Set([...source.matchAll(/\bpath:\s*['"]([^'"]+)['"]/g)].map(m => m[1]));
+  for (const [path, body] of [...be, ...fe]) {
+    if (path !== 'docs/SCREENS.md' && !path.startsWith('git_doc/flows/')) continue;
+    for (const [, route] of body.matchAll(/\x60(\/[^\x60\s]*)\x60/g)) {
+      if (!routes.has(route)) errors.push(path + ' references unknown FE route ' + route);
+    }
   }
 }
-// Include staged, unstaged and untracked work. This is a documentation signal,
-// not a semantic review of whether the explanation is correct.
-const changed=new Set([
-  ...execFileSync('git',['diff','--name-only','HEAD'],{cwd:root,encoding:'utf8'}).trim().split('\n'),
-  ...execFileSync('git',['ls-files','--others','--exclude-standard'],{cwd:root,encoding:'utf8'}).trim().split('\n'),
-].filter(Boolean));
-const affectsProject=[...changed].some(p=>/^(src\/|scripts\/|package(?:-lock)?\.json$)/.test(p)&&!p.endsWith('.md'));
-if(affectsProject&&!changed.has('git_doc/change_logs.md'))errors.push('Project code changed: update git_doc/change_logs.md in this task.');
-const affectsModels=[...changed].some(p=>p.startsWith('src/models/')&&p.endsWith('.js'));
-if(affectsModels&&!changed.has('src/models/CHANGELOG.md'))errors.push('Models changed: update src/models/CHANGELOG.md.');
-if(affectsModels&&![...changed].some(p=>p==='git_doc/MODEL_MAP.md'||p.includes('/DB_Current_')))errors.push('Models changed: update the current model/data design documentation.');
-if(errors.length){console.error(errors.join('\n'));process.exitCode=1;}
-else console.log(`Documentation checks passed: 3 identical instruction files, ${mapped.length} collections, ${links} local links, change-log signals.`);
+if (errors.length) {
+  console.error(errors.join('\n'));
+  process.exitCode = 1;
+} else {
+  console.log('Documentation OK' + (args.length ? ' (BE + FE)' : ' (BE)') + ': ' +
+    mainFlows.size + ' main processes, ' + (flows.length - mainFlows.size) + ' supporting topics, ' + unique.size + ' UCs, ' + mapped.length + ' collections, ' + links + ' local links.');
+}

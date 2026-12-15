@@ -512,7 +512,7 @@ const relationDoc = [
   'Phiếu khách trả lưu `documentId` và `itemId` nguồn trên từng dòng. ' +
     'Backend suy ra đơn bán qua `sales_goods_issues.header.salesOrderId` hoặc chuỗi lệnh giao và yêu cầu xuất của dữ liệu cũ. ' +
     '`customer_returns.header.salesOrderReference` là mã tham chiếu dạng văn bản. ' +
-    'Xem [hợp đồng khách trả hàng](../../08_api/RETURN_WORKFLOWS_NATIVE.md#purchase-request-and-goods-issue-links).',
+    'Xem [luồng khách trả hàng](../../../flows/10-khach-tra.md).',
   '',
   'Các đường nối ở nhóm trả hàng, phê duyệt, nhật ký và quản trị chọn quan hệ đại diện. ' +
     'Ví dụ, đường từ phiếu xuất đến khóa nguồn ứng với `sourceKind = sales_goods_issues`. ' +
