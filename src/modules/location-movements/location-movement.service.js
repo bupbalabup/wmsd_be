@@ -26,6 +26,8 @@ import {
 } from "../../models/runtime.js";
 import { exact } from "../../models/model-utils.js";
 import {
+  canAccessWarehouse,
+  hasPermission,
   requirePermission,
   requireWarehouseAccess,
   isOwner,
@@ -306,6 +308,20 @@ async function postedDestinations(transactions, warehouseId) {
   return new Map(balances.map(b => [String(b._id), byPoint.get(String(b.holdingPointId))]));
 }
 
+// The detail view is advisory. Repeat the check inside the cancellation transaction.
+async function canCancelMovement(actor, document, session = null) {
+  const { warehouseId } = document.header;
+  const eligible = user => hasPermission(user, "stock_relocation:create") && canAccessWarehouse(user, warehouseId);
+  if (!["OPEN", "PARTIAL"].includes(document.workflowStatus) || !eligible(actor)) return false;
+  if (same(document.createdBy, actor._id)) return true;
+  if (actor.roleId?.code !== "WAREHOUSE") return false;
+  const creator = await User.findById(document.createdBy).populate("roleId").session(session);
+  if (eligible(creator)) return false;
+  // Conflict with simultaneous access changes, including reinstating the creator.
+  if (session) await registerWarehouseWork([actor._id, ...(creator ? [creator._id] : [])], session);
+  return true;
+}
+
 export async function getLocationMovement(user, id) {
   requirePermission(user, "stock_relocation:read");
   const document = await TransferOrder.findById(id)
@@ -314,12 +330,13 @@ export async function getLocationMovement(user, id) {
   if (!document) throw notFoundError();
   requireWarehouseAccess(user, document.header.warehouseId);
   if (document.header.taskKind !== "RELOCATE") throw notFoundError();
-  const [transactions, [display]] = await Promise.all([
+  const [transactions, [display], canCancel] = await Promise.all([
     StockTransaction.find({ sourceType: "transfer_orders", sourceId: id })
       .select(relocationLedgerFields)
       .sort({ occurredAt: 1, _id: 1 })
       .lean(),
     movementDisplay([dto(document)], true),
+    canCancelMovement(user, document),
   ]);
   const [performers, destinations] = await Promise.all([
     transactions.length
@@ -329,6 +346,7 @@ export async function getLocationMovement(user, id) {
   ]);
   return {
     ...display,
+    canCancel,
     transactions: transactions.map((t) => ({
       ...dto(t),
       movements: t.movements.map(m => ({
@@ -504,10 +522,10 @@ export function cancelLocationMovement(user, id, input) {
     async (session, actor) => {
       const document = await task(id, actor, session);
       checkVersion(document, input.expectedVersion);
-      if (!same(document.createdBy, actor._id))
-        throw forbiddenError("Chỉ người lập được hủy lệnh");
       if (!["OPEN", "PARTIAL"].includes(document.workflowStatus))
         throw validationError("Lệnh không còn mở");
+      if (!await canCancelMovement(actor, document, session))
+        throw forbiddenError("Chỉ người lập được hủy lệnh khi còn quyền xử lý tại kho.");
       const snapshotBefore = await relocationSnapshot(document, session);
       await guardLocations(
         document.items.map((item) => item.details.fromLocationId),

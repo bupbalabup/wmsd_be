@@ -30,7 +30,7 @@ const scopedUser = (code = 'WAREHOUSE') => ({
 });
 const rejectedWith = code => error => error.statusCode === code;
 
-test('UTC-HD-050 | UC-68 Normal | listLocationMovements | One open relocation in the assigned warehouse | Returns the scoped relocation with its warehouse and open count', async t => {
+test('UTC-HD-050 | UC-64Normal | listLocationMovements | One open relocation in the assigned warehouse | Returns the scoped relocation with its warehouse and open count', async t => {
   mockTransaction(t);
   const currentActor = scopedUser('WAREHOUSE');
   const currentWarehouse = { _id: hexId(1), code: 'N', name: 'North' };
@@ -46,7 +46,7 @@ test('UTC-HD-050 | UC-68 Normal | listLocationMovements | One open relocation in
   assert.deepEqual(result.items.map(row => [row.id, row.workflowStatus, row.warehouse.name]), [['M-1', 'OPEN', 'North']]);
 });
 
-test('UTC-HD-051 | UC-69 Normal | getLocationMovement | Relocation of 8 pieces from A1 to B2 for lot LOT-7 | Returns the source, destination, lot and line quantity', async t => {
+test('UTC-HD-051 | UC-65Normal | getLocationMovement | Relocation of 8 pieces from A1 to B2 for lot LOT-7 | Returns the source, destination, lot and line quantity', async t => {
   mockTransaction(t);
   const currentActor = scopedUser('WAREHOUSE');
   const warehouseId = hexId(1), fromLoc = hexId(2), toLoc = hexId(3), lotId = hexId(4);
@@ -71,7 +71,7 @@ test('UTC-HD-051 | UC-69 Normal | getLocationMovement | Relocation of 8 pieces f
   );
 });
 
-test('UTC-HD-013 | UC-70 Boundary | Create move for one piece then zero pieces | Validation accepts one and rejects zero', () => {
+test('UTC-HD-013 | UC-66Boundary | Create move for one piece then zero pieces | Validation accepts one and rejects zero', () => {
   const line = {
     sourceBalanceId: hexId(4),
     sourceBalanceVersion: 1,
@@ -92,14 +92,14 @@ test('UTC-HD-013 | UC-70 Boundary | Create move for one piece then zero pieces |
   );
 });
 
-test('UTC-HD-019 | UC-68 Abnormal | Actor lacks the read permission | Service rejects the list with 403', async () => {
+test('UTC-HD-019 | UC-64Abnormal | Actor lacks the read permission | Service rejects the list with 403', async () => {
   await assert.rejects(
     listLocationMovements(scopedUser('ADMIN'), {}),
     rejectedWith(403),
   );
 });
 
-test('UTC-HD-039 | UC-68 Boundary | No matching documents | List and summary counts are zero', async t => {
+test('UTC-HD-039 | UC-64Boundary | No matching documents | List and summary counts are zero', async t => {
   mockTransaction(t);
   read(t, TransferOrder, 'aggregate', [
     { summary: [], total: [], items: [], warehouses: [] },
@@ -118,7 +118,7 @@ test('UTC-HD-039 | UC-68 Boundary | No matching documents | List and summary cou
   });
 });
 
-test('UTC-HD-041 | UC-69 Abnormal | Transfer order belongs to another task type | Relocation detail returns 404', async t => {
+test('UTC-HD-041 | UC-65Abnormal | Transfer order belongs to another task type | Relocation detail returns 404', async t => {
   mockTransaction(t);
   read(t, TransferOrder, 'findById', {
     header: { warehouseId: hexId(1), taskKind: 'PUTAWAY' },
@@ -134,7 +134,7 @@ for (const [caseId, kind, pending] of [
   ['UTC-HD-044', 'Boundary', 1],
   ['UTC-HD-045', 'Abnormal', 2],
 ]) {
-  test(`${caseId} | UC-70 ${kind} | Request 4 of 5 pieces with ${pending} already planned | ${pending === 2 ? 'Excess demand rejected without saving a movement' : 'Version 1 OPEN relocation saved for four pieces'}`, async t => {
+  test(`${caseId} | UC-66${kind} | Request 4 of 5 pieces with ${pending} already planned | ${pending === 2 ? 'Excess demand rejected without saving a movement' : 'Version 1 OPEN relocation saved for four pieces'}`, async t => {
     const currentWarehouse = { _id: hexId(1), name: 'Warehouse', isActive: true };
     const location = {
       _id: hexId(2),

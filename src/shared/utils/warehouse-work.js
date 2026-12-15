@@ -1,4 +1,4 @@
-import { User, Role, Warehouse, TransferOrder, OpeningStock, Stocktake } from '../../models/runtime.js';
+import { User, Role, Warehouse, TransferOrder, OpeningStock, Stocktake, OtherGoodsReceipt } from '../../models/runtime.js';
 import { ApiError } from './ApiError.js';
 
 // Serialize new responsibilities with an administrator removing account access.
@@ -32,7 +32,9 @@ export async function guardWarehouseAccessChange(user, removedWarehouses, sessio
       const shared = await TransferOrder.findOne({
         'header.warehouseId': warehouseId, 'header.taskKind': { $in: sharedTasks }, workflowStatus: { $in: activeTasks },
       }).select('documentNo').session(session).lean() ?? await Stocktake.findOne({
-        'header.warehouseId': warehouseId, workflowStatus: { $in: ['PLANNED', 'COUNTING'] },
+        'header.warehouseId': warehouseId, workflowStatus: { $in: ['PLANNED', 'COUNTING', 'RECONCILING'] },
+      }).select('documentNo').session(session).lean() ?? await OtherGoodsReceipt.findOne({
+        'header.warehouseId': warehouseId, workflowStatus: { $in: ['DRAFT', 'PENDING_APPROVAL', 'APPROVED'] },
       }).select('documentNo').session(session).lean();
       if (shared) throw new ApiError(409,
         `Kho còn chứng từ ${shared.documentNo}. Hãy phân công thêm một nhân viên kho đang hoạt động hoặc hoàn tất công việc trước khi thu hồi quyền của nhân viên cuối cùng.`,
