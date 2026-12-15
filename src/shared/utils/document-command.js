@@ -76,7 +76,7 @@ async function auditRejection(user, code, targetId, input, error) {
   if (!subjectType || !targetId || !user?._id) return;
   try {
     const expected = Number.isInteger(error?.statusCode) && error.statusCode < 500;
-    const attempted = ["destinations", "reservationId", "reasonCode", "note", "acceptedRackFit", "expectedVersion"]
+    const attempted = ["destinations", "reservationId", "reasonCode", "note", "expectedVersion"]
       .filter((field) => input?.[field] !== undefined)
       .map((field) => ({ field, after: serialize(input[field]) }));
     await appendAudit({

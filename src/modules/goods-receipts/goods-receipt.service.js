@@ -51,7 +51,7 @@ const response = (receipt, user) => {
       edit: hasPermission(user, 'goods_receipt_other:create') && receipt.workflowStatus === 'DRAFT',
       submit: hasPermission(user, 'goods_receipt_other:create') && receipt.workflowStatus === 'DRAFT',
       cancel: hasPermission(user, 'goods_receipt_other:create') && receipt.workflowStatus === 'DRAFT',
-      approve: owner && hasPermission(user, 'goods_receipt_other:approve') && receipt.workflowStatus === 'PENDING_APPROVAL',
+      approve: owner && String(receipt.createdBy) !== String(user._id) && hasPermission(user, 'goods_receipt_other:approve') && receipt.workflowStatus === 'PENDING_APPROVAL',
       post: hasPermission(user, 'goods_receipt_other:post') && receipt.workflowStatus === 'APPROVED' && receipt.approvedVersion === receipt.version,
       reverse: hasPermission(user, 'goods_receipt_other:reverse') && receipt.workflowStatus === 'POSTED',
       putaway: hasPermission(user, 'stock_transfer:read') && hasPermission(user, 'stock_transfer:receive') && receipt.workflowStatus === 'POSTED' && (receipt.items ?? []).some(item => item.qualityCode === 'GOOD'),

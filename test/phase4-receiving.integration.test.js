@@ -5,6 +5,7 @@ import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import * as m from '../src/models/runtime.js';
+import { processNotificationEvent } from '../src/modules/notifications/worker.js';
 import {
   enabled, key, openDatabase, closeDatabase, createFixture, createPurchaseOrder, createLot, startApi,
   createDraft, receive, receiveBody, detail, line, rows, stockAt, okStatus, arrivedAt,
@@ -714,6 +715,82 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
         const seen = [read.ids.includes(String(draft._id)), read.ids.includes(grId)];
         assert.equal(seen.filter(Boolean).length, 1, `phải thấy đúng một trong nháp/PNM, thấy ${JSON.stringify(seen)}`);
       }
+    });
+
+    test('OTHER shared draft: save, restore, approve and post without losing revisions', async () => {
+      const fx = await createFixture();
+      const { worker, owner, warehouse, product, lot } = fx;
+      const colleague = await m.User.create({
+        username: 'co-' + key(), fullName: 'Warehouse colleague', passwordHash: 'test-only-unused',
+        roleId: worker.roleId._id, warehouseIds: [warehouse._id],
+      });
+      const draft = qty => ({
+        operationKey: key(), reason: 'Gift ' + qty, note: 'Count ' + qty,
+        lines: [{ productId: String(product._id), lotId: String(lot._id),
+          enteredUnit: 'Viên', enteredQty: qty, qualityCode: 'GOOD' }],
+      });
+      const data = res => {
+        assert.ok(okStatus(res), JSON.stringify(res.body));
+        return res.body.data;
+      };
+      const { id } = data(await api('POST', '/goods-receipts/other', {
+        ...draft('2'), warehouseId: String(warehouse._id),
+      }, worker));
+      const root = '/goods-receipts/other/' + enc(id);
+      const history = user => api('GET', root + '/history', undefined, user);
+      const post = (path, actor, expectedVersion, args = {}) => api('POST', root + path, {
+        operationKey: key(), expectedVersion, ...args,
+      }, actor);
+      data(await api('PUT', root, { ...draft('4'), expectedVersion: 1 }, colleague));
+      const restore = { operationKey: key(), sourceVersion: 1 };
+      const restored = data(await post('/restore', colleague, 2, restore));
+      assert.equal(restored.version, 3);
+      const doc = data(await api('GET', root, undefined, worker));
+      assert.equal(doc.header.reason, 'Gift 2');
+      assert.equal(doc.note, 'Count 2');
+      assert.equal(doc.items[0].enteredQty, '2');
+      assert.equal(doc.createdBy, String(worker._id));
+      assert.equal(doc.updatedBy, String(colleague._id));
+      const revisions = data(await history(owner)).items;
+      assert.deepEqual(revisions.map(r => [r.version, r.lines[0].quantity]), [[3,'2'],[2,'4'],[1,'2']]);
+      assert.equal(revisions[0].restoredFrom, 1);
+      assert.equal(revisions[0].actor, colleague.username);
+      assert.equal((await stockAt(fx.locations[0], lot)).quantity, 0);
+      const page = data(await api('GET', root + '/history?limit=1&page=2', undefined, worker));
+      assert.deepEqual(page.items.map(row => row.version), [2]);
+      assert.equal(page.previous.version, 1);
+      assert.equal(data(await post('/restore', colleague, 2, restore)).version, 3);
+      assert.equal((await post('/restore', worker, 2, { sourceVersion: 1 })).status, 409);
+      assert.equal((await post('/restore', owner, 3, { sourceVersion: 1 })).status, 403);
+      assert.equal((await history(fx.sales)).status, 403);
+      const outsider = (await createFixture()).worker;
+      assert.equal((await history(outsider)).status, 403);
+      assert.equal((await post('/restore', outsider, 3, { sourceVersion: 1 })).status, 403);
+      const cutoff = new Date();
+      data(await post('/submit', colleague, 3));
+      assert.equal((await post('/restore', worker, 4, { sourceVersion: 1 })).status, 400);
+      data(await post('/approve', owner, 4, { decision: 'REJECT', reason: 'Recheck' }));
+      assert.equal((await post('/restore', worker, 5, { sourceVersion: 4 })).status, 400);
+      data(await post('/submit', worker, 5));
+      data(await post('/approve', owner, 6, { decision: 'APPROVE', reason: 'Checked' }));
+      for (let i = 0; i < 4; i++) await processNotificationEvent(cutoff);
+      for (const staff of [worker, colleague]) {
+        assert.equal(await m.Notification.countDocuments({
+          sourceId: id, recipientId: staff._id, type: 'APPROVE_OTHER_RECEIPT',
+        }), 2);
+      }
+      assert.equal(await m.Notification.countDocuments({ sourceId: id, recipientId: outsider._id }), 0);
+      assert.equal(data(await post('/post', colleague, 7)).workflowStatus, 'POSTED');
+      assert.equal((await post('/restore', worker, 8, { sourceVersion: 2 })).status, 400);
+      const all = data(await history(worker)).items;
+      assert.equal(all.length, 8);
+      assert.equal(all[3].status, 'DRAFT');
+      assert.equal(all[3].actionReason, 'Recheck');
+      assert.equal(all[0].status, 'POSTED');
+      assert.equal((await stockAt(fx.locations[0], lot)).quantity, 2);
+      await m.User.updateOne({ _id: worker._id }, { $set: { warehouseIds: [] } });
+      assert.equal((await history(worker)).status, 403);
+      assert.equal(data(await history(colleague)).items.length, 8);
     });
 
     test('11. kind=OTHER không trả nháp nhập mua', async () => {

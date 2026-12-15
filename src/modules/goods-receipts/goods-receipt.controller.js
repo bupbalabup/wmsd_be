@@ -2,6 +2,9 @@ import { respondWithData } from '../../shared/utils/catchAsync.js';
 import * as service from './goods-receipt.service.js';
 import * as other from './other-receipt.service.js';
 
+export const getOtherHistory = respondWithData(req => other.getOtherHistory(req.user, req.validated.params.id, req.validated.query));
+export const restoreOtherDraft = respondWithData(req => other.restoreOtherDraft(req.user, req.validated.params.id, req.validated.body));
+
 export const listUnified = respondWithData(req => service.listGoodsReceipts(req.user, req.validated.query));
 export const exportUnified = respondWithData(req => service.exportGoodsReceipts(req.user, req.validated.query));
 export const getUnified = respondWithData(req => service.getGoodsReceipt(req.user, req.validated.params.id));

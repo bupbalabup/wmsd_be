@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { receiptChanges } from '../goods-receipts/other-receipt-history.js';
 import { Attachment } from '../../models/runtime.js';
 import { requirePermission, hasPermission } from '../../shared/utils/access.js';
 import { canSeePrices } from '../../shared/utils/purchase-permissions.js';
@@ -53,7 +54,8 @@ export async function attachEvidence(user,id,input){
     const write=await Attachment.updateOne({_id:attachment._id,status:'TEMPORARY',expiresAt:{$gt:new Date()}},{$set:{status:'ATTACHED',ownerRevision:document.version+1},$unset:{expiresAt:1,uploadSessionId:1}},{session,runValidators:true});
     if(write.matchedCount!==1)throw validationError('Tệp vừa được xử lý');
     document.evidenceIds.addToSet(attachment._id);
-    return {document:await saveVersion(document,input.expectedVersion,session),versionBefore:input.expectedVersion};
+    const saved = await saveVersion(document,input.expectedVersion,session);
+    return {document:saved,versionBefore:input.expectedVersion,auditChanges:receiptChanges(saved)};
   });
 }
 export async function listEvidence(user,id){

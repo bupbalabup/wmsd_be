@@ -106,3 +106,5 @@ export const cancelOtherReceiptSchema = schema(
   z.object({ ...otherCommand, reason }).strict(),
 );
 export const otherReversalPreflightSchema = schema();
+export const otherHistorySchema = schema(empty, undefined, z.object(pagination).strict());
+export const restoreOtherDraftSchema = schema(z.object({ ...otherCommand, sourceVersion: ver }).strict());

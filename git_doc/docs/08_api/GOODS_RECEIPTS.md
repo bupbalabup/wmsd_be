@@ -6,7 +6,7 @@ Customer returns with direct receiving use the [return inspection command](RETUR
 
 The typed FAILED_DELIVERY list applies the same Sales-order ownership predicate as the unified list and detail before counting and pagination. Typed and unified TRANSFER receipt lists and details keep destination warehouse scope and also apply the BF04 linked-demand scope for Sales. Sales sees receipt identity and status metadata only, plus the authorized transfer request reference on detail. Operational lines, quantities, location/balance IDs and evidence are not returned; shared evidence and document-line lookups do not grant Sales broader receipt access.
 
-OTHER evidence may be attached only in DRAFT (create permission) or POSTED (reverse permission). Both evidence APIs recheck the state in the transaction that updates the receipt version; PENDING_APPROVAL and APPROVED reject attachment so approval remains valid. The detail page exposes Hoàn tác for the reverse capability, checks fresh preflight/version, requires reason and evidence, and preserves the exact command/key after an uncertain response. Posting and reversal refresh inventory, location and lot caches.
+OTHER evidence may be attached only in DRAFT (create permission) or POSTED (reverse permission). Both evidence APIs recheck the state when saving a version. PENDING_APPROVAL and APPROVED reject attachments. Hoàn tác checks current eligibility and version, requires a reason and accepts optional evidence. A retry after an uncertain response uses the original key and payload. Posting and reversal refresh inventory, location and lot caches.
 
 The custody destination picker filters CUSTODY/QUARANTINE on the server and reads every page with the existing 100-row API limit. A failed page produces an error and disables posting rather than offering an incomplete list. No collection/index migration or shared-database write is required.
 
@@ -132,6 +132,18 @@ Mỗi dòng trả `inspectionResult` từ dòng kiểm nhận nguồn, cùng d�
 Thao tác **Chuyển vị trí** mở [form BF03](location-movements/README.md#purchase-receipt-shortcut). Phiếu nhập kết thúc ở `POSTED`. Việc chuyển hàng giữa các vị trí có vòng đời và bút toán riêng. Xem [điều kiện đảo phiếu](#hủy-nháp-và-đảo-phiếu).
 
 ## Lệnh `OTHER`
+
+### Lịch sử và khôi phục bản nháp (15/12/2026)
+
+- UC-16, UC-17. Warehouse Staff trong kho nhận và Store Owner được xem chi tiết và lịch sử. Bộ lọc Nhập khác yêu cầu quyền đọc. Việc thu hồi phân công kho không chuyển quyền sở hữu hay xóa các phiên bản.
+- UC-40–43. Bất kỳ Warehouse Staff nào cùng kho đều có thể tiếp tục phiếu nháp. Người tạo ban đầu được giữ nguyên. Khi từ chối, Store Owner ghi lý do và trả phiếu về `DRAFT` để sửa. Sau quyết định, hệ thống gửi thông báo cho các nhân viên trong kho có quyền xử lý bước tiếp theo.
+- UC-44, UC-38, UC-39. Chỉ Store Owner khác người lập được duyệt. Chỉ Warehouse Staff cùng kho được nhập đúng phiên bản đã duyệt hoặc hoàn tác giao dịch nhập đủ điều kiện. Phiếu đã gửi duyệt, đã duyệt, đã nhập, đã hủy hoặc đã đảo không thể khôi phục nháp.
+
+`GET /goods-receipts/other/:id/history?page=1&limit=10` yêu cầu `goods_receipt_other:read`. Trả về `currentVersion`, các phiên bản mới nhất trước trong `items` và một bản kế tiếp `previous` nếu còn trang để so sánh. Mỗi bản có số phiên bản, tài khoản, thời điểm, thao tác, trạng thái, lý do, ghi chú, các dòng hàng, số tệp và phiên bản nguồn nếu có. Phiên bản lưu thành công được ghi trong `audit_logs.changes` với trường `otherReceiptVersion` cùng giao dịch lưu phiếu. Màn nhật ký quản trị ẩn nội dung này. Không cần chuyển đổi dữ liệu. Lịch sử chi tiết bắt đầu từ lần lưu đầu tiên sau khi triển khai, các lần sửa trước đó không có đủ nội dung để khôi phục.
+
+`POST /goods-receipts/other/:id/restore` yêu cầu quyền đọc và `goods_receipt_other:create`. Ví dụ khi khôi phục V1 từ V3, gửi `{"expectedVersion":3,"sourceVersion":1,"operationKey":"restore-example-1"}`. Máy chủ chỉ đọc bản nháp trước đó thuộc đúng phiếu và kho. Kiểm tra lại sản phẩm, lô, số lượng, quy đổi đã lưu và khu nhận đang hoạt động. Lưu lý do nhập, ghi chú và dòng hàng thành V4. Giữ nguyên mã phiếu, người tạo, tệp, lịch sử và tồn kho. Bản nháp này cần gửi duyệt lại. Gửi lại cùng yêu cầu và khóa chỉ trả kết quả đã ghi. Từ chối bản đã lỗi thời (409), bản nguồn không hợp lệ hoặc trạng thái sai (400), thiếu quyền hoặc ngoài kho (403).
+
+### Tạo, sửa, duyệt và ghi tồn
 
 Khi sửa bản nháp, đọc `items[].productSpec.wholeBaseUnits` (boolean) từ chi tiết phiếu nhập. Giá trị `true` yêu cầu số lượng nguyên theo đơn vị gốc. Phản hồi chi tiết trả cờ này khi tìm thấy sản phẩm trong danh mục.
 

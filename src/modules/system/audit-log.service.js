@@ -41,7 +41,7 @@ const SENSITIVE_WORDS = new Set(["password", "passwd", "pass", "hash", "token", 
 const isSensitiveKey = (key) => String(key).replace(/([a-z\d])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z\d]+/).some((word) => SENSITIVE_WORDS.has(word));
 export const REDACTED = "[ĐÃ ẨN]";
 export function redact(value, key = "") {
-  if (isSensitiveKey(key)) return value == null ? value : REDACTED;
+  if (key === 'otherReceiptVersion' || isSensitiveKey(key)) return value == null ? value : REDACTED;
   if (Array.isArray(value)) return value.map((item) => redact(item, key));
   if (value && typeof value === "object" && !(value instanceof Date)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redact(v, k)]));
   return value;

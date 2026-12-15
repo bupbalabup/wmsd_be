@@ -11,7 +11,7 @@ import {
   validationError,
 } from "../../shared/utils/ApiError.js";
 import {
-  command,
+  command as runCommand,
   checkVersion,
   saveVersion,
   newId,
@@ -34,6 +34,15 @@ import { eligible } from "../stock-reversals/stock-reversal.service.js";
 import { automaticPutaway } from "../putaway/index.js";
 import { evidenceFor } from "../../shared/utils/purchase-core.js";
 
+import { draftAt, receiptChanges, receiptHistory } from "./other-receipt-history.js";
+
+function command(user, code, permission, id, input, authorizeReplay, work) {
+  return runCommand(user, code, permission, id, input, authorizeReplay, async (session, actor) => {
+    const result = await work(session, actor);
+    return { ...result, auditChanges: receiptChanges(result.document, result.restoredFrom) };
+  });
+}
+
 const owner = (actor) => {
   if (currentRole(actor)?.code !== "OWNER") throw forbiddenError();
 };
@@ -55,9 +64,9 @@ async function defaultQuarantineLocation(warehouseId, session) {
   return quarantine;
 }
 
-async function buildLines(receipt, lines, session) {
+async function buildLines(receipt, lines, session, { restoring = false } = {}) {
   const items = [];
-  const existing = [...receipt.items];
+  const existing = restoring ? [...lines] : [...receipt.items];
   let stagingLocation;
   let quarantineLocation;
   for (const [index, line] of lines.entries()) {
@@ -117,6 +126,30 @@ export function updateOtherReceipt(user, id, input) {
     doc.items = await buildLines(doc, input.lines, session);
     doc.updatedBy = actor._id;
     return { document: await saveVersion(doc, input.expectedVersion, session), versionBefore: input.expectedVersion };
+  });
+}
+
+export async function getOtherHistory(user, id, query) {
+  requirePermission(user, 'goods_receipt_other:read');
+  return receiptHistory(await scoped(id, user), query);
+}
+
+export function restoreOtherDraft(user, id, input) {
+  return command(user, 'RESTORE_OTHER_RECEIPT', 'goods_receipt_other:create', id, input, replay, async (session, actor) => {
+    requirePermission(actor, 'goods_receipt_other:read');
+    const doc = await scoped(id, actor, session);
+    checkVersion(doc, input.expectedVersion);
+    if (doc.workflowStatus !== 'DRAFT') throw validationError('Chỉ khôi phục khi phiếu còn nháp');
+    const saved = await draftAt(doc, input.sourceVersion, session);
+    doc.header.reason = saved.reason;
+    doc.note = saved.note;
+    doc.items = await buildLines(doc, saved.items, session, { restoring: true });
+    doc.updatedBy = actor._id;
+    return {
+      document: await saveVersion(doc, input.expectedVersion, session),
+      versionBefore: input.expectedVersion,
+      restoredFrom: input.sourceVersion,
+    };
   });
 }
 
@@ -198,6 +231,7 @@ export function approveOtherReceipt(user, id, input) {
         document: await saveVersion(doc, input.expectedVersion, session),
         versionBefore: input.expectedVersion,
         decisionId: decision._id,
+        reason: input.reason,
       };
     },
   );

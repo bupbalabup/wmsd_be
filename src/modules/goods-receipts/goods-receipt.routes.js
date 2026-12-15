@@ -18,6 +18,19 @@ for (const { path, permission } of RECEIPT_KINDS) {
 
   const scoped = Router();
   if (path === "other") {
+    scoped.get(
+      "/:id/history",
+      checkPermission("goods_receipt_other:read"),
+      validate(validation.otherHistorySchema),
+      controller.getOtherHistory,
+    );
+    scoped.post(
+      "/:id/restore",
+      checkPermission("goods_receipt_other:read"),
+      checkPermission("goods_receipt_other:create"),
+      validate(validation.restoreOtherDraftSchema),
+      controller.restoreOtherDraft,
+    );
     scoped.post(
       "/",
       checkPermission("goods_receipt_other:create"),

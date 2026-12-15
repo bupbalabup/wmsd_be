@@ -1,4 +1,6 @@
 import { shareRead } from './share-read.js';
+import { appendAudit } from '../../shared/utils/audit.js';
+import { receiptChanges } from '../goods-receipts/other-receipt-history.js';
 import { issueSource as readableIssue } from '../goods-issues/goods-issue.service.js';
 import { quantityProgress } from './quantity-progress.js';
 import { activeReturnLines, correctionState, multiArrival, pendingCorrection, unarrivedLines } from './customer-arrivals.js';
@@ -15,6 +17,7 @@ const scope=user=>currentRole(user)?.code==='OWNER'?{}:{'header.warehouseId':{$i
 export async function parent(user,id,session,write=false){
  const sales=currentRole(user)?.code==='SALES';
  for(const [Model,permission] of rootEntries){const found=await Model.exists({_id:id}).session(session);if(!found)continue;
+  if (Model === m.OtherGoodsReceipt) requirePermission(user, permission);
   if(!hasPermission(user,permission)&&!hasPermission(user,'stock_movement:read'))requirePermission(user,permission);const doc=await scoped(Model,id,user,session);if(Model===m.SalesGoodsIssue&&sales){const order=doc.header.salesOrderId&&await m.SalesOrder.findById(doc.header.salesOrderId).session(session);if(!order||!same(order.createdBy,user._id))throw notFoundError();}
   if(write){const permissions=Model===m.SalesGoodsIssue?['goods_issue:post','delivery_confirmation:confirm','failed_delivery:post']:Model===m.DefectReport?['defect:create','defect:execute']:Model===m.CustomerReturn?['customer_return:create','customer_return:inspect','customer_return:post']:Model===m.FailedDelivery?['failed_delivery:inspect','failed_delivery:post']:Model===m.OtherGoodsReceipt?(doc.workflowStatus==='POSTED'?['goods_receipt_other:reverse']:['goods_receipt_other:create']):Model===m.SupplierReturn?['supplier_return:create','supplier_return:record_agreement','supplier_return:dispatch']:['external_reference:create'];if(!permissions.some(p=>hasPermission(user,p)))throw new s.ApiError(403,'Không có quyền ghi chứng cứ');}
   return doc;
@@ -276,7 +279,25 @@ export async function attachStored(doc,stored,user,session){
 export async function uploadEvidence(user,id,file){
  const initial=await parent(user,id,undefined,true);
  if(initial.constructor===m.OtherGoodsReceipt&&!['DRAFT','POSTED'].includes(initial.workflowStatus))throw validationError('Chỉ gắn chứng cứ cho phiếu nhập khác ở trạng thái nháp hoặc đã ghi sổ');
- const stored=await storeFile(file);try{return await s.transaction(async session=>{const doc=await parent(user,id,session,true);if(doc.constructor===m.OtherGoodsReceipt&&!['DRAFT','POSTED'].includes(doc.workflowStatus))throw validationError('Phiếu nhập khác không nhận chứng cứ ở trạng thái này');const attachment=await attachStored(doc,stored,user,session);await saveVersion(doc,doc.version,session);return serialize(attachment);});}catch(error){// A network/unknown-commit error can follow a committed attachment; retain that asset.
+ const stored=await storeFile(file);
+ try {
+   return await s.transaction(async session => {
+     const doc = await parent(user,id,session,true);
+     if (doc.documentKind === 'OTHER' && !['DRAFT','POSTED'].includes(doc.workflowStatus))
+       throw validationError('Phiếu nhập khác không nhận chứng cứ ở trạng thái này');
+     const attachment = await attachStored(doc,stored,user,session);
+     const versionBefore = doc.version;
+     const saved = await saveVersion(doc,versionBefore,session);
+     if (saved.documentKind === 'OTHER') {
+       await appendAudit({
+         actorId: user._id, action: 'ATTACH_OTHER_EVIDENCE', entityType: 'goods_receipts',
+         entityId: saved._id, warehouseIds: [saved.header.warehouseId], versionBefore,
+         versionAfter: saved.version, changes: receiptChanges(saved), session,
+       });
+     }
+     return serialize(attachment);
+   });
+ } catch(error){// A network/unknown-commit error can follow a committed attachment; retain that asset.
  if([400,403,404,409,422].includes(error.statusCode))await evidenceStorage.destroy(stored.storageKey,stored.mediaType==='application/pdf'?'raw':'image').catch(()=>{});throw error;}
 }
 export async function downloadEvidence(user,id,evidenceId){const doc=await parent(user,id);const attachment=await m.Attachment.findOne({_id:evidenceId,ownerDocumentId:doc._id,status:'ATTACHED',accessCategory:'BUSINESS'});if(!attachment)throw notFoundError();return {url:await evidenceStorage.download(attachment.storageKey,attachment.mediaType==='application/pdf'?'pdf':attachment.mediaType==='image/png'?'png':'jpg',attachment.mediaType==='application/pdf'?'raw':'image',Math.floor(Date.now()/1000)+60)};}
