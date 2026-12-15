@@ -13,7 +13,7 @@ import {
   TransferOrder,
 } from "../../models/runtime.js";
 import { exact } from "../../models/model-utils.js";
-import { checkBinCapacity, rackGeometry } from "../../models/capacity.js";
+import { checkBinCapacity } from "../../models/capacity.js";
 import { ApiError, validationError, versionConflict } from "./ApiError.js";
 import { newId, same, hash } from "./document-command.js";
 import { cartonUnitCode } from "./conversions.js";
@@ -573,7 +573,6 @@ async function saveBalance(balance, beforeVersion, session) {
     { _id: balance._id, version: beforeVersion },
     {
       $set: {
-        fitAcceptedFor: exact(balance.quantityBase).gt(0) ? balance.fitAcceptedFor ?? null : null,
         measuredLoad: exact(balance.quantityBase).gt(0) ? balance.measuredLoad ?? null : null,
         quantityBase: balance.quantityBase,
         packagingPortions: balance.packagingPortions,
@@ -604,13 +603,13 @@ export async function restorableDispatchBalances(dispatch, session) {
 // several products and lots, so stock already there no longer blocks the write; verifyCapacity adds every
 // balance at the location. Lots, quality and owners stay separate balances (unique balance key).
 // 09/12/2026 (Phase 5D): with `quantity` (every caller that adds stock) the location load is checked before the
-// write and the location is noted as increased, so verifyCapacity counts other tasks' reserved volume there.
+// write and the location is noted as increased, so verifyCapacity counts any unconsumed holds there.
 export async function assertStorageDestinationReady(balance, session, posting, sourceId, { quantity, excludeTaskId } = {}) {
   const point = await StockHoldingPoint.findById(balance.holdingPointId).session(session);
   if (point?.type !== "LOCATION") return;
   if (quantity != null) {
     const ownTask = excludeTaskId ?? (posting?.sourceType === "transfer_orders" ? posting.sourceId : undefined);
-    noteIncrease(session, point.locationId, ownTask);
+    noteIncrease(session, point.locationId);
     const batch = await ProductBatch.findById(balance.batchId).select("productId").session(session);
     const product = batch && await Product.findById(batch.productId).select("_id unitWeightKg").session(session).lean();
     await assertLocationLoad(point.locationId, [{ product, quantityBase: String(quantity) }], session, { excludeTaskId: ownTask });
@@ -728,7 +727,6 @@ export async function moveStock(
     taken = split.taken;
   // Retain existing subdocuments rather than recasting their immutable creation
   // timestamps when an earlier portion is removed from the array.
-  destination.fitAcceptedFor = null; // Any addition needs a fresh capacity decision.
   if (to.isZero()) destination.measuredLoad = measuredLoad ?? (from.eq(amount) ? source.measuredLoad : null);
   retainPortions(source, kept);
   destination.packagingPortions.push(...taken);
@@ -791,7 +789,7 @@ export async function moveStock(
   return destination;
 }
 // Capacity overrides acknowledge the exact post-operation quantity and dimensions, inside the transaction.
-export async function verifyCapacity(locationIds, session, destinations = [], liftWarning) {
+export async function verifyCapacity(locationIds, session, destinations = []) {
   const points = await StockHoldingPoint.find({
     type: "LOCATION",
     locationId: { $in: locationIds },
@@ -817,24 +815,30 @@ export async function verifyCapacity(locationIds, session, destinations = [], li
     .session(session)
     .lean();
   const products = await Product.find({_id:{$in:batches.map(row=>row.productId)}}).session(session).lean();
-  // 09/12/2026 (Phase 5E): other tasks' active destination reservations take room only where stock grew here.
-  const noted=increasedLocations(session),reserved_volumes=new Map();
+  // Put-away has already consumed its matching holds in this transaction.
+  // Other lines on the same task still reserve space, as do other tasks.
+  const noted = new Set([...increasedLocations(session), ...destinations.map(String)]);
+  const reserved_volumes = new Map();
   for(const id of new Set(locationIds.filter(Boolean).map(String))){
     if(!noted.has(id))continue;
-    const held=await activeDestinationReservations([id],session,{excludeTaskId:noted.get(id)});
+    const held=await activeDestinationReservations([id],session);
     if(!held.length)continue;
     const owned=await Product.find({_id:{$in:held.map(row=>row.productId)}}).select("lengthMm widthMm heightMm").session(session).lean();
     const volume=rowsVolume(held.map(row=>({product:owned.find(item=>same(item._id,row.productId)),quantityBase:row.openQty.toFixed()})));
-    if(volume?.gt(0))reserved_volumes.set(id,volume);
+    if (volume == null) throw validationError("Thiếu kích thước sản phẩm đang giữ chỗ trong ô đích");
+    if (volume.gt(0)) reserved_volumes.set(id, volume);
   }
-  const warnings=[];
-  try { checkBinCapacity({stock_holding_points:points,inventory_balances:balances,warehouse_locations:locations,warehouses,product_batches:batches,products,reserved_volumes},new Set(destinations.map(String)),liftWarning&&(warning=>warnings.push(warning))); }
-  catch(error){throw validationError(error.message);}
-  if(!warnings.length)return;
-  const rows=warnings.map(({location,balance,balances,...row})=>({...row,locationId:String(location._id),locationCode:location.code,batchId:String(balance.batchId),geometry:rackGeometry(location)})).sort((a,b)=>a.locationId.localeCompare(b.locationId));
-  const token=hash(rows);
-  if(liftWarning.accepted!==token)throw new ApiError(400,rows.map(row=>row.message).join(' '),{code:'RACK_FIT_WARNING',details:{token,changed:Boolean(liftWarning.accepted),warnings:rows}});
-  for(const {balances:affected,location} of warnings)await InventoryBalance.updateMany({_id:{$in:affected.map(row=>row._id)}},{$set:{fitAcceptedFor:rackGeometry(location)}},{session});
+  try {
+    checkBinCapacity({
+      stock_holding_points: points, inventory_balances: balances, warehouse_locations: locations,
+      warehouses, product_batches: batches, products, reserved_volumes,
+    });
+  } catch (error) {
+    if (error.code === "DESTINATION_SPACE_INSUFFICIENT") {
+      throw new ApiError(400, error.message, { code: error.code, details: error.details });
+    }
+    throw validationError(error.message);
+  }
 }
 
 const missingVolumeDimensions =
@@ -877,7 +881,6 @@ export async function receiveStock(
   { allowInactiveProduct = false, restorePartialDispatch = false } = {},
 ) {
   await assertStorageDestinationReady(balance, session, posting, undefined, { quantity: item.qtyBase });
-  balance.fitAcceptedFor = null;
   if (restorePartialDispatch || exact(balance.quantityBase).isZero()) {
     // Preserve legacy measurements without using them for capacity.
     balance.measuredLoad = restorePartialDispatch ? null : item.measuredLoad ?? null;

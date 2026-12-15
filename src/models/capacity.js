@@ -1,6 +1,5 @@
 import { exact } from './model-utils.js';
 export function availableHeight(location, warehouse) { return exact(location.rack?.heightMm ?? warehouse?.clearHeightMm ?? 0); }
-export function rackGeometry(location) { return ['volume-v1',location._id,location.usableLengthMm,location.usableWidthMm,location.rack?.heightMm].join('/'); }
 export function productVolume(product) {
   const dims=[product?.lengthMm,product?.widthMm,product?.heightMm].map(n=>exact(n??0));
   if(dims.some(n=>!n.isFinite()||n.lte(0))) throw new Error('Sản phẩm thiếu chiều dài, chiều rộng hoặc độ dày để tính sức chứa');
@@ -84,8 +83,8 @@ const formatM3=volume=>exact(volume).div(1e9).toDecimalPlaces(3).toFixed();
 
 // Validate post-operation quantities inside the stock transaction. 09/12/2026: a STORAGE location may hold
 // several products and lots; occupied volume adds every positive balance (any product, lot, quality, owner).
-// Phase 5E: data.reserved_volumes (Map location id -> Decimal mm³) adds room other putaway tasks have reserved.
-export function checkBinCapacity(data,destinations=new Set(),onCapacityWarning) {
+// Include all remaining active holds after consuming the confirmed quantities.
+export function checkBinCapacity(data) {
  const used=new Map(),groups=new Map();
  const find=(name,id)=>data[name]?.find(row=>String(row._id)===String(id));
  for(const balance of data.inventory_balances) {
@@ -102,35 +101,35 @@ export function checkBinCapacity(data,destinations=new Set(),onCapacityWarning) 
   const batch=find('product_batches',balance.batchId),product=batch&&find('products',batch.productId),warehouse=find('warehouses',location.warehouseId);
   const key=String(location._id);
   used.set(key,(used.get(key)??exact(0)).plus(productVolume(product).mul(quantity)));
-  const group=groups.get(key)??{location,warehouse,balance,balances:[],products:new Map(),batchIds:new Set()};
+  const group=groups.get(key)??{location,warehouse,products:new Map()};
   const entry=group.products.get(String(product._id))??{product,quantity:exact(0)};
   entry.quantity=entry.quantity.plus(quantity);group.products.set(String(product._id),entry);
-  group.batchIds.add(String(balance.batchId));group.balances.push(balance);groups.set(key,group);
+  groups.set(key,group);
  }
  for(const [key,group] of groups) {
-  const {location,warehouse,balance,balances,products,batchIds}=group;
+  const {location,warehouse,products}=group;
   // 09/12/2026 (user decision): a staging (tập kết) area has no volume limit.
   if(location.locationType==='STAGING') continue;
   const reserved=data.reserved_volumes?.get(key)??exact(0);
   const capacityVolume=locationVolume(location,warehouse),occupied=used.get(key).plus(reserved);
   if(occupied.lte(capacityVolume)) continue;
-  if(!destinations.has(key)&&balances.every(row=>row.fitAcceptedFor===rackGeometry(location))) continue;
-  const excess=occupied.minus(capacityVolume).toFixed();
-  let warning;
-  if(products.size===1) {
-   // One product (one or more lots): the quantity-based fields and message keep their earlier meaning.
-   const [{product,quantity}]=[...products.values()];
-   warning={location,balance,balances,...volumeCapacity(location,warehouse,product,occupied),quantityBase:quantity.toFixed(),occupiedVolumeMm3:occupied.toFixed(),excessVolumeMm3:excess,
-    message:'Ô '+location.code+': vượt dung lượng vị trí; tối đa theo thể tích '+volumeCapacity(location,warehouse,product).maxQuantityBase+' '+product.baseUnit+', dự kiến '+quantity.toFixed()+' '+product.baseUnit+'.'};
+  let message = `Ô ${location.code}: vượt dung lượng vị trí. `;
+  if (products.size === 1) {
+    const [{ product, quantity }] = products.values();
+    const max = volumeCapacity(location, warehouse, product, reserved).remainingQuantityBase;
+    message += `Tối đa ${max} ${product.baseUnit}, dự kiến ${quantity.toFixed()} ${product.baseUnit}. `;
   } else {
-   // Several products: a single-product maximum would be misleading, so only volumes are reported.
-   warning={location,balance,balances,capacityVolumeMm3:capacityVolume.toFixed(),unitVolumeMm3:null,maxQuantityBase:null,remainingQuantityBase:'0',quantityBase:null,productCount:products.size,
-    occupiedVolumeMm3:occupied.toFixed(),excessVolumeMm3:excess,
-    message:'Ô '+location.code+': vượt dung lượng vị trí; '+products.size+' mã hàng dự kiến chiếm '+formatM3(occupied)+' m³, sức chứa '+formatM3(capacityVolume)+' m³.'};
+    message += `Dự kiến ${formatM3(occupied)} m³, tối đa ${formatM3(capacityVolume)} m³. `;
   }
-  if(batchIds.size>1) warning.batchIds=[...batchIds].sort();
-  if(reserved.gt(0)){warning.reservedVolumeMm3=reserved.toFixed();warning.message+=' Đã tính '+formatM3(reserved)+' m³ lệnh cất khác đang giữ chỗ.';}
-  if(onCapacityWarning&&destinations.has(key)) onCapacityWarning(warning); else throw new Error(warning.message);
+  if (reserved.gt(0)) message += `Đã tính ${formatM3(reserved)} m³ đang giữ chỗ. `;
+  throw Object.assign(new Error(message + 'Hãy giảm số lượng hoặc chọn ô khác.'), {
+    code: 'DESTINATION_SPACE_INSUFFICIENT',
+    details: {
+      locationId: key, locationCode: location.code, capacityVolumeMm3: capacityVolume.toFixed(),
+      occupiedVolumeMm3: used.get(key).toFixed(), reservedVolumeMm3: reserved.toFixed(),
+      projectedVolumeMm3: occupied.toFixed(), excessVolumeMm3: occupied.minus(capacityVolume).toFixed(),
+    },
+  });
  }
  return used;
 }

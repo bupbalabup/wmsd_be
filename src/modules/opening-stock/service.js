@@ -183,7 +183,7 @@ async function capacityErrors(warehouse, rows, batchesById, session) {
       // 09/12/2026: several products/lots may share a STORAGE location; only the combined volume is checked.
       checkBinCapacity({ products, warehouses: [warehouse], warehouse_locations: locations, product_batches: [...batchesById.values()],
         stock_holding_points: [point], inventory_balances: [...balances.filter(b => same(b.holdingPointId, point._id)), ...added],
-        reserved_volumes: new Map(reservedVolume?.gt(0) ? [[String(locationId), reservedVolume]] : []) }, new Set([String(locationId)]));
+        reserved_volumes: new Map(reservedVolume?.gt(0) ? [[String(locationId), reservedVolume]] : []) });
     } catch (error) {
       errors.set(locationId, CAPACITY_MESSAGES[error.message] ?? error.message);
       continue;

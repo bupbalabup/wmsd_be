@@ -1,3 +1,11 @@
+## 15/12/2026 — Phạm vi thực hiện theo kho
+
+Không đổi schema. `assignedCounterIds` trên phiếu và kế hoạch kiểm kê giữ để tương thích dữ liệu cũ. Quyền đếm dựa trên vai trò và kho hiện tại. Với `RELOCATE`, nhân viên kho xác nhận được dù người lập là tài khoản khác. Quyền sửa và hủy vẫn xét `createdBy`. Chứng từ cũ không phải chuyển đổi.
+
+## 15/12/2026 — Giới hạn thể tích ô
+
+Theo yêu cầu của người dùng, `checkBinCapacity` từ chối tổng thể tích tồn và phần giữ chỗ còn hiệu lực nếu vượt sức chứa của ô. Cất hàng và chuyển vị trí không còn bước xác nhận vượt giới hạn. Trường `inventory_balances.fitAcceptedFor` cũ không còn tác dụng. Giữ nguyên schema và dữ liệu, không cần chuyển đổi. Quy tắc của khu tập kết không đổi.
+
 ## 14/12/2026 — Cất hàng theo kho
 
 Theo yêu cầu của người dùng, `transfer-order-header.schema.js` chỉ bỏ ràng buộc bắt buộc của `assignedTo` với PUTAWAY. Lệnh mới lưu người tạo tại `createdBy`. Các lệnh đang có vẫn được xử lý theo kho. Không thay đổi chỉ mục, không cần cập nhật dữ liệu cũ. Kiểm tra API bằng hai nhân viên cùng kho trong `test/sales-order-simple.integration.test.js`.

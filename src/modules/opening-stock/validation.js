@@ -26,7 +26,7 @@ export const previewBody = z.object({
 export const createBody = previewBody.safeExtend({
   sourceDescription: text(2000), openingImportSource: z.enum(['FILE', 'MANUAL']), idempotencyKey: text(64),
 });
-export const actionBody = z.object({ acceptedRackFit: z.string().regex(/^[a-f0-9]{64}$/).optional(), idempotencyKey: text(64), expectedVersion: z.number().int().min(1), reason: text(2000) }).strict();
+export const actionBody = z.object({ idempotencyKey: text(64), expectedVersion: z.number().int().min(1), reason: text(2000) }).strict();
 export const closeBody = z.object({ reason: text(2000) }).strict();
 export const getOpeningStockSchema = z.object({
   params: z.object({ id: documentIdentifier }).strict(),

@@ -16,7 +16,6 @@ export const requirementBody = z.object({ idempotencyKey: key, expectedVersion: 
 // 30/11/2026: a receipt line may be split across several storage bins (qtyBase on every row of that line).
 // 09/12/2026: partial putaway: list only the lines stored now; their total may be below, never above, what remains.
 export const taskConfirmBody = z.object({ idempotencyKey: key, expectedVersion: version,
-  acceptedRackFit: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   destinations: z.array(z.object({ receiptLineId: oid, locationId: oid, qtyBase: qty.optional(), measuredLoad }).strict()).min(1).max(200)
     .refine(oneBinPerLine, { message: 'Mỗi ô chỉ chọn một lần cho một dòng hàng' }).optional(),
 }).strict();

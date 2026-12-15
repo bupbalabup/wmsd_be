@@ -12,7 +12,7 @@ import { ApiError, validationError } from './ApiError.js';
 
 const ids = (values) => [...new Set(values.filter(Boolean).map(String))];
 
-/** One base unit must fit the bin in some orientation. Aggregate volume overrides cannot waive this check. */
+/** One base unit must fit the bin in some orientation, in addition to the total volume limit. */
 export function assertStorageDimensions(product, location, warehouse) {
   if (location.locationType !== 'STORAGE') return;
   if (location.rackSetupPending) throw validationError('Hãy cấu hình kệ, tầng và kích thước ô trước khi cất hàng');
@@ -27,7 +27,7 @@ export function assertStorageDimensions(product, location, warehouse) {
   });
 }
 
-/** Still-open part of each ACTIVE, unexpired destination reservation at the locations, other tasks only. */
+/** Unconsumed, active, unexpired reservations. A replacement plan can exclude its old holds. */
 export async function activeDestinationReservations(locationIds, session, { excludeTaskId, now = new Date() } = {}) {
   const wanted = ids(locationIds);
   if (!wanted.length) return [];
@@ -175,17 +175,14 @@ export async function weightReadiness(warehouseId, session) {
   };
 }
 
-/**
- * Locations whose stock grew in this transaction, with the TO whose own reservation is not "other".
- * verifyCapacity adds other tasks' reserved volume only to these, so reductions never fail on reservations.
- */
+/** Only additions need to account for remaining destination reservations. */
 const increases = new WeakMap();
-export function noteIncrease(session, locationId, excludeTaskId) {
+export function noteIncrease(session, locationId) {
   if (!session) return;
-  const map = increases.get(session) ?? new Map();
-  map.set(String(locationId), excludeTaskId ? String(excludeTaskId) : undefined);
-  increases.set(session, map);
+  const locations = increases.get(session) ?? new Set();
+  locations.add(String(locationId));
+  increases.set(session, locations);
 }
 export function increasedLocations(session) {
-  return session ? increases.get(session) ?? new Map() : new Map();
+  return increases.get(session) ?? new Set();
 }

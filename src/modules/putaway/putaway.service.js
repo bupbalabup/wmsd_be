@@ -272,7 +272,6 @@ function confirmTaskCommand(user, id, input) {
         measuredLoad: input.destinations?.find(row => same(row.receiptLineId, origin._id) && same(row.locationId, item.details.toLocationId))?.measuredLoad,
       });
     }
-    await verifyCapacity(locations, session, moving.map(item => item.details.toLocationId), { accepted: input.acceptedRackFit }); await posting.save({ session });
     // 09/12/2026: the TO completes only when no receipt line has a quantity left; otherwise PARTIAL (the ITR stays OPEN).
     const moved = new Map();
     for (const item of moving) { const line = String(receiptLineOfItem(item, source)); moved.set(line, (moved.get(line) ?? exact('0')).plus(String(item.qtyBase))); }
@@ -284,6 +283,9 @@ function confirmTaskCommand(user, id, input) {
     task.workflowStatus = complete ? 'CONFIRMED' : 'PARTIAL'; task.stockTransactionId = posting._id;
     if (complete) { task.header.confirmedBy = actor._id; task.header.confirmedAt = new Date(); }
     const saved = await saveVersion(task, input.expectedVersion, session);
+    // Check the resulting balances and remaining holds together. A failure rolls back all changes.
+    await verifyCapacity(locations, session, moving.map(item => item.details.toLocationId));
+    await posting.save({ session });
     return { document: saved, versionBefore: input.expectedVersion, stockTransactionId: posting._id };
   });
 }
