@@ -1,3 +1,24 @@
+## 15/12/2026 — Lịch sử và khôi phục nháp phiếu nhập khác
+
+- Theo quyết định người dùng, chỉ Warehouse Staff cùng kho được tiếp tục và khôi phục nháp. Store Owner xem lịch sử và duyệt độc lập hoặc trả về nháp. UC-17 và UC-41 bao gồm xem lịch sử và khôi phục.
+- Trước đây nhật ký chỉ có thông tin thao tác. Nay mỗi phiên bản lưu thành công có nội dung trong audit_logs, kể cả khi gắn chứng cứ. Khôi phục tạo bản mới theo phiên bản hiện hành, giữ tệp và không tác động tồn. Không thêm collection, không chạy migration và không dựng lại nội dung cũ.
+- BE cập nhật goods-receipts, hai đường đính kèm, nhật ký quản trị và notifications. Sửa lỗi tra nhầm loại phiếu khi gửi thông báo. FE receipts thêm so sánh, xác nhận khôi phục và chặn lưu biểu mẫu đã cũ. Đồng bộ [API](docs/08_api/GOODS_RECEIPTS.md), [quy trình](PROJECT_GUIDE.md), [mô hình](MODEL_MAP.md), context cả hai repo và các mục liên quan trong Report 3, 4.
+- Kiểm tra trên dữ liệu thử độc lập tại localhost. 25 kiểm tra BE trong các tệp unit liên quan, 2 luồng HTTP và 14 kiểm tra FE đạt. TypeScript, ESLint các tệp đã sửa đạt. Kiểm tra thêm thông báo, hai đường gắn tệp, Chrome 1440 và 390 px với màn chi tiết nối API thử nghiệm. Không chạy toàn bộ bộ test, không triển khai lên máy chủ.
+
+## 15/12/2026 — Tiếp tục chuyển vị trí và kiểm kê theo kho
+
+- Theo yêu cầu của người dùng, mọi Warehouse Staff đang hoạt động thuộc kho có thể xác nhận lệnh chuyển vị trí đang mở hoặc còn dở. Chỉ người lập còn quyền tại kho được sửa hoặc hủy. Từng lần xác nhận lưu người thao tác thực tế và kiểm phiên bản.
+- [Kiểm kê](docs/08_api/STOCKTAKE_LIFECYCLE.md) và [kế hoạch định kỳ](docs/08_api/STOCKTAKE_PLANS.md) dùng phạm vi kho. FE bỏ chọn người đếm, BE bỏ kiểm tra tên người được giao trên cả phiếu cũ và mới, kể cả in phiếu và tải bằng chứng. Chủ cửa hàng lập phiếu, yêu cầu đếm lại và duyệt chênh lệch. Thông báo hướng đến nhân viên có quyền ở kho trên phiếu.
+- [Quản lý tài khoản](docs/08_api/USER_ACCESS_STATUS.md) kiểm tra việc cá nhân và nhân viên còn lại khi gỡ kho, đổi vai trò hoặc khóa tài khoản. Không bàn giao thủ công. Không đổi schema, không cập nhật dữ liệu cũ. Đã đồng bộ context của FE và BE, MODEL_MAP, PROJECT_GUIDE và [hợp đồng BF03](docs/08_api/location-movements/README.md).
+- Kiểm tra trên MongoDB cục bộ dùng riêng cho test. 18/18 ca HTTP trong nhóm BF03, T2-09 và T2-14 đạt, gồm thu hồi đồng thời, truy cập sai kho, phiên bản cũ và kiểm kê trên phiếu có danh sách người đếm từ trước. 33/33 ca unit UC-64–74 đạt. FE đạt kiểm tra kiểu, lint tệp thay đổi và 6 kiểm tra hook vai trò. Chưa chạy kiểm thử trên trình duyệt.
+
+## 15/12/2026 — Chặn cất hàng và chuyển vị trí khi ô đích thiếu thể tích
+
+- Theo yêu cầu của người dùng, [cất hàng](docs/08_api/putaway/PUTAWAY_API.md) và [chuyển vị trí BF03](docs/08_api/location-movements/README.md) trả HTTP 400 `DESTINATION_SPACE_INSUFFICIENT` khi vượt [thể tích ô đích](docs/08_api/RACK_STORAGE.md). Bỏ tùy chọn xác nhận vượt giới hạn. Người dùng có thể giảm lượng, chia dòng hoặc chọn ô khác. Các lần đã xác nhận thành công vẫn được giữ nguyên.
+- Giữ nguyên cách tính thể tích theo đơn vị cơ sở, chính sách tải trọng, quy trình mua và nhận hàng. Không đổi schema.
+- FE cập nhật `context.md` và quy tắc kiểm tra ở bảng cất hàng, bảng xác nhận chuyển vị trí và sơ đồ 3D.
+- Kiểm tra trên máy với MongoDB dùng riêng cho test. 33/33 ca unit UC-64–74 và 13/13 ca API BF03, T2-09 đạt. Kiểm tra cả trường hợp vừa đầy, vượt giới hạn, gửi trường xác nhận cũ và hoàn tác khi từ chối.
+
 ## 15/12/2026 — Nối khe hở thanh kích hoạt ở sơ đồ tạo phiếu xuất BF01
 
 - Nối bốn thanh xử lý chung tại vạch phân nhánh chọn lô ở trang 25 và giữ các thanh con theo nhánh. Rà cả 23 sơ đồ tuần tự và đối chiếu vị trí đầu mũi tên. [Sơ đồ BF01](docs/04_so_do/WMSD_BF01_Diagrams.drawio) · [Hướng dẫn đọc](docs/04_so_do/WMSD_BF01_Diagrams_Review.md)
