@@ -32,9 +32,9 @@ The table records the 09/12/2026 review and later decisions on 10/12/2026. Use [
 | Requirement | Status | Current implementation or blocker |
 | --- | --- | --- |
 | ATP per sales order line | EXISTS | From 13 December 2026 only eligible shelf quantities can back a confirmation. Outstanding purchases and staging contribute to replenishment planning. |
-| Reserve stock for an order and do not take another customer's reservation | EXISTS | `sales-schedule.service.js` creates `stock_reservations` with `demandRef.documentType = sales_orders`. `stockQuantities()` subtracts every active reservation from free stock. |
+| Account for confirmed demand and respect other customers' holds | EXISTS | `sales-commitments.js` counts the outstanding demand. Draft goods issues hold specific stock through `direct-sales-holds.js`. Existing reservations reduce free stock. |
 | Release reservations when an order is cancelled or reduced | EXISTS | `sales-status.service.js` calls `releaseReservationTree()`. |
-| Procurement demand from a sales shortage | EXISTS | `replenishment_requests` with trigger `SALES_SHORTAGE` and the SO line in `source`. A unique partial index allows one current RR per sales order. |
+| Procurement demand from a sales shortage | EXISTS | The draft order creator can start a [linked replenishment request](REPLENISHMENT_COVERAGE.md#yêu-cầu-mua-hàng-từ-đơn-bán-simple). A unique partial index allows one current RR per sales order. |
 | One PR consolidating several sales orders | NOT IMPLEMENTED, by decision | The user kept the one-current-RR-per-SO rule on 10/12/2026 (index `rr_current_sales_order_unique`). |
 | PR to several POs, partial conversion | EXISTS | `purchase_orders.replenishmentRequestId` and `items[].requestItemId`. One RR may link to several live POs within the approved line quantity. |
 | Several delivery schedules per PO, supplier confirmation status | NOT IMPLEMENTED, by decision | The user confirmed the 11/11/2026 decision again on 10/12/2026: the Accountant settles with the supplier before the PO, the PO keeps one `header.expectedOn`, and `RESCHEDULE_PO_EXPECTED_ON` changes it. |

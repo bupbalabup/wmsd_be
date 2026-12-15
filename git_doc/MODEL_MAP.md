@@ -64,7 +64,7 @@ Các model có `documentNo` dùng `DocumentIdentity` cho `_id`. Kiểu này hỗ
 
 ## Toàn bộ collection
 
-Put-away (12/12/2026): `internal_transfer_requirements` and `transfer_orders` (kind PUTAWAY) now serve purchase put-away only, through the module `src/modules/putaway` ([Put-away API](docs/08_api/putaway/PUTAWAY_API.md)). `internal_transfer_requirements.header.sourceDocumentId` and `transfer_orders.header.requirementId` keep their unique partial indexes: one purchase receipt opens one requirement and one requirement opens one TO. RELOCATE has no requirementId. Posting a purchase receipt creates an OPEN requirement/PUTAWAY TO with empty items; confirmation fills the item/source/detail fields and posts stock atomically. The inter-warehouse transfer (BF04) was removed; its old description is in [99_lich_su/transfers_BF04](docs/99_lich_su/transfers_BF04/BF04_API.md).
+Put-away (14/12/2026) uses one `internal_transfer_requirements` record per eligible purchase or customer return receipt and one `transfer_orders` record per requirement. The unique partial indexes on `header.sourceDocumentId` and `header.requirementId` remain in place. Each receipt opens a shared PUTAWAY task with empty items. The receiving warehouse's staff can confirm placements in several trips. New tasks omit `header.assignedTo`, which remains required for all other transfer order kinds. Existing assignments remain readable. See the [Put-away API](docs/08_api/putaway/PUTAWAY_API.md) and [BF04 history](docs/99_lich_su/transfers_BF04/BF04_API.md).
 
 | Collection | Một bản ghi dùng để làm gì | Nơi bắt đầu đọc trong src/models |
 |---|---|---|

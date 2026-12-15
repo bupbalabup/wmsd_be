@@ -2257,7 +2257,7 @@ Model: [transfer-order.model.js](../../../../src/models/transfer-order.model.js)
 | `header` | Embedded | true |  |
 | `header.warehouseId` | ObjectId | true | Warehouse |
 | `header.taskKind` | String | true |  |
-| `header.assignedTo` | ObjectId | true | User |
+| `header.assignedTo` | ObjectId | Required except for `PUTAWAY` | User. New put-away tasks are shared within the warehouse. Earlier assignees do not restrict access. |
 | `header.reason` | String | false |  |
 | `header.pickerName` | String | false |  |
 | `header.confirmedBy` | ObjectId | false | User |

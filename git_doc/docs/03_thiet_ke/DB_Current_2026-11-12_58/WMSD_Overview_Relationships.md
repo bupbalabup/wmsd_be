@@ -2250,7 +2250,7 @@ Chạy `node scripts/generate-db-overview.mjs` tại BE để sinh sơ đồ và
 | `transfer_orders` | `destinationReservations[].productId` | ObjectId | `products` | Mongoose ref |  |  | [transfer-order.model.js](../../../../src/models/transfer-order.model.js) |  |
 | `transfer_orders` | `destinationReservations[].releasedBy` | ObjectId | `users` | Mongoose ref |  |  | [transfer-order.model.js](../../../../src/models/transfer-order.model.js) |  |
 | `transfer_orders` | `evidenceIds` | Array | `attachments` | Mongoose ref |  |  | [transfer-order.model.js](../../../../src/models/transfer-order.model.js) |  |
-| `transfer_orders` | `header.assignedTo` | ObjectId | `users` | Mongoose ref |  |  | [transfer-order.model.js](../../../../src/models/transfer-order.model.js) |  |
+| `transfer_orders` | `header.assignedTo` | ObjectId | `users` | Mongoose ref |  |  | [transfer-order.model.js](../../../../src/models/transfer-order.model.js) | Optional for shared PUTAWAY tasks only. |
 | `transfer_orders` | `header.confirmedBy` | ObjectId | `users` | Mongoose ref |  |  | [transfer-order.model.js](../../../../src/models/transfer-order.model.js) |  |
 | `transfer_orders` | `header.warehouseId` | ObjectId | `warehouses` | Mongoose ref |  |  | [transfer-order.model.js](../../../../src/models/transfer-order.model.js) |  |
 | `transfer_orders` | `items[].{ADJUSTMENT}.details.approvalId` | ObjectId | `approval_history` | Mongoose ref |  |  | [transfer-order.model.js](../../../../src/models/transfer-order.model.js) | Khai báo theo biến thể dòng dùng chung. |
