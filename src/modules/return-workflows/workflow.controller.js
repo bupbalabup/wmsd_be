@@ -7,7 +7,7 @@ import * as read from './native.read.js';
 import { lookup } from './native.lookup.js';
 import { traceRecords } from './native.trace.js';
 import { listReturnInspections } from './inspection-list.js';
-import { m, serialize, validationError } from './native.shared.js';
+import { m, serialize, validationError, hasPermission } from './native.shared.js';
 
 const send=fn=>catchAsync(async(req,res)=>{res.set('Cache-Control','no-store');formatApiResponse(res,{data:await fn(req)});});
 export const options = send(req=>read.options(req.user,{compact:req.validated.query.compact==='true'}));
@@ -50,7 +50,27 @@ export const downloadEvidence = send(req=>{v.id.parse(req.params.evidenceId);ret
 export const traceLot = send(req=>read.traceLot(req.user,req.params.id));
 export const lotRecords = catchAsync(async(req,res)=>{const result=await traceRecords(req.user,req.params.id,req.validated.query);res.set('Cache-Control','no-store');formatApiResponse(res,{data:{items:result.items,lot:result.lot},meta:{total:result.total,page:result.page,limit:result.limit}});});
 export const lotEvidence = send(async req=>{v.id.parse(req.params.evidenceId);const trace=await read.traceLot(req.user,req.params.id),attachment=trace.evidence.find(e=>e._id===req.params.evidenceId);if(!attachment)throw validationError('Chá»©ng cá»© ngoÃ i pháº¡m vi lÃ´');return read.downloadEvidence(req.user,attachment.ownerDocumentId,attachment._id);});
-export const listExternalReferences = send(async req=>{const warehouses=req.user.warehouseIds??[];return serialize(await m.ExternalReference.find({warehouseId:{$in:warehouses}}).sort({createdAt:-1}).skip((req.validated.query.page-1)*req.validated.query.limit).limit(req.validated.query.limit));});
+export const listExternalReferences = send(async req => {
+  const warehouses = req.user.warehouseIds ?? [];
+  const { page, limit } = req.validated.query;
+  const refs = await m.ExternalReference.find({ warehouseId: { $in: warehouses } })
+    .sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit).lean();
+  const credits = refs.filter(row => row.referenceKind === 'CREDIT_NOTE');
+  if (credits.length && hasPermission(req.user, 'customer_return:read')) {
+    const ownOnly = hasPermission(req.user, 'customer_return:create') && !hasPermission(req.user, 'customer_return:inspect');
+    const returns = await m.CustomerReturn.find({
+      externalReferenceIds: { $in: credits.map(row => row._id) },
+      'header.warehouseId': { $in: warehouses },
+      ...(ownOnly && { createdBy: req.user._id }),
+    }).select('externalReferenceIds header.warehouseId').lean();
+    for (const credit of credits) {
+      const source = returns.find(doc => doc.header.warehouseId.equals(credit.warehouseId)
+        && doc.externalReferenceIds.some(id => id.equals(credit._id)));
+      if (source) credit.returnId = source._id;
+    }
+  }
+  return serialize(refs);
+});
 export const createHistoricalSource = send(async req=>{const stored=await read.storeFile(req.file);try{const result=await read.createHistoricalSource(req.user,req.body,stored);if(result.replayed)await evidenceStorage.destroy(stored.storageKey,stored.mediaType==='application/pdf'?'raw':'image');return result;}catch(error){if([400,403,404,409,422].includes(error.statusCode))await evidenceStorage.destroy(stored.storageKey,stored.mediaType==='application/pdf'?'raw':'image').catch(()=>{});throw error;}});
 export const recordExternalReference = send(req=>read.recordExternalReference(req.user,req.body));
 

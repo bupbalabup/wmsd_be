@@ -1,3 +1,9 @@
+## 15/12/2026 — Truy xuất lô và chứng từ nguồn của khách trả hàng
+
+- Bổ sung liên kết phiếu xuất bán, phiếu nhập mua, lệnh cất hàng và tài khoản thực hiện trong lịch sử lô. Kế toán có thể mở đề nghị khách trả từ chứng từ ghi có cùng kho khi có quyền xem.
+- Kiểm tra trên Atlas với lô L-ded57229 và chứng từ CN-1512-04. Ba ca ITC-RT-001, ST_RT_01 và ST_RT_03 đạt. Ghi thêm một viên sau khi đã ghi đủ bốn viên bị từ chối. Đã chạy 10 test backend, 14 test frontend và kiểm tra TypeScript.
+- Liên kết chứng từ ghi có chỉ áp dụng khi nguồn là đề nghị khách trả. Sự kiện cũ thiếu tên tài khoản hiển thị dấu gạch ngang.
+
 ## 14/12/2026 — Bảng chuyển vị trí dùng chung cách nhập với cất hàng
 
 - Theo yêu cầu của người dùng, [chuyển vị trí BF03](docs/08_api/location-movements/README.md) và [cất hàng](docs/08_api/putaway/PUTAWAY_API.md) dùng chung bộ chọn vị trí, đơn vị, số lượng và nút chia thêm hoặc bỏ vị trí. Dấu **+** ở dòng cuối. Bảng chuyển giữ các cột tiến độ, hiển thị sức chứa và trọng tải ngay dưới từng ô. Xác nhận, cảnh báo và nhập lý do hủy đều nằm trên trang chi tiết.

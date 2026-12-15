@@ -69,7 +69,8 @@ async function loadTrace(user, id, query) {
       const projectionFor = model => {
         const recordType = model === m.CustomerReturn ? 'CUSTOMER_RETURN_REQUEST'
           : model === m.CustomerReturnReceipt ? 'CUSTOMER_RETURN_RECEIPT' : undefined;
-        return { ...projection, ...(recordType && { recordType: { $literal: recordType } }) };
+        return { ...projection, ...(recordType && { recordType: { $literal: recordType } }),
+          ...(model === m.TransferOrder && { taskKind: '$header.taskKind' }) };
       };
       const [Model, rows] = entries[0];
       result = await paginate(Model, [{ $match: { _id: { $in: rows.map(row => row._id) } } }, { $project: projectionFor(Model) }, ...entries.slice(1).map(([model, docs]) => ({ $unionWith: { coll: model.collection.name, pipeline: [{ $match: { _id: { $in: docs.map(row => row._id) } } }, { $project: projectionFor(model) }] } }))], query);
@@ -83,7 +84,7 @@ async function loadTrace(user, id, query) {
   } else if (query.section === 'evidence') {
     result = await paginate(m.Attachment, [{ $match: { ownerDocumentId: { $in: ids }, status: 'ATTACHED', accessCategory: 'BUSINESS' } }, { $project: { originalName: 1, mediaType: 1, uploadedAt: 1, ownerDocumentId: 1, createdAt: 1 } }], query);
   } else {
-    result = await paginate(m.AuditLog, [{ $match: { subjectId: { $in: ids } } }, { $project: { action: 1, occurredAt: 1, createdAt: 1, reason: 1 } }], query);
+    result = await paginate(m.AuditLog, [{ $match: { subjectId: { $in: ids } } }, { $project: { action: 1, occurredAt: 1, createdAt: 1, reason: 1, actorName: '$actorSnapshot.username' } }], query);
   }
   return serialize({ ...result, lot });
 }
