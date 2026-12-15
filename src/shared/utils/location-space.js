@@ -1,7 +1,7 @@
 import { InventoryBalance, Product, ProductBatch, StockHoldingPoint, TransferOrder, Warehouse, WarehouseLocation } from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
-import { locationLoadCheck, productVolume } from '../../models/capacity.js';
-import { ApiError } from './ApiError.js';
+import { fitsDimensions, locationLoadCheck, productVolume } from '../../models/capacity.js';
+import { ApiError, validationError } from './ApiError.js';
 
 /**
  * 09/12/2026 (Phase 5D/5E): one server-side source for what a location already holds, what other putaway
@@ -11,6 +11,21 @@ import { ApiError } from './ApiError.js';
  */
 
 const ids = (values) => [...new Set(values.filter(Boolean).map(String))];
+
+/** One base unit must fit the bin in some orientation. Aggregate volume overrides cannot waive this check. */
+export function assertStorageDimensions(product, location, warehouse) {
+  if (location.locationType !== 'STORAGE') return;
+  if (location.rackSetupPending) throw validationError('Hãy cấu hình kệ, tầng và kích thước ô trước khi cất hàng');
+  const fits = fitsDimensions(product, location, warehouse);
+  if (fits === true) return;
+  const message = fits === false
+    ? `Kích thước một ${product.baseUnit ?? 'đơn vị'} của ${product.name ?? 'sản phẩm'} vượt kích thước ô ${location.code}. Hãy chọn ô khác.`
+    : `Thiếu kích thước sản phẩm hoặc ô ${location.code}. Hãy kiểm tra lại trước khi chuyển hàng.`;
+  throw new ApiError(400, message, {
+    code: fits === false ? 'DIMENSION_MISMATCH' : 'DIMENSIONS_MISSING',
+    details: { locationId: String(location._id), locationCode: location.code, productId: String(product?._id) },
+  });
+}
 
 /** Still-open part of each ACTIVE, unexpired destination reservation at the locations, other tasks only. */
 export async function activeDestinationReservations(locationIds, session, { excludeTaskId, now = new Date() } = {}) {

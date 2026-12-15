@@ -2,21 +2,23 @@
 
 12/12/2026 — The inter-warehouse transfer (BF04) was removed from the project at the user's request (single warehouse only). Purchase put-away stays as its own module, mounted at `/api/putaway`, so it can be reused. The BF04 code lives on the backup branch `backup/warehouse-transfer-bf04` (backend and frontend repositories); the old contract is kept as history in [99_lich_su/transfers_BF04](../../99_lich_su/transfers_BF04/BF04_API.md).
 
-Permissions are unchanged: `stock_transfer:read` reads put-away tasks and `stock_transfer:receive` confirms them (names kept so existing roles keep working). Command names `CREATE_TRANSFER_REQUIREMENT` and `CONFIRM_TRANSFER_TASK` are also kept.
+From 14 December 2026 all Warehouse Staff assigned to the receiving warehouse can open, find, plan and confirm its put-away tasks. A colleague may finish a partial placement. The task endpoints check both `stock_transfer:read` and `stock_transfer:receive` and enforce warehouse scope. Commands still check the document state, expected version and idempotency key.
+
+New `PUTAWAY` tasks omit `header.assignedTo`. A stored assignee on an earlier task does not restrict execution. `createdBy` identifies the creator, each placement records its actor and `header.confirmedBy` identifies whoever completed the last placement. An open put-away does not block changes to the creator's warehouse access. Other transfer order kinds keep their assignment rules.
 
 ## Routes
 
 | Route | Permission | Purpose |
 | --- | --- | --- |
-| `POST /api/putaway/documents/:id/internal-requirements` | `stock_transfer:receive` | Open (or return) the internal requirement and PUTAWAY transfer order of a posted purchase receipt. Body `{ idempotencyKey, expectedVersion }`. |
-| `GET /api/putaway/tasks` | `stock_transfer:read` | List put-away tasks (`status`, `page`, `q`). |
-| `GET /api/putaway/tasks/:id` | `stock_transfer:read` | Task detail with lines, placements and `destinationReservations[]`. |
-| `GET /api/putaway/tasks/:id/putaway-suggestions` | `stock_transfer:read` | Read-only location suggestions. |
-| `GET /api/putaway/tasks/:id/activity` | `stock_transfer:read` | Activity history, newest first. |
+| `POST /api/putaway/documents/:id/internal-requirements` | `stock_transfer:read` + `stock_transfer:receive` | Open (or return) the internal requirement and PUTAWAY transfer order of a posted purchase receipt. Body `{ idempotencyKey, expectedVersion }`. |
+| `GET /api/putaway/tasks` | `stock_transfer:read` + `stock_transfer:receive` | List put-away tasks (`status`, `page`, `q` for receipt number or product SKU). |
+| `GET /api/putaway/tasks/:id` | `stock_transfer:read` + `stock_transfer:receive` | Task detail with lines, placements and `destinationReservations[]`. |
+| `GET /api/putaway/tasks/:id/putaway-suggestions` | `stock_transfer:read` + `stock_transfer:receive` | Read-only location suggestions. |
+| `GET /api/putaway/tasks/:id/activity` | `stock_transfer:read` + `stock_transfer:receive` | Activity history, newest first. |
 | `GET /api/putaway/locations?warehouseId=` | `stock_transfer:read` | Storage locations of a warehouse for the picker (rack occupancy, stocktake locks). |
-| `POST /api/putaway/tasks/:id/destination-reservations` | `stock_transfer:receive` | Hold destination space after the plan is confirmed. |
-| `POST /api/putaway/tasks/:id/destination-reservations/:reservationId/release` | `stock_transfer:receive` | Release one reservation with a reason. |
-| `POST /api/putaway/tasks/:id/confirm` | `stock_transfer:receive` | Confirm placement and post stock (one or several partial confirmations). |
+| `POST /api/putaway/tasks/:id/destination-reservations` | `stock_transfer:read` + `stock_transfer:receive` | Hold destination space after the plan is confirmed. |
+| `POST /api/putaway/tasks/:id/destination-reservations/:reservationId/release` | `stock_transfer:read` + `stock_transfer:receive` | Release one reservation with a reason. |
+| `POST /api/putaway/tasks/:id/confirm` | `stock_transfer:read` + `stock_transfer:receive` | Confirm placement and post stock (one or several partial confirmations). |
 
 Posted PURCHASE and current CUSTOMER_RETURN receipts feed put-away. Customer returns open their task automatically on receipt posting. Manual requirement creation remains purchase-only. Customer put-away uses GOOD receipt lines, records CUSTOMER_RETURN_PUTAWAY movements and tracks remaining quantities by source line. Receipt details expose putawayTaskId and putawayStatus for navigation. The former inter-warehouse requestId is null.
 
@@ -60,6 +62,7 @@ Nguồn quyết định: chỉ thị duyệt và triển khai của người dù
 - Một dòng có một ô và không gửi `qtyBase`: cất toàn bộ lượng còn lại của dòng. Client cũ gửi đủ mọi dòng trong một lần vẫn hoàn tất ngay như trước.
 - Có `qtyBase`: tổng của dòng được nhỏ hơn lượng còn lại (cất một phần) nhưng không được vượt. Chia nhiều ô thì mọi dòng ô phải có `qtyBase`. Dòng đã cất đủ bị từ chối. Phải có ít nhất một đích.
 - Lượng còn lại tính từ các giao dịch kho (stock_transactions) mà chính TO này đã ghi, không lấy từ client.
+- Từ 14/12/2026, cả giữ chỗ và xác nhận cất hàng đều kiểm [kích thước một đơn vị](../RACK_STORAGE.md) cho từng dòng tại ô đích. Ô quá nhỏ trả HTTP 400 `DIMENSION_MISMATCH`. Thiếu số đo trả `DIMENSIONS_MISSING`. Không thể dùng `acceptedRackFit` để bỏ qua. FE cũng khóa ô không phù hợp khi chưa tải được gợi ý.
 - Mỗi lần xác nhận là một giao dịch nguyên tử: kiểm phiên bản, nguồn, tồn khả dụng, giữ chỗ, ô đích, khóa kiểm kê, sức chứa và truy vết lô; chỉ di chuyển lượng của lần này. Lỗi (kể cả `RACK_FIT_WARNING` ở một ô) hoàn tác cả lần đó; các lần trước giữ nguyên. `expectedVersion` cũ trả 409. Mỗi lần tăng version của TO nên mỗi lần có giao dịch kho riêng (eventKey = version).
 - Idempotency theo `idempotencyKey`: gửi lại đúng khóa và thân lệnh trả kết quả gốc (`replayed: true`) với số liệu của chính lần đó, không ghi thêm.
 - Còn lượng chờ cất: TO `PARTIAL`, ITR giữ `OPEN`. Hết lượng: TO `CONFIRMED` (ghi confirmedBy/confirmedAt), ITR `COMPLETED`, rồi mới xét hoàn thành đơn chuyển. Đơn BF04 không hoàn thành khi còn hàng tốt chưa cất; putawayBlocker báo "Còn hàng tốt chưa cất" khi có TO PARTIAL. `stockTransactionId` của TO là giao dịch gần nhất; mỗi operation record giữ giao dịch của lần đó.

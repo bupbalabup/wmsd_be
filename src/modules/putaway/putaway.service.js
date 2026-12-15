@@ -4,8 +4,8 @@
  * 12/12/2026: split out of the removed inter-warehouse transfer module (BF04, backup branch
  * backup/warehouse-transfer-bf04). Command names and the TO/ITR collections are unchanged.
  */
-import { registerWarehouseWork } from '../../shared/utils/warehouse-work.js';
 import { consumeDestinationReservations, reservationDto } from './destination-reservations.js';
+import { assertStorageDimensions } from '../../shared/utils/location-space.js';
 import { putawayRows, putawayProgress, taskPostings, postedItemIds, putawayConfirmationSummary } from './putaway-progress.js';
 import { exact } from '../../models/model-utils.js';
 import {
@@ -137,8 +137,7 @@ export async function automaticPutaway(receipt, actor, session) {
   const existing = await InternalTransferRequirement.findOne({ 'header.sourceDocumentId': receipt._id }).session(session);
   if (existing) return { requirement: existing, task: await TransferOrder.findOne({ 'header.requirementId': existing._id }).session(session) };
   const requirement = await document(InternalTransferRequirement, 'ITR', actor, { warehouseId: receipt.header.warehouseId, sourceDocumentId: receipt._id, sourceType: receipt.constructor.collection.name, taskKind: 'PUTAWAY' }, session);
-  await registerWarehouseWork([actor._id], session);
-  const task = await document(TransferOrder, 'TO', actor, { warehouseId: receipt.header.warehouseId, taskKind: 'PUTAWAY', assignedTo: actor._id, requirementId: requirement._id }, session);
+  const task = await document(TransferOrder, 'TO', actor, { warehouseId: receipt.header.warehouseId, taskKind: 'PUTAWAY', requirementId: requirement._id }, session);
   // No physical target is invented: task lines are planned when the receiver selects destinations.
   requirement.sources = [sourceLink(receipt)]; task.sources = [sourceLink(requirement)];
   await requirement.save({ session }); await task.save({ session }); return { requirement, task };
@@ -261,10 +260,12 @@ function confirmTaskCommand(user, id, input) {
     const moving = await planPutaway(task, requirement, source, input.destinations, session, { remaining, posted });
     const locations = moving.flatMap(item => [item.details.fromLocationId, item.details.toLocationId]); await guardLocations(locations, session);
     const posting = beginStock(task, actor, source.documentKind === 'CUSTOMER_RETURN' ? 'CUSTOMER_RETURN_PUTAWAY' : 'PURCHASE_PUTAWAY', input);
+    const warehouse = await Warehouse.findById(task.header.warehouseId).select('clearHeightMm').session(session).lean();
     for (const item of moving) {
       const ctx = await sourceContext(item.details.sourceBalanceId, session), origin = source.items.id(item.sources.find(link => same(link.documentId, source._id))?.itemId);
       if (!origin || !same(ctx.batch._id, item.lotId) || ctx.balance.qualityStatus !== item.details.qualityCode || !ctx.product.isActive) throw validationError('Nguồn không khớp lệnh');
-      await locationAt(item.details.toLocationId, task.header.warehouseId, ['STORAGE'], session);
+      const target = await locationAt(item.details.toLocationId, task.header.warehouseId, ['STORAGE'], session);
+      assertStorageDimensions(ctx.product, target, warehouse);
       const destination = await balanceAt({ type: 'LOCATION', locationId: item.details.toLocationId }, ctx.balance, ctx.balance.qualityStatus, session);
       await moveStock(ctx.balance._id, destination._id, item.qtyBase, item._id, posting, actor, session, {
         excludeTaskId: id, allowOpening: false,

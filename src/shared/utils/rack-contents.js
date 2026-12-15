@@ -1,6 +1,11 @@
 import { StockHoldingPoint, InventoryBalance, ProductBatch, Product, Warehouse, Supplier } from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
 import { productVolume, volumeCapacity, locationVolume } from '../../models/capacity.js';
+const dimensionsOf = product => product && ({
+ baseUnit: product.baseUnit,
+ lengthMm: product.lengthMm?.toString(), widthMm: product.widthMm?.toString(), heightMm: product.heightMm?.toString(),
+});
+
 /**
  * Contents and occupied volume per STORAGE location. 09/12/2026: a location may hold several products and lots.
  * The top-level lot fields still describe the first lot (stable order) for existing readers; `lots` lists every
@@ -39,6 +44,7 @@ export async function rackContents(locations) {
    lot.quantityBase=lot.quantityBase.plus(String(balance.quantityBase));lot.balanceIds.push(String(balance._id));lots.set(id,lot);
    const quantity=exact(String(balance.quantityBase));
    entries.push({balanceId:String(balance._id),productId:product?String(product._id):undefined,sku:product?.sku,productName:product?.name,
+    productDimensions:dimensionsOf(product),
     batchId:id,lot:batch?.manufacturerLot,qualityStatus:balance.qualityStatus,ownerType:balance.ownerType,ownerName:ownerName(balance),
     quantityBase:quantity.toFixed(),baseUnit:product?.baseUnit,piecesPerCarton:String(batch?.piecesPerCarton??1),
     cartons:quantity.div(batch?.piecesPerCarton??1).floor().toNumber()});
@@ -47,7 +53,7 @@ export async function rackContents(locations) {
   const list=[...lots.values()],first=list[0],quantity=first.quantityBase;
   const row={balanceIds:held.map(balance=>String(balance._id)),batchId:first.batchId,lot:first.lot,
    quantityBase:quantity.toFixed(),piecesPerCarton:first.piecesPerCarton,baseUnit:first.baseUnit,
-   cartons:quantity.div(first.batch?.piecesPerCarton??1).floor().toNumber(),productDimensions:first.product?{baseUnit:first.product.baseUnit,lengthMm:String(first.product.lengthMm),widthMm:String(first.product.widthMm),heightMm:String(first.product.heightMm)}:undefined,
+   cartons:quantity.div(first.batch?.piecesPerCarton??1).floor().toNumber(),productDimensions:dimensionsOf(first.product),
    lengthMm:String(location.usableLengthMm),widthMm:String(location.usableWidthMm),heightMm:'0',
    mixed:list.length>1,batchIds:list.map(lot=>lot.batchId),productIds:[...new Set(list.map(lot=>lot.productId).filter(Boolean))],
    lots:list.map(({batch,product,quantityBase,...lot})=>({...lot,quantityBase:quantityBase.toFixed(),cartons:quantityBase.div(batch?.piecesPerCarton??1).floor().toNumber()})),
