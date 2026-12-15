@@ -15,7 +15,6 @@ export function createExternalReferenceSchema() {
       correlationId: text(100, { unique: true }),
       verifiedBy: ref("User", false),
       verifiedAt: date(false),
-      customerId: ref("Customer", false),
       customerName: text(160, { required: false }),
       customerPhone: text(30, { required: false }),
       warehouseId: ref("Warehouse", false),

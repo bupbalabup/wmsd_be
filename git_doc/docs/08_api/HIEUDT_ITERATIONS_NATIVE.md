@@ -46,7 +46,7 @@ Tất cả URL API dưới đây có tiền tố `/api`. FE lấy DTO thực, kh
 | 3 | 93 | Chốt chênh lệch kiểm kê | GET /stocktakes; GET /stocktakes/:id; POST /stocktakes/:id/close (retired 22/11/2026 → POST /stocktakes/:id/approve-differences) | /stocktakes; /stocktakes/:id |
 | 3 | 99 | Báo cáo vận hành | GET /reports/options; GET /reports | Các màn /reports/* |
 
-Hợp đồng chi tiết BF03/BF04: [chuyển vị trí](location-movements/README.md), [điều chuyển kho](transfers/BF04_API.md). Luồng nhận điều chuyển giữ tách người gửi/người nhận, chặn nhận quá nguồn, hỗ trợ nhận toàn hàng hỏng và xếp vào cách ly. Không thay nó bằng luồng xuất bán.
+Hợp đồng chi tiết BF03/BF04: [chuyển vị trí](location-movements/README.md), [điều chuyển kho](putaway/PUTAWAY_API.md). Luồng nhận điều chuyển giữ tách người gửi/người nhận, chặn nhận quá nguồn, hỗ trợ nhận toàn hàng hỏng và xếp vào cách ly. Không thay nó bằng luồng xuất bán.
 
 ## DTO và bảo vệ chung
 

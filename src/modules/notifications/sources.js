@@ -4,9 +4,10 @@ import { getReceiptByKind } from '../goods-receipts/goods-receipt.service.js';
 import { getIssue } from '../goods-issues/goods-issue.service.js';
 import { getPurchaseOrder } from '../purchase-orders/purchase-order.service.js';
 import { readRequest } from '../replenishments/replenishment.commands.js';
-import { getPutawayTask, getTransfer } from '../transfers/transfer.service.js';
+import { getPutawayTask } from '../putaway/putaway.service.js';
 import { getStocktake } from '../stocktake-closure/stocktake-closure.service.js';
 import { getDocument } from '../po-receiving/purchase-read.service.js';
+import { inSalesOrderScope } from '../sales-orders/sales-order.access.js';
 
 const scoped = (permission, Model) => async (user, id) => {
   if (!hasPermission(user, permission)) return false;
@@ -22,14 +23,17 @@ export const sources = {
   custody_receipts: ['/custody-receipts', (user, id) => getDocument(user, id, 'CUSTODY_RECEIPT')],
   goods_receipts: ['/receipts', scoped('goods_receipt_other:read', m.GoodsReceipt)],
   transfer_orders: ['/transfer-tasks', getPutawayTask],
-  warehouse_transfer_requests: ['/transfers', getTransfer],
   stocktakes: ['/stocktakes', getStocktake],
   customer_returns: ['/returns', scoped('customer_return:read', m.CustomerReturn)],
   supplier_returns: ['/supplier-returns', scoped('supplier_return:read', m.SupplierReturn)],
   defect_reports: ['/defective-goods', scoped('defect:read', m.DefectReport)],
   // Low-stock alerts (23/11/2026): readable by anyone who may read inventory; warehouse scope is checked on the item.
   // Shortage alerts on customer purchase requests (26/11/2026) for Owner and Accountant.
-  sales_orders: ['/orders', async (user, id) => hasPermission(user, 'sales_order:read') && Boolean(await m.SalesOrder.exists({ _id: id }))],
+  sales_orders: ['/orders', async (user, id) => {
+    if (!hasPermission(user, 'sales_order:read')) return false;
+    const order = await m.SalesOrder.findById(id).select('createdBy').lean();
+    return Boolean(order && inSalesOrderScope(user, order));
+  }],
   products: ['/products', async (user, id) => hasPermission(user, 'inventory:read') && Boolean(await m.Product.exists({ _id: id }))],
 };
 
@@ -45,9 +49,9 @@ export function notificationHref(item) {
   return href;
 }
 
-export function isOperationalNotification(item, showTransfers = false) {
+export function isOperationalNotification(item) {
   const href = notificationHref(item);
-  if (!href || (!showTransfers && item.sourceType === 'warehouse_transfer_requests')) return false;
+  if (!href) return false;
   const id = href.split(/[/?#]/)[2] ?? '';
   if (item.sourceType === 'sales_goods_issues') return /^(PXK|PXB|PXNCC|PXGH)-/i.test(id);
   if (item.sourceType === 'goods_receipts' && !isReturnReceipt(item)) return /^(PNM|PNK|PNKT|PNGHTB|PN%C4%90C|PNĐC)-/i.test(id);

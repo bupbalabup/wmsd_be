@@ -1,4 +1,4 @@
-import { User, WarehouseTransferRequest, TransferOrder, TransferDispatch, OpeningStock } from '../../models/runtime.js';
+import { User, TransferOrder, OpeningStock } from '../../models/runtime.js';
 import { ApiError } from './ApiError.js';
 
 // Serialize new responsibilities with an administrator removing account access.
@@ -8,13 +8,13 @@ export async function registerWarehouseWork(userIds, session) {
 
 export async function guardWarehouseAccessChange(user, removedWarehouses) {
   const checks = [
-    [WarehouseTransferRequest, ['PENDING_APPROVAL','REVISION_REQUIRED','APPROVED'], ['createdBy','header.requestedBy','header.reviewedBy'], ['sourceWarehouseId','destinationWarehouseId']],
     [TransferOrder, ['OPEN','PARTIAL'], ['createdBy','header.assignedTo'], ['warehouseId']],
-    [TransferDispatch, ['DRAFT'], ['createdBy','header.dispatchedBy'], ['sourceWarehouseId']],
     [OpeningStock, ['DRAFT'], ['createdBy'], ['warehouseId']],
   ];
   for (const [model, statuses, actors, warehouses] of checks) {
     const scope = [{ $or: actors.map(path => ({ [path]: user._id })) }];
+    // Shared put-away tasks remain actionable by other staff, even on older records with assignedTo.
+    if (model === TransferOrder) scope.push({ 'header.taskKind': { $ne: 'PUTAWAY' } });
     if (removedWarehouses) scope.push({ $or: warehouses.map(key => ({ ['header.' + key]: { $in: removedWarehouses } })) });
     const open = await model.findOne({ workflowStatus: { $in: statuses }, $and: scope }).select('documentNo').lean();
     if (open) throw new ApiError(409, `Tài khoản còn xử lý chứng từ ${open.documentNo}. Hãy hoàn tất hoặc hủy chứng từ theo nghiệp vụ trước khi thay đổi quyền truy cập.`);

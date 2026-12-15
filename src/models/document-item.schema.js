@@ -1,3 +1,4 @@
+import { UNIT_CODES, UNIT } from '../shared/utils/units.js';
 import {
   Schema,
   text,
@@ -21,8 +22,8 @@ export function createDocumentItemSchema() {
       lineKind: code(LINE_KINDS),
       productId: ref("Product"),
       lotId: ref("Lot", false),
-      enteredUnit: text(60),
-      baseUnitSnapshot: text(60),
+      enteredUnit: { ...text(60), enum: UNIT_CODES },
+      baseUnitSnapshot: { ...text(60), enum: UNIT_CODES },
       baseUnitsPerUnit: decimal({ positive: true, precision: 24, scale: 12 }),
       packagingSnapshot: createPackagingSchema(),
       enteredQty: decimal({ positive: true }),
@@ -40,7 +41,7 @@ export function createDocumentItemSchema() {
     const qtyBase = exact(this.qtyBase);
     // Exact, or the area-unit rule of toBaseQuantity (shared/utils/conversions.js): whole pieces = ceil(round(x, 6)).
     // Services decide when that rule applies; the schema only accepts its result.
-    const areaRounded = qtyBase.isInteger() && qtyBase.eq(converted.toDecimalPlaces(6).ceil());
+    const areaRounded = this.enteredUnit === UNIT.AREA && this.baseUnitSnapshot !== UNIT.AREA && qtyBase.isInteger() && qtyBase.eq(converted.toDecimalPlaces(6).ceil());
     if (!converted.eq(qtyBase) && !areaRounded) {
       this.invalidate(
         "qtyBase",

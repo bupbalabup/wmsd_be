@@ -1,8 +1,12 @@
 # Customer details on sales and return documents
 
+## No customer directory (12/12/2026)
+
+User decision: there is no customer catalogue. The `customers` collection, the `/api/customers` routes, the `customer:*` permissions, the Customers page and the customer picker on the order form were removed. The sales order form takes the customer name, phone and delivery address directly on the order. No `customerId` is stored anywhere. Goods a customer leaves in custody are owned by the customer return that received them (`ownerType=CUSTOMER`, `ownerId` = that return's `_id`). Customer returns find their source by phone through [phone search](RETURN_WORKFLOWS_NATIVE.md#phone-search-and-direct-receiving).
+
 ## Customer details on documents — 18 November 2026
 
-User decision: customers are not managed as catalogue records. New sales orders require `customerName` (1–160 characters) and allow `customerPhone` (up to 30 characters); the delivery address remains on the order. Creating an order does not query or create a Customer. Sales options return an empty compatibility `customers` array.
+User decision: customers are not managed as catalogue records. New sales orders require `customerName` (1–160 characters) and `customerPhone` (1–30 characters; required since 13 December 2026, also when a draft is saved again); the delivery address remains on the order. Creating an order does not query or create a Customer. Sales options return an empty compatibility `customers` array.
 
 Customer-return creation uses a posted SALE Goods Issue line or a verified historical delivery, without a `customerId` or customer catalogue lookup. It works when no Sales Order exists. The server uses customer details on the source when available; otherwise the requester supplies `customerName` (1–160 characters). An order-linked return can combine issue lines from the same purchase request, handling warehouse and intake mode. Standalone and verified historical returns each use one source document. For SO-linked issues, the cap is confirmed customer-received quantity; standalone issues use the effective posted issue quantity less posted undelivered receipts and outstanding failed-delivery claims. CR claims reduce both caps. Warehouse access, source ownership/permissions, evidence, versions and idempotency remain enforced.
 

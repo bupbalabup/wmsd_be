@@ -11,50 +11,50 @@ const relationFile = new URL('WMSD_Overview_Relationships.md', output);
 const modelDir = new URL('../src/models/', import.meta.url);
 
 const layout = [
-  'roles users app_settings error_logs notifications system_events attachments',
+  '- roles users app_settings - error_logs notifications system_events attachments',
   'approval_history audit_logs operation_records stock_reversals stock_reservations stock_holding_points warehouse_locations',
   'stocktake_location_locks stocktake_snapshots opening_stocks stock_transactions inventory_balances supply_allocations warehouses',
-  'stocktake_counts stocktakes stocktake_plans categories product_batches products conversions uoms',
-  'stock_adjustments defect_reports stock_scrap_records stock_quality_changes external_references customers sales_orders warehouse_issue_requests delivery_orders delivery_schedules',
-  'custody_receipts supplier_return_issues supplier_returns suppliers return_quantity_claims customer_returns sales_goods_issues return_source_locks',
+  'stocktake_counts stocktakes stocktake_plans categories product_batches products conversions',
+  'stock_adjustments defect_reports stock_scrap_records stock_quality_changes external_references - sales_orders warehouse_issue_requests delivery_orders delivery_schedules',
+  'custody_receipts supplier_return_issues supplier_returns suppliers - return_quantity_claims customer_returns sales_goods_issues return_source_locks',
   'custody_releases replenishment_requests purchase_orders goods_arrivals goods_inspections goods_receipts failed_deliveries',
-  'warehouse_transfer_requests transfer_dispatches stock_discrepancies internal_transfer_requirements transfer_orders',
+  '- - - - - internal_transfer_requirements transfer_orders',
 ].map(row => row.split(' '));
 
 // One tab per business group, after the overview tab. A name ending in * is a key-only card for a
 // collection shown in full on another tab; - leaves a grid cell empty.
 const groups = [
   ['he-thong', 'Phân quyền và quản trị hệ thống', [
-    'roles users notifications', 'warehouses* app_settings attachments error_logs', 'system_events']],
+    '- roles users notifications', 'warehouses* app_settings - attachments error_logs', 'system_events']],
   ['phe-duyet', 'Phê duyệt và nhật ký', [
     'approval_history operation_records stock_transactions*', 'replenishment_requests* audit_logs']],
   ['danh-muc', 'Danh mục hàng hóa', [
-    'categories products product_batches inventory_balances*', 'warehouses* uoms conversions']],
+    'categories products product_batches inventory_balances*', 'warehouses* conversions']],
   ['ton-kho', 'Kho và tồn kho', [
     'users* warehouses warehouse_locations stock_holding_points', 'products* supply_allocations product_batches* inventory_balances operation_records*',
-    'opening_stocks stock_reservations stock_reversals stock_transactions audit_logs*']],
+    'opening_stocks stock_reservations stock_reversals stock_transactions audit_logs*', 'sales_orders* sales_goods_issues*']],
   ['kiem-ke', 'Kiểm kê và điều chỉnh', [
     'stocktake_plans stocktakes stocktake_snapshots', 'stock_adjustments stocktake_location_locks stocktake_counts']],
   ['hang-loi', 'Xử lý hàng lỗi', ['stock_scrap_records defect_reports stock_quality_changes']],
   ['mua-hang', 'Mua hàng và nhập kho', [
     'approval_history* replenishment_requests purchase_orders goods_arrivals goods_inspections',
     'suppliers supplier_returns* - goods_receipts custody_receipts',
-    'customer_returns* custody_releases transfer_dispatches* internal_transfer_requirements* sales_goods_issues*']],
+    'customer_returns* custody_releases - internal_transfer_requirements* sales_goods_issues*']],
   ['ban-hang', 'Bán hàng và xuất kho', [
-    'warehouse_issue_requests sales_orders customers delivery_schedules', 'delivery_orders sales_goods_issues',
+    'warehouse_issue_requests sales_orders delivery_schedules', 'delivery_orders sales_goods_issues stock_reservations*',
     'customer_returns* return_source_locks* failed_deliveries return_quantity_claims* goods_receipts*']],
   ['tra-hang', 'Trả hàng', [
     'external_references sales_goods_issues* return_source_locks', 'goods_receipts* customer_returns return_quantity_claims failed_deliveries*',
     'suppliers* supplier_returns supplier_return_issues custody_releases*']],
-  ['dieu-chuyen', 'Điều chuyển kho', [
-    'warehouse_transfer_requests transfer_dispatches stock_discrepancies', 'goods_receipts* internal_transfer_requirements transfer_orders']],
+  ['dieu-chuyen', 'Chuyển vị trí và cất hàng nội bộ', [
+    'goods_receipts* internal_transfer_requirements transfer_orders']],
 ].map(([id, name, rows]) => ({ id, name, rows: rows.map(row => row.split(' ')) }));
 
 // Each row identifies the collection storing the path and the collection it references.
 // Diagram edges point from the target of the reference to the collection storing it.
 const primaryRefs = [
   ['users', 'roleId', 'roles', '1', '0..n'],
-  ['users', 'warehouseIds', 'warehouses', '0..n', '0..n'],
+  ['users', 'warehouseIds', 'warehouses', '0..n', '0..n', 'Schema lưu mảng. API quản lý tài khoản cho phép gán tối đa một kho đang hoạt động.'],
   ['notifications', 'recipientId', 'users', '1', '0..n'],
   ['app_settings', 'updatedBy', 'users', '0..1', '0..n'],
   ['error_logs', 'lastUserId', 'users', '0..1', '0..n'],
@@ -71,7 +71,6 @@ const primaryRefs = [
   ['product_batches', 'productId', 'products', '1', '0..n'],
   ['conversions', 'productId', 'products', '1', '0..n'],
   ['conversions', 'productBatchId', 'product_batches', '0..1', '0..n'],
-  ['conversions', 'uomId', 'uoms', '1', '0..n'],
   ['warehouse_locations', 'warehouseId', 'warehouses', '1', '0..n'],
   ['stock_holding_points', 'locationId', 'warehouse_locations', '0..1', '0..1'],
   ['inventory_balances', 'holdingPointId', 'stock_holding_points', '1', '0..n'],
@@ -91,6 +90,7 @@ const primaryRefs = [
   ['purchase_orders', 'header.supplierId', 'suppliers', '1', '0..n'],
   ['goods_arrivals', 'header.purchaseOrderId', 'purchase_orders', '0..1', '0..n'],
   ['goods_inspections', 'header.arrivalId', 'goods_arrivals', '0..1', '0..n'],
+  ['goods_receipts', '{PURCHASE}.header.arrivalId', 'goods_arrivals', '0..1', '0..n'],
   ['goods_receipts', '{PURCHASE}.header.purchaseOrderId', 'purchase_orders', '0..1', '0..n'],
   ['transfer_orders', 'header.requirementId', 'internal_transfer_requirements', '0..1', '0..1'],
   ['sales_goods_issues', 'header.salesOrderId', 'sales_orders', '0..1', '0..n'],
@@ -99,7 +99,6 @@ const primaryRefs = [
   ['supplier_returns', 'header.supplierId', 'suppliers', '1', '0..n'],
   ['supplier_return_issues', 'header.supplierReturnId', 'supplier_returns', '0..1', '0..n'],
   ['goods_receipts', '{CUSTOMER_RETURN}.header.returnId', 'customer_returns', '0..1', '0..n'],
-  ['sales_orders', 'header.customerId', 'customers', '0..1', '0..n'],
   ['sales_goods_issues', 'header.deliveryOrderId', 'delivery_orders', '0..1', '0..n'],
   ['delivery_schedules', 'salesOrderId', 'sales_orders', '1', '0..1'],
   ['delivery_schedules', 'deliveries[].doId', 'delivery_orders', '0..n', '0..n'],
@@ -110,24 +109,20 @@ const primaryRefs = [
 // These links require a business rule or discriminator to identify the target.
 // The relationship table records the scope of each index or service rule.
 const purchase = 'src/modules/goods-inspections/goods-inspection.service.js';
-const transfer = 'src/modules/transfers/transfer-write.service.js';
+const putaway = 'src/modules/putaway/putaway.service.js';
 const returns = 'src/modules/return-workflows/native.service.js';
 const directSales = 'src/modules/goods-issues/direct-sales.service.js';
+const salesHolds = 'src/modules/goods-issues/direct-sales-holds.js';
 const logical = [
-  ['products', 'baseUnit', 'uoms', 'src/modules/products/product.service.js', 'Uom.code', '1', '0..n'],
-  ['purchase_orders', 'replenishmentRequestId', 'replenishment_requests', 'src/modules/purchase-orders/purchase-order.commands.js', 'Tối đa một PO đang hiệu lực cho mỗi RR có liên kết. Khi hủy PO, lịch sử còn ở sources[].', '0..1', '0..1'],
+  ['purchase_orders', 'replenishmentRequestId', 'replenishment_requests', 'src/modules/purchase-orders/purchase-order.commands.js', 'PO độc lập để trống. Một RR có thể cấp nhiều PO theo hạn mức cộng dồn từng dòng, gồm cả PO nháp. PO đã hủy giữ lịch sử ở sources[].', '0..1', '0..n'],
   ['purchase_orders', 'sources[].documentId', 'replenishment_requests', 'src/modules/purchase-orders/purchase-order.commands.js', 'Lịch sử RR liên kết, gồm PO đã hủy.'],
   ['goods_receipts', '{PURCHASE}.sources[].documentId', 'purchase_orders', purchase, 'subjectCollection = purchase_orders, bên cạnh liên kết qua header.purchaseOrderId.'],
-  ['goods_receipts', '{PURCHASE}.sources[].documentId', 'goods_inspections', purchase, 'subjectCollection = goods_inspections, trong luồng nhập mua hiện hành.', '1', '0..n'],
+  ['goods_receipts', '{PURCHASE}.sources[].documentId', 'goods_inspections', purchase, 'documentType = goods_inspections. Một lần Nhập kho từ INS nháp tạo và ghi một GR.', '1', '0..1'],
   ['goods_receipts', '{PURCHASE}.items[].sources[].itemId', 'goods_inspections', purchase, 'Đích là dòng items[] của phiếu kiểm nhận cùng documentId.'],
-  ['custody_receipts', 'sources[].documentId', 'goods_inspections', purchase, 'subjectCollection = goods_inspections, trong luồng nhập hàng giữ hộ từ kiểm nhận.', '1', '0..n'],
-  ['transfer_dispatches', 'header.requestId', 'warehouse_transfer_requests', transfer, 'Phiếu xuất từng đợt của yêu cầu điều chuyển.', '1', '0..n'],
-  ['goods_receipts', '{TRANSFER}.header.dispatchId', 'transfer_dispatches', transfer, 'Chứng từ nguồn cũng được lưu qua sources[].', '1', '0..n'],
-  ['goods_receipts', '{TRANSFER}.sources[].documentId', 'transfer_dispatches', transfer, 'subjectCollection = transfer_dispatches.'],
-  ['goods_receipts', '{TRANSFER}.items[].sources[].itemId', 'transfer_dispatches', transfer, 'Đích là dòng items[] trong phiếu xuất đã xác định bằng documentId.'],
-  ['internal_transfer_requirements', 'header.sourceDocumentId', 'transfer_dispatches', transfer, 'sourceType = transfer_dispatches', '1', '0..1'],
-  ['internal_transfer_requirements', 'header.sourceDocumentId', 'goods_receipts', transfer, 'sourceType = goods_receipts, phiếu TRANSFER', '1', '0..1'],
-  ['stock_discrepancies', 'header.sourceRef.documentId', 'transfer_dispatches', 'src/modules/transfers/transfer-differences.js', 'Báo thiếu hàng đang chuyển.', '1', '0..n'],
+  ['custody_receipts', 'sources[].documentId', 'goods_inspections', 'src/modules/custody/custody.service.js', 'Tham chiếu của luồng giữ hộ trước đây. Lệnh Nhập kho từ PO hiện hành không sinh phiếu giữ hộ.', '0..1', '0..n'],
+  ['internal_transfer_requirements', 'header.sourceDocumentId', 'goods_receipts', putaway, 'sourceType = goods_receipts. ITR PUTAWAY của phiếu PURCHASE hoặc CUSTOMER_RETURN đủ điều kiện.', '1', '0..1'],
+  ['stock_reservations', 'demandRef.documentId', 'sales_orders', salesHolds, 'Tham chiếu dòng nhu cầu của phiếu xuất nháp từ đơn bán.', '1', '0..n'],
+  ['stock_reservations', 'executionRef.documentId', 'sales_goods_issues', salesHolds, 'Tham chiếu dòng phiếu xuất nháp đã giữ nguồn theo số dư.', '1', '0..n'],
   ['customer_returns', 'items[].sources[].documentId', 'sales_goods_issues', returns, 'RETURN_SOURCE. Có thể dùng nhiều phiếu xuất đã ghi sổ của cùng một đơn bán, cùng kho xử lý và cùng chế độ tiếp nhận. Nhánh xuất độc lập dùng một phiếu xuất.', '0..n', '0..n'],
   ['customer_returns', 'items[].sources[].documentId', 'external_references', returns, 'RETURN_SOURCE. Nhánh lịch sử dùng một chứng từ ngoài đã xác minh.', '0..1', '0..n'],
   ['customer_returns', 'items[].sources[].itemId', 'sales_goods_issues', returns, 'ID dòng xuất thực tế trong chứng từ do documentId xác định.'],
@@ -144,17 +139,15 @@ const logical = [
   ['approval_history', 'subjectId', 'replenishment_requests', 'src/modules/replenishments/replenishment.commands.js', 'subjectType = replenishment_requests. RR lưu chiều ngược ở header.latestDecisionId.'],
   ['approval_history', 'subjectId', 'goods_receipts', 'src/modules/goods-receipts/other-receipt.service.js', 'subjectType = goods_receipts. Phiếu OTHER lưu chiều ngược ở approvalDecisionId.'],
   ['approval_history', 'subjectId', 'customer_returns', returns, 'subjectType = customer_returns. Quyết định nhận hàng hoặc xử lý ngoại lệ.'],
-  ['audit_logs', 'subjectId', 'app_settings', 'src/modules/settings/sales-policy.service.js', 'subjectType = app_settings, thao tác đổi chính sách bán hàng.'],
+  ['audit_logs', 'subjectId', 'app_settings', 'src/modules/settings/system-settings.service.js', 'subjectType = app_settings, thao tác đổi cấu hình hệ thống.'],
   ['audit_logs', 'subjectId', 'error_logs', 'src/modules/system/monitor.service.js', 'subjectType = error_logs, thao tác đánh dấu đã xử lý.'],
   ['stock_scrap_records', 'header.planId', 'defect_reports', returns, 'Đích là resolutionPlans[] của báo lỗi. sources[].documentId lưu ID báo lỗi.', '1', '0..n'],
   ['stock_quality_changes', 'header.planId', 'defect_reports', returns, 'Đích là resolutionPlans[] của báo lỗi. sources[].documentId lưu ID báo lỗi.', '1', '0..n'],
-  ['stock_holding_points', 'dispatchLineId', 'transfer_dispatches', 'src/models/stock-holding-point.model.js', 'type = IN_TRANSIT. ID dòng items[] của phiếu xuất, duy nhất theo index riêng.'],
   ['warehouse_issue_requests', 'header.salesOrderId', 'sales_orders', 'src/modules/goods-issues/goods-issue.service.js', 'Tương thích nhánh xuất qua yêu cầu xuất.', '1', '0..n'],
   ['delivery_orders', 'header.issueRequestId', 'warehouse_issue_requests', 'src/modules/goods-issues/goods-issue.service.js', 'Tương thích nhánh xuất qua lệnh giao.', '1', '0..n'],
   ['transfer_orders', 'sources[].documentId', 'sales_goods_issues', 'src/modules/goods-issues/goods-issue.service.js', 'Service của nhánh xuất có lấy hàng tra trực tiếp TransferOrder bằng nguồn sales_goods_issues.'],
   ['stocktakes', 'header.scopeLocationIds', 'warehouse_locations', 'src/modules/stocktake-closure/stocktake-count-sheet.service.js', 'Phần tử khai báo alias Location. Service tra WarehouseLocation theo ID và kho của phiếu.'],
   ['inventory_balances', 'ownerId', 'suppliers', 'src/models/inventory-balance.model.js', 'ownerType = SUPPLIER. STORE dùng null.'],
-  ['inventory_balances', 'ownerId', 'customers', 'src/models/inventory-balance.model.js', 'ownerType = CUSTOMER. STORE dùng null.'],
 ];
 
 const connection = mongoose.createConnection();
@@ -248,11 +241,12 @@ function selectRelation(relation, parentCount, childCount) {
 }
 
 const edges = new Map();
-for (const [collection, path, target, from, to] of primaryRefs) {
+for (const [collection, path, target, from, to, note] of primaryRefs) {
   const relation = references.get(referenceKey(collection, path, target));
   assert.equal(relation?.kind, 'Mongoose ref', `Review overview ref: ${collection}.${path} → ${target}`);
   const cardinality = relation.type === 'Array' || path.includes('[].') ? '0..n' : relation.required ? '1' : '0..1';
   assert.equal(from, cardinality, `Review schema cardinality: ${collection}.${path}`);
+  if (note) relation.note = note;
   selectRelation(relation, from, to);
 }
 
@@ -271,6 +265,8 @@ const fieldFont = 'Courier New';
 const headerHeight = 30;
 const lineHeight = 16;
 const horizontalPadding = 10;
+const receiptKinds = Object.entries(models.get('goods_receipts').discriminators)
+  .map(([name, model]) => variantName(model.schema, name));
 const cardFieldKey = ({ collection, path }) => `${collection}.${path.replace(/^\{[^}]+\}\./, '')}`;
 const targetsByField = new Map();
 for (const relation of references.values()) {
@@ -291,13 +287,21 @@ for (const [collection, card] of cards) {
       const marker = field === '_id' ? 'PK' : hasRef ? 'FK' : '';
       return { marker, label: `${field}: ${type}` };
     });
+  if (collection === 'goods_receipts') {
+    const kindRow = card.rows.findIndex(({ label }) => label.startsWith('documentKind:'));
+    const kindRows = [];
+    for (let index = 0; index < receiptKinds.length; index += 2) {
+      kindRows.push({ label: `  ${receiptKinds.slice(index, index + 2).join(' | ')}` });
+    }
+    card.rows.splice(kindRow + 1, 0, ...kindRows);
+  }
   const maxRow = Math.max(...card.rows.map(row => row.label.length + (row.marker ? 3 : 0)));
   // Both fonts have fixed sizes. Round up to cover platform font substitution.
   card.width = Math.max(136, maxRow * 7 + 2 * horizontalPadding, collection.length * 8 + 2 * horizontalPadding);
   card.height = headerHeight + card.rows.length * lineHeight + 2 * horizontalPadding;
 }
 
-assert.deepEqual(layout.flat().sort(), [...models.keys()].sort(), 'Overview layout must cover the current registry exactly');
+assert.deepEqual(layout.flat().filter(name => name !== '-').sort(), [...models.keys()].sort(), 'Overview layout must cover the current registry exactly');
 
 const columnGap = 112;
 const rowGap = 104;
@@ -314,13 +318,13 @@ function table(collection, card, font, prefix = '') {
   const { x, y, width, height, rows } = card;
   const id = `${prefix}t_${collection}`;
   const extra = font ? `fontFamily=${font};` : '';
-  const heading = `html=1;align=center;verticalAlign=middle;fillColor=#EFF5FA;strokeColor=none;fontFamily=${font ?? 'Arial'};fontSize=13;fontStyle=1;spacing=0;`;
-  const textStyle = `text;html=1;align=left;verticalAlign=top;overflow=fill;whiteSpace=nowrap;fontFamily=${font ?? fieldFont};fontSize=11;fontColor=#17263A;spacing=0;`;
-  const labels = rows.map(({ marker, label }) => `<div style="height:${lineHeight}px;line-height:${lineHeight}px;white-space:nowrap;">${marker ? `<b style="color:#1F4E79">${marker}</b> ` : ''}${xml(label)}</div>`).join('');
+  const heading = `html=1;align=center;verticalAlign=middle;fillColor=#FFFFFF;strokeColor=none;fontColor=#000000;fontFamily=${font ?? 'Arial'};fontSize=13;fontStyle=1;spacing=0;`;
+  const textStyle = `text;html=1;align=left;verticalAlign=top;overflow=fill;whiteSpace=nowrap;fontFamily=${font ?? fieldFont};fontSize=11;fontColor=#000000;spacing=0;`;
+  const labels = rows.map(({ marker, label }) => `<div style="height:${lineHeight}px;line-height:${lineHeight}px;white-space:nowrap;">${marker ? `<b>${marker}</b> ` : ''}${xml(label)}</div>`).join('');
   return [
-    rectangle(id, '', `rounded=0;container=1;collapsible=0;recursiveResize=0;fillColor=#FFFFFF;strokeColor=#8091A7;strokeWidth=1.25;${extra}`, x, y, width, height),
+    rectangle(id, '', `rounded=0;container=1;collapsible=0;recursiveResize=0;fillColor=#FFFFFF;strokeColor=#000000;strokeWidth=1.25;${extra}`, x, y, width, height),
     rectangle(`${prefix}h_${collection}`, collection, heading, 1, 1, width - 2, headerHeight - 1, id),
-    rectangle(`${prefix}line_${collection}`, '', `fillColor=#8091A7;strokeColor=none;${extra}`, 0, headerHeight, width, 1, id),
+    rectangle(`${prefix}line_${collection}`, '', `fillColor=#FFFFFF;strokeColor=#000000;${extra}`, 0, headerHeight, width, 1, id),
     rectangle(`${prefix}fields_${collection}`, labels, textStyle, horizontalPadding, headerHeight + horizontalPadding,
       width - 2 * horizontalPadding, rows.length * lineHeight, id),
   ];
@@ -419,7 +423,7 @@ function renderPage(layout, pageCards, pageEdges, prefix = '') {
         bends = [[sx, first], [lane, first], [lane, last], [dx, last]];
       }
     }
-    const style = 'noEdgeStyle=1;rounded=0;html=1;jumpStyle=arc;jumpSize=7;strokeColor=#62778E;strokeWidth=1.25;' +
+    const style = 'noEdgeStyle=1;rounded=0;html=1;jumpStyle=arc;jumpSize=7;strokeColor=#000000;strokeWidth=1.25;' +
       `startArrow=${arrow[parentCount]};endArrow=${arrow[childCount]};startFill=0;endFill=0;` +
       `exitX=${sourcePort[0]};exitY=${sourcePort[1]};entryX=${destPort[0]};entryY=${destPort[1]};exitPerimeter=0;entryPerimeter=0;` +
       `fontFamily=${overviewFont};`;
@@ -433,8 +437,18 @@ function renderPage(layout, pageCards, pageEdges, prefix = '') {
   ];
 }
 
-const pages = [{ id: 'overview', name: 'Tổng quan thiết kế CSDL',
-  cells: renderPage(layout, new Map([...cards].map(([name, card]) => [name, { ...card }])), [...edges.values()].map(edge => ({ ...edge }))) }];
+const pageNotes = {
+  overview: `${models.size} collection theo Mongoose registry. Các thẻ hiển thị trường cấp đầu. Các ghi chú nhóm bổ sung trường nhúng và điều kiện của quan hệ.`,
+  'he-thong': 'users.roleId trỏ tới một vai trò. roles.code thuộc tập vai trò cố định. Quyền hiệu lực được tra theo mã vai trò từ danh mục trong code. API quản lý tài khoản cho phép gán tối đa một kho hoạt động qua warehouseIds.',
+  'danh-muc': 'products.baseUnit và conversions.uomId lưu mã Hộp, Viên hoặc Mét vuông. Mỗi lô là duy nhất theo productId + manufacturerLot. Lô VERIFIED cần tone. piecesPerCarton là số đơn vị gốc mỗi hộp và bằng 1 khi đơn vị gốc là Hộp.',
+  'ton-kho': 'Mỗi kho có một mốc tồn đầu, có thể nhập nhiều phiếu trước khi chốt. STAGING nhận hàng tốt. Ô STORAGE chịu giới hạn maxLoadKg khi kho bật ENFORCED. IN_TRANSIT, dispatchLineId, supply_allocations và ownerType CUSTOMER còn trong schema để đọc dữ liệu lịch sử.',
+  'mua-hang': 'Một RR có thể cấp nhiều PO theo hạn mức từng dòng. PO độc lập không có RR. Nhập kho ghi ARR, INS, GR và tồn tại STAGING trong một giao dịch. GR mua sinh ITR cất hàng khi đủ điều kiện. Liên kết INS với giữ hộ thể hiện dữ liệu lịch sử.',
+  'ban-hang': 'Xác nhận đơn bán tạo cam kết lượng theo sản phẩm. Phiếu xuất nháp giữ nguồn theo số dư qua demandRef và executionRef. Ghi xuất tiêu thụ phần giữ và trừ tồn. Tên và điện thoại khách được lưu trên chứng từ.',
+  'dieu-chuyen': 'ITR PUTAWAY tham chiếu GR PURCHASE hoặc CUSTOMER_RETURN đủ điều kiện qua header.sourceDocumentId. Mỗi GR nguồn có tối đa một ITR và mỗi ITR có tối đa một TO. Hàng đạt được cất từ STAGING vào STORAGE. TO lưu phần giữ sức chứa ô đích trong destinationReservations[].',
+};
+const pages = [{ id: 'overview', name: 'Tổng quan thiết kế CSDL', cells: [
+  ...renderPage(layout, new Map([...cards].map(([name, card]) => [name, { ...card }])), [...edges.values()].map(edge => ({ ...edge }))),
+] }];
 const grouped = groups.flatMap(group => group.rows.flat().filter(name => !name.endsWith('*') && name !== '-'));
 assert.deepEqual(grouped.sort(), [...models.keys()].sort(), 'Each collection must belong to exactly one group tab');
 for (const { id, name, rows } of groups) {
@@ -446,26 +460,34 @@ for (const { id, name, rows } of groups) {
   const pageCards = new Map([...members].map(member => [member, { ...cards.get(member) }]));
   for (const stub of stubs) {
     const { rows: [key] } = cards.get(stub);
-    const width = Math.max(136, (key.label.length + 3) * 7 + 2 * horizontalPadding, stub.length * 8 + 2 * horizontalPadding);
-    pageCards.set(stub, { rows: [key], width, height: headerHeight + lineHeight + 2 * horizontalPadding });
+    const stubRows = [key];
+    if (id === 'dieu-chuyen' && stub === 'goods_receipts') {
+      stubRows.push({ label: 'documentKind: PURCHASE | CUSTOMER_RETURN' });
+    }
+    const maxRow = Math.max(...stubRows.map(({ marker, label }) => label.length + (marker ? 3 : 0)));
+    const width = Math.max(136, maxRow * 7 + 2 * horizontalPadding, stub.length * 8 + 2 * horizontalPadding);
+    const height = headerHeight + stubRows.length * lineHeight + 2 * horizontalPadding;
+    pageCards.set(stub, { rows: stubRows, width, height });
   }
   const pageLayout = rows.map(row => row.map(cell => cell.replace(/\*$/, '')));
   const cells = renderPage(pageLayout, pageCards, pageEdges, `${id}-`);
-  if (id === 'tra-hang') {
-    cells.push(rectangle('tra-hang-source-note',
-      'Một phiếu khách trả có thể tham chiếu nhiều phiếu xuất của cùng một đơn bán, cùng kho xử lý và cùng chế độ tiếp nhận. ' +
-      'Nhánh xuất độc lập và nhánh chứng từ ngoài đã xác minh đều dùng một chứng từ nguồn. ' +
-      'Mỗi dòng lưu chứng từ và dòng nguồn trong items[].sources[].',
-      'text;html=1;align=left;verticalAlign=middle;whiteSpace=wrap;fontFamily=Helvetica;fontSize=13;fontColor=#17263A;spacing=0;',
-      44, 38, 880, 40));
-  }
   pages.push({ id, name, cells });
 }
 
-const diagram = '<mxfile host="drawio" agent="WMSD overview generator">\n' + pages.map(({ id, name, cells }) =>
-  `  <diagram id="${id}" name="${xml(name)}">\n    <mxGraphModel dx="2400" dy="1400" grid="1" gridSize="10" page="0" math="0" shadow="0" background="#FFFFFF"><root>\n` +
-  '      <mxCell id="0"/>\n      <mxCell id="1" parent="0"/>\n' + cells.map(cell => `      ${cell}`).join('\n') +
-  '\n    </root></mxGraphModel>\n  </diagram>\n').join('') + '</mxfile>\n';
+function indentCells(cells) {
+  let depth = 4;
+  return cells.flatMap(cell => cell.replaceAll('><', '>\n<').split('\n')).map(tag => {
+    if (tag.startsWith('</')) depth -= 1;
+    const line = `${'  '.repeat(depth)}${tag.replace(/\/>$/, ' />')}`;
+    if (!tag.startsWith('</') && !tag.endsWith('/>')) depth += 1;
+    return line;
+  }).join('\n');
+}
+
+const diagram = `<mxfile host="Electron" agent="WMSD overview generator" pages="${pages.length}">\n` + pages.map(({ id, name, cells }) =>
+  `  <diagram id="${id}" name="${xml(name)}">\n    <mxGraphModel dx="2400" dy="1400" grid="1" gridSize="10" page="0" math="0" shadow="0" background="#FFFFFF">\n` +
+  '      <root>\n        <mxCell id="0" />\n        <mxCell id="1" parent="0" />\n' + indentCells(cells) +
+  '\n      </root>\n    </mxGraphModel>\n  </diagram>\n').join('') + '</mxfile>\n';
 
 const relationHead = [
   '| Collection giữ trường | Trường | Kiểu | Collection đích | Loại | Trên sơ đồ | Số lượng | Nguồn kiểm chứng | Ghi chú |',
@@ -499,6 +521,14 @@ const relationDoc = [
   'Chạy `node scripts/generate-db-overview.mjs` tại BE để sinh sơ đồ và bảng. ' +
     'Thêm `--check` để kiểm hai file khớp kết quả sinh. Xuất PNG từ tab tổng quan bằng draw.io Desktop.',
   '',
+  '## Hướng dẫn đọc CSDL',
+  '',
+  ...Object.entries(pageNotes).map(([id, note]) => `- **${pages.find(page => page.id === id).name}**. ${note}`),
+  '- **Danh sách Phiếu nhập kho**. Với `includePurchaseDrafts=true`, lớp đọc gộp GR và các nháp nhập mua `DRAFT`/`CANCELLED` từ INS. ' +
+    '`draftSource = INSPECTION` là dấu hiệu trên DTO để mở chi tiết nháp. ERD chỉ thể hiện ARR, INS và GR được lưu.',
+  '- **Tương thích giữ hộ**. `custody_receipts` và `custody_releases` vẫn thuộc registry để đọc chứng từ đã lưu và truy vết nguồn hoặc bàn giao khi trả NCC. ' +
+    'Phiếu nhập mua chuẩn ghi `GOOD`/`ACCEPT`. Kiểm hàng trả tiếp tục theo quy trình riêng.',
+  '',
   '## Trường cấp đầu khai báo theo loại phiếu nhập',
   '',
   '| Collection | Trường | Loại phiếu |',
@@ -530,13 +560,13 @@ async function writeOutput(file, content) {
 }
 
 if (process.argv.includes('--full')) {
-  const full = renderFullRelationships(layout, cards, orderedRefs, table, xml);
+  const full = renderFullRelationships(layout.map(row => row.filter(name => name !== '-')), cards, orderedRefs, table, xml);
   const fullFile = new URL('WMSD_DB_Design_Full_Relationships.drawio', output);
   await writeOutput(fullFile, full.diagram);
   console.log(`${models.size} collections, ${full.edgeCount} directed collection pairs, ${full.fieldCount} resolved reference rows`);
 } else {
   await writeOutput(diagramFile, diagram);
-  await writeOutput(relationFile, relationDoc);
+  if (!process.argv.includes('--diagram-only')) await writeOutput(relationFile, relationDoc);
   console.log(`${models.size} collections, ${edges.size} overview edges, ${references.size} relationship rows`);
 }
 await connection.close();

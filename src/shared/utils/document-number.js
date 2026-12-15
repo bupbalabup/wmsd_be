@@ -2,7 +2,7 @@ import { escapeRegex } from "./domain.js";
 import { validationError } from "./ApiError.js";
 import { currentTransactionSession } from "./transaction-context.js";
 
-export const documentTypes = Object.freeze({
+export const documentTypes = {
   GI_OTHER: ["PXK", "Phiếu xuất khác"],
   SO: ["ĐBH", "Yêu cầu mua hàng của khách"],
   DS: ["LG", "Lịch giao hàng"],
@@ -11,10 +11,7 @@ export const documentTypes = Object.freeze({
   GI: ["PXB", "Phiếu xuất bán"],
   PICK: ["LSH", "Lệnh soạn hàng"],
   TO: ["LCV", "Lệnh chuyển vị trí"],
-  TR: ["YCĐC", "Yêu cầu điều chuyển"],
-  TD: ["PXĐC", "Phiếu xuất điều chuyển"],
   ITR: ["YCNB", "Yêu cầu chuyển nội bộ"],
-  MWTR: ["PNĐC", "Nhận điều chuyển"],
   DEF: ["BCH", "Báo cáo hàng hỏng"],
   ADJ: ["ĐCKK", "Điều chỉnh kiểm kê"],
   HO: ["BBBG", "Biên bản bàn giao"],
@@ -36,7 +33,6 @@ export const documentTypes = Object.freeze({
   REV: ["PĐN", "Phiếu đảo nhập"],
   SCRAP: ["PHH", "Phiếu hủy hàng"],
   QUALITY: ["PĐCL", "Đổi chất lượng"],
-  DISC: ["CLCK", "Chênh lệch chuyển kho"],
   ST: ["KK", "Đợt kiểm kê"],
   ST_PLAN: ["PAXLKK", "Phương án kiểm kê"],
   ST_SCHEDULE: ["KHKK", "Kế hoạch kiểm kê"],
@@ -46,18 +42,15 @@ export const documentTypes = Object.freeze({
   CANCEL: ["HỦYĐBH", "Hủy yêu cầu mua hàng của khách"],
   POD: ["XNGH", "Xác nhận giao hàng"],
   PAY: ["XNTT", "Xác nhận thanh toán"],
-});
-export const modelDocumentTypes = Object.freeze({
+};
+export const modelDocumentTypes = {
   SalesOrder: "SO",
   DeliverySchedule: "DS",
   WarehouseIssueRequest: "WIR",
   DeliveryOrder: "OD",
   SalesGoodsIssue: "GI",
   TransferOrder: "TO",
-  WarehouseTransferRequest: "TR",
-  TransferDispatch: "TD",
   InternalTransferRequirement: "ITR",
-  TransferReceipt: "MWTR",
   DefectReport: "DEF",
   StockAdjustment: "ADJ",
   ReplenishmentRequest: "RR",
@@ -78,11 +71,10 @@ export const modelDocumentTypes = Object.freeze({
   StockReversal: "REV",
   StockScrapRecord: "SCRAP",
   StockQualityChange: "QUALITY",
-  StockDiscrepancy: "DISC",
   Stocktake: "ST",
   StocktakePlan: "ST_SCHEDULE",
   OpeningStock: "OPENING",
-});
+};
 export function numberPeriod(now = new Date()) {
   const p = Object.fromEntries(
     new Intl.DateTimeFormat("en-GB", {
@@ -97,18 +89,10 @@ export function numberPeriod(now = new Date()) {
   return p.year + p.month + p.day;
 }
 const shortWarehouseCodeTypes = new Set([
-  "TR",
-  "TD",
   "ITR",
-  "MWTR",
   "TO",
-  "DISC",
-  "YCĐC",
-  "PXĐC",
   "YCNB",
-  "PNĐC",
   "LCV",
-  "CLCK",
 ]);
 function compactUnit(unit) {
   const match = String(unit)

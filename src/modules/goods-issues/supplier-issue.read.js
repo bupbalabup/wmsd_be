@@ -1,9 +1,10 @@
 import * as m from '../../models/runtime.js';
 import { requireWarehouseAccess, hasPermission, isOwner, canAccessWarehouse } from '../../shared/utils/access.js';
 import { dto } from '../../shared/utils/persistence.js';
-import { enrichLineItems } from '../../shared/utils/document-items.js';
+import { addFallbackPiecesPerCarton, enrichLineItems } from '../../shared/utils/document-items.js';
 import { escapeRegex } from '../../shared/utils/domain.js';
-import { redactPrices } from '../sales-orders/sales-read.service.js';
+import { redactPrices } from '../../shared/utils/redact-prices.js';
+import { findUnit } from '../../shared/utils/units.js';
 
 const supplierCollection = m.SupplierReturn.collection.name;
 const supplierSource = { subjectCollection: supplierCollection };
@@ -42,11 +43,13 @@ export async function presentSupplierIssue(issue, session, detail = false) {
   };
   if (!detail) return result;
   await enrichLineItems(document.items);
+  await addFallbackPiecesPerCarton(document.items, issue.header.warehouseId, session);
   const supplier = parent?.header.supplierId && await m.Supplier.findById(parent.header.supplierId).select('name').session(session);
   const lotIds = issue.items.map(item => item.lotId).filter(Boolean);
   const lots = await m.ProductBatch.find({ _id: { $in: lotIds } }).select('manufacturerLot').session(session);
-  const units = await m.Uom.find({ code: { $in: issue.items.map(item => item.baseUnitSnapshot) } }).select('code name').session(session);
-  const balances = await m.InventoryBalance.find({ _id: { $in: parent?.items.map(item => item.details?.sourceBalanceId).filter(Boolean) ?? [] } })
+  const sourceBalanceIds = [...issue.items.map(item => item.sourceBalanceId),
+    ...(parent?.items.map(item => item.details?.sourceBalanceId) ?? [])].filter(Boolean);
+  const balances = await m.InventoryBalance.find({ _id: { $in: sourceBalanceIds } })
     .select('holdingPointId').session(session);
   const points = await m.StockHoldingPoint.find({ _id: { $in: balances.map(balance => balance.holdingPointId) } }).select('locationId').session(session);
   const locations = await m.WarehouseLocation.find({ _id: { $in: points.map(point => point.locationId).filter(Boolean) },
@@ -54,14 +57,16 @@ export async function presentSupplierIssue(issue, session, detail = false) {
   const sourceLocation = item => {
     const link = item.sources?.find(source => source.subjectCollection === supplierCollection && source.itemId);
     const sourceLine = link && parent?.items.id(link.itemId);
-    const balance = balances.find(row => String(row._id) === String(sourceLine?.details?.sourceBalanceId));
+    const balance = balances.find(row => String(row._id) === String(item.sourceBalanceId ?? sourceLine?.details?.sourceBalanceId));
     const point = balance && points.find(row => String(row._id) === String(balance.holdingPointId));
     return point && locations.find(row => String(row._id) === String(point.locationId))?.code;
   };
   return { ...result, supplierName: supplier?.name, items: document.items.map(item => ({
     ...item,
+    baseUnitsPerPackage: item.packagingSnapshot?.baseUnitsPerPackage ?? item.fallbackPiecesPerCarton ?? undefined,
+    packageUnit: item.packagingSnapshot?.packageUnit ?? item.fallbackPackageUnit ?? undefined,
     lotLabel: lots.find(lot => String(lot._id) === item.lotId)?.manufacturerLot,
-    baseUnitName: units.find(unit => unit.code === item.baseUnitSnapshot)?.name,
+    baseUnitName: findUnit(item.baseUnitSnapshot)?.name,
     sourceLocations: [sourceLocation(item)].filter(Boolean),
   })) };
 }

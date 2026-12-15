@@ -24,6 +24,8 @@ import {
 import { findPurchase, newDocument, evidenceFor, replayPurchase, activePo } from '../../shared/utils/purchase-core.js';
 import { intakePortions, checkPackagingLines } from '../../shared/utils/intake-packaging.js';
 import { purchaseOrderQuantities } from '../purchase-orders/purchase-order.service.js';
+import { receivedCount } from '../../shared/utils/po-line-count.js';
+import { loadCartonCodes } from '../../shared/utils/conversions.js';
 import { custody, origin, allocations, transferCustodyStock, custodyResolutionQuantity } from './custody-stock.js';
 import { lockSource } from '../return-workflows/native.shared.js';
 
@@ -277,10 +279,13 @@ export function createCustodyResolution(user, id, input, action) {
       if (action === 'ACCEPT') {
         po = await activePo(actor, o.arrival.header.purchaseOrderId, input.expectedPoVersion, session);
         const q = (await purchaseOrderQuantities(po, session)).find(r => same(r.lineId, o.arrived.purchaseOrderItemId));
-        const committed = doc.items
-          .filter(r => same(r.purchaseOrderItemId, o.arrived.purchaseOrderItemId))
-          .reduce((s, r) => s.plus(String(r.qtyBase)), exact('0'));
-        if (!q || exact(line.qtyBase).plus(committed).gt(q.acceptanceHeadroomQtyBase)) {
+        // Headroom is in the PO line's counting unit (cartons for a carton line, user decision 10/12/2026).
+        const poItem = po.items.id(o.arrived.purchaseOrderItemId);
+        const rows = [
+          ...doc.items.filter(r => same(r.purchaseOrderItemId, o.arrived.purchaseOrderItemId)),
+          { qtyBase: line.qtyBase, packagingSnapshot: item.packagingSnapshot },
+        ];
+        if (!q || !poItem || receivedCount(poItem, rows, await loadCartonCodes(session)).gt(q.acceptanceHeadroomQtyBase)) {
           throw validationError('PO hết hạn mức');
         }
         await locationAt(line.destinationLocationId, d.header.warehouseId, INBOUND_LOCATION_TYPES, session);

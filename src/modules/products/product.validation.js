@@ -2,6 +2,7 @@ import { catalogName } from "./product-catalog.js";
 import { z } from 'zod';
 import { calendarDateString, decimalStringSchema, normalizeCode, objectIdString as oid } from '../../shared/utils/domain.js';
 import { exact } from '../../models/model-utils.js';
+import { UNIT_CODES } from '../../shared/utils/units.js';
 
 const empty = z.object({}).strict();
 const text = max => z.string().trim().min(1).max(max);
@@ -9,10 +10,10 @@ const decimal = decimalStringSchema({ positive: true, scale: 3 });
 const fields = {
   name: text(200), manufacturerCode: text(100), categoryId: oid.optional(), categoryName: text(160).optional(), material: text(160).nullable().optional(),
   surface: text(100).nullable().optional(), origin: text(100).transform(value => catalogName("origin", value)).nullable().optional(), description: text(2000).nullable().optional(),
-  baseUnit: text(60), wholeBaseUnits: z.boolean().default(true),
+  baseUnit: z.enum(UNIT_CODES, { error: 'Đơn vị gốc không hợp lệ' }), wholeBaseUnits: z.boolean().default(true),
   lengthMm: decimal, widthMm: decimal, heightMm: decimal, color: text(160),
-  // 09/12/2026 (Phase 5D): kg per base unit, at most 3 decimals; null clears it, absent keeps it on update.
-  unitWeightKg: decimal.nullable().optional(),
+  // 13/12/2026: length, width, thickness and unit weight (kg per piece, at most 3 decimals) are all required.
+  unitWeightKg: decimal,
 };
 const hasOneCategory = body => Boolean(body.categoryId) !== Boolean(body.categoryName);
 const categoryIssue = { path: ['categoryId'], message: 'Chọn công dụng hoặc nhập tên công dụng mới' };
@@ -36,8 +37,10 @@ const productImageUrlsSchema = z.array(productImageUrlSchema).max(5).refine(
   { message: 'URL ảnh sản phẩm không được trùng lặp' },
 ).optional();
 
+const unitCode = z.enum(UNIT_CODES, { error: 'Đơn vị quy đổi không hợp lệ' });
+
 const conversionItemSchema = z.object({
-  uomId: oid,
+  uomId: unitCode,
   basePerUnit: conversionFactor,
   validFrom: conversionDate.optional(),
   verificationReference,
@@ -66,7 +69,6 @@ export const createProductSchema = schema(
     stockThresholds: z.array(stockThresholdItemSchema).optional().default([]),
     imageUrls: productImageUrlsSchema,
     ...fields,
-    unitWeightKg: decimal,
     manufacturerCode: fields.manufacturerCode.transform(value => catalogName("brand", value)),
   })
     .strict().refine(hasOneCategory, categoryIssue)
@@ -109,7 +111,7 @@ export const listConversionsSchema = schema(
   z.object({
     page: pager(1).optional(),
     limit: pager(50, 100).optional(),
-    uomId: oid.optional(),
+    uomId: unitCode.optional(),
     productBatchId: z.union([oid, z.literal('null')]).optional(),
   }).strip(),
 );
@@ -118,7 +120,7 @@ export const createConversionSchema = schema(
     productId: oid.optional(),
     expectedProductVersion: z.number().int().optional(),
     expectedUpdatedAt: z.string().optional(),
-    uomId: oid,
+    uomId: unitCode,
     productBatchId: oid.nullable().optional(),
     basePerUnit: conversionFactor,
     validFrom: conversionDate,

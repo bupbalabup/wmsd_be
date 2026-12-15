@@ -5,7 +5,6 @@ import {
   Product,
   PurchaseOrder,
   ApprovalHistory,
-  Uom,
   ProductBatch,
   SalesOrder,
 } from "../../models/runtime.js";
@@ -18,7 +17,8 @@ import {
   normalizedEnteredQty,
 } from "../../shared/utils/conversions.js";
 import { saigonDateOnly } from "../../shared/utils/domain.js";
-import { activeOptionUnits, buildProductOptions, productOptionFields } from "../../shared/utils/product-options.js";
+import { buildProductOptions, productOptionFields } from "../../shared/utils/product-options.js";
+import { UNITS } from "../../shared/utils/units.js";
 import {
   hasPermission,
   requirePermission,
@@ -44,7 +44,7 @@ import {
   hash,
 } from "../../shared/utils/document-command.js";
 import { keepsItemConversion, makeItem } from "../../shared/utils/document-items.js";
-import { authorizeDraftReplay } from "../sales-orders/sales-draft.service.js";
+import { authorizeOwnedSalesOrder } from "../sales-orders/sales-order.access.js";
 import {
   evaluateLines,
   reviewRequired,
@@ -139,7 +139,7 @@ async function items(input, actor, session, previous = [], requestId) {
     const enteredUom = await findUom(
       line.enteredUnit,
       session,
-      kept ? { allowInactive: true, required: false } : {},
+      kept ? { required: false } : {},
     );
     const carton = kept ? isCartonLine(old, cartonCodes) : enteredUom.isCarton;
     if (carton && !exact(line.enteredQty).isInteger()) {
@@ -364,14 +364,13 @@ export async function getReplenishmentOptions(
     .lean();
   if (warehousesOnly) return { warehouses: (await warehouseQuery).map(dto) };
 
-  const [warehouses, products, units] = await Promise.all([
+  const [warehouses, products] = await Promise.all([
     warehouseQuery,
     Product.find({ isActive: true }).select(productOptionFields).lean(),
-    activeOptionUnits(),
   ]);
   return {
     warehouses: warehouses.map(dto),
-    products: await buildProductOptions(products, units, includePriceUnits),
+    products: await buildProductOptions(products, includePriceUnits),
     sources: [],
   };
 }
@@ -411,10 +410,7 @@ const currentSalesReplenishmentConflict = () =>
 
 async function linkedSalesOrder(id, actor, session) {
   requirePermission(actor, "sales_order:update");
-  const order = await authorizeDraftReplay(id, actor, session);
-  if (order.header.flow !== "SIMPLE")
-    throw validationError("Chỉ liên kết yêu cầu mua hàng với đơn bán theo luồng mới");
-  return order;
+  return authorizeOwnedSalesOrder(id, actor, session);
 }
 
 async function linkDraftSalesOrder(id, actor, session) {
@@ -587,10 +583,7 @@ export function reviewReplenishment(user, id, input) {
       const products = await Product.find({
         _id: { $in: document.items.map((item) => item.productId) },
       }).session(session);
-      const uoms = await Uom.find({
-        code: { $in: document.items.map((item) => item.enteredUnit) },
-      }).session(session);
-      const cartonCodes = new Set(uoms.filter((row) => row.isCarton).map((row) => row.code));
+      const cartonCodes = new Set(UNITS.filter((row) => row.isCarton).map((row) => row.code));
       const itemDecisions = (revise ? [] : document.items).map((item) => {
         const decision = input.lines.find((row) => same(row.lineId, item._id));
         const product = products.find((row) => same(row._id, item.productId));
@@ -606,7 +599,7 @@ export function reviewReplenishment(user, id, input) {
           throw validationError(
             "Lượng duyệt phải đúng đơn vị gốc của sản phẩm",
           );
-        const uom = uoms.find((row) => row.code === item.enteredUnit);
+        const uom = UNITS.find((row) => row.code === item.enteredUnit);
         const factor = String(item.baseUnitsPerUnit);
         if (isCartonLine(item, cartonCodes) && !quantity.mod(factor).isZero()) {
           const label = uom?.name?.toLocaleLowerCase("vi-VN");

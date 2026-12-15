@@ -45,9 +45,9 @@ export function verifyReferences(target, models) {
         if (!known.has(String(item))) missing.push({collection,id:String(rootId),field:pathName});
       }
     });
-    if (row.ownerType && row.ownerId) {
-      const owner = row.ownerType === 'CUSTOMER' ? 'Customer' : 'Supplier';
-      if (!idsByModel.get(owner).has(String(row.ownerId))) missing.push({collection,id:String(rootId),field:'ownerId'});
+    // CUSTOMER-owned stock has no directory collection (12/12/2026); only supplier owners are checked.
+    if (row.ownerType && row.ownerId && row.ownerType !== 'CUSTOMER') {
+      if (!idsByModel.get('Supplier').has(String(row.ownerId))) missing.push({collection,id:String(rootId),field:'ownerId'});
     }
   }
   for (const [name,Model] of models) for (const row of target[name]) checkSchema(Model.schema,row,name,row._id);

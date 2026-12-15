@@ -1,3 +1,4 @@
+import { UNIT_CODES } from '../shared/utils/units.js';
 import {
   Schema,
   options,
@@ -43,7 +44,7 @@ export function createPurchaseOrderSchema() {
   );
   const item = createDocumentItemSchema();
   item.add({
-    priceUnit: text(60),
+    priceUnit: { ...text(60), enum: UNIT_CODES },
     priceUnitsPerBase: decimal({ positive: true, precision: 24, scale: 12 }),
     unitPurchasePrice: decimal(),
     lineAmount: decimal(),

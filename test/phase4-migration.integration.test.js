@@ -79,7 +79,7 @@ describe('Phase 4 — script dọn phiếu cũ (1.1b)', { skip: !enabled && 'set
     // Bước 6: nháp hợp lệ, bao bì và vị trí theo quy trình cũ → chuẩn hóa.
     c.poC = await createPurchaseOrder(fx);
     c.insC = await createDraft(api, fx, c.poC, {
-      lines: [line(c.poC, fx, { enteredUnit: 'BOX', enteredQty: '1' }), line(c.poC, fx, { enteredUnit: 'PIECE', enteredQty: '5' })],
+      lines: [line(c.poC, fx, { enteredUnit: 'Hộp', enteredQty: '1' }), line(c.poC, fx, { enteredUnit: 'Viên', enteredQty: '5' })],
     });
     await raw(m.GoodsInspection, c.insC._id, { $set: {
       'items.$[].details.packagingCondition': 'UNKNOWN', 'items.$[].details.receivingLocationId': fx.locations[0]._id,
@@ -107,7 +107,7 @@ describe('Phase 4 — script dọn phiếu cũ (1.1b)', { skip: !enabled && 'set
       custodyDecisionId: new mongoose.Types.ObjectId(),
       header: { warehouseId: fx.warehouse._id, purchaseOrderId: c.poE._id, supplierId: fx.supplier._id },
       items: [{
-        lineNo: 1, lineKind: 'STANDARD', productId: fx.product._id, lotId: fx.lot._id, enteredUnit: 'PIECE', baseUnitSnapshot: 'PIECE',
+        lineNo: 1, lineKind: 'STANDARD', productId: fx.product._id, lotId: fx.lot._id, enteredUnit: 'Viên', baseUnitSnapshot: 'Viên',
         baseUnitsPerUnit: '1', enteredQty: '5', qtyBase: '5', productNameSnapshot: fx.product.name, purchaseOrderItemId: c.poE.items[0]._id,
       }],
     });

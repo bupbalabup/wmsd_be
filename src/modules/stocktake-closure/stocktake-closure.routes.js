@@ -1,3 +1,4 @@
+import { UNIT_CODES, CARTON_CODES } from '../../shared/utils/units.js';
 import { documentIdentifier } from '../../shared/utils/document-id.validation.js';
 import { Router } from 'express';
 import multer from 'multer';
@@ -6,12 +7,11 @@ import { authenticate } from '../../middlewares/auth.js';
 import { catchAsync } from '../../shared/utils/catchAsync.js';
 import { formatApiResponse } from '../../shared/utils/ApiResponse.js';
 import { ApiError, validationError } from '../../shared/utils/ApiError.js';
-import { objectId } from '../sales-orders/sales.validation.js';
+import { objectId, operation } from '../../shared/utils/document-query.validation.js';
 import { stocktakeListQuery } from './stocktake-list.query.js';
 import { resolutionListQuery } from './stocktake-resolution.query.js';
 import * as resolution from './stocktake-resolution.service.js';
 import { getCountSheet } from './stocktake-count-sheet.service.js';
-import { operation } from '../sales-orders/sales-execution.validation.js';
 import * as service from './stocktake-closure.service.js';
 import * as commands from './stocktake-commands.service.js';
 import * as reconciliation from './stocktake-reconciliation.service.js';
@@ -20,7 +20,7 @@ import { decimalStringSchema } from '../../shared/utils/domain.js';
 import { QUALITY_CODES } from '../../models/constants.js';
 import { DISCREPANCY_REASONS } from '../../models/stocktake-resolution-details.schema.js';
 const qty = decimalStringSchema({ positive: true });
-const portion = z.object({ packagingState: z.enum(['SEALED', 'OPEN', 'LOOSE']), sealedPackCount: z.number().int().nonnegative().optional(), quantityBase: qty, measuredVolumeMm3: qty.optional(), extraOccupiedVolumeMm3: decimalStringSchema().optional(), packagingSnapshot: z.object({ packageUnit: z.string().min(1).max(60), baseUnitsPerPackage: qty, outerLengthMm: decimalStringSchema({ positive: true, scale: 3 }), outerWidthMm: decimalStringSchema({ positive: true, scale: 3 }), outerHeightMm: decimalStringSchema({ positive: true, scale: 3 }) }).strict().optional() }).strict();
+const portion = z.object({ packagingState: z.enum(['SEALED', 'OPEN', 'LOOSE']), sealedPackCount: z.number().int().nonnegative().optional(), quantityBase: qty, measuredVolumeMm3: qty.optional(), extraOccupiedVolumeMm3: decimalStringSchema().optional(), packagingSnapshot: z.object({ packageUnit: z.enum(CARTON_CODES), baseUnitsPerPackage: qty, outerLengthMm: decimalStringSchema({ positive: true, scale: 3 }), outerWidthMm: decimalStringSchema({ positive: true, scale: 3 }), outerHeightMm: decimalStringSchema({ positive: true, scale: 3 }) }).strict().optional() }).strict();
 const packagingSchema = z.array(z.object({ lineId: objectId, portions: z.array(portion).min(1).max(100) }).strict()).max(200);
 // Approve/Clear Difference (22 Nov 2026). No closing reason. Since 23 Nov 2026 the counter chooses each line's
 // reason (POST /:id/count-reason) and the Owner only approves, so the lines carry no reason here.
@@ -42,7 +42,7 @@ const scope = z.object({ locationIds: z.array(oid).min(1).max(5000), batchIds: z
 const createBody = z.object({ idempotencyKey: text.max(70), warehouseId: oid, reason: text, plannedAt: z.iso.datetime({ offset: true }).optional(), assignedCounterIds: z.array(oid).min(1), scope, note: z.string().max(2000).optional() }).strict();
 const updateBody = operation.extend({ reason: text.optional(), plannedAt: z.iso.datetime({ offset: true }).optional(), assignedCounterIds: z.array(oid).min(1).optional(), scope: scope.optional(), note: z.string().max(2000).optional() }).strict();
 const activateBody = operation.strict();
-const entry = z.object({ enteredQty: nonnegative, enteredUnit: text.max(60), baseUnitsPerUnit: qty, quantityBase: nonnegative }).strict();
+const entry = z.object({ enteredQty: nonnegative, enteredUnit: z.enum(UNIT_CODES), baseUnitsPerUnit: qty, quantityBase: nonnegative }).strict();
 const discovered = z.object({ locationId: oid, batchId: oid, ownerType: z.enum(['STORE', 'SUPPLIER', 'CUSTOMER']), ownerId: oid.optional(), qualityStatus: z.enum(QUALITY_CODES) }).strict();
 const discoveryBody = operation.extend({ discovered, emptyCountId: oid.optional(), correctionReason: text.optional(), conditionNote: z.string().max(2000).optional(), evidenceIds: z.array(oid).max(50).optional() }).strict()
     .refine(v => !!v.emptyCountId === !!v.correctionReason, 'Chọn lần xác nhận trống và nhập lý do sửa');

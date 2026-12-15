@@ -9,7 +9,6 @@ import {
   Product,
   Category,
   Warehouse,
-  Uom,
   OperationRecord,
   Conversion,
   ProductBatch,
@@ -20,6 +19,7 @@ import {
   requireWarehouseAccess,
 } from "../../shared/utils/access.js";
 import { escapeRegex } from "../../shared/utils/domain.js";
+import { skuOrNameFilter } from "../../shared/utils/product-search.js";
 import {
   notFoundError,
   validationError,
@@ -33,6 +33,7 @@ import {
   transaction,
   updateCatalogue,
 } from "../../shared/utils/persistence.js";
+import { UNITS, findUnit } from '../../shared/utils/units.js';
 
 const dto = (row, categoryMap = null) => {
   const value = nativeDto(row);
@@ -120,24 +121,6 @@ async function product(id, session) {
   if (!row) throw notFoundError("Không tìm thấy sản phẩm");
   return row;
 }
-const vietnameseLetters = {
-  a: "aàáảãạăằắẳẵặâầấẩẫậ", e: "eèéẻẽẹêềếểễệ", i: "iìíỉĩị",
-  o: "oòóỏõọôồốổỗộơờớởỡợ", u: "uùúủũụưừứửữự", y: "yỳýỷỹỵ", d: "dđ",
-};
-
-function skuOrNamePattern(value) {
-  const folded = value.toLocaleLowerCase("vi").normalize("NFD")
-    .replace(/\p{M}/gu, "").replace(/đ/g, "d").replace(/\s+/g, " ").trim();
-  const pattern = Array.from(folded, letter => {
-    if (letter === " ") return "\\s+";
-    if (letter === "d") return "[dđ]";
-    // Match precomposed vowels as well as decomposed tone and vowel marks in older names.
-    if (vietnameseLetters[letter]) return "[" + vietnameseLetters[letter] + "][\u0300-\u036f]{0,2}";
-    return escapeRegex(letter);
-  }).join("");
-  return new RegExp(pattern, "i");
-}
-
 export async function listProducts(user, query) {
   requirePermission(user, "product:read");
   const filter = {};
@@ -159,10 +142,7 @@ export async function listProducts(user, query) {
       { manufacturerCode: search },
     ];
   }
-  if (query.skuOrName) {
-    const pattern = skuOrNamePattern(query.skuOrName);
-    filter.$and = [{ $or: [{ sku: pattern }, { name: pattern }] }];
-  }
+  if (query.skuOrName) filter.$and = [skuOrNameFilter(query.skuOrName)];
   const result = await page(Product, filter, query);
   const categoryMap = await loadCategoryMap(result.items);
   return {
@@ -193,23 +173,16 @@ async function currentConversions(productId, productBatchId, asOf) {
   ]);
   if (!rows.length) return [];
 
-  const [units, creators] = await Promise.all([
-    Uom.find({
-      _id: { $in: rows.map((row) => row.uomId) },
-      isActive: true,
-    }).lean(),
-    User.find({
-      _id: { $in: rows.map((row) => row.createdBy).filter(Boolean) },
-    })
-      .select("fullName username")
-      .lean(),
-  ]);
-  const unitById = new Map(units.map((unit) => [String(unit._id), unit]));
+  const creators = await User.find({
+    _id: { $in: rows.map((row) => row.createdBy).filter(Boolean) },
+  })
+    .select("fullName username")
+    .lean();
   const creatorById = new Map(
     creators.map((creator) => [String(creator._id), creator]),
   );
   return rows.flatMap((row) => {
-    const unit = unitById.get(String(row.uomId));
+    const unit = findUnit(row.uomId);
     return unit
       ? [conversionDto(row, unit, creatorById.get(String(row.createdBy)), true)]
       : [];
@@ -247,7 +220,7 @@ export async function getProductOptions(user) {
   return {
     categories: categories.map(nativeDto),
     warehouses: warehouses.map(nativeDto),
-    uoms: (await Uom.find({ isActive: true }).lean()).map(nativeDto),
+    uoms: UNITS,
   };
 }
 export async function createProduct(user, input) {
@@ -256,9 +229,7 @@ export async function createProduct(user, input) {
     return await transaction(async (session) => {
       const cat = await category(user, input, session);
       if (
-        !(await Uom.exists({ code: input.baseUnit, isActive: true }).session(
-          session,
-        ))
+        !findUnit(input.baseUnit)
       ) {
         throw validationError("Đơn vị gốc không hoạt động");
       }
@@ -385,11 +356,8 @@ export async function updateProduct(user, id, input) {
       changes.manufacturerCode = catalogName("brand", changes.manufacturerCode);
     }
     const auditFields = [...editableFields];
-    // 09/12/2026 (Phase 5D): unit weight changes only when the request names it (older clients do not send it).
-    if (input.unitWeightKg !== undefined) {
-      changes.unitWeightKg = input.unitWeightKg;
-      auditFields.push("unitWeightKg");
-    }
+    changes.unitWeightKg = input.unitWeightKg;
+    auditFields.push("unitWeightKg");
     if (input.imageUrls !== undefined) {
       changes.imageUrls = input.imageUrls;
       auditFields.push("imageUrls");
@@ -593,8 +561,7 @@ export async function listConversions(user, id, query = {}) {
       },
     ]),
   );
-  const [units, creators, effective] = await Promise.all([
-    Uom.find({ _id: { $in: rows.map((row) => row.uomId) } }).lean(),
+  const [creators, effective] = await Promise.all([
     User.find({
       _id: { $in: rows.map((row) => row.createdBy).filter(Boolean) },
     })
@@ -617,7 +584,6 @@ export async function listConversions(user, id, query = {}) {
       },
     ]),
   ]);
-  const uomById = new Map(units.map((unit) => [String(unit._id), unit]));
   const creatorById = new Map(
     creators.map((creator) => [String(creator._id), creator]),
   );
@@ -626,7 +592,7 @@ export async function listConversions(user, id, query = {}) {
     items: rows.map((row) =>
       conversionDto(
         row,
-        uomById.get(String(row.uomId)),
+        findUnit(row.uomId),
         creatorById.get(String(row.createdBy)),
         currentIds.has(String(row._id)),
       ),

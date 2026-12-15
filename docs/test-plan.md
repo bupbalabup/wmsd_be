@@ -18,7 +18,7 @@ Use synthetic fixtures only. Isolate integration data from shared or production 
 
 ## Current repository test setup
 
-- **BE:** CI runs `npm run docs:check` and `npm run test:coverage` against a disposable MongoDB 8.0 single-node replica set (`rs0`). It enables `RUN_NATIVE_API_TESTS=1` and `RUN_GOODS_RECEIPT_TESTS=1`; these tests use isolated `wmsd_*_test_*` databases and never use the application database. Tests that require separate local database settings or live evidence storage remain gated separately.
+- **BE:** Run `npm run test:unit` for the workflow suites under `test/unit/`. Both `npm test` and `npm run test:coverage` discover `test/**/*.test.js`. CI runs documentation and coverage checks against a disposable MongoDB 8.0 replica set using isolated test databases. See the [CI guide](../git_doc/docs/09_phat_trien/GITHUB_ACTIONS_CI.md) for local and CI commands.
 - **FE:** CI runs `pnpm build` and Vitest tests. Tests use Vitest, React Testing Library, and MSW. ESLint remains advisory.
 - **Cross-repository:** For API/permission changes, verify the BE contract and FE consumer in their respective repositories; keep the two RTM evidence records separate.
 

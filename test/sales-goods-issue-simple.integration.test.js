@@ -5,6 +5,7 @@
 // Run: RUN_NATIVE_API_TESTS=1 node --test test/sales-goods-issue-simple.integration.test.js
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import mongoose from 'mongoose';
 import * as m from '../src/models/runtime.js';
 import { saigonDateOnly } from '../src/shared/utils/domain.js';
 import { remainingReservation } from '../src/shared/utils/stock.js';
@@ -18,7 +19,7 @@ const data = (res) => res.body?.data;
 const show = (res) => `${res.status} ${JSON.stringify(res.body)}`;
 const ok = (res) => res.status >= 200 && res.status < 300;
 const openQty = (rows) => rows.reduce((total, row) => total + Number(String(remainingReservation(row))), 0);
-const lineOf = (product, enteredQty, enteredUnit = 'PIECE') => ({ productId: String(product._id), enteredUnit, enteredQty: String(enteredQty) });
+const lineOf = (product, enteredQty, enteredUnit = 'Viên') => ({ productId: String(product._id), enteredUnit, enteredQty: String(enteredQty) });
 const orderBody = (lines) => ({
   idempotencyKey: key(), customerName: 'Khách lệnh xuất', customerPhone: '0900000000',
   deliveryAddress: '1 Lê Lợi, Quận 1', neededOn: today(), note: 'Lệnh xuất kho', lines,
@@ -40,7 +41,7 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
   async function newProduct() {
     return m.Product.create({
       sku: `SKU-${key()}`, name: 'Gạch lệnh xuất', manufacturerCode: 'TEST', categoryId: fx.product.categoryId, color: 'Grey',
-      baseUnit: 'PIECE', wholeBaseUnits: true, lengthMm: '300', widthMm: '300', heightMm: '10',
+      baseUnit: 'Viên', wholeBaseUnits: true, lengthMm: '300', widthMm: '300', heightMm: '10', unitWeightKg: '1',
     });
   }
   function newLocation(fields = {}) {
@@ -79,6 +80,15 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
   }
   const action = async (order, name, fields = {}, actor = fx.sales) =>
     post(`/sales-orders/${enc(order._id)}/${name}`, commandBody(await load(order._id), fields), actor);
+  // Historical orders could commit against staging or incoming purchases.
+  async function legacyConfirmed(lines) {
+    const order = await createOrder(lines);
+    expectStatus(await action(order, 'confirm'), 409);
+    await m.SalesOrder.updateOne({ _id: order._id }, { $set: {
+      workflowStatus: 'CONFIRMED', confirmedAt: new Date(), confirmedBy: fx.sales._id,
+    } });
+    return load(order._id);
+  }
   async function confirmedOrder(lines, actor = fx.sales) {
     const order = await createOrder(lines, actor);
     expectStatus(await action(order, 'confirm', {}, actor));
@@ -123,7 +133,7 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
     const move = await post('/location-movements', {
       idempotencyKey: key(), warehouseId: String(fx.warehouse._id), reason: 'Dời ô',
       lines: [{ sourceBalanceId: String(balance._id), sourceBalanceVersion: current.version,
-        toLocationId: String(destination._id), enteredUnit: 'PIECE', enteredQty: String(qty), packagingState: 'LOOSE' }],
+        toLocationId: String(destination._id), enteredUnit: 'Viên', enteredQty: String(qty), packagingState: 'LOOSE' }],
     }, fx.worker);
     if (!ok(move)) return move;
     const task = await m.TransferOrder.findById(data(move).id).orFail();
@@ -178,7 +188,7 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
     const newer = await createLot({ product, owner: fx.owner, piecesPerCarton: 12 });
     const twelve = await seedStock(newer, await newLocation(), 12);
 
-    const order = await confirmedOrder([lineOf(product, 1, 'BOX')]);
+    const order = await confirmedOrder([lineOf(product, 1, 'Hộp')]);
     assert.equal(String(order.items[0].qtyBase), '12');
     assert.equal((await progress(order)).pickableQtyBase, '12', 'ô 5 và ô 7 làm tròn xuống 0 thùng');
     const issue = await createdIssue(order, 12);
@@ -186,7 +196,7 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
     assert.equal(openQty(await holdsOn(five)) + openQty(await holdsOn(seven)), 0);
 
     const looseOnly = await shelfStock([5, 7], 12);
-    const stuck = await confirmedOrder([lineOf(looseOnly.product, 1, 'BOX')]);
+    const stuck = await confirmedOrder([lineOf(looseOnly.product, 1, 'Hộp')]);
     assert.equal((await progress(stuck)).pickableQtyBase, '0');
     const res = await orderIssue(stuck, 12);
     assert.equal(res.status, 409, show(res));
@@ -196,7 +206,7 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
 
   test('X-01c Số lẻ thùng bị chặn khi Sales tạo lệnh và khi Kho sửa SL (Y7)', async () => {
     const { product } = await shelfStock(30, 12);
-    const order = await confirmedOrder([lineOf(product, 2, 'BOX')]);
+    const order = await confirmedOrder([lineOf(product, 2, 'Hộp')]);
     expectStatus(await orderIssue(order, 13), 400);
     const issue = await createdIssue(order, 12);
     expectStatus(await editIssue(issue._id, [{ lineId: String(issue.items[0]._id), qtyBase: '13' }]), 400);
@@ -253,7 +263,7 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
     const staged = await newProduct();
     const lot = await createLot({ product: staged, owner: fx.owner, piecesPerCarton: 10 });
     await seedStock(lot, await newLocation({ locationType: 'STAGING', isPickable: false }), 10);
-    const waiting = await confirmedOrder([lineOf(staged, 10)]);
+    const waiting = await legacyConfirmed([lineOf(staged, 10)]);
     assert.equal((await progress(waiting)).pickableQtyBase, '0');
     const res = await orderIssue(waiting, 10);
     assert.equal(res.status, 409, show(res));
@@ -325,7 +335,7 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
     const { product, balance } = await shelfStock(10);
     await openPo(product, 2);
     const soA = await confirmedOrder([lineOf(product, 8)]);
-    const soB = await confirmedOrder([lineOf(product, 4)]);
+    const soB = await legacyConfirmed([lineOf(product, 4)]);
     const issueA = await createdIssue(soA, 6);
     const issueB = await createdIssue(soB, 4);
     expectStatus(await editIssue(issueA._id, [{ lineId: String(issueA.items[0]._id), qtyBase: '7' }]), 400);
@@ -341,12 +351,19 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
     const first = await createdIssue(order, 4);
     expectOk(await postIssue(first._id), 'không cần tên tài xế với phiếu SIMPLE');
     assert.equal((await load(order._id)).workflowStatus, 'PARTIAL');
+    const byPhone = async (phone, actor = fx.sales) => expectOk(await api('GET',
+      '/return-workflows/lookup?kind=return-orders&customerPhone=' + enc(phone), undefined, actor));
+    const containsOrder = rows => (rows.items ?? rows).some(row => String(row._id) === String(order._id));
+    assert.equal(containsOrder(await byPhone('+84 900 000 000')), false);
     let line = await progress(order);
     assert.deepEqual([line.issuedQtyBase, line.outstandingQtyBase, line.orderableQtyBase], ['4', '6', '6']);
 
     const second = await createdIssue(order, 6);
     expectOk(await postIssue(second._id));
     assert.equal((await load(order._id)).workflowStatus, 'COMPLETED');
+    assert.equal(containsOrder(await byPhone('+84 900 000 000')), true);
+    assert.equal(containsOrder(await byPhone('0900000001')), false);
+    assert.equal(containsOrder(await byPhone('0900000000', await salesUser())), false);
     assert.equal(String((await m.InventoryBalance.findById(balance._id)).quantityBase), '0');
     assert.equal(openQty(await issueHolds(first._id)) + openQty(await issueHolds(second._id)), 0);
     assert.equal((await availability(product)).committedBase, '0');
@@ -360,12 +377,25 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
     assert.deepEqual([line.issuedQtyBase, line.outstandingQtyBase], ['10', '0']);
 
     // Y9: Sales có kho tìm phiếu nguồn và lập phiếu trả trong hạn mức.
+    const issueDetail = expectStatus(await api('GET', `/goods-issues/${enc(second._id)}`, undefined, fx.worker));
+    assert.equal(issueDetail.salesOrder?.flow, undefined);
     const sources = expectOk(await api('GET', `/return-workflows/lookup?kind=sources&purpose=customer-returns&warehouseId=${fx.warehouse._id}&documentId=${enc(second._id)}`, undefined, fx.sales));
     const sourceLine = (sources.items ?? sources).find((row) => String(row._id) === String(second.items[0]._id));
-    assert.ok(sourceLine, `phiếu SIMPLE phải có trong nguồn trả hàng: ${JSON.stringify(sources)}`);
+    assert.ok(sourceLine, `phiếu phải có trong nguồn trả hàng: ${JSON.stringify(sources)}`);
+    assert.equal(sourceLine.returnAllowance?.basis, 'ISSUE');
+    assert.equal(sourceLine.salePrice, undefined, 'không rò giá giữ chỗ 0 thành giá trả hàng');
     const returnLine = (qtyBase) => ({ salesIssueLineId: String(second.items[0]._id), qtyBase: String(qtyBase), reason: 'Khách trả' });
     expectStatus(await post('/customer-returns', { idempotencyKey: key(), warehouseId: String(fx.warehouse._id), lines: [returnLine(7)] }), 400);
-    expectOk(await post('/customer-returns', { idempotencyKey: key(), warehouseId: String(fx.warehouse._id), lines: [returnLine(2)] }));
+    const returned = expectOk(await post('/customer-returns', { idempotencyKey: key(), warehouseId: String(fx.warehouse._id), lines: [returnLine(2)] }));
+    const approvals = expectOk(await api('GET', '/customer-returns?status=PENDING_APPROVAL&unresolvedOnly=yes', undefined, fx.owner));
+    assert.ok(approvals.some(row => String(row._id) === returned.id));
+    assert.ok(approvals.every(row => row.workflowStatus === 'PENDING_APPROVAL'));
+    const searchReturns = async (term, status = 'PENDING_APPROVAL') =>
+      expectOk(await api('GET', `/customer-returns?search=${enc(term)}&status=${status}`, undefined, fx.sales));
+    assert.deepEqual((await searchReturns(second.documentNo.toLowerCase())).map(row => row._id), [returned.id]);
+    assert.ok((await searchReturns('Khách trả')).some(row => row._id === returned.id));
+    assert.deepEqual(await searchReturns(second.documentNo, 'COMPLETED'), []);
+    assert.deepEqual(await searchReturns('PXB-.*'), []);
   });
 
   test('X-07 Chốt thiếu: còn phiếu Nháp hoặc SO chưa giao thì 400; chốt xong COMPLETED và SO vẫn giải thích 7/3/0', async () => {
@@ -393,16 +423,25 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
     expectStatus(await orderIssue(closed, 1), 400);
   });
 
-  test('X-08 Phiếu SIMPLE không đi bước giao hàng cũ; Kho không tự lập từ SO SIMPLE nhưng vẫn lập Xuất khác', async () => {
+  test('X-08 Phiếu từ SO không đi bước giao hàng cũ (404); không trả flow hay 4 cờ hậu xuất; Kho vẫn lập Xuất khác', async () => {
     const { product, balance } = await shelfStock(10);
     const order = await confirmedOrder([lineOf(product, 6)]);
     const issue = await createdIssue(order, 3);
 
     const view = expectStatus(await api('GET', `/goods-issues/${enc(issue._id)}`, undefined, fx.worker));
-    assert.ok(view.simpleSalesOrder === true || view.salesOrder?.flow === 'SIMPLE', JSON.stringify(Object.keys(view)));
+    assert.equal(view.header.fulfillmentMode, 'DIRECT');
+    assert.equal(view.salesOrder?.id, String(order._id));
+    assert.equal(view.salesOrder?.flow, undefined);
+    assert.equal('flow' in (view.salesOrder ?? {}), false);
+    assert.equal(view.simpleSalesOrder, undefined);
     const caps = view.capabilities;
-    assert.deepEqual([caps.canSetDelivered, caps.canComplete, caps.canConfirmCustomer, caps.canReceiveUndelivered], [false, false, false, false]);
+    for (const removedCap of ['canSetDelivered', 'canComplete', 'canConfirmCustomer', 'canReceiveUndelivered']) {
+      assert.equal(caps[removedCap], undefined, `capabilities không còn ${removedCap}`);
+    }
+    assert.equal(caps.canCreatePicking, false);
     assert.equal(caps.canPost, true);
+    assert.equal(caps.canEdit, true);
+    assert.equal(caps.canCancel, true);
     assert.equal(view.items[0].sourceOptions.find(option => option.id === String(balance._id))?.availableQtyBase, '10');
     const salesView = expectStatus(await api('GET', `/goods-issues/${enc(issue._id)}`, undefined, fx.sales));
     assert.equal(salesView.items[0].sourceOptions, undefined);
@@ -417,21 +456,117 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
       await issueAction(issue._id, 'receive-undelivered', { reason: 'Trả lại', evidenceIds,
         lines: [{ ...lines[0], locationId: String((await newLocation())._id), qualityCode: 'GOOD' }] }),
     ]) {
-      expectStatus(response, 400);
-      assert.match(response.body.message, /hoàn tất khi xuất kho/);
+      expectStatus(response, 404);
     }
-    assert.equal((await load(order._id)).workflowStatus, 'PARTIAL', 'luồng tài xế cũ không ghi đè trạng thái');
+    assert.equal((await load(order._id)).workflowStatus, 'PARTIAL', 'trạng thái SO không đổi');
 
     const fresh = await load(order._id);
     expectStatus(await post('/goods-issues', {
       idempotencyKey: key(), expectedVersion: fresh.version, salesOrderId: String(order._id), warehouseId: String(fx.warehouse._id),
       lines: [{ salesOrderLineId: String(order.items[0]._id), sourceBalanceId: String(balance._id), qtyBase: '1' }],
     }, fx.worker), 400);
+    expectStatus(await post('/goods-issues', {
+      idempotencyKey: key(), expectedVersion: 1, deliveryOrderId: String(new mongoose.Types.ObjectId()),
+      lines: [{ reservationId: String(new mongoose.Types.ObjectId()), qtyBase: '1' }],
+    }, fx.worker), 400);
     const options = expectStatus(await api('GET', `/goods-issues/direct-options?warehouseId=${fx.warehouse._id}`, undefined, fx.worker));
-    assert.ok(!options.orders.some((row) => row.id === String(order._id)), 'direct-options không liệt kê SO SIMPLE');
+    assert.equal((options.orders ?? []).length, 0);
 
     const other = await manualIssue(product, 1);
     expectOk(await pickManual(other, balance, 1));
+  });
+
+  test('X-08b Chặn tạo lệnh soạn (POST /goods-issues/:id/picking-tasks) trên phiếu DIRECT từ SO, không đổi giữ hàng và vẫn ghi sổ được', async () => {
+    const { product, balance } = await shelfStock(10);
+    const order = await confirmedOrder([lineOf(product, 6)]);
+    const issue = await createdIssue(order, 4);
+    const staging = await newLocation({ locationType: 'STAGING', isPickable: false });
+
+    const beforeVersion = issue.version;
+    const beforeHolds = openQty(await issueHolds(issue._id));
+    const beforeBalance = await m.InventoryBalance.findById(balance._id).orFail();
+    const beforeLedger = await m.StockTransaction.countDocuments();
+
+    expectStatus(await post(`/goods-issues/${enc(issue._id)}/picking-tasks`, commandBody(issue, {
+      destinations: [{ lineId: String(issue.items[0]._id), locationId: String(staging._id) }],
+    }), fx.worker), 400);
+    expectStatus(await post(`/goods-issues/${enc(issue._id)}/picking-tasks`, commandBody(issue, {
+      allocations: [{ lineId: String(issue.items[0]._id), sourceBalanceId: String(balance._id), locationId: String(staging._id), qtyBase: '4' }],
+    }), fx.worker), 400);
+
+    const afterIssue = await issueDoc(issue._id);
+    assert.equal(afterIssue.workflowStatus, 'DRAFT');
+    assert.equal(afterIssue.version, beforeVersion);
+    assert.equal(openQty(await issueHolds(issue._id)), beforeHolds);
+    assert.equal(await m.TransferOrder.countDocuments({ 'header.taskKind': 'PICK', 'sources.documentId': issue._id }), 0);
+    const afterBalance = await m.InventoryBalance.findById(balance._id).orFail();
+    assert.equal(String(afterBalance.quantityBase), String(beforeBalance.quantityBase));
+    assert.equal(afterBalance.version, beforeBalance.version);
+    assert.equal(await m.StockTransaction.countDocuments(), beforeLedger);
+
+    expectOk(await postIssue(issue._id));
+    assert.equal((await issueDoc(issue._id)).workflowStatus, 'POSTED');
+  });
+
+  test('X-08c Chặn xác nhận soạn (POST /picking-tasks/:id/confirm) khi tác vụ gắn phiếu DIRECT từ SO', async () => {
+    const { product, lot, balance } = await shelfStock(10);
+    const order = await confirmedOrder([lineOf(product, 6)]);
+    const issue = await createdIssue(order, 4);
+    const staging = await newLocation({ locationType: 'STAGING', isPickable: false });
+    const point = await m.StockHoldingPoint.findById(balance.holdingPointId).orFail();
+    const issueItem = issue.items[0];
+    const taskItemId = new mongoose.Types.ObjectId();
+
+    const task = await m.TransferOrder.create({
+      documentNo: `PICK-BAD-${key()}`, workflowStatus: 'OPEN', version: 1, createdBy: fx.worker._id,
+      header: { warehouseId: fx.warehouse._id, taskKind: 'PICK', assignedTo: fx.worker._id },
+      sources: [{ subjectCollection: 'sales_goods_issues', relationCode: 'SOURCE', documentId: issue._id, itemId: issueItem._id, linkedQty: '4' }],
+      items: [{
+        _id: taskItemId, lineNo: 1, lineKind: 'WAREHOUSE_TASK', productId: product._id, lotId: lot._id,
+        enteredUnit: 'Viên', baseUnitSnapshot: 'Viên', baseUnitsPerUnit: '1', enteredQty: '4', qtyBase: '4',
+        productNameSnapshot: product.name,
+        sources: [{ subjectCollection: 'sales_goods_issues', relationCode: 'SOURCE', documentId: issue._id, itemId: issueItem._id, linkedQty: '4' }],
+        details: {
+          sourceBalanceId: balance._id, sourceBalanceVersion: balance.version,
+          fromLocationId: point.locationId, toLocationId: staging._id, qualityCode: 'GOOD',
+        },
+      }],
+    });
+    await m.StockReservation.create({
+      demandRef: { documentType: 'sales_orders', documentId: order._id, itemId: order.items[0]._id },
+      executionRef: { documentType: 'transfer_orders', documentId: task._id, itemId: taskItemId },
+      balanceId: balance._id, reservedQty: '4', creationKey: key(), createdBy: fx.worker._id,
+    });
+
+    const beforePickLedger = await m.StockTransaction.countDocuments({ operation: 'SALES_PICK' });
+    expectStatus(await post(`/picking-tasks/${enc(task._id)}/confirm`, commandBody(task, {
+      lines: [{ lineId: String(taskItemId), qtyBase: '4' }],
+    }), fx.worker), 400);
+
+    const savedTask = await m.TransferOrder.findById(task._id).orFail();
+    assert.equal(savedTask.workflowStatus, 'OPEN');
+    assert.equal(savedTask.version, 1);
+    assert.equal((await issueDoc(issue._id)).workflowStatus, 'DRAFT');
+    assert.equal(openQty(await m.StockReservation.find({ 'executionRef.documentId': task._id })), 4);
+    assert.equal(await m.StockTransaction.countDocuments({ operation: 'SALES_PICK' }), beforePickLedger);
+  });
+
+  test('X-08d SO còn dư header.flow: SIMPLE trong DB vẫn lập, xem, ghi sổ phiếu DIRECT và tra cứu trả hàng bình thường', async () => {
+    const { product } = await shelfStock(6);
+    const created = await createOrder([lineOf(product, 6)]);
+    await m.SalesOrder.collection.updateOne({ _id: created._id }, { $set: { 'header.flow': 'SIMPLE' } });
+    const order = await load(created._id);
+    expectStatus(await action(order, 'confirm'));
+    const issue = await createdIssue(await load(order._id), 6);
+
+    const detail = expectStatus(await api('GET', `/goods-issues/${enc(issue._id)}`, undefined, fx.worker));
+    assert.equal(detail.salesOrder?.flow, undefined);
+    assert.equal('flow' in (detail.salesOrder ?? {}), false);
+
+    expectOk(await postIssue(issue._id));
+    assert.equal((await load(order._id)).workflowStatus, 'COMPLETED');
+    const found = expectOk(await api('GET', `/return-workflows/lookup?kind=return-orders&customerPhone=${enc('0900000000')}`, undefined, fx.sales));
+    assert.ok((found.items ?? found).some(row => String(row._id) === String(order._id)));
   });
 
   test('X-09 Sales hủy phiếu Nháp của SO mình (Y9); replay; version cũ → 409; Sales khác 404; Sales không kho 403', async () => {
@@ -477,7 +612,7 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
     const { product, balance } = await shelfStock(10);
     await openPo(product, 10);
     const soA = await confirmedOrder([lineOf(product, 10)]);
-    const soB = await confirmedOrder([lineOf(product, 10)]);
+    const soB = await legacyConfirmed([lineOf(product, 10)]);
     const results = await Promise.all([orderIssue(soA, 10), orderIssue(soB, 10)]);
     assert.equal(results.filter(ok).length, 1, results.map(show).join('\n'));
     assert.ok(!results.some((res) => res.status >= 500), results.map(show).join('\n'));
@@ -551,7 +686,7 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
     const code = `WH-${key().slice(-8)}`;
     const other = await m.Warehouse.create({ code, name: code, lengthMm: '1000', widthMm: '1000', clearHeightMm: '1000' });
     const actor = await salesUser([fx.warehouse._id, other._id]);
-    const order = await confirmedOrder([lineOf(product, 1, 'BOX')], actor);
+    const order = await confirmedOrder([lineOf(product, 1, 'Hộp')], actor);
 
     const blocked = await soDetail(order, actor);
     assert.match(blocked.goodsIssueWarehouseError, /nhiều kho hoạt động/);
@@ -568,5 +703,34 @@ describe('Lệnh xuất kho cho đơn bán SIMPLE (PLAN_xuat_kho_ban_hang bản 
     const issue = await createdIssue(order, 4, { actor });
     assert.equal(String(issue.header.warehouseId), String(fx.warehouse._id));
     assert.equal(String(issue.items[0].sourceBalanceId), String(balance._id));
+  });
+
+  test('Phiếu SIMPLE trả thông tin khách/địa chỉ, gán occurredAt khi post, lọc ngày from/to và chặn Sales ở options?warehouseId', async () => {
+    const { product } = await shelfStock(10);
+    const order = await confirmedOrder([lineOf(product, 4)]);
+    const issue = await createdIssue(order, 4);
+
+    assert.equal(issue.header.customerName, 'Khách lệnh xuất');
+    assert.equal(issue.header.customerPhone, '0900000000');
+
+    const draftDetail = expectStatus(await api('GET', `/goods-issues/${enc(issue._id)}`, undefined, fx.worker));
+    assert.equal(draftDetail.header.customerName, 'Khách lệnh xuất');
+    assert.equal(draftDetail.salesOrder.customerName, 'Khách lệnh xuất');
+    assert.equal(draftDetail.salesOrder.customerPhone, '0900000000');
+    assert.equal(draftDetail.salesOrder.deliveryAddress, '1 Lê Lợi, Quận 1');
+
+    expectOk(await postIssue(issue._id));
+    const postedDoc = await issueDoc(issue._id);
+    assert.ok(postedDoc.occurredAt, 'post đơn SIMPLE phải gán occurredAt');
+
+    const postedDetail = expectStatus(await api('GET', `/goods-issues/${enc(issue._id)}`, undefined, fx.worker));
+    assert.ok(postedDetail.occurredAt);
+
+    const from = new Date(Date.now() - 60_000).toISOString();
+    const to = new Date(Date.now() + 60_000).toISOString();
+    const listRes = expectStatus(await api('GET', `/goods-issues?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}&q=${encodeURIComponent(issue.documentNo)}`, undefined, fx.worker));
+    assert.ok(listRes.items.some((row) => row.id === String(issue._id)), 'lọc ngày from/to phải thấy phiếu SIMPLE đã post');
+
+    expectStatus(await api('GET', `/goods-issues/options?warehouseId=${enc(fx.warehouse._id)}`, undefined, fx.sales), 403);
   });
 });

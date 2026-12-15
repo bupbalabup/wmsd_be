@@ -47,6 +47,10 @@ router.post('/warehouse-catalogue',authenticate,catchAsync(async(req,res)=>forma
 router.patch('/warehouse-catalogue/:id',authenticate,catchAsync(async(req,res)=>formatApiResponse(res,{data:await service.saveWarehouse(req.user,parse(v.oid,req.params.id),parse(v.warehouseEditBody,req.body))})));
 get('/inventory/options',user=>service.options(user,'inventory:read'));
 get('/inventory',(user,query)=>service.inventory(user,query));
+router.get('/inventory/lookup', authenticate, catchAsync(async (req, res) => {
+  const { productIds } = parse(v.stockLookupQuery, req.query);
+  formatApiResponse(res, { data: await service.stockLookup(req.user, productIds) });
+}));
 get('/inventory/:id',(user,q,params)=>service.inventoryDetail(user,parse(v.oid,params.id)));
 get('/stock-movements/options',user=>service.options(user,'stock_movement:read'));
 get('/stock-movements',(user,query)=>service.movements(user,query));

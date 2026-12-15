@@ -2,6 +2,7 @@ import { z } from "zod";
 import * as m from "../../models/runtime.js";
 import { hasPermission, isOwner } from "../../shared/utils/access.js";
 import { escapeRegex } from "../../shared/utils/domain.js";
+import { salesOrderScopeFilter } from "../sales-orders/sales-order.access.js";
 
 // Global quick search (user decision 23/11/2026). Each group is searched only when the caller holds its read
 // permission; documents are limited to the caller's assigned warehouses unless they are the store owner.
@@ -15,10 +16,8 @@ export const searchQuery = z.object({
 const DOCUMENT_GROUPS = [
   { key: "purchase_orders", label: "Đơn mua hàng", model: "PurchaseOrder", permission: "purchase_order:read", path: "/purchase-orders" },
   { key: "replenishment_requests", label: "Đề nghị nhập hàng", model: "ReplenishmentRequest", permission: "replenishment_request:read", path: "/replenishments" },
-  { key: "sales_orders", label: "Yêu cầu mua hàng của khách", model: "SalesOrder", permission: "sales_order:read", path: "/orders" },
   { key: "goods_receipts", label: "Phiếu nhập kho", model: "GoodsReceipt", permission: "goods_receipt_other:read", path: "/receipts" },
   { key: "sales_goods_issues", label: "Phiếu xuất kho", model: "SalesGoodsIssue", permission: "goods_issue:read", path: "/goods-issues" },
-  { key: "warehouse_transfer_requests", label: "Chuyển kho", model: "WarehouseTransferRequest", permission: "stock_transfer:read", path: "/transfers" },
   { key: "stocktakes", label: "Kiểm kê", model: "Stocktake", permission: "stocktake:read", path: "/stocktakes" },
   { key: "customer_returns", label: "Hàng khách trả", model: "CustomerReturn", permission: "customer_return:read", path: "/returns" },
   { key: "supplier_returns", label: "Trả hàng NCC", model: "SupplierReturn", permission: "supplier_return:read", path: "/supplier-returns" },
@@ -52,9 +51,9 @@ export async function quickSearch(user, { q, limit }) {
     (await m.Product.find({ $or: [{ sku: pattern }, { name: pattern }, { manufacturerCode: pattern }] }).limit(limit).select("sku name baseUnit").lean())
       .map((p) => item(p._id, `${p.sku} · ${p.name}`, `Đơn vị gốc: ${p.baseUnit}`, `/products/${p._id}`)));
   add("lots", "Lô hàng", "product_lot:read", async () => {
-    const lots = await m.ProductBatch.find({ manufacturerLot: pattern }).limit(limit).select("manufacturerLot productId tone calibre").lean();
+    const lots = await m.ProductBatch.find({ manufacturerLot: pattern }).limit(limit).select("manufacturerLot productId tone").lean();
     const products = await m.Product.find({ _id: { $in: lots.map((l) => l.productId) } }).select("sku").lean();
-    return lots.map((l) => item(l._id, `Lô ${l.manufacturerLot}`, [products.find((p) => String(p._id) === String(l.productId))?.sku, l.tone && `tông ${l.tone}`, l.calibre && `cỡ ${l.calibre}`].filter(Boolean).join(" · "), `/lots/${l._id}`));
+    return lots.map((l) => item(l._id, `Lô ${l.manufacturerLot}`, [products.find((p) => String(p._id) === String(l.productId))?.sku, l.tone && `tông ${l.tone}`].filter(Boolean).join(" · "), `/lots/${l._id}`));
   });
   add("suppliers", "Nhà cung cấp", "supplier:read", async () =>
     (await m.Supplier.find({ $or: [{ code: pattern }, { name: pattern }, { taxCode: pattern }] }).limit(limit).select("code name").lean())
@@ -65,6 +64,9 @@ export async function quickSearch(user, { q, limit }) {
   add("users", "Tài khoản", "user:read", async () =>
     (await m.User.find({ $or: [{ username: pattern }, { fullName: pattern }, { email: pattern }] }).limit(limit).select("username fullName").lean())
       .map((u) => item(u._id, u.fullName, u.username, `/accounts/${u._id}`)));
+  add("sales_orders", "Yêu cầu mua hàng của khách", "sales_order:read", async () =>
+    (await m.SalesOrder.find({ documentNo: pattern, ...salesOrderScopeFilter(user) }).sort({ createdAt: -1 }).limit(limit).select("documentNo workflowStatus createdAt").lean())
+      .map((d) => item(d._id, d.documentNo, STATUS_LABELS[d.workflowStatus] || d.workflowStatus, `/orders/${encodeURIComponent(String(d._id))}`)));
   for (const group of DOCUMENT_GROUPS) {
     add(group.key, group.label, group.permission, async () =>
       (await m[group.model].find({ documentNo: pattern, ...scope }).sort({ createdAt: -1 }).limit(limit).select("documentNo workflowStatus createdAt").lean())

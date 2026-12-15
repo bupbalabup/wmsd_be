@@ -6,7 +6,6 @@ import { createWarehouseSchema } from "./warehouse.model.js";
 import { createWarehouseLocationSchema } from "./warehouse-location.model.js";
 import { createProductSchema } from "./product.model.js";
 import { createCategorySchema } from "./category.model.js";
-import { createCustomerSchema } from "./customer.model.js";
 import { createSupplierSchema } from "./supplier.model.js";
 import { createStockHoldingPointSchema } from "./stock-holding-point.model.js";
 import { createInventoryBalanceSchema } from "./inventory-balance.model.js";
@@ -32,9 +31,7 @@ import { createGoodsArrivalSchema } from "./goods-arrival.model.js";
 import { createGoodsInspectionSchema } from "./goods-inspection.model.js";
 import { createGoodsReceiptSchema } from './goods-receipt.model.js';
 import { createTransferOrderSchema } from "./transfer-order.model.js";
-import { createWarehouseTransferRequestSchema } from "./warehouse-transfer-request.model.js";
 import { createInternalTransferRequirementSchema } from "./internal-transfer-requirement.model.js";
-import { createTransferDispatchSchema } from "./transfer-dispatch.model.js";
 import { createSalesOrderSchema } from "./sales-order.model.js";
 import { createWarehouseIssueRequestSchema } from "./warehouse-issue-request.model.js";
 import { createDeliveryOrderSchema } from "./delivery-order.model.js";
@@ -50,16 +47,14 @@ import { createStockQualityChangeSchema } from "./stock-quality-change.model.js"
 import { createCustomerReturnSchema } from "./customer-return.model.js";
 import { createSupplierReturnSchema } from "./supplier-return.model.js";
 import { createSupplierReturnIssueSchema } from "./supplier-return-issue.model.js";
-import { createStockDiscrepancySchema } from "./stock-discrepancy.model.js";
 import { createCustodyReceiptSchema } from "./custody-receipt.model.js";
 import { createCustodyReleaseSchema } from "./custody-release.model.js";
 import { createStockReversalSchema } from "./stock-reversal.model.js";
 import { createOpeningStockSchema } from "./opening-stock.model.js";
 
-import { createUomSchema } from './uom.model.js';
 import { createConversionSchema } from './conversion.model.js';
 export function modelSchemaEntries() {
-  return [{name:"Uom",collection:"uoms",schema:createUomSchema()},
+  return [
     { name: 'Conversion', collection: 'conversions', schema: createConversionSchema() },
     { name: "Category", collection: "categories", schema: createCategorySchema() },
     { name: "User", collection: "users", schema: createUserSchema() },
@@ -75,11 +70,6 @@ export function modelSchemaEntries() {
       schema: createWarehouseLocationSchema(),
     },
     { name: "Product", collection: "products", schema: createProductSchema() },
-    {
-      name: "Customer",
-      collection: "customers",
-      schema: createCustomerSchema(),
-    },
     {
       name: "Supplier",
       collection: "suppliers",
@@ -206,19 +196,9 @@ export function modelSchemaEntries() {
       schema: createTransferOrderSchema(),
     },
     {
-      name: "WarehouseTransferRequest",
-      collection: "warehouse_transfer_requests",
-      schema: createWarehouseTransferRequestSchema(),
-    },
-    {
       name: "InternalTransferRequirement",
       collection: "internal_transfer_requirements",
       schema: createInternalTransferRequirementSchema(),
-    },
-    {
-      name: "TransferDispatch",
-      collection: "transfer_dispatches",
-      schema: createTransferDispatchSchema(),
     },
     {
       name: "SalesOrder",
@@ -289,11 +269,6 @@ export function modelSchemaEntries() {
       name: "SupplierReturnIssue",
       collection: "supplier_return_issues",
       schema: createSupplierReturnIssueSchema(),
-    },
-    {
-      name: "StockDiscrepancy",
-      collection: "stock_discrepancies",
-      schema: createStockDiscrepancySchema(),
     },
     {
       name: "CustodyReceipt",

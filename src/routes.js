@@ -6,16 +6,9 @@ import stocktakeClosureRouter from "./modules/stocktake-closure/stocktake-closur
 import stocktakePlanRouter from "./modules/stocktake-plans/stocktake-plan.routes.js";
 import operationalReportsRouter from "./modules/operational-reports/operational-reports.routes.js";
 import locationMovementRouter from "./modules/location-movements/location-movement.routes.js";
-import transferRouter from "./modules/transfers/transfer.routes.js";
-import {
-  salesOrderRouter,
-  outboundDeliveryRouter,
-  pickingRouter,
-} from "./modules/sales-orders/sales-read.routes.js";
-import {
-  deliveryScheduleRouter,
-  deliveryOrderRouter,
-} from "./modules/delivery-orders/delivery-order.routes.js";
+import putawayRouter from "./modules/putaway/putaway.routes.js";
+import salesOrderRouter from "./modules/sales-orders/sales-order.routes.js";
+import salesPickingRouter from "./modules/goods-issues/sales-picking.routes.js";
 import healthRouter from "./modules/health/health.routes.js";
 import systemRouter from "./modules/system/system.routes.js";
 import overviewRouter from "./modules/dashboard/dashboard.routes.js";
@@ -42,7 +35,6 @@ import {
 import { reversalRouter } from "./modules/stock-reversals/stock-reversal.routes.js";
 
 import returnWorkflowsRouter from "./modules/return-workflows/workflow.routes.js";
-import uomRouter from "./modules/uoms/uom.routes.js";
 import goodsReceiptRouter from "./modules/goods-receipts/goods-receipt.routes.js";
 import goodsIssueRouter from "./modules/goods-issues/goods-issue.routes.js";
 
@@ -53,14 +45,10 @@ router.use(warehouseStockRouter);
 router.use("/stocktakes", stocktakeClosureRouter);
 router.use("/stocktake-plans", stocktakePlanRouter);
 router.use("/reports", operationalReportsRouter);
-router.use("/uoms", uomRouter);
 router.use("/location-movements", locationMovementRouter);
-router.use("/warehouse-transfers", transferRouter);
+router.use("/putaway", putawayRouter);
 router.use("/sales-orders", salesOrderRouter);
-router.use("/outbound-deliveries", outboundDeliveryRouter);
-router.use("/picking-tasks", pickingRouter);
-router.use("/delivery-schedules", deliveryScheduleRouter);
-router.use("/delivery-orders", deliveryOrderRouter);
+router.use("/picking-tasks", salesPickingRouter);
 
 router.use("/health", healthRouter);
 // Administration and owner overview (23/11/2026): /system/*, /dashboard/owner, /stock-alerts, /search.

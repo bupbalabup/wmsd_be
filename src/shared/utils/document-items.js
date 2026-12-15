@@ -36,7 +36,6 @@ export async function makeItem(
     lineKind = "STANDARD",
     previous,
     includeLotLabel = false,
-    allowInactiveUom = false,
     enteredUom: resolvedUom,
     allowInactiveProduct = false,
     purchasing = false,
@@ -66,7 +65,6 @@ export async function makeItem(
   }
   // A reused snapshot keeps its factor even when the unit code left the catalogue.
   const enteredUom = resolvedUom !== undefined ? resolvedUom : await findUom(enteredUnit, session, {
-    allowInactive: reuseSnapshot || allowInactiveUom,
     required: !reuseSnapshot,
   });
   if (reuseSnapshot) {
@@ -75,12 +73,10 @@ export async function makeItem(
   } else if (purchasing) {
     ({ factor, packagingSnapshot } =
       await resolvePurchaseConversion(product, batch, enteredUnit, session, {
-        allowInactiveUom,
         enteredUom: resolvedUom,
       }));
   } else {
     factor = await resolveConversion(product, batch, enteredUnit, session, {
-      allowInactiveUom,
       enteredUom: resolvedUom,
     });
     if (batch)
@@ -173,7 +169,7 @@ export async function enrichLineItems(items = []) {
       : [],
     lotIds.length
       ? ProductBatch.find({ _id: { $in: lotIds } })
-          .select("manufacturerLot tone calibre piecesPerCarton")
+          .select("manufacturerLot tone piecesPerCarton")
           .lean()
       : [],
     locationIds.length
@@ -220,7 +216,6 @@ export async function enrichLineItems(items = []) {
         item.lotSpec ??= {
           manufacturerLot: lot.manufacturerLot,
           tone: lot.tone ?? null,
-          calibre: lot.calibre ?? null,
           piecesPerCarton: lot.piecesPerCarton ?? null,
         };
       }

@@ -1,5 +1,8 @@
 # Lịch sử triển khai v7 — 06/11/2026
 
+> Cập nhật 12/12/2026: bộ seed và các lệnh `npm run seed`, `db:demo`, `db:local:seed`, `db:local:verify`, `db:deploy`, `db:categories` đã bị gỡ (dự án chạy bằng dữ liệu thật). Nội dung dưới đây chỉ còn là lịch sử.
+
+
 **Bản hiện hành là [v8 có category](CATEGORIES_V8.md): 59 collection/638 bản ghi.** Các số liệu và lệnh v7 dưới đây được giữ theo mốc trước; không dùng chúng làm trạng thái hiện tại.
 
 Theo yêu cầu trực tiếp của người dùng, đã tạo database **wmsd_database** trên cluster **bmm-dev.xp3xmga.mongodb.net**. Đích trước khi ghi không có collection. Không lưu URI có mật khẩu trong mã nguồn, tài liệu hoặc báo cáo.
@@ -53,3 +56,18 @@ Nguồn phải là DB demo trên loopback. Đích được giới hạn đúng t
 ## Giới hạn triển khai
 
 Đã đưa dữ liệu test lên DB được chỉ định; **chưa chuyển các service/API legacy và chưa đổi kết nối ứng dụng**. Việc đổi model không tự chuyển query, quyền, DTO hoặc transaction của API. D07/D08 còn chờ xác minh nghiệp vụ như trước. DB/model/seed/deploy có 52 test đạt. Lần chạy toàn bộ test dự án còn 10 lỗi ở legacy: 9 lỗi import thiếu `src/shared/utils/domain.js`, 1 lỗi fixture legacy thiếu loại `INTERNAL_TRANSFER_REQUIREMENT`; 13 test bỏ qua và 114 đạt tại mốc chạy trước cập nhật seed v7. Không coi đó là kết quả kiểm API đã port.
+
+
+## Kiểm tra và triển khai ràng buộc đơn vị (13/12/2026)
+
+Đặt MONGODB_URI trỏ đúng DB. Chạy từ backend. Không ghi khi không có --apply.
+
+```powershell
+node scripts/harden-unit-catalogue.mjs --database=wmsd_database
+node scripts/harden-unit-catalogue.mjs --database=wmsd_database --allow-remote --apply
+node scripts/harden-unit-catalogue.mjs --database=wmsd_database
+```
+
+Đã diễn tập trên replica set local `wmsd_migration_test_harden` với --database=wmsd_migration_test_harden --apply. Chỉ áp dụng khi blockers rỗng. DDL chạy từng bước, từng hệ số mới ghi trong giao dịch riêng. Nếu dừng giữa chừng, kiểm tra lại bằng preview trước khi chạy tiếp. Không thay validator có nội dung khác. Chỉ gỡ `opening_stock_file_import_once` khi khớp cả tên, khóa, tính duy nhất và điều kiện. Sau triển khai, danh sách indexes, validators, area phải rỗng và removeObsoleteFileIndex phải false.
+
+Đã thêm 23 index từ schema và 1 unique index chỉ áp dụng khi kho hoạt động, bật validator strict/error trên products và conversions, bù 2 quy đổi diện tích. Dữ liệu có sẵn không được tự động sửa khi bật validator. Hai sản phẩm cũ thiếu khối lượng phải được cập nhật bằng số đo đã xác minh, kể cả trước các lệnh tăng stockLockSeq. Không gán người tạo cho quy đổi tự sinh bằng migration.

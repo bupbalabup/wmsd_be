@@ -42,7 +42,7 @@ import {
   purchaseWarehouseFilter as warehouseFilter,
 } from "../../shared/utils/purchase-core.js";
 import { getPurchaseOrder } from "../purchase-orders/purchase-order.service.js";
-import { redactPrices } from "../sales-orders/sales-read.service.js";
+import { redactPrices } from "../../shared/utils/redact-prices.js";
 const fromInspections = (ids) => ({
   sources: {
     $elemMatch: {

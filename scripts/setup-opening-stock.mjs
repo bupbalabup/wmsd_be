@@ -2,7 +2,7 @@ import 'dotenv/config';
 import mongoose from 'mongoose';
 import { pathToFileURL } from 'node:url';
 import { isLoopbackMongoUri } from '../src/config/local-mongo.js';
-import { PERMISSION_CATALOGUE } from '../src/seeds/data/permissions.data.js';
+import { PERMISSION_CATALOGUE } from '../src/config/permissions.js';
 
 export function openingStockTarget(uri, { allowRemote = false } = {}) {
   if (!uri || !/^mongodb(?:\+srv)?:\/\//.test(uri)) throw new Error('Set MONGODB_URI to the intended MongoDB application database.');

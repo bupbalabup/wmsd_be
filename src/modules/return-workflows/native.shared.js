@@ -1,3 +1,5 @@
+import { shareRead } from './share-read.js';
+import { currentRole } from '../../shared/utils/userRole.js';
 import { custodyResolutionQuantity } from '../custody/custody-stock.js';
 import { newBusinessDocument } from '../../shared/utils/document-number.js';
 import * as m from '../../models/runtime.js';
@@ -49,6 +51,15 @@ export async function copyReturnLine(sourceItem, quantity, lineNo, extra, sessio
  return { ...line, ...await returnDocumentUnits(line, session) };
 }
 
+export function validateCartonQuantity(cartonQtyBase, qtyBase, perCarton) {
+ const cartonQuantity = exact(cartonQtyBase ?? 0);
+ if (cartonQuantity.isZero()) return;
+ const cartonSize = exact(perCarton ?? 0);
+ if (!cartonSize.gt(0) || cartonQuantity.gt(exact(qtyBase)) || !cartonQuantity.mod(cartonSize).isZero()) {
+  throw validationError('Số lượng nguyên kiện không khớp với quy cách lô hoặc tổng số lượng');
+ }
+}
+
 export async function fromBalance(balance,quantity,session,extra={}) {
  const batch=await m.ProductBatch.findById(balance.batchId).session(session),product=batch&&await m.Product.findById(batch.productId).session(session);
  if(!batch||!product?.isActive||batch.identificationStatus!=='VERIFIED'||(product.wholeBaseUnits&&!exact(quantity).isInteger()))throw validationError('Lô hoặc số lượng không hợp lệ');
@@ -56,7 +67,10 @@ export async function fromBalance(balance,quantity,session,extra={}) {
 }
 export async function scoped(Model,id,user,session,permission) {
  if(permission)requirePermission(user,permission);
- const doc=await Model.findById(id).session(session);
+ const load=()=>Model.findById(id).session(session);
+ const doc=Model===m.CustomerReturn && permission==='customer_return:read' && !session && currentRole(user)?.code==='WAREHOUSE'
+  ? await shareRead(['warehouse-return',id,user.warehouseIds],load)
+  : await load();
  if(!doc)throw notFoundError();
  let warehouse=doc.header?.warehouseId;
  if(!warehouse&&Model===m.DefectReport){
@@ -104,6 +118,19 @@ export function canWithdrawReturn(doc, user) {
       ? ['PENDING_APPROVAL','AGREEMENT_PENDING'].includes(doc.workflowStatus) && !doc.agreements?.length && !doc.preDispatchInspections?.length
       : doc.documentKind === 'CUSTOMER_RETURN' && ['OPEN','PENDING_APPROVAL'].includes(doc.workflowStatus) && !doc.inspections?.length && !doc.pendingInspection);
 }
+export function customerReturnPrice(sourceItem, order) {
+ const snapshot = sourceItem?.salePriceSnapshot;
+ if (!order || !order.currencyCode || snapshot?.unitSellingPrice == null
+     || !exact(snapshot.unitSellingPrice).gt(0) || !exact(snapshot.baseUnitsPerSaleUnit ?? '0').gt(0)) return undefined;
+ return { amount: String(snapshot.unitSellingPrice), unit: snapshot.saleUnit,
+  baseUnitsPerUnit: String(snapshot.baseUnitsPerSaleUnit), currencyCode: order.currencyCode };
+}
+
+export async function customerReceivedQuantity(sourceLineId, session) {
+ const claims = await m.ReturnQuantityClaim.find({ sourceLineId, claimKind: 'CR' }).select('events').session(session);
+ return claims.reduce((total, claim) => total.plus(receivedClaim(claim)), exact('0'));
+}
+
 export async function claimTotal(sourceId,kind,session) {
  const claims=await m.ReturnQuantityClaim.find({sourceLineId:sourceId,claimKind:kind}).session(session);
   // Received claims remain charged to the original source; released portions can only be used again after reacquisition.
@@ -143,25 +170,33 @@ export async function supplierSourceAvailable(doc, itemId, session) {
  return posted.minus(await custodyResolutionQuantity(doc, itemId, session, { includeCurrentDecision: true }));
 }
 
-export async function effectivePosted(doc,itemId,session) {
+// One reversal-chain snapshot for both the total and the lot breakdown in the picker.
+export async function issueQuantities(doc,itemId) {
+ const transactions=doc.workflowStatus==='POSTED'?await activeSourceTransactions(doc):[];
+ return {
+  posted:await effectivePosted(doc,itemId,undefined,transactions),
+  lots:await postedIssueLots(doc,itemId,undefined,transactions),
+ };
+}
+export async function effectivePosted(doc,itemId,session,transactions) {
  if(doc.workflowStatus!=='POSTED')return exact('0');
- const roots=await activeSourceTransactions(doc,session);
+ const roots=transactions??await activeSourceTransactions(doc,session);
  let total=exact('0');
  for(const root of roots)total=total.plus(sum(root.movements.filter(x=>same(x.sourceLineId,itemId)&&(['GI_SALE','GI_SUPPLIER_RETURN'].includes(doc.documentKind)?x.fromBalanceId:x.toBalanceId)),'quantityBase'));
  return total;
 }
-export async function postedIssueLots(doc,itemId,session) {
+export async function postedIssueLots(doc,itemId,session,transactions) {
  if(doc.workflowStatus!=='POSTED')return [];
  const item=doc.items.id(itemId);
  const totals=new Map();
- for(const transaction of await activeSourceTransactions(doc,session))for(const movement of transaction.movements.filter(row=>same(row.sourceLineId,itemId)&&row.fromBalanceId)){
+ for(const transaction of transactions??await activeSourceTransactions(doc,session))for(const movement of transaction.movements.filter(row=>same(row.sourceLineId,itemId)&&row.fromBalanceId)){
   const key=String(movement.fromBalanceId);totals.set(key,(totals.get(key)??exact('0')).plus(String(movement.quantityBase)));
  }
  const balances=await m.InventoryBalance.find({_id:{$in:[...totals.keys()]}}).select('batchId').session(session);
  const batches=await m.ProductBatch.find({_id:{$in:balances.map(row=>row.batchId).filter(Boolean)}}).select('productId manufacturerLot piecesPerCarton').session(session);
  const byLot=new Map();
  for(const balance of balances){if(!balance.batchId)continue;const batch=batches.find(row=>same(row._id,balance.batchId));if(!batch)continue;const key=String(balance.batchId);byLot.set(key,(byLot.get(key)??exact('0')).plus(totals.get(String(balance._id))??'0'));}
- if(!byLot.size&&item?.lotId){const batch=await m.ProductBatch.findById(item.lotId).select('productId manufacturerLot piecesPerCarton').session(session);const quantity=await effectivePosted(doc,itemId,session);if(batch&&quantity.gt(0)){batches.push(batch);byLot.set(String(item.lotId),quantity);}}
+ if(!byLot.size&&item?.lotId){const batch=await m.ProductBatch.findById(item.lotId).select('productId manufacturerLot piecesPerCarton').session(session);const quantity=await effectivePosted(doc,itemId,session,transactions);if(batch&&quantity.gt(0)){batches.push(batch);byLot.set(String(item.lotId),quantity);}}
  const result=[];
  for(const [lotId,quantityBase] of byLot){
   const lot=batches.find(row=>String(row._id)===lotId);

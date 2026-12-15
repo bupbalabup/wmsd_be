@@ -15,6 +15,10 @@ export function quantityProgress(resource, doc, related = [], approval) {
     if (resource === 'supplier-returns') {
       const dispatches = posted.filter(row => ['GI_SUPPLIER_RETURN', 'CUSTODY_RELEASE'].includes(row.documentKind));
       const dispatched = total(linked(dispatches.flatMap(row => row.items), item._id));
+      if (doc.header.stockOrder) {
+        return { lineId: String(item._id), requested: requested.toFixed(), dispatched: dispatched.toFixed(),
+          remaining: positive(requested.minus(dispatched)), ...(doc.workflowStatus === 'COMPLETED' && { shortClosed: positive(requested.minus(dispatched)) }) };
+      }
       const acknowledged = total(dispatches.flatMap(row => (row.acknowledgements ?? []).filter(ack => ack.workflowStatus !== 'SUPERSEDED').flatMap(ack => ack.items))
         .filter(row => row.details.outcome === 'ACCEPTED' && dispatches.some(d => linked(d.items, item._id).some(i => matches(i._id, row.details.dispatchLineId)))));
       const agreed = exact(item.details.agreedQty ?? '0');

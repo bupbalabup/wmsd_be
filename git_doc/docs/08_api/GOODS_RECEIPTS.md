@@ -1,5 +1,7 @@
 # GoodsReceipt API
 
+Customer returns with direct receiving use the [return inspection command](RETURN_WORKFLOWS_NATIVE.md#phone-search-and-direct-receiving). Purchase receiving continues to use its inbound staging and put-away steps.
+
 ## Receiving corrections — 20 November 2026
 
 The typed FAILED_DELIVERY list applies the same Sales-order ownership predicate as the unified list and detail before counting and pagination. Typed and unified TRANSFER receipt lists and details keep destination warehouse scope and also apply the BF04 linked-demand scope for Sales. Sales sees receipt identity and status metadata only, plus the authorized transfer request reference on detail. Operational lines, quantities, location/balance IDs and evidence are not returned; shared evidence and document-line lookups do not grant Sales broader receipt access.
@@ -25,7 +27,36 @@ List nhận `page` (mặc định 1), `limit` (mặc định 10, tối đa 100),
 - `GET /goods-receipts` trả `{items,total,page,limit}`. Bộ lọc `kind`, `status`, `warehouseId`, `purchaseOrderId`, `q` (tìm theo số phiếu) và `from`/`to` (ISO 8601 theo `createdAt`) chạy trước phân trang. Mỗi dòng trả `documentKind`, header kèm tên kho/NCC nếu có, `lineCount` và `totalQtyBase` dạng chuỗi thập phân.
 - `totalsByBaseUnit` gồm `{unit, quantity}`: tổng `qtyBase` theo từng `baseUnitSnapshot`, với `quantity` là chuỗi thập phân và `unit` là `null` nếu thiếu đơn vị. Mảng rỗng khi phiếu không có dòng; `totalQtyBase` được giữ để tương thích.
 - Danh sách gộp áp dụng quyền đọc từng loại. Accountant có phạm vi toàn kho cho phiếu mua. SALES chỉ thấy phiếu khách trả từ yêu cầu do chính mình lập trong phạm vi kho. Nếu lọc loại nằm ngoài quyền đọc, kết quả rỗng.
-- `GET /goods-receipts/:id` xác định loại từ collection chung và áp dụng cùng quyền với chi tiết từng loại. Dòng phiếu trả hàng và giao thất bại lấy phẩm cấp, vị trí nhận từ giao dịch ghi tồn. Chi tiết phiếu (`PURCHASE`, `OTHER`, `CUSTOMER_RETURN`, `FAILED_DELIVERY`, `TRANSFER`) còn bổ sung dữ liệu đọc từ danh mục hiện hành trên từng dòng qua `enrichLineItems`: `productSkuSnapshot`, `productSpec` (`sku`, `name`, `manufacturerCode`, `material`, `surface`, `color`, `lengthMm`, `widthMm`, `heightMm`, `description`, `baseUnit`, `wholeBaseUnits`), `lotSpec` (`manufacturerLot`, `tone`, `calibre`, `piecesPerCarton`), `destinationLocationCode` và `destinationLocationName`. Chi tiết điều chuyển trả `header.transferRequestId` để mở yêu cầu nguồn qua phiếu xuất.
+- `GET /goods-receipts/:id` xác định loại từ collection chung và áp dụng cùng quyền với chi tiết từng loại. Dòng phiếu trả hàng và giao thất bại lấy phẩm cấp, vị trí nhận từ giao dịch ghi tồn. Chi tiết phiếu (`PURCHASE`, `OTHER`, `CUSTOMER_RETURN`, `FAILED_DELIVERY`, `TRANSFER`) còn bổ sung dữ liệu đọc từ danh mục hiện hành trên từng dòng qua `enrichLineItems`: `productSkuSnapshot`, `productSpec` (`sku`, `name`, `manufacturerCode`, `material`, `surface`, `color`, `lengthMm`, `widthMm`, `heightMm`, `description`, `baseUnit`, `wholeBaseUnits`), `lotSpec` (`manufacturerLot`, `tone`, `piecesPerCarton`), `destinationLocationCode` và `destinationLocationName`. Chi tiết điều chuyển trả `header.transferRequestId` để mở yêu cầu nguồn qua phiếu xuất.
+
+### Bản nháp nhập mua trong danh sách phiếu nhập kho
+
+`GET /api/goods-receipts` nhận `includePurchaseDrafts=true|false`. Mặc định `false` trả các phiếu đã lưu trong `goods_receipts`, với `q` tìm theo số phiếu. Giá trị khác trả HTTP 400.
+
+- Khi bật và có quyền `goods_receipt_inspection:read`, danh sách không lọc loại hoặc lọc `kind=PURCHASE` có thêm phiếu kiểm nhận ở `DRAFT` và `CANCELLED`. Mỗi phiếu kiểm phải nối được với hồ sơ hàng đến cùng kho qua `header.arrivalId` hoặc `sources`. Phạm vi kho theo quyền đọc phiếu nhập mua. Owner và Kế toán xem mọi kho.
+- `status` và `from`/`to` lọc theo `workflowStatus` và `createdAt` của từng phiếu. `purchaseOrderId` của bản nháp lấy từ hồ sơ hàng đến, ưu tiên `header.purchaseOrderId` rồi tới `sources`. Khi bật gộp, `q` tìm số phiếu, số chứng từ giao và tên người giao của bản nháp và phiếu nhập mua. Các loại khác tìm theo số phiếu.
+- Dòng phiếu kiểm có `documentKind: "PURCHASE"` và `draftSource: "INSPECTION"`. `_id` và `documentNo` lấy từ phiếu kiểm. Kho lấy từ phiếu kiểm, NCC lấy từ hồ sơ hàng đến và số lượng lấy từ các dòng phiếu kiểm. `draftSource` chỉ xuất hiện trên dòng phiếu kiểm.
+- Một lần đọc trả trang và `total` từ cùng một snapshot, sắp xếp theo `createdAt` rồi `_id`, đều giảm dần. Sau khi giao dịch Nhập kho hoàn tất, phiếu `CONFIRMED` nhường chỗ cho phiếu nhập mua đã ghi sổ. Nếu dữ liệu thay đổi giữa hai lần tải trang, dòng có thể dịch trang.
+
+Danh sách `/receipts` gửi `includePurchaseDrafts=true`. Với `draftSource: "INSPECTION"`, FE mở `/receipts/purchase/:id` và đọc `GET /api/goods-inspections/:id` bằng ID phiếu kiểm. Với các dòng khác, FE dùng API chi tiết phiếu nhập.
+
+Chế độ gộp yêu cầu MongoDB 5.0 trở lên để dùng read concern `snapshot` cho aggregation ngoài transaction. [MongoDB snapshot](https://www.mongodb.com/docs/manual/reference/read-concern-snapshot/)
+
+### Tìm theo sản phẩm
+
+Tham số [`skuOrName`](NATIVE_MODEL_RUNTIME.md#tìm-chứng-từ-theo-sản-phẩm) lọc theo mặt hàng thực tế trên phiếu nhập và, khi bật `includePurchaseDrafts`, trên phiếu kiểm nháp hoặc đã hủy. Lọc trước khi đếm và phân trang, giữ nguyên tổng số lượng của tất cả các dòng trên phiếu khớp. Có thể gửi `skuOrName` cùng `q`, `purchaseOrderId`, kho, loại, trạng thái và khoảng ngày.
+
+Khi tìm theo sản phẩm, danh sách và tổng chỉ gồm phiếu người gọi được quyền đọc dòng hàng. Sales gửi `skuOrName` với `kind=TRANSFER` nhận `items: []` và `total: 0`. Khi tra các loại gộp, phiếu điều chuyển cũng bị loại trước khi đếm. Truy vấn `q` riêng vẫn trả mã và trạng thái của phiếu điều chuyển Sales được phép xem.
+
+### API xuất phiếu nhập kho (11/12/2026)
+
+`GET /api/goods-receipts/export` tiếp tục trả JSON cho bên gọi API. Trên giao diện Mua & nhập hàng, chỉ danh sách Nhà cung cấp hiển thị nút Xuất Excel. Với các bộ lọc của API xuất, BE dùng cùng phạm vi đọc từng loại, từng kho và từng chứng từ với `GET /api/goods-receipts`. Sales chỉ thấy thông tin định danh và trạng thái với phiếu điều chuyển thuộc phạm vi được đọc. API dùng quyền đọc phiếu hiện có.
+
+- Các tham số tùy chọn là `includePurchaseDrafts` (mặc định `false`), `kind`, `status`, `warehouseId`, `purchaseOrderId`, `q`, `from` và `to`. Quy tắc tìm chuyến giao giống danh sách gộp. Gửi `page`, `limit`, `skuOrName`, tham số lạ hoặc khoảng ngày không hợp lệ trả 400.
+- `data` chứa `{ items, total }`. Mỗi phần tử dùng DTO của danh sách và thứ tự `createdAt`, `_id` giảm dần. `total` bằng số phiếu đã đọc. Lọc loại hoặc kho ngoài phạm vi trả danh sách rỗng. Thiếu xác thực trả 401, không có bất kỳ quyền đọc phiếu nào trả 403.
+- Sau khi xác định phạm vi, BE đọc toàn bộ phiếu, nháp và tên kho/NCC trong một truy vấn `snapshot`, kể cả khi chỉ xuất Nhập khác. Cursor đọc theo đợt 500, tối đa 100.001 chứng từ. Đủ 100.000 phiếu vẫn xuất được. Nếu có thêm phiếu, trả 400 và yêu cầu thu hẹp bộ lọc. Nếu đọc cursor thất bại, trả 503. Cả hai lỗi đều không trả dữ liệu một phần.
+
+Phát hành BE trước FE. MongoDB đích cần hỗ trợ `snapshot` ngoài giao dịch. Không thay đổi model, luồng nhập, nghiệp vụ chốt thiếu hoặc dữ liệu hiện có.
 
 ## Transfer receipt and automatic putaway — 17 November 2026
 
@@ -36,7 +67,7 @@ separate page; receipt posting never invents a storage target. All-DAMAGED recei
 remain in quarantine with defect records and need no PUTAWAY. The transfer request
 groups linked receipts/dispatches under Đơn phiếu and TOs under Nhiệm vụ. Exact
 full completion is automatic after related tasks/variance checks; stopping a short
-transfer remains explicit with a reason. See [BF04 lifecycle and task API](transfers/BF04_API.md#main-flow).
+transfer remains explicit with a reason. See [BF04 lifecycle and task API](putaway/PUTAWAY_API.md).
 ### Purchase and transfer put-away queue (8 December 2026)
 
 Posting a purchase receipt creates one OPEN ITR and PUTAWAY order for the accepted GOOD lines in the same transaction, including approved custody accepted into ownership. Put-away moves stock from its recorded STAGING or RECEIVING location to STORAGE and records PURCHASE_PUTAWAY. A reversal cancels an unplanned OPEN task and its requirement atomically. A completed put-away remains a dependent document.
@@ -60,7 +91,7 @@ Mỗi phiếu có 1–100 dòng gồm `poLineId`, `lotId`, `enteredQty`, `entere
 
 Số chứng từ giao là tùy chọn. Khi có số, tạo, sửa và Nhập kho đều kiểm trùng trên cùng PO sau khi khóa PO. Phép so sánh bỏ khoảng trắng ở hai đầu và bỏ khác biệt hoa thường. Có thể tái sử dụng số sau khi phiếu cũ đã hủy hoặc mọi GR còn hiệu lực của phiếu đã đảo.
 
-Khi xác nhận **Nhập kho** từ phiếu kiểm hàng, hệ thống dùng ô khu tập kết (`STAGING`) đang hoạt động có mã nhỏ nhất trong kho của PO. Nếu kho thiếu ô tập kết đang hoạt động, API trả `400` và phiếu vẫn ở trạng thái nháp. Vượt hạn mức, khóa kiểm kê, vượt sức chứa hoặc sai quy cách lô cũng trả `400` và rollback toàn bộ. Một transaction ghi INS `CONFIRMED`, ARR `RECORDED`, GR `POSTED`, tồn `STORE` và công việc cất hàng. GR có phiên bản 2. Phiên bản PO tăng hai lần. Lỗi phiên bản trả `409`. Gửi lại cùng payload và khóa thao tác trả biên nhận cũ khi vẫn đủ cả hai quyền và có quyền vào kho. `resultRefs` chứa `{ documentType: "goods_receipts", documentId, revision: 2 }`. Audit và OperationRecord ghi `RECEIVE_GOODS_INSPECTION` trên INS. OperationRecord lưu liên kết GR và giao dịch tồn.
+Khi xác nhận **Nhập kho** từ phiếu kiểm hàng, hệ thống dùng ô khu tập kết (`STAGING`) đang hoạt động có mã nhỏ nhất trong kho của PO. Nếu kho thiếu ô tập kết đang hoạt động, API trả `400` và phiếu vẫn ở trạng thái nháp. Vượt hạn mức, khóa kiểm kê hoặc sai quy cách lô làm giao dịch bị từ chối. [STAGING được miễn trần thể tích](../../../src/models/capacity.js#L112), vẫn kiểm lượng, quy cách và dữ liệu kích thước cần để tính thể tích. Một transaction ghi INS `CONFIRMED`, ARR `RECORDED`, GR `POSTED`, tồn `STORE` và công việc cất hàng. GR có phiên bản 2. Phiên bản PO tăng hai lần. Lỗi phiên bản trả `409`. Gửi lại cùng payload và khóa thao tác trả biên nhận cũ khi vẫn đủ cả hai quyền và có quyền vào kho. `resultRefs` chứa `{ documentType: "goods_receipts", documentId, revision: 2 }`. Audit và OperationRecord ghi `RECEIVE_GOODS_INSPECTION` trên INS. OperationRecord lưu liên kết GR và giao dịch tồn.
 
 ### Danh sách, chi tiết và lịch sử PO
 
@@ -77,7 +108,7 @@ Danh sách cần `goods_receipt_inspection:read` và nhận `status` (`DRAFT`, `
 
 ### Dữ liệu form và hàng đợi
 
-`GET /purchase-orders/:id/inspection-context` trả thông tin PO, hạn mức theo đơn vị gốc, lô đã xác minh, vị trí kho và sản phẩm. `cartonUnits` và `inactiveCartonUnits` liệt kê mã đóng gói đang hoạt động hoặc đã tắt. `products[].baseUnitAvailable` cho biết đơn vị gốc đang hoạt động. Dòng PO đang mở có thể trả `inactiveInspectionUom` để chọn lại mã đã tắt nếu còn hệ số hợp lệ. Xem [quy đổi đơn vị](CONVERSIONS.md).
+`GET /purchase-orders/:id/inspection-context` trả thông tin PO, hạn mức theo đơn vị đếm từng dòng (`quantities[].quantityUnit`, hộp nếu `countsCartons`, còn lại là đơn vị gốc), lô đã xác minh, vị trí kho và sản phẩm. `batches[]` trả mã lô, Tone và quy cách hộp. API loại khóa `calibre` kể cả khi dữ liệu lô cũ vẫn còn lưu. `cartonUnits` và `inactiveCartonUnits` liệt kê mã đóng gói đang hoạt động hoặc đã tắt. `products[].baseUnitAvailable` cho biết đơn vị gốc đang hoạt động. Dòng PO đang mở có thể trả `inactiveInspectionUom` để chọn lại mã đã tắt nếu còn hệ số hợp lệ. Xem [quy đổi đơn vị](CONVERSIONS.md).
 
 `GET /purchase-receiving/queue` cần quyền đọc phiếu nhập và nhận `stage` (`DRAFT_INSPECTION` hoặc `AWAITING_POST`) cùng bộ lọc kho, PO, trang và `q`. Nhánh chờ ghi tồn phục vụ GR từ quyết định mua hàng giữ hộ. API giữ hộ NCC tiếp tục dùng `GET /custody-receipts` và `POST /custody-receipts/:id/post`. Lệnh ghi giữ hộ nhận vị trí `CUSTODY` hoặc `QUARANTINE` cho mỗi dòng, cho phép `handedOverBy` và quy cách bao gói tùy chọn.
 
@@ -104,19 +135,19 @@ Thao tác **Chuyển vị trí** mở [form BF03](location-movements/README.md#p
 
 Khi sửa bản nháp, đọc `items[].productSpec.wholeBaseUnits` (boolean) từ chi tiết phiếu nhập. Giá trị `true` yêu cầu số lượng nguyên theo đơn vị gốc. Phản hồi chi tiết trả cờ này khi tìm thấy sản phẩm trong danh mục.
 
-`POST /goods-receipts/other` dùng `operationKey`, `warehouseId`, `reason`, `note?` và `lines` (bắt buộc, 1–100 dòng). Mỗi dòng gồm `productId`, `lotId`, `enteredUnit`, `enteredQty` chuỗi decimal, `destinationLocationId`, `qualityCode`. Warehouse Staff cần `goods_receipt_other:create`.
+`POST /goods-receipts/other` dùng `operationKey`, `warehouseId`, `reason`, `note?` và `lines` (bắt buộc, 1–100 dòng). Mỗi dòng gồm `productId`, `lotId`, `enteredUnit`, `enteredQty` chuỗi decimal và `qualityCode` (`destinationLocationId` là tùy chọn và bị bỏ qua nếu truyền). Theo quyết định ngày 13/12/2026, khi nhập kho không chọn tay vị trí nhận: BE tự gán ô khu tập kết (`STAGING`) đang hoạt động có mã nhỏ nhất cho dòng `GOOD` (giống phiếu nhập mua) và ô khu cách ly (`QUARANTINE`) đang hoạt động có mã nhỏ nhất cho dòng khác `GOOD`. Chỉ Warehouse Staff có quyền lập/sửa/gửi duyệt/hủy (`goods_receipt_other:create`), ghi sổ (`goods_receipt_other:post`) và đảo (`goods_receipt_other:reverse`); Owner bị loại khỏi 3 quyền thực thi này trong `ownerInheritanceExclusions` và chỉ có quyền xem (`goods_receipt_other:read`) và duyệt (`goods_receipt_other:approve`).
 
-`PUT /goods-receipts/other/:id` cho phép sửa phiếu `DRAFT` với `expectedVersion`, `operationKey`, `reason`, `note?` và `lines`. Kho lấy từ phiếu đã lưu. Lệnh dựng lại dòng qua cùng quy tắc tạo mới và trả `id`, `version`, `workflowStatus`, `resultRefs`.
+`PUT /goods-receipts/other/:id` cho phép sửa phiếu `DRAFT` với `expectedVersion`, `operationKey`, `reason`, `note?` và `lines`. Kho lấy từ phiếu đã lưu. Lệnh dựng lại dòng qua cùng quy tắc tạo mới (tự gán vị trí tập kết/cách ly) và trả `id`, `version`, `workflowStatus`, `resultRefs`.
 
-Trên giao diện, đính kèm minh chứng nháp qua `POST /return-workflows/:id/evidence`. Có thể tải/gắn chứng cứ qua `POST /purchase-documents/:id/evidence/uploads` và `/purchase-documents/:id/evidence/attach` (API chứng cứ dùng chung vẫn giữ). `POST /goods-receipts/other/:id/submit` dùng `expectedVersion`, `operationKey`, yêu cầu ít nhất một chứng cứ đã gắn và luôn chuyển phiếu sang `PENDING_APPROVAL`.
+Trên giao diện, tài liệu/bằng chứng nằm trong **Thông tin chung** và là **tùy chọn** (đính kèm nháp qua `POST /return-workflows/:id/evidence`, đọc/tải qua `GET /purchase-documents/:id/evidence` và `/:id/evidence/:evidenceId/download`). `POST /goods-receipts/other/:id/submit` dùng `expectedVersion`, `operationKey`, không bắt buộc có chứng cứ nhưng nếu có `evidenceIds` vẫn kiểm tra hợp lệ và không trùng, sau đó chuyển phiếu sang `PENDING_APPROVAL`.
 
 Phiếu thay thế (`originalReceiptId`, tự duyệt theo hash nội dung phiếu gốc) đã bỏ ngày 22/11/2026 theo quyết định người dùng. Phiếu đã ghi tồn bị sai thì đảo phiếu đó, lập phiếu mới và trình duyệt lại.
 
-`POST /goods-receipts/other/:id/approve` dùng `expectedVersion`, `operationKey`, `decision: APPROVE|REJECT`, `reason`; chỉ Owner khác người lập, với `goods_receipt_other:approve`. Duyệt lưu `ApprovalHistory` theo đúng phiên bản và ghi `approvedVersion`; phiếu đã duyệt không sửa được vì sửa, gửi duyệt và hủy đều đòi `DRAFT`. `POST /goods-receipts/other/:id/post` chỉ Warehouse Staff với `goods_receipt_other:post`; dùng `expectedVersion`, `operationKey`, `packaging?`. Khi bỏ trống `packaging`, hệ thống tách thùng nguyên và phần lẻ. Phần lẻ và phần `OPEN`/`LOOSE` khai thiếu thể tích dùng [công thức ước tính](NATIVE_MODEL_RUNTIME.md#mua-và-nhập). Hệ thống kiểm lại lô, quy đổi, kho/vị trí, sức chứa, khóa kiểm kê, chứng cứ, trạng thái `APPROVED` và `approvedVersion` bằng `version`. Tồn, quy cách, chứng từ và StockTransaction được ghi nguyên tử. Gửi lại cùng key/payload nhận kết quả replay; phiên bản khác bị từ chối.
+`POST /goods-receipts/other/:id/approve` dùng `expectedVersion`, `operationKey`, `decision: APPROVE|REJECT`, `reason`; chỉ Owner khác người lập, với `goods_receipt_other:approve`. Duyệt lưu `ApprovalHistory` theo đúng phiên bản và ghi `approvedVersion`; phiếu đã duyệt không sửa được vì sửa, gửi duyệt và hủy đều đòi `DRAFT`. `POST /goods-receipts/other/:id/post` chỉ Warehouse Staff với `goods_receipt_other:post`; dùng `expectedVersion`, `operationKey`, `packaging?`. Khi bỏ trống `packaging`, hệ thống tách thùng nguyên và phần lẻ. Phần lẻ và phần `OPEN`/`LOOSE` khai thiếu thể tích dùng [công thức ước tính](NATIVE_MODEL_RUNTIME.md#mua-và-nhập). Hệ thống kiểm lại lô, quy đổi, kho/vị trí, sức chứa, khóa kiểm kê, tính hợp lệ của chứng cứ nếu có (không bắt buộc), trạng thái `APPROVED` và `approvedVersion` bằng `version`. Tồn, quy cách, chứng từ, StockTransaction và lệnh cất hàng tự động (`ITR`/`TO` `PUTAWAY` cho các dòng `GOOD`) được ghi nguyên tử. Chi tiết phiếu `OTHER` trả thêm `header.createdByName`, `header.postedByName`, `header.postedAt`, `putawayTaskId`, `putawayStatus` và `capabilities.putaway` khi đủ quyền cất hàng. Gửi lại cùng key/payload nhận kết quả replay; phiên bản khác bị từ chối.
 
-`POST /goods-receipts/other/:id/cancel` hủy nháp với `expectedVersion`, `operationKey` và `reason`. Lệnh đảo phiếu `OTHER` tạo trực tiếp một `StockTransaction` có `reversedTransactionId` và đưa phiếu gốc sang `REVERSED`.
+`POST /goods-receipts/other/:id/cancel` hủy nháp với `expectedVersion`, `operationKey` và `reason`. Lệnh đảo phiếu `OTHER` tạo trực tiếp một `StockTransaction` có `reversedTransactionId`, hủy luôn cặp `ITR`/`TO` `PUTAWAY` chưa lập kế hoạch còn `OPEN` (nếu có) và đưa phiếu gốc sang `REVERSED`.
 
-API ghi nhập mua dùng `/goods-receipts/purchase/:id/post`, `/:id/reverse`, `/:id/reversal-preflight`, và `/:id/cancel`. Các đường dẫn `/putaway-tasks`, `/:id/putaway-context` và `/:id/putaway-tasks` đã gỡ theo quyết định 17/11/2026. API chứng cứ lịch sử của TransferOrder kiểm `stock_relocation:read` khi đọc và `stock_relocation:confirm` khi ghi, cùng phạm vi kho. Xếp hàng điều chuyển liên kho dùng [API ITR](transfers/BF04_API.md).
+API ghi nhập mua dùng `/goods-receipts/purchase/:id/post`, `/:id/reverse`, `/:id/reversal-preflight`, và `/:id/cancel`. Các đường dẫn `/putaway-tasks`, `/:id/putaway-context` và `/:id/putaway-tasks` đã gỡ theo quyết định 17/11/2026. API chứng cứ lịch sử của TransferOrder kiểm `stock_relocation:read` khi đọc và `stock_relocation:confirm` khi ghi, cùng phạm vi kho. Xếp hàng điều chuyển liên kho dùng [API ITR](putaway/PUTAWAY_API.md).
 
 ## Hủy nháp và đảo phiếu
 

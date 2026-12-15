@@ -1,5 +1,8 @@
 # Category và dữ liệu v8 — 06/11/2026
 
+> Cập nhật 12/12/2026: bộ seed và các lệnh `npm run seed`, `db:demo`, `db:local:seed`, `db:local:verify`, `db:deploy`, `db:categories` đã bị gỡ (dự án chạy bằng dữ liệu thật). Nội dung dưới đây chỉ còn là lịch sử.
+
+
 Người dùng duyệt 5 nhóm sau khi tham khảo [Gạch Tốt](https://gachtot.vn/): Gạch lát nền, Gạch ốp tường, Gạch trang trí, Gạch sân vườn, Gạch giả gỗ. Mỗi product có đúng một categoryId. [Trường, quy tắc, phân loại từng SKU và thư mục model](../03_thiet_ke/DB_Rebuild_Review/40_Category_va_don_model.md).
 
 ## Bản hiện hành
@@ -9,7 +12,7 @@ Người dùng duyệt 5 nhóm sau khi tham khảo [Gạch Tốt](https://gachto
 - 59 collection / 638 bản ghi, gồm 5 categories và 18 products có categoryId. Các số lượng tồn, giá, chứng từ và quy cách giữ cùng kịch bản mẫu trước.
 - Tại lần kiểm tra này, local không còn v7 và Atlas wmsd_database không có collection; không xác định nguyên nhân. Công cụ nâng v7 dừng trước khi ghi. Đã tạo lại fixture v8 trên local rồi triển khai vào đích Atlas rỗng. ID fixture v8 có thể khác bản v7 lịch sử. Không có dữ liệu đang tồn tại bị ghi đè.
 
-[Seed/đọc lại local](../../outputs/categories_v8_local_seed_2026-11-06.json) · [Triển khai Atlas](../../outputs/categories_v8_atlas_deployed_2026-11-06.json) · [Xác minh Atlas](../../outputs/categories_v8_atlas_verified_2026-11-06.json).
+Seed/đọc lại local · [Triển khai Atlas](../../outputs/categories_v8_atlas_deployed_2026-11-06.json) · [Xác minh Atlas](../../outputs/categories_v8_atlas_verified_2026-11-06.json).
 
 Trong Compass chọn đúng kết nối rồi Refresh Databases. Với product, mở categoryId để đối chiếu `_id` trong categories. `code` category là mã dễ đọc; không thay thế ObjectId liên kết.
 

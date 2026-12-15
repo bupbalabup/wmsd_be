@@ -5,6 +5,7 @@ import { isOwner, requirePermission, requireWarehouseAccess } from '../../shared
 import { notFoundError } from '../../shared/utils/ApiError.js';
 import { buildStocktakeListFilter } from './stocktake-list.query.js';
 import { listLots } from '../lots/lot.service.js';
+import { UNITS, findUnit } from '../../shared/utils/units.js';
 async function scoped(user, id, session) { const document = await m.Stocktake.findById(id).session(session); if (!document)
     throw notFoundError(); requireWarehouseAccess(user, document.header.warehouseId); return document; }
 
@@ -27,8 +28,6 @@ export async function listStocktakeLots(user, id, query) {
             validFrom: { $lte: new Date() },
         }).sort({ validFrom: -1, _id: -1 }).lean(),
     ]);
-    const units = await m.Uom.find({ _id: { $in: conversions.map(row => row.uomId) } }).select('code name areaMm2').lean();
-    const unitById = new Map(units.map(unit => [String(unit._id), unit]));
     const wholeBaseByProduct = new Map(products.map(product => [String(product._id), product.wholeBaseUnits !== false]));
     return {
         ...result,
@@ -36,7 +35,7 @@ export async function listStocktakeLots(user, id, query) {
             ...lot,
             wholeBaseUnits: wholeBaseByProduct.get(lot.productId),
             conversions: conversions.flatMap(row => {
-                const unit = unitById.get(String(row.uomId));
+                const unit = findUnit(row.uomId);
                 const productBatchId = row.productBatchId ? String(row.productBatchId) : null;
                 if (!unit || String(row.productId) !== lot.productId || (productBatchId && productBatchId !== lot.id)) return [];
                 return [{
@@ -140,11 +139,7 @@ export async function getStocktake(user, id) {
         seen.add(key);
         return true;
     });
-    const units = await m.Uom.find({ _id: { $in: [...new Set(conversions.map(row => String(row.uomId)))] } }).select('_id code name areaMm2').lean();
-    const unitById = new Map(units.map(unit => [String(unit._id), unit]));
-    // Base units are Uom codes (snapshot, count and product); resolve their names once for every payload below.
-    const baseCodes = [...new Set([...snapshots.map(row => row.baseUnitSnapshot), ...counts.map(row => row.baseUnitSnapshot), ...products.map(row => row.baseUnit)].filter(Boolean))];
-    const baseUnits = new Map((await m.Uom.find({ code: { $in: baseCodes } }).select('_id code name').lean()).map(unit => [unit.code, unit]));
+    const baseUnits = new Map(UNITS.map(unit => [unit.code, unit]));
     const attemptsBySnapshot = new Map();
     for (const count of [...counts].reverse())
         if (count.snapshotId)
@@ -162,9 +157,9 @@ export async function getStocktake(user, id) {
             locations: locations.map(row => ({ id: String(row._id), warehouseId: String(row.warehouseId), code: row.code, name: row.name })),
             batches: batches.map(row => ({ id: String(row._id), productId: String(row.productId), manufacturerLot: row.manufacturerLot })),
             products: products.map(row => ({ id: String(row._id), sku: row.sku, name: row.name, wholeBaseUnits: row.wholeBaseUnits !== false, ...unitOf(baseUnits, row.baseUnit) })),
-            units: [...baseUnits.values()].map(unit => ({ id: String(unit._id), code: unit.code, name: unit.name })),
-            conversions: conversions.filter(row => unitById.has(String(row.uomId))).map(row => {
-                const unit = unitById.get(String(row.uomId));
+            units: UNITS.map(({ id, code, name }) => ({ id, code, name })),
+            conversions: conversions.filter(row => findUnit(row.uomId)).map(row => {
+                const unit = findUnit(row.uomId);
                 return {
                     productId: String(row.productId),
                     productBatchId: row.productBatchId ? String(row.productBatchId) : null,

@@ -1,6 +1,6 @@
 ## Phạm vi hiện hành
 
-**Nghiệp vụ kho của HieuDT** — [Luồng chính BF04 TransferWarehouse và luồng hỗ trợ BF03 LocationMove](docs/02_nghiep_vu/LocationMove_TransferWarehouse.md).
+**Nghiệp vụ kho của HieuDT** — [Luồng BF03 LocationMove và cất hàng mua; BF04 chuyển kho đã gỡ ngày 12/12/2026](docs/99_lich_su/transfers_BF04/LocationMove_TransferWarehouse.md).
 
 Phạm vi hiện hành ngày 26/11/2026 gồm đơn bán mới theo lịch giao và giữ tồn FIFO, cùng phiếu SALE độc lập theo mã ngoài (Sales gửi chờ duyệt, Owner khác duyệt, Kho vận chọn lô và ghi xuất). Khách trả bắt đầu từ phiếu xuất đã ghi sổ, hiển thị lô thực xuất và hạn mức còn lại; kiểm hàng không đổi tồn, chỉ phần được Sales chấp nhận mới ghi nhập. Trả NCC dùng thỏa thuận theo nguồn; Accountant ghi ACK riêng rồi đối chiếu/đóng, không ghi tồn lần hai. Không có danh mục khách hàng; thông tin khách là snapshot trên chứng từ. Xem [phạm vi và nguồn yêu cầu](PROJECT_GUIDE.md#phạm-vi-chức-năng-hiện-hành).
 
@@ -19,9 +19,11 @@ Cập nhật ngày 06/11/2026. Đây là điểm bắt đầu khi phát triển 
 
 [Merge main 06/11/2026 — model, API runtime và kiểm thử](docs/09_phat_trien/MERGE_MAIN_2026-11-06.md).
 
-Bản v8 là snapshot lịch sử có category. Registry hiện hành có 61 collection (58 nghiệp vụ + 3 quản trị hệ thống). Xem [từ điển dữ liệu hiện hành](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_Data_Dictionary.md), [ERD hiện hành 25/11/2026 — 61 collection, 12 tab](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_ERD_2026-11-25.drawio), [hợp đồng Conversion](docs/08_api/CONVERSIONS.md) và [sản phẩm, lô, thùng và sức chứa](docs/03_thiet_ke/DB_Rebuild_Review/39_San_pham_va_lo_dang_chot.md). Các snapshot trước giữ làm lịch sử.
+Bản thiết kế hiện hành ngày 13/12/2026 theo registry 54 collection. Xem [ERD tổng quan và theo nhóm](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_DB_Design_Overview.drawio), [toàn bộ quan hệ](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_DB_Design_Full_Relationships.drawio), [từ điển dữ liệu](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_Data_Dictionary.md) và [hướng dẫn đọc quan hệ](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_Overview_Relationships.md).
 
-Business-level ERD (26/11/2026): [draw.io source](docs/03_thiet_ke/WMSD_Main_Entities_ERD.drawio) · [PNG](docs/03_thiet_ke/WMSD_Main_Entities_ERD.png). It contains 24 main collections, chosen as accounts, master data, the stock ledger and the main document of each business flow BF-01–BF-07:
+Snapshot lịch sử gồm bản v8, [ERD 25/11/2026 với 61 collection](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_ERD_2026-11-25.drawio) và [ERD SQL-style đã lưu](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_ERD_Current.drawio).
+
+Business-level ERD lịch sử ngày 26/11/2026 gồm 24 collection thuộc nhóm tài khoản, danh mục, sổ tồn và các chứng từ chính ở thời điểm đó. [Draw.io](docs/03_thiet_ke/WMSD_Main_Entities_ERD.drawio) · [PNG](docs/03_thiet_ke/WMSD_Main_Entities_ERD.png)
 - Accounts: users, roles, permissions.
 - Master data: warehouses, warehouse_locations, categories, products, product_batches, suppliers.
 - Stock ledger: stock_holding_points, inventory_balances, stock_transactions.
@@ -32,14 +34,14 @@ Tables use native draw.io ER table shapes with the name and PK/FK markers only (
 - `items[].lotId` and createdBy/approvedBy references to users: listed only in the canvas note.
 - `stock_transactions.sourceId`: polymorphic, shown without an edge.
 
-`movements[].fromBalanceId`/`toBalanceId` share one edge. `defectHoldId` and `dispatchLineId` point to embedded rows (`defect_reports.holds[]`, `transfer_dispatches.items[]`). The full 61-collection draw.io snapshot above remains available for physical-schema detail.
+`movements[].fromBalanceId`/`toBalanceId` share one edge. In this snapshot, `defectHoldId` and `dispatchLineId` point to embedded rows (`defect_reports.holds[]`, `transfer_dispatches.items[]`).
 
 1. [Hướng dẫn dự án và quyết định hiện hành](PROJECT_GUIDE.md).
-2. [Bản đồ toàn bộ 61 collection và nơi sửa model](MODEL_MAP.md).
+2. [Bản đồ 54 collection hiện hành và nơi sửa model](MODEL_MAP.md).
 3. [Quy tắc tự cập nhật tài liệu khi code](DOCUMENTATION_RULES.md).
 4. [Phiếu duyệt từng bảng](docs/03_thiet_ke/DB_Rebuild_Review/00_Hien_trang_va_cach_duyet.md) và [nhật ký quyết định](docs/03_thiet_ke/DB_Rebuild_Review/04_Nhat_ky_duyet.md).
 5. [DB Diagram kiểu SQL (59 bảng, PK/FK và crow's-foot)](docs/03_thiet_ke/WMSD_SQL_Style_DB_Diagram_2026-11-05.drawio), [DB Diagram chi tiết snapshot (94 tab)](docs/03_thiet_ke/WMSD_DB_Diagram_2026-11-05.drawio), [ERD / snapshot / từ điển dữ liệu lịch sử](docs/03_thiet_ke/DB_Current_2026-11-04/README.md).
-6. [MongoDB local và Compass](docs/09_phat_trien/MONGODB_LOCAL.md), [bộ seed cửa hàng gạch](docs/09_phat_trien/SEED_CUA_HANG_GACH.md).
+6. [MongoDB local và Compass](docs/09_phat_trien/MONGODB_LOCAL.md), bộ seed cửa hàng gạch.
 
 ## Tài liệu triển khai
 
@@ -54,18 +56,18 @@ Tables use native draw.io ER table shapes with the name and PK/FK markers only (
 | [Stocktake end-to-end walkthrough](docs/09_phat_trien/STOCKTAKE_E2E_WALKTHROUGH.md) | Luồng kế hoạch → phiếu → đếm → đếm lại → duyệt, có ảnh từng bước (22/11/2026) |
 | [Docker](docs/09_phat_trien/DOCKER.md) | Dockerfile backend, compose ở thư mục gốc workspace |
 | [Import đá và gạch cầu thang demo](docs/09_phat_trien/VUADADEP_DEMO_IMPORT.md) | Lịch sử import và dọn dữ liệu demo |
-| [Đổi mã đơn vị cũ](docs/09_phat_trien/UNIT_CODE_RENAME.md) | Migration "Thùng" → "Hộp" trên chứng từ mua và tồn kho, lệnh chạy và kết quả trên Atlas 06/12/2026 |
+| [Bỏ calibre khỏi lô](docs/09_phat_trien/LOT_CALIBRE_MIGRATION.md) | Dry-run, backup EJSON, apply và rollback từng trường trên `product_batches` |
 | [DB rebuild](docs/09_phat_trien/DB_REBUILD.md) | Registry mới, migration lịch sử và giới hạn runtime |
 | [Đọc code RR → nhập → cất hàng](docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md) | Từng hàm, biến, truy vấn MongoDB và rủi ro của luồng mua hàng |
 | [Đọc code Chuyển vị trí BF03](docs/09_phat_trien/HUONG_DAN_CODE_BF03_CHUYEN_VI_TRI.md) | Trang `/location-moves` từ component FE, hook RTK Query tới route, controller, service, model và collection BE |
-| [Đọc code Chuyển kho BF04](docs/09_phat_trien/HUONG_DAN_CODE_BF04_CHUYEN_KHO.md) | Trang `/transfers`, tạo/sửa đơn, cất hàng và các form mượn từ goods-issues/receipts, từ hook RTK Query tới route, controller, service, model và collection BE |
 | [Quy tắc nghiệp vụ mua và nhập hàng](docs/02_nghiep_vu/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md) · [Quyết định sau review 02/12/2026](docs/02_nghiep_vu/WMSD_Quyet_dinh_mua_nhap_hang_2026-12-02.md) | Quy tắc BR-RR, BR-PO, BR-KH, BR-GR theo code và các quyết định chốt sau buổi review (modal lô, thùng + viên, yêu cầu sửa RR, đưa PO về nháp, mở lại phiếu kiểm) |
-| [Giải thích và đối chiếu 26 sơ đồ BF-01](docs/04_so_do/WMSD_BF01_Diagrams_Review.md) | Mermaid cho từng trang, ký hiệu UML và đối chiếu với code RR, PO, kiểm nhận, nhập mua và giữ hộ |
+| [Hướng dẫn đọc sơ đồ BF-01](docs/04_so_do/WMSD_BF01_Diagrams_Review.md) | 3 sơ đồ lớp, 13 sơ đồ tuần tự và ghi chú đối chiếu mã nguồn cho từng trang |
 | [BF03](docs/08_api/location-movements/README.md) | API chuyển vị trí cùng kho trên runtime hiện có |
-| [BF04](docs/08_api/transfers/BF04_API.md) / [quyền đọc TR](docs/08_api/transfers/README.md) | API chuyển giữa kho và phạm vi xem |
+| [Cất hàng](docs/08_api/putaway/PUTAWAY_API.md) | API cất hàng mua tại `/api/putaway` (tách từ BF04) |
 | [RR](docs/08_api/replenishments/README.md) | Bổ sung hàng |
 | [Notification inbox](docs/08_api/NOTIFICATIONS.md) | Notification bell and bulk read API |
 | [SO / giao hàng](docs/08_api/sales-orders/README.md) | Hợp đồng API bán hàng hiện có |
+| [Tồn khả dụng](docs/08_api/INVENTORY_AVAILABILITY.md) | Tồn khả dụng để bán, đơn bán đang giữ hàng và gap analysis Phase 6 |
 | [Goods Issue UC-69–72](docs/08_api/GOODS_ISSUES.md) | Phiếu bán theo lịch đơn bán hoặc mã ngoài độc lập; picking/PGI, điều chuyển và các lệnh xuất native |
 | [Gói test FE06](docs/08_api/test_packs/fe06-iteration1/README.md) | Cách gọi API và nguồn test lịch sử |
 | [Return workflows native](docs/08_api/RETURN_WORKFLOWS_NATIVE.md) / [kết quả kiểm chứng](docs/08_api/RETURN_WORKFLOWS_VERIFICATION.md) | Khách trả theo phiếu xuất/lô nguồn, trả NCC theo thỏa thuận, ACK và đối chiếu riêng |
@@ -87,7 +89,7 @@ Phiếu duyệt, thiết kế, hướng dẫn chuyển DB và API đã tập tru
 - Các file `docs/01_bao_cao` là bản so sánh/nộp bài, sửa trong mục hiện có và bảo toàn format.
 - Khảo sát ở `docs/05_khao_sat`, SAP tham khảo ở `docs/06_tham_khao`, rà soát theo ngày ở `docs/07_ra_soat`.
 
-Model runtime hiện hành dùng 59 file collection `src/models/*.model.js` và 101 schema nhúng `src/models/*.schema.js`, cùng một registry. Ba thư mục model cũ đã được bỏ theo quyết định ngày 06/11/2026. DB Atlas/v8 là bằng chứng có ngày, không phải đích runtime hiện tại. Xem [hợp đồng runtime](docs/08_api/NATIVE_MODEL_RUNTIME.md) và [hướng dẫn local](docs/09_phat_trien/DB_REBUILD.md).
+Model runtime hiện hành dùng 57 file collection `src/models/*.model.js` và 101 schema nhúng `src/models/*.schema.js`, cùng một registry. Ba thư mục model cũ đã được bỏ theo quyết định ngày 06/11/2026. DB Atlas/v8 là bằng chứng có ngày, không phải đích runtime hiện tại. Xem [hợp đồng runtime](docs/08_api/NATIVE_MODEL_RUNTIME.md) và [hướng dẫn local](docs/09_phat_trien/DB_REBUILD.md).
 
 [Category v8: phân loại, dọn model và triển khai](docs/09_phat_trien/CATEGORIES_V8.md). Bản v7 trước là mốc lịch sử.
 

@@ -1,5 +1,8 @@
+import { defaultStagingLocation } from '../../shared/utils/stock.js';
+import { automaticPutaway } from '../putaway/putaway.service.js';
 import * as s from './native.shared.js';
-import { assertBatchPackaging } from '../../models/capacity.js';
+import { assertBatchPackaging, binRoom, fitsDimensions, productVolume, putawayPriority } from '../../models/capacity.js';
+import { storageBins } from '../putaway/destination-capacity.js';
 import { multiArrival, settleArrival } from './customer-arrivals.js';
 import { cartonUnitCode } from '../../shared/utils/conversions.js';
 const { m, exact, same, sum, validationError } = s;
@@ -100,11 +103,30 @@ export async function directReceiptPortions(item, inspection, quantity, session,
   });
 }
 
+async function returnStorageLocation(warehouseId, item, quantity, session) {
+  const { bins, warehouse } = await storageBins(warehouseId, session, { strict: false });
+  const product = await m.Product.findById(item.productId).session(session).lean();
+  let unitVolume;
+  try {
+    unitVolume = productVolume(product);
+  } catch (error) {
+    throw validationError(error.message);
+  }
+  const demand = { productId: item.productId, batchId: item.lotId };
+  const bin = bins.filter(candidate => fitsDimensions(product, candidate.location, warehouse)
+    && binRoom(candidate, unitVolume, product.unitWeightKg).gte(quantity))
+    .sort((a, b) => putawayPriority(a, demand) - putawayPriority(b, demand) || a.code.localeCompare(b.code) || a.id.localeCompare(b.id))[0];
+  if (!bin) throw validationError('Kho chưa có ô lưu trữ đủ chỗ và tải trọng cho lô hàng trả.');
+  return bin.id;
+}
+
 export async function receiveDirect(doc, actor, input, session, operationId, approval, handback, draft) {
   if (!approval) throw validationError('Thiếu quyết định chấp nhận hoặc từ chối');
   if (handback && !input.recipientName) throw validationError('Cần tên người nhận lại hàng');
   const old = await m.CustomerReturnReceipt.find({ workflowStatus: 'POSTED', 'header.returnId': doc._id }).session(session);
   const receipt = handback ? null : draft ?? await s.envelope(m.CustomerReturnReceipt, actor, { warehouseId: doc.header.warehouseId, returnId: doc._id, receivedAt: new Date(), operationId }, [], 'DRAFT', input.note);
+  const staging = receipt && doc.header.inspectionMode === 'ACCEPTED_ONLY'
+    ? await defaultStagingLocation(doc.header.warehouseId, session) : null;
   const posting = receipt && s.beginStock(receipt, actor, 'GR_CR', input);
   for (const row of input.lines) {
     const item = doc.items.id(row.lineId);
@@ -125,8 +147,11 @@ export async function receiveDirect(doc, actor, input, session, operationId, app
     if (exact(row.qtyBase).plus(prior).gt(accepted.approvedQtyBase)) throw validationError('Vượt lượng được chấp nhận còn lại');
     if (inspection.portions.some(p => p.damageCause !== 'NONE') && row.qualityCode === 'GOOD') throw validationError('Hàng lỗi phải nhập khu lỗi');
     const portions = await directReceiptPortions(item, inspection, row.qtyBase, session, { received: prior, supplied: row.portions });
-    receipt.items.push(await s.copyReturnLine(item, row.qtyBase, receipt.items.length + 1, { packagingSnapshot: portions[0].packagingSnapshot, inspectionId: inspection._id, destinationLocationId: row.locationId, qualityCode: row.qualityCode, sources: [s.source(doc, item, 'ACCEPTED_RETURN', row.qtyBase)] }, session));
-    await s.postIn(receipt, receipt.items.at(-1), actor, session, posting, { ...row, portions });
+    if (staging && row.qualityCode !== 'GOOD') throw validationError('Chỉ nhập số lượng hàng tốt được chấp nhận');
+    const locationId = staging?._id ?? row.locationId ?? await returnStorageLocation(doc.header.warehouseId, item, row.qtyBase, session);
+    const cartonQtyBase = sum(portions.filter(portion => portion.packagingState === 'SEALED'), 'quantityBase').toFixed();
+    receipt.items.push(await s.copyReturnLine(item, row.qtyBase, receipt.items.length + 1, { packagingSnapshot: portions[0].packagingSnapshot, cartonQtyBase, inspectionId: inspection._id, destinationLocationId: locationId, qualityCode: row.qualityCode, sources: [s.source(doc, item, 'ACCEPTED_RETURN', row.qtyBase)] }, session));
+    await s.postIn(receipt, receipt.items.at(-1), actor, session, posting, { ...row, locationId, portions });
     await s.resolveClaim(item._id, row.qtyBase, 'RECEIVED', receipt, actor, session);
   }
   doc.evidenceIds.addToSet(...(input.evidenceIds ?? []));
@@ -135,7 +160,8 @@ export async function receiveDirect(doc, actor, input, session, operationId, app
     return {};
   }
   receipt.evidenceIds = input.evidenceIds;
-  await s.savePosted(receipt, posting, actor, session);
+  const posted = await s.savePosted(receipt, posting, actor, session);
+  if (staging) await automaticPutaway(posted, actor, session);
   if (multiArrival(doc)) await settleArrival(doc, approval, session);
   else {
     const claims = await m.ReturnQuantityClaim.find({ requestLineId: { $in: doc.items.map(i => i._id) } }).session(session);

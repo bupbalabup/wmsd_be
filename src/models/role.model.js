@@ -1,4 +1,4 @@
-import { ROLE } from '../seeds/data/permissions.data.js';
+import { ROLE } from '../config/permissions.js';
 import { Schema, options, text } from "./model-utils.js";
 import { optionalText, version, active, uniqueCode } from "./schema-helpers.js";
 

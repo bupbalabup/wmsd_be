@@ -7,7 +7,6 @@ import {
   ApprovalHistory,
   Warehouse,
   ReplenishmentRequest,
-  Uom,
 } from "../../models/runtime.js";
 import { exact } from "../../models/model-utils.js";
 import {
@@ -20,13 +19,16 @@ import {
 import { currentRole } from "../../shared/utils/userRole.js";
 import { dto, serialize } from "../../shared/utils/persistence.js";
 import { escapeRegex, calendarDateRange } from "../../shared/utils/domain.js";
+import { findProductIdsBySkuOrName } from "../../shared/utils/product-search.js";
 import { same } from "../../shared/utils/document-command.js";
 import { addFallbackPiecesPerCarton, enrichLineItems } from "../../shared/utils/document-items.js";
 import { isCartonLine, loadCartonCodes } from "../../shared/utils/conversions.js";
+import { countUnitOf, countsInCartons, orderSideBase, orderSideCount, receivedCount } from "../../shared/utils/po-line-count.js";
 import { findPurchase } from "../../shared/utils/purchase-core.js";
 import { canSeePrices, PO_DIRECT_PERMISSION } from "../../shared/utils/purchase-permissions.js";
 import { getProductOptionsByIds } from "../../shared/utils/product-options.js";
-import { redactPrices } from "../sales-orders/sales-read.service.js";
+import { redactPrices } from "../../shared/utils/redact-prices.js";
+import { AREA_UNITS } from '../../shared/utils/units.js';
 
 const linksToRr = (link) => link.subjectCollection === "replenishment_requests";
 
@@ -56,32 +58,38 @@ function findQuantityReceipts(purchaseOrderId, session) {
     workflowStatus: { $in: ["POSTED", "DRAFT"] },
   })
     .select(
-      "header.purchaseOrderId workflowStatus items.purchaseOrderItemId items.qtyBase",
+      "header.purchaseOrderId workflowStatus items.purchaseOrderItemId items.qtyBase items.packagingSnapshot",
     )
     .session(session)
     .lean();
 }
 
 export async function purchaseOrderQuantities(po, session) {
-  return quantitiesFromReceipts(po, await findQuantityReceipts(po._id, session));
+  // Sequential: one transaction session runs one operation at a time.
+  const receipts = await findQuantityReceipts(po._id, session);
+  return quantitiesFromReceipts(po, receipts, await loadCartonCodes(session));
 }
 
-function quantitiesFromReceipts(po, receipts) {
+// The *QtyBase amounts are in the line's counting unit (quantityUnit): cartons for a line ordered in
+// cartons, else base units (user decision 10/12/2026, see shared/utils/po-line-count.js).
+function quantitiesFromReceipts(po, receipts, cartonCodes) {
   return po.items.map((item) => {
-    let received = exact("0"),
-      draft = exact("0");
+    const posted = [],
+      drafts = [];
     for (const receipt of receipts)
       for (const row of receipt.items)
-        if (same(row.purchaseOrderItemId, item._id)) {
-          if (receipt.workflowStatus === "POSTED")
-            received = received.plus(String(row.qtyBase));
-          else draft = draft.plus(String(row.qtyBase));
-        }
-    const cancelled = exact(item.cancelledRemainderQtyBase ?? "0"),
-      outstanding = exact(item.qtyBase).minus(received).minus(cancelled);
+        if (same(row.purchaseOrderItemId, item._id))
+          (receipt.workflowStatus === "POSTED" ? posted : drafts).push(row);
+    const received = receivedCount(item, posted, cartonCodes),
+      draft = receivedCount(item, drafts, cartonCodes),
+      ordered = orderSideCount(item, item.qtyBase, cartonCodes),
+      cancelled = orderSideCount(item, item.cancelledRemainderQtyBase, cartonCodes),
+      outstanding = ordered.minus(received).minus(cancelled);
     return {
       lineId: String(item._id),
-      orderedQtyBase: String(item.qtyBase),
+      quantityUnit: countUnitOf(item, cartonCodes) ?? null,
+      countsCartons: countsInCartons(item, cartonCodes),
+      orderedQtyBase: ordered.toFixed(),
       receivedQtyBase: received.toFixed(),
       cancelledQtyBase: cancelled.toFixed(),
       outstandingQtyBase: outstanding.toFixed(),
@@ -97,22 +105,26 @@ export async function incomingByProduct(productIds, warehouseIds, session) {
     workflowStatus: { $in: ["OPEN", "PARTIAL"] },
     "header.warehouseId": { $in: warehouseIds },
     "items.productId": { $in: productIds },
-  }).select("documentNo header.expectedOn items._id items.productId items.qtyBase items.cancelledRemainderQtyBase")
-    .session(session).lean();
+  }).select(
+    "documentNo header.expectedOn items._id items.productId items.qtyBase items.cancelledRemainderQtyBase " +
+    "items.enteredUnit items.baseUnitSnapshot items.baseUnitsPerUnit items.packagingSnapshot"
+  ).session(session).lean();
   if (!orders.length) return new Map();
   const receipts = await PurchaseReceipt.find({
     "header.purchaseOrderId": { $in: orders.map(po => po._id) },
     workflowStatus: "POSTED",
-  }).select("header.purchaseOrderId workflowStatus items.purchaseOrderItemId items.qtyBase").session(session).lean();
+  }).select("header.purchaseOrderId workflowStatus items.purchaseOrderItemId items.qtyBase items.packagingSnapshot")
+    .session(session).lean();
 
+  const cartonCodes = await loadCartonCodes(session);
   const receiptsByOrder = Map.groupBy(receipts, receipt => String(receipt.header.purchaseOrderId));
   const requested = new Set(productIds.map(String));
   const result = new Map();
   for (const po of orders) {
-    const quantities = quantitiesFromReceipts(po, receiptsByOrder.get(String(po._id)) ?? []);
+    const quantities = quantitiesFromReceipts(po, receiptsByOrder.get(String(po._id)) ?? [], cartonCodes);
     for (const [index, item] of po.items.entries()) {
       const productId = String(item.productId);
-      const quantity = exact(quantities[index].outstandingQtyBase);
+      const quantity = orderSideBase(item, quantities[index].outstandingQtyBase, cartonCodes);
       if (!requested.has(productId) || !quantity.gt(0)) continue;
       const byOrder = result.get(productId) ?? new Map();
       const id = String(po._id);
@@ -285,10 +297,8 @@ export async function getPurchaseOrder(user, id) {
         if (appr) approvalId = String(appr._id);
       }
     }
-    const [cartonCodes, areaUoms, products] = await Promise.all([
+    const [cartonCodes, products] = await Promise.all([
       loadCartonCodes(),
-      Uom.find({ code: { $in: po.items.map((item) => item.enteredUnit).filter(Boolean) }, areaMm2: { $ne: null } })
-        .select("code areaMm2").lean(),
       sourceMode === "DIRECT"
         ? getProductOptionsByIds(po.items.map((item) => item.productId), {
             includePriceUnits: true,
@@ -296,7 +306,7 @@ export async function getPurchaseOrder(user, id) {
           })
         : null,
     ]);
-    const areaByCode = new Map(areaUoms.map((unit) => [unit.code, String(unit.areaMm2)]));
+    const areaByCode = new Map(AREA_UNITS.map((unit) => [unit.code, unit.areaMm2]));
     draftEdit = {
       sourceMode,
       ...(products && { products }),
@@ -407,6 +417,11 @@ export async function listPurchaseOrders(user, query) {
   if (date) filter.createdAt = date;
   const { page, limit, outstanding } = query;
   if (outstanding === "UNKNOWN") return { items: [], total: 0, page, limit };
+  if (query.skuOrName) {
+    const productIds = await findProductIdsBySkuOrName(query.skuOrName);
+    if (!productIds.length) return { items: [], total: 0, page, limit };
+    filter["items.productId"] = { $in: productIds };
+  }
 
   const offset = (page - 1) * limit;
   const filterByOutstanding = outstanding === "YES" || outstanding === "NO";
@@ -422,6 +437,7 @@ export async function listPurchaseOrders(user, query) {
       ]);
 
   const receiptsByOrder = new Map();
+  const cartonCodes = orders.length ? await loadCartonCodes() : new Set();
   if (orders.length) {
     const receipts = await findQuantityReceipts({
       $in: orders.map((order) => order._id),
@@ -438,6 +454,7 @@ export async function listPurchaseOrders(user, query) {
     quantities: quantitiesFromReceipts(
       order,
       receiptsByOrder.get(String(order._id)) ?? [],
+      cartonCodes,
     ),
   }));
   if (filterByOutstanding) {

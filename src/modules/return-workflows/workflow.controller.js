@@ -40,6 +40,7 @@ export const handBackCustomerReturn = command((user, id, body) => service.receiv
 export const inspectFailedDelivery = command(service.inspectFailedDelivery);
 export const receiveFailedDelivery = command(service.receiveFailedDelivery);
 export const reviewSupplierRequest = command(service.reviewSupplierRequest);
+export const supplierStockAction = step => command((user,id,input)=>service.supplierStockAction(step,user,id,input));
 export const supplierAgreement = command(service.supplierAgreement);
 export const dispatchSupplierReturn = command(service.dispatchSupplierReturn);
 export const acknowledgeSupplierReturn = command(service.acknowledgeSupplierReturn);

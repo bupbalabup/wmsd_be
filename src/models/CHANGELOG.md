@@ -1,3 +1,62 @@
+## 14/12/2026 — Cất hàng theo kho
+
+Theo yêu cầu của người dùng, `transfer-order-header.schema.js` chỉ bỏ ràng buộc bắt buộc của `assignedTo` với PUTAWAY. Lệnh mới lưu người tạo tại `createdBy`. Các lệnh đang có vẫn được xử lý theo kho. Không thay đổi chỉ mục, không cần cập nhật dữ liệu cũ. Kiểm tra API bằng hai nhân viên cùng kho trong `test/sales-order-simple.integration.test.js`.
+
+## 14/12/2026 — Bỏ `SalesOrder.header.flow`
+
+- Bỏ trường `flow` khỏi `src/models/sales-order-header.schema.js`. `SalesOrder` dùng một luồng duy nhất (`DRAFT` → `CONFIRMED` → `PARTIAL` → `COMPLETED` | `CANCELLED`).
+- `src/models/sales-order.model.js` xóa `header.flow` trên kết quả `toObject` khi đọc bản ghi lịch sử nếu trường này còn tồn tại trong DB.
+
+## 13/12/2026 — Siết ràng buộc đơn vị và dữ liệu kho
+
+Đơn vị trên sản phẩm, quy đổi và dòng chứng từ dùng enum chuỗi cố định. Quy cách đóng gói dùng Hộp. Khối lượng phải dương khi ghi sản phẩm. Đối chiếu hệ số khi kiểm kê và lọc lô chưa xác minh. Scripts cũ không tạo lại uoms. Migration harden-unit-catalogue bổ sung index, giới hạn một kho hoạt động, bỏ index nhập tồn đầu cũ, siết validator và bù diện tích. Không thay hệ số lịch sử hoặc ID người tạo cũ.
+
+## 13/12/2026 - conversions.uomId lưu mã đơn vị
+
+`Conversion.uomId` đổi từ ObjectId sang String (enum `Hộp`, `Viên`, `Mét vuông`), giữ tên trường và hai unique index. Đơn vị là const trong `src/shared/utils/units.js`. Dữ liệu cũ phải chuyển bằng `scripts/migrate-conversion-unit-codes.mjs`; Atlas `wmsd_database` đã chuyển 770 bản ghi ngày 13/12/2026. Gỡ `Object.freeze` khỏi các hằng số. Xem [change log](../../git_doc/change_logs.md).
+
+## 12/12/2026 - Danh mục quyền chuyển khỏi thư mục seed
+
+`role.model.js` nhập `ROLE` từ `src/config/permissions.js` (trước là `src/seeds/data/permissions.data.js`). Không đổi schema, index hay dữ liệu.
+
+## 12/12/2026 - Gỡ chuyển kho liên kho (BF04), tách module cất hàng
+
+Theo yêu cầu người dùng (cửa hàng chỉ có một kho): xóa BF04 khỏi code, dữ liệu mẫu, giao diện và tài liệu hiện hành; giữ cất hàng mua và BF03. Toàn bộ mã cũ nằm ở nhánh `backup/warehouse-transfer-bf04` của cả hai kho mã (tạo từ HEAD của HieuDT trước khi gỡ) để mở lại khi cần.
+
+**Gỡ.** Module `src/modules/transfers`; model `WarehouseTransferRequest`, `TransferDispatch`, `StockDiscrepancy` và các schema lồng liên quan (còn 56 collection nghiệp vụ, 59 gồm hệ thống); loại `TRANSFER` của phiếu nhập (`GoodsReceipt`) và phiếu xuất (`issueKind`); nguồn `TRANSFER_REQUEST` ở đề nghị bổ sung và trả hàng; hàng đợi chuyển kho và chênh lệch ở dashboard; thông báo chuyển kho; số tài liệu TR, TD, MWTR, DISC, YCĐC, PXĐC, PNĐC, CLCK; quyền `stock_transfer:create/update/approve/dispatch/approve_variance` (106 xuống 101 mục). Giữ `stock_transfer:read` và `stock_transfer:receive` (nay là đọc và xác nhận cất hàng), cùng tên lệnh `CREATE_TRANSFER_REQUIREMENT` và `CONFIRM_TRANSFER_TASK`.
+
+**Tách.** Module mới `src/modules/putaway` (gắn tại `/api/putaway`) chứa dịch vụ, route, validation, gợi ý vị trí, giữ chỗ ô đích, tiến độ và nhật ký cất hàng, cùng `destination-capacity.js` và `bin-candidates.js` mà chuyển vị trí và khách trả trực tiếp dùng chung. Thêm `GET /api/putaway/locations` cho ô chọn vị trí. `TransferOrder` và `InternalTransferRequirement` giữ lại vì cất hàng mua, BF03 và lấy hàng bán dùng chung. Phía giao diện: `src/features/putaway`, không còn trang `/transfers`.
+
+**Dữ liệu mẫu.** `drop-transfers.js` loại phần chuyển kho khỏi bộ mẫu lịch sử; ví dụ chuyển vị trí thay cho ví dụ chuyển kho.
+
+**Tài liệu.** MODEL_MAP, PROJECT_GUIDE, README, ba file luật, context; hợp đồng mới [PUTAWAY_API](docs/08_api/putaway/PUTAWAY_API.md); tài liệu BF04 cũ chuyển sang `docs/99_lich_su/transfers_BF04`. Các ảnh chụp từ điển dữ liệu theo ngày giữ nguyên làm lịch sử.
+
+**Kiểm tra đã chạy.** `npm test` (36 test, 32 đạt, 4 bỏ qua), kiểm cú pháp, nạp `app.js`, `node src/seeds/rebuild/run.js` (xem trước, kiểm tham chiếu, sổ kho, giữ chỗ), `npm run docs:check`. Frontend: `tsc --noEmit`, các test `putawayAllocation`, `putawayRouteAccess`, `PurchasingLists`, `LotDetailPage`, nhóm receipts và goods-issues. **Chưa chạy**: các test tích hợp cần MongoDB replica set (không có trên máy này); một số test tích hợp đã bỏ ca chuyển kho nên cần chạy lại khi có DB.
+
+## 12/12/2026 - Gỡ collection customers và customerId
+
+Theo yêu cầu người dùng: không có danh mục khách hàng và hệ thống không còn lưu `customerId`. Xóa model `Customer` (collection `customers`), API `/api/customers`, quyền `customer:read|create|update` và trường `customerId` trên đơn bán, phiếu xuất bán, tham chiếu ngoài và phiếu trả hàng. Chứng từ lưu `customerName`, `customerPhone` và địa chỉ giao. Hàng khách gửi giữ hộ (custody `ownerType=CUSTOMER`) nay có `ownerId` là `_id` của yêu cầu trả hàng đã nhận hàng. Nguồn lịch sử xác minh nhập tên khách thay cho mã khách. Còn 57 collection (54 nghiệp vụ, 3 hệ thống).
+
+## 12/12/2026 - Đơn vị tính cố định, gỡ collection uoms
+
+Chỉ dùng ba đơn vị Hộp (đơn vị hộp), Viên và Mét vuông (1.000.000 mm²). Xóa model `Uom`, collection `uoms`, API `/api/uoms/*` và quyền `uom:*`. Danh sách đơn vị là hằng số trong `src/shared/utils/units.js` với `_id` cố định, nên `conversions.uomId` đã lưu vẫn trỏ đúng đơn vị; `Conversion.uomId` là ObjectId thuần. Dữ liệu mẫu không còn sinh collection `uoms`. Frontend đọc danh sách cố định, không gọi API.
+
+## 12/12/2026 - Số lượng nguyên hộp trên chứng từ trả hàng
+
+Dòng đề nghị khách trả lưu `details.cartonQtyBase`. Dòng phiếu nhập khách trả và dòng phiếu xuất NCC lưu `cartonQtyBase`. Trường Decimal128 tùy chọn đếm lượng nguyên hộp theo đơn vị gốc và nhận 0 cho hàng lẻ. [Hợp đồng trả hàng](../../git_doc/docs/08_api/RETURN_WORKFLOWS_NATIVE.md)
+
+## 10/12/2026 - Customer contacts and stock returns
+
+Customer adds optional address. CustomerReturn adds optional address and sale-price facts. SupplierReturn adds an optional stockOrder flag and STOCK_ORDER item phase with return price. SupplierReturnIssue adds optional pick and staging balance references and a staging location. Existing collections and document identifiers carry forward. [Return workflows](../../git_doc/docs/08_api/RETURN_WORKFLOWS_NATIVE.md)
+
+## 10/12/2026 - Bỏ calibre khỏi product_batches
+
+Model chỉ còn Tone cho mã nhận diện bổ sung của lô. API tạo lô VERIFIED yêu cầu Tone. Khóa duy nhất `productId + manufacturerLot`, quy cách, thông tin xác minh và tham chiếu giữ nguyên. Seed gỡ khóa cũ trước khi dựng qua schema. Các trường `requiredCalibre` trên dòng chứng từ thuộc hợp đồng riêng. [Migration và rollback](../../git_doc/docs/09_phat_trien/LOT_CALIBRE_MIGRATION.md).
+
+## 10/12/2026 — Ô trống trước ô ghép khi gợi ý cất hàng
+
+Theo yêu cầu người dùng, `putawayPriority` (`src/models/capacity.js`) trả 3 cho ô trống và 4 cho ô đang có mã hàng khác (trước đó ngược lại). `allocateBins` vì vậy chọn ô trống trước ô ghép. Không đổi schema, index hay dữ liệu. [Quy tắc](../../git_doc/docs/08_api/RACK_STORAGE.md)
+
 ## 09/12/2026 - Chốt thiếu đơn bán SIMPLE
 
 `sales_orders` có thêm ba trường tùy chọn ở gốc: `shortClosedAt`, `shortClosedBy` (User) và `shortCloseReason`. Dòng đơn lưu `closedShortQtyBase` dưới dạng Decimal128 không âm. Tiến độ dùng 0 với dòng cũ chưa có trường. Giữ cấu trúc collection và chỉ mục hiện hành. [Hợp đồng đơn bán](../../git_doc/docs/08_api/sales-orders/README.md#warehouse-issue-orders-and-short-closure)

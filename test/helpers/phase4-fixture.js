@@ -56,12 +56,8 @@ async function catalogue() {
       code, name: code,
     });
   }
-  const [piece, box] = await m.Uom.create([
-    { code: 'PIECE', name: 'Viên' },
-    { code: 'BOX', name: 'Hộp', isCarton: true },
-  ]);
   const category = await m.Category.create({ code: 'TILE', name: 'Tile' });
-  shared = { roles, piece, box, category };
+  shared = { roles, category };
   return shared;
 }
 export const resetCatalogue = () => { shared = undefined; };
@@ -76,20 +72,20 @@ async function user(code, warehouse) {
 }
 
 /**
- * Warehouse with users, one product (base unit PIECE), a verified lot of
- * `piecesPerCarton` pieces per BOX and the given intake locations.
+ * Warehouse with users, one product in Viên, a verified lot of
+ * `piecesPerCarton` pieces per Hộp and the given intake locations.
  */
 export async function createFixture({ piecesPerCarton = 10, locationCodes = ['IN-A'], locationType = 'STAGING', cartonSize = true } = {}) {
-  const { category, box } = await catalogue();
+  const { category } = await catalogue();
   const code = 'T' + key().slice(-6).toUpperCase();
   const warehouse = await m.Warehouse.create({ code, name: code, lengthMm: '20000', widthMm: '20000', clearHeightMm: '4000' });
   const [owner, worker, accountant, sales] = await Promise.all(['OWNER', 'WAREHOUSE', 'ACCOUNTANT', 'SALES'].map((c) => user(c, warehouse)));
   const product = await m.Product.create({
     sku: `SKU-${key()}`, name: 'Gạch thử', manufacturerCode: 'TEST', categoryId: category._id, color: 'White',
-    baseUnit: 'PIECE', wholeBaseUnits: true, lengthMm: '600', widthMm: '600', heightMm: '10',
+    baseUnit: 'Viên', wholeBaseUnits: true, lengthMm: '600', widthMm: '600', heightMm: '10', unitWeightKg: '1',
   });
   const supplier = await m.Supplier.create({ code: `SUP${key().slice(-6).toUpperCase()}`, name: 'NCC thử', status: 'ACTIVE' });
-  const lot = await createLot({ product, owner, box, piecesPerCarton, cartonSize });
+  const lot = await createLot({ product, owner, piecesPerCarton, cartonSize });
   const locations = [];
   for (const locationCode of locationCodes) {
     locations.push(await m.WarehouseLocation.create({
@@ -99,13 +95,13 @@ export async function createFixture({ piecesPerCarton = 10, locationCodes = ['IN
   return { warehouse, owner, worker, accountant, sales, product, supplier, lot, locations };
 }
 
-export async function createLot({ product, owner, box, piecesPerCarton, cartonSize = true }) {
+export async function createLot({ product, owner, piecesPerCarton, cartonSize = true }) {
   const lot = await m.ProductBatch.create({
     productId: product._id, manufacturerLot: `L-${key().slice(-8)}`, identificationStatus: 'VERIFIED',
     piecesPerCarton, cartonLengthMm: '620', cartonWidthMm: '620', cartonHeightMm: '50',
   });
   await m.Conversion.create({
-    productId: product._id, productBatchId: lot._id, uomId: (box ?? (await catalogue()).box)._id,
+    productId: product._id, productBatchId: lot._id, uomId: 'Hộp',
     basePerUnit: String(piecesPerCarton), validFrom: new Date(0), version: 1,
     verificationReference: 'Phase 4 fixture', createdBy: owner._id,
   });
@@ -117,14 +113,14 @@ export async function createLot({ product, owner, box, piecesPerCarton, cartonSi
   return m.ProductBatch.findById(lot._id).orFail();
 }
 
-/** An OPEN purchase order with one line per entry of `pieces` (base unit PIECE). */
+/** An OPEN purchase order with one line per entry of `pieces` in Viên. */
 export async function createPurchaseOrder(fx, { pieces = [40], status = 'OPEN' } = {}) {
   const items = pieces.map((qty, index) => ({
     _id: new mongoose.Types.ObjectId(),
     lineNo: index + 1, lineKind: 'STANDARD', productId: fx.product._id,
-    enteredUnit: 'PIECE', baseUnitSnapshot: 'PIECE', baseUnitsPerUnit: '1',
+    enteredUnit: 'Viên', baseUnitSnapshot: 'Viên', baseUnitsPerUnit: '1',
     enteredQty: String(qty), qtyBase: String(qty), productNameSnapshot: fx.product.name,
-    priceUnit: 'PIECE', priceUnitsPerBase: '1', unitPurchasePrice: '1000', lineAmount: String(qty * 1000),
+    priceUnit: 'Viên', priceUnitsPerBase: '1', unitPurchasePrice: '1000', lineAmount: String(qty * 1000),
   }));
   const po = await m.PurchaseOrder.create({
     documentNo: `PO-FIXTURE-${key()}`, workflowStatus: status, version: 1, createdBy: fx.accountant._id,
@@ -161,15 +157,16 @@ export async function startApi() {
 export const arrivedAt = () => new Date(Date.now() - 60_000).toISOString();
 
 export const line = (po, fx, fields = {}) => ({
-  poLineId: String(po.items[0]._id), lotId: String(fx.lot._id), enteredUnit: 'BOX', enteredQty: '2', ...fields,
+  poLineId: String(po.items[0]._id), lotId: String(fx.lot._id), enteredUnit: 'Hộp', enteredQty: '2', ...fields,
 });
 
 /** POST /purchase-orders/:id/inspections → saved draft (re-read from DB). */
-export async function createDraft(api, fx, po, { lines, deliveryReference, actor = fx.worker } = {}) {
+export async function createDraft(api, fx, po, { lines, deliveryReference, deliveredBy, actor = fx.worker } = {}) {
   const fresh = await m.PurchaseOrder.findById(po._id);
   const res = await api('POST', `/purchase-orders/${encodeURIComponent(String(po._id))}/inspections`, {
     creationKey: key(), expectedPoVersion: fresh.version, arrivedAt: arrivedAt(),
     ...(deliveryReference !== undefined && { deliveryReference }),
+    ...(deliveredBy !== undefined && { deliveredBy }),
     lines: lines ?? [line(po, fx)],
   }, actor);
   assert.ok(okStatus(res), `create draft: ${res.status} ${JSON.stringify(res.body)}`);

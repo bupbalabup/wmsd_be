@@ -7,6 +7,7 @@ import {
   code,
   integer,
   date,
+  decimal,
 } from "./model-utils.js";
 import { objectId, opt, version, embedRecordArray } from "./schema-helpers.js";
 
@@ -47,7 +48,9 @@ export function createSupplierReturnIssueSchema() {
     options("supplier_return_issues"),
   );
   const item = createDocumentItemSchema();
-  item.add({ note: opt(2000), evidenceIds: refs("Attachment") });
+  item.add({ note: opt(2000), evidenceIds: refs("Attachment"),
+    sourceBalanceId: ref("InventoryBalance", false), stagedBalanceId: ref("InventoryBalance", false),
+    cartonQtyBase: decimal({ required: false }) });
   attachDocumentItems(schema, item);
   addDocumentIndexesAndRules(schema);
 

@@ -1,5 +1,5 @@
 import { lockProducts } from "../../shared/utils/product-availability.js";
-import { notifyCommitmentShortage } from "../sales-orders/sales-commitment-notifications.js";
+import { notifyCommitmentShortage } from "../../shared/utils/sales-commitment-notifications.js";
 import {
   PurchaseOrder,
   ReplenishmentRequest,
@@ -29,7 +29,7 @@ import {
   PO_DIRECT_PERMISSION,
   PO_MANAGE_PERMISSIONS,
 } from "../../shared/utils/purchase-permissions.js";
-import { validationError } from "../../shared/utils/ApiError.js";
+import { ApiError, validationError } from "../../shared/utils/ApiError.js";
 import {
   command,
   checkVersion,
@@ -38,6 +38,7 @@ import {
   newId,
 } from "../../shared/utils/document-command.js";
 import { copyItem, sourceLink } from "../../shared/utils/document-copy.js";
+import { orderSideBase } from "../../shared/utils/po-line-count.js";
 import { keepsItemConversion, makeItem } from "../../shared/utils/document-items.js";
 import {
   findPurchase,
@@ -170,7 +171,7 @@ async function directDraftItems(lines, previous, session, cartonCodes) {
     };
     const saved = keepsItemConversion(input, old);
     const enteredUom = await findUom(line.uomCode, session,
-      saved ? { allowInactive: true, required: false } : {});
+      saved ? { required: false } : {});
     const isCarton = saved ? isCartonLine(old, cartonCodes) : enteredUom.isCarton;
     requireWholeQuantity(line, product, line.uomCode, enteredUom, isCarton);
     const item = await makeItem(input, index + 1, session, {
@@ -264,7 +265,7 @@ async function draftItems(
     const enteredUom = await findUom(
       uomCode,
       session,
-      saved ? { allowInactive: true, required: false } : {},
+      saved ? { required: false } : {},
     );
     const isCarton = saved
       ? isCartonLine(saved, cartonCodes)
@@ -577,20 +578,23 @@ async function validateClose(po, lines, session) {
   const quantities = await purchaseOrderQuantities(po, session),
     seen = new Set();
   for (const row of lines) {
-    const item = po.items.id(row.poLineId);
-    const product =
-      item && (await Product.findById(item.productId).session(session));
-    if (product?.wholeBaseUnits && !exact(row.qtyBase).isInteger())
-      throw validationError(
-        "Lượng chốt thiếu phải đúng đơn vị gốc của sản phẩm",
-      );
     const available = quantities.find(
       (item) => item.lineId === String(row.poLineId),
     );
+    if (available && row.unit !== available.quantityUnit)
+      throw new ApiError(409, "Đơn vị chốt thiếu không khớp, hãy tải lại trang");
+    const item = po.items.id(row.poLineId);
+    const product =
+      item && (await Product.findById(item.productId).session(session));
+    const quantity = exact(row.qty);
+    if (!available?.countsCartons && product?.wholeBaseUnits && !quantity.isInteger())
+      throw validationError(
+        "Lượng chốt thiếu phải đúng đơn vị gốc của sản phẩm",
+      );
     if (
       !available ||
       seen.has(row.poLineId) ||
-      exact(row.qtyBase).gt(
+      quantity.gt(
         exact(available.outstandingQtyBase).minus(
           available.openDraftCommitmentQtyBase,
         ),
@@ -623,14 +627,16 @@ export function closeRemainder(user, id, input) {
         );
       await evidenceFor(actor, po, input.evidenceIds, session);
       await validateClose(po, input.lines, session);
+      const cartonCodes = await loadCartonCodes(session);
       const affectedProducts = input.lines.map(row => po.items.id(row.poLineId).productId);
       await lockProducts(affectedProducts, session);
       for (const row of input.lines) {
         const item = po.items.id(row.poLineId);
+        // Stored at the PO factor, the form the line's qtyBase uses.
         item.cancelledRemainderQtyBase = exact(
           item.cancelledRemainderQtyBase ?? "0",
         )
-          .plus(row.qtyBase)
+          .plus(orderSideBase(item, row.qty, cartonCodes))
           .toFixed();
       }
       const quantities = await purchaseOrderQuantities(po, session);

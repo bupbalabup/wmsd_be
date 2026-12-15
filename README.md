@@ -4,19 +4,9 @@
 
 Backend API service for **WMSD (Warehouse Management System Development)** — Ceramic Tile Warehouse Management System (Capstone SEP490_G56).
 
-## Tài khoản demo
+## Dữ liệu và tài khoản
 
-Năm tài khoản dưới đây được tạo bởi `npm run seed` (dữ liệu mẫu trong `src/seeds/data/accounts.data.js`). Trang đăng nhập **không còn** hiển thị hay tự điền các tài khoản này (gỡ ngày 23/11/2026); hãy gõ tay khi đăng nhập thử.
-
-| Vai trò | Tên đăng nhập | Mật khẩu | Phạm vi chính |
-| --- | --- | --- | --- |
-| Quản trị viên (`ADMIN`) | `admin@ceratile.vn` | `Admin@123` | Tài khoản, vai trò, phân quyền, nhật ký hệ thống, danh mục API, theo dõi server |
-| Chủ cửa hàng (`OWNER`) | `owner@ceratile.vn` | `Owner@123` | Bảng điều hành, phê duyệt, sản phẩm/lô, chính sách bán hàng & ngưỡng kho, báo cáo |
-| Nhân viên bán hàng (`SALES`) | `sales@ceratile.vn` | `Sales@123` | Đơn bán, yêu cầu xuất kho, hàng khách trả |
-| Thủ kho & điều phối (`WAREHOUSE`) | `warehouse@ceratile.vn` | `Kho@12345678` | Nhập, kiểm, cất hàng, chuyển vị trí/chuyển kho, kiểm kê, soạn và xuất hàng |
-| Kế toán công nợ (`ACCOUNTANT`) | `accountant@ceratile.vn` | `KeToan@123` | Đơn mua hàng, nhà cung cấp, đối chiếu chứng từ ngoài |
-
-Chỉ dùng cho môi trường demo/phát triển. Khi triển khai thật, đổi mật khẩu hoặc khoá các tài khoản này (seed chạy lại không ghi đè mật khẩu đã đổi). Tài khoản `warehouse2@ceratile.vn` dùng để kiểm thử tách nhiệm vụ nhận hàng được mô tả ở mục seed bên dưới.
+Từ 12/12/2026 dự án không còn bộ seed hay dữ liệu mẫu: chạy trên dữ liệu thật. Tài khoản được tạo trong màn Quản lý tài khoản; danh mục quyền và vai trò cố định nằm ở `src/config/permissions.js`.
 
 ## Tech Stack
 - **Runtime:** Node.js (ESM `type: "module"`)
@@ -59,7 +49,6 @@ src/
 │   ├── roles/                      # Role & Permissions management (/api/roles)
 │   ├── upload/                     # Cloudinary media uploads (/api/upload)
 │   └── users/                      # User account management (/api/users)
-├── seeds/                          # Empty-database demo seeder (all 39 collections)
 └── shared/
     └── utils/
         ├── ApiError.js             # Custom error wrapper
@@ -98,58 +87,6 @@ npm run dev      # Starts with nodemon on port 3333
 ```bash
 npm test         # Runs node --test suite
 ```
-
-## Demo seed data
-
-Run `npm run seed` from the backend directory to explicitly load demo data. The seeder inserts data **only when the entire database is empty**.
-One existing document in any non-system collection, including a legacy collection,
-skips all seed inserts. Empty collections and indexes alone do not block seeding.
-An existing database with only accounts/roles is also skipped; this is not a migration.
-
-The dataset covers all **39 collections, 35 document kinds and 19 line kinds**:
-permissions/roles/accounts, warehouses/locations, parties, products/UOM/conversions,
-lots/policies, procurement, SO/WIR/OD/GI/POD/payment, CR/FD/SR, transfers,
-defects/dispositions, stocktake plans/counts/holds, references/links/approvals,
-inventory/batches/movements/reservations/allocations, audit and outbox.
-
-Fixtures include a completed sale, a wholly cancelled sale, a failed delivery with
-reopened demand and a replacement OD, a partial transfer with 2 pieces in transit,
-and a frozen stocktake with a draft resolution. Revision 3.3 adds a separate closed stocktake, an RR saved from a stocktake form, a mixed source/reserve RR directly from an SO without WIR and a no-compatible-source SO still without RR, per-recipient read/unread Notifications, planning guards and an unhandled zero-stock product. Stock balances reconcile to the
-seed ledger. Quantities and conversion factors use decimal strings.
-
-**MongoDB Atlas or a replica set is required** because all inserts commit in one
-transaction. For local MongoDB, configure a replica set (for example `rs0`) and use
-the matching `replicaSet` connection option shown in `.env.example`. Standalone
-MongoDB is rejected before inserts. Validation and index creation happen before
-the transaction; an insert failure rolls back the complete dataset. Running seed
-again preserves existing records, passwords, role permissions and warehouse scopes.
-
-All business records, supplier terms and external references are synthetic demo
-data. Evidence keys under `demo-only/` are placeholders, not uploaded files; POD
-metadata uses a tiny synthetic PNG hash. These are not proof of real inspections,
-deliveries or payments. Outbox fixtures are already marked delivered so they do
-not enqueue real messages.
-
-`npm run seed:sync-permissions` is separate, explicit maintenance: on a populated
-database it updates only existing roles using existing permission records. It
-never inserts missing roles/permissions or business fixtures, and fails before
-updates if required permissions are absent. Server startup never syncs permissions.
-`SEED_SYNC_ROLE_PERMISSIONS=true` applies only to the manual seed CLI.
-
-The six demo login accounts keep their existing credentials:
-
-- `admin@ceratile.vn` / `Admin@123` (Admin)
-- `owner@ceratile.vn` / `Owner@123` (Store Owner)
-- `sales@ceratile.vn` / `Sales@123` (Sales Staff)
-- `warehouse@ceratile.vn` / `Kho@12345678` (Warehouse Staff)
-- `warehouse2@ceratile.vn` / `Kho2@12345678` (Warehouse Staff, independent receiver)
-- `accountant@ceratile.vn` / `KeToan@123` (Accountant)
-
-`npm test` validates fixture schemas, coverage, references, credential hashes,
-ledger reconciliation and the nonempty-database guard without connecting to MongoDB.
-Set `MONGODB_TEST_URI` to a test replica set to also exercise insertion, repeat
-runs and transaction rollback. Integration tests always use random
-`sep490_seed_verification_<ObjectId>` databases and remove only those temporary databases.
 
 ## Replenishment and Notification revision 3.3
 

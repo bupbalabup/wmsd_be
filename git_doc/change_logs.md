@@ -1,3 +1,833 @@
+## 14/12/2026 — Bảng chuyển vị trí dùng chung cách nhập với cất hàng
+
+- Theo yêu cầu của người dùng, [chuyển vị trí BF03](docs/08_api/location-movements/README.md) và [cất hàng](docs/08_api/putaway/PUTAWAY_API.md) dùng chung bộ chọn vị trí, đơn vị, số lượng và nút chia thêm hoặc bỏ vị trí. Dấu **+** ở dòng cuối. Bảng chuyển giữ các cột tiến độ, hiển thị sức chứa và trọng tải ngay dưới từng ô. Xác nhận, cảnh báo và nhập lý do hủy đều nằm trên trang chi tiết.
+- Mỗi phần chuyển có thể nhập theo hộp hoặc đơn vị gốc nếu có quy đổi của lô. Chuyển đổi đơn vị giữ nguyên số lượng. Hộp nguyên vẫn phải chuyển nguyên hộp. Quyền, hợp đồng ghi tồn và cơ sở dữ liệu giữ nguyên.
+- Trên Chrome với cơ sở dữ liệu tạm, đã đối chiếu hai màn hình, kiểm tra chuyển nhiều dòng qua ba ô, đổi đơn vị, chặn ô quá nhỏ, chuyển một phần rồi đổi ô, thử lại, hủy, lịch sử và quyền ở các màn hình từ 390 đến 1.440 px. Đã kiểm tra lại thêm và bỏ vị trí, đổi đơn vị và xác nhận bên cất hàng.
+- 9 ca BF03 qua HTTP đạt. FE chi tiết lô đạt 5 ca và bỏ qua 11 ca. TypeScript, ESLint và Vite build đạt. Chưa chạy toàn bộ bộ kiểm thử. Dự án thiếu các script ui-check.sh và ui-cleanup.sh nên đã kiểm tra trực tiếp bằng Chrome và dọn môi trường thử riêng.
+
+## 14/12/2026 — BF03 tách dòng ngay trên bảng chi tiết
+
+- Theo yêu cầu của người dùng, [chuyển vị trí](docs/08_api/location-movements/README.md) cho nhập số lượng theo ô, thêm hoặc bỏ dòng tách và xác nhận ngay trên bảng tiến độ. Số còn lại thay đổi khi nhập. Số đã chuyển và ô nhận lấy từ giao dịch thực tế. Hộp nguyên giữ đúng quy cách. Người lập vẫn phải nêu lý do nếu hủy phần còn lại.
+- Một lượt cho phép tối đa 100 phần. Cùng một mã dòng có thể đi nhiều ô khác nhau. Lượt đầu phải gồm ô dự kiến của từng dòng được chọn. Khi đã chuyển một phần, có thể đổi ô cho phần còn lại. API kiểm tổng theo dòng và ghi cả lượt trong một giao dịch. Lịch sử lưu mã ô tại thời điểm chuyển và vẫn đọc được các lượt cũ. Không đổi schema hoặc dữ liệu triển khai.
+- 101 ca BE liên quan đạt trên MongoDB replica set tạm trong ba tệp tích hợp đơn bán, xuất bán và khả dụng sản phẩm, gồm 9 ca BF03. Chrome kiểm tra cất hàng mua, chuyển hai hộp vào hai ô, hai dòng kế hoạch vào ba ô, chuyển một phần rồi đổi đích, lịch sử, cảnh báo thể tích, thử lại khi gặp HTTP 503 mô phỏng, hủy và giới hạn quyền. Kiểm tra hiển thị ở 390, 1.366 và 1.440 px.
+- TypeScript, ESLint và Vite build đạt. Kiểm thử FE chi tiết lô đạt 5 ca, bỏ qua 11 ca. Chưa chạy toàn bộ bộ kiểm thử. Thiếu kịch bản ui-check.sh và ui-cleanup.sh trong dự án, đã kiểm tra bằng Chrome trên môi trường thử riêng. Giữ nguyên các báo cáo trên Drive.
+
+## 14/12/2026 — Chuyển một phần, đổi ô đích và kiểm kích thước
+
+- Theo yêu cầu người dùng, [BF03](docs/08_api/location-movements/README.md) cho người lập nhập lượng thực chuyển từng dòng. Khi lệnh ở `PARTIAL`, gửi `toLocationId` trong dòng xác nhận để đổi ô cho phần chưa chuyển. `location-movements` giữ mã dòng và tổng kế hoạch, lấy đích từng lượt từ giao dịch kho. FE hiển thị số còn lại và đích thực tế. Hủy phần còn lại giữ nguyên các lượt đã chuyển.
+- `location-space.js` kiểm [kích thước từng đơn vị](docs/08_api/RACK_STORAGE.md) khi tạo, sửa, xác nhận chuyển và khi giữ chỗ, xác nhận [cất hàng](docs/08_api/putaway/PUTAWAY_API.md). FE dùng cùng quy tắc tại danh sách và sơ đồ. `rack-contents.js` trả kích thước từng mã cho thao tác chuyển nguyên ô. Có thể xoay theo trục. Chưa mô phỏng cách xếp hàng 3D. Giữ quy tắc trọng tải và cảnh báo vượt tổng thể tích. Không đổi schema, không cần chuyển đổi dữ liệu, không ghi cơ sở dữ liệu triển khai.
+- 121 kiểm thử BE liên quan đạt trên MongoDB replica set tạm và các hàm tách biệt, gồm 6 ca HTTP BF03 trong `test/sales-order-simple.integration.test.js`. Chrome trên máy tính 1.440 px và điện thoại mô phỏng 390 px xác nhận cất hàng mua, chuyển từng hộp và chuyển 15 rồi 5 viên rời sang hai ô, đối chiếu tồn và lịch sử. FE vẫn khóa ô quá nhỏ khi ngắt API gợi ý. Đã kiểm tra hàm kiểm kích thước FE với nhiều mã, xoay, thiếu số đo và sát giới hạn.
+- TypeScript, ESLint và Vite build đạt. Suite chi tiết lô chạy 5 ca đạt, bỏ qua 11 ca tùy chọn. Thiếu `scripts/ui-check.sh` và `scripts/ui-cleanup.sh` trong FE nên dùng Chrome và dọn môi trường thử thủ công. Chưa chạy toàn bộ bộ kiểm thử. Các báo cáo trên Drive giữ nguyên.
+
+## 14/12/2026 — Đơn bán hiện hành và lệnh cất hàng theo kho
+
+- Theo yêu cầu của người dùng, mục IV.2 GAP-06 trên Report 1 trong Google Drive ghi rõ lấy hàng trả nhà cung cấp từ ô lưu trữ, xác nhận đóng gói để chuyển ra khu tập kết và xuất từ đó. Đối chiếu lại văn bản cho thấy chỉ một ô thay đổi. Giữ nguyên IV.5, LI-03 và LI-18.
+- `sales-orders`, `goods-issues`, `replenishments` và FE chỉ cho dùng đơn bán `SIMPLE` trong danh sách, chi tiết, sửa, hủy và lập lệnh xuất. Gỡ tạo đơn theo lịch, giao diện đơn cũ, in hóa đơn và chọn đơn cũ để xuất. Giữ phiếu xuất kho, liên kết chứng từ trước đây và dữ liệu lịch sử. Xem [đơn bán](docs/08_api/sales-orders/README.md), [phiếu xuất](docs/08_api/GOODS_ISSUES.md) và [nguồn bổ sung](docs/08_api/REPLENISHMENT_COVERAGE.md).
+- `putaway`, `transfer-order-header.schema.js` và `warehouse-work.js` dùng lệnh cất chung cho Warehouse Staff cùng kho. Lệnh mới bỏ `assignedTo`, giữ người tạo và người xác nhận. Lệnh cũ có người nhận vẫn dùng được. Giữ ràng buộc người được giao cho các loại lệnh khác. Đã cập nhật [hợp đồng cất hàng](docs/08_api/putaway/PUTAWAY_API.md), PROJECT_GUIDE, MODEL_MAP, từ điển dữ liệu, bảng quan hệ và context FE. Không cần migration, không ghi DB triển khai.
+- Kiểm tra trên MongoDB replica set riêng bằng 115 kiểm thử liên quan tới đơn bán, phiếu xuất, tồn, nhập mua và cất hàng, cùng 4 ca nhập kho trong phase4-receiving. Tất cả đạt. 63 kiểm thử FE, TypeScript, ESLint và Vite build đạt. Chrome xác nhận nhân viên kho khác hoàn thành lệnh cất, Sales không vào được cất hàng, kho không vào được đơn bán và đơn cũ không mở được. Repo FE thiếu `scripts/ui-check.sh`, đã kiểm tra trực tiếp giao diện trên máy tính và chiều rộng 390 px. Chưa chạy toàn bộ bộ kiểm thử.
+
+## 14/12/2026 — Rà và sửa Report 3 (SRS)
+
+- Google Doc WMSD_Report3: sửa nghiệp vụ, quyền, tác nhân, danh sách màn hình và thông báo cho khớp code; thay Figure 1, 5, 23.1–23.5, thêm Figure 3; sửa chú thích Figure 5; cập nhật mục lục. Không đổi code.
+
+## 14/12/2026 — Figure 1 và bảng quy trình bán hàng trong Report 1
+
+- Thay ảnh Figure 1: giữ sơ đồ cũ, đổi các bước Delivery Order thành tạo và ghi sổ Goods Issue; rút bảng mô tả cho khớp sơ đồ; làm mới mục lục. Không đổi mã nguồn, API hay dữ liệu.
+
+## 14/12/2026 — Rà toàn bộ Report 4
+
+- Sửa mô tả kiến trúc và package, nhãn tiếng Việt ở III.1.2, tham chiếu mục tiêu hiệu năng ở III.2 cho khớp code và Report 3. Lỗi còn lại (chủ yếu ở hình và mục II.5 còn thiếu) ở mục 30 của CHANGES_SESSION.md. Không đổi mã nguồn, API hay dữ liệu.
+
+## 14/12/2026 — Ba chỗ chữ trong Report 4
+
+- Xoá mục IV còn câu mẫu, sửa dòng 09/11 trong Change Log và câu quyền đọc phiếu nhập cho khớp một kho; cập nhật mục lục. Không đổi mã nguồn, API hay dữ liệu.
+
+## 14/12/2026 — Vẽ lại sơ đồ mục II.8 Report 4
+
+- Thay class diagram và sequence diagram chuyển vị trí cho khớp code (thêm trang chi tiết, controller; xác nhận/huỷ tách hình riêng ở 8.2.1 và 8.2.2); message viết mức thiết kế, hộp class giữ đủ ba ngăn; cập nhật mục lục. Các sơ đồ khác cần vẽ lại ở mục 28 của CHANGES_SESSION.md. Không đổi mã nguồn, API hay dữ liệu.
+
+## 14/12/2026 — Ngày ở bìa Report 3
+
+- Đổi thành Sep 2026 cho khớp Report 4.
+
+## 14/12/2026 — Lỗi trình bày Report 4
+
+- Ngày ở bìa thành Sep 2026, tổng số trang ở chân trang, dòng 06/12 trong Change Log, tiêu đề trống ở mục đơn mua, ngắt trang mục 3.2, mục lục.
+
+## 14/12/2026 — Report 4 theo phạm vi hiện tại
+
+- Xoá mục II.9 chuyển kho; sửa số UC trả hàng và truy vết; một tài khoản tối đa một kho; bỏ Docker khỏi mô tả triển khai; cập nhật mục lục. Phần còn lại ở mục 27 của CHANGES_SESSION.md.
+
+## 14/12/2026 — Sửa lỗi chữ Report 3
+
+- Thời gian làm mới thông báo 30 → 15 giây; sửa tham chiếu II.6 → II.5, II.10.1 → II.9.26–II.9.31; JOB-02 trỏ III.15.1. Sơ đồ chưa sửa được liệt kê ở mục 26 của CHANGES_SESSION.md.
+
+## 13/12/2026 — Report 1 và Report 3 theo luồng hiện tại
+
+- Trên Drive: viết lại mô tả quy trình bán, mua, trả hàng trong Report 1 và bổ sung phạm vi FE; đồng bộ mã FE, điều kiện xác nhận đơn, số điện thoại bắt buộc và quy trình di chuyển hàng trong Report 3. Không đổi mã nguồn, API hay dữ liệu.
+
+## 14/12/2026 — Refactor Sales Order về một luồng nghiệp vụ
+
+- **Mô hình & Shared (`be/src/models/`, `be/src/shared/utils/`, `be/src/modules/notifications/`)**:
+  - Bỏ `header.flow` khỏi `sales-order-header.schema.js` và lọc bỏ khi đọc ở `sales-order.model.js`. Toàn bộ hệ thống dùng một luồng Sales Order thống nhất (`DRAFT` → `CONFIRMED` → `PARTIAL` → `COMPLETED` | `CANCELLED`), không còn phân nhánh `SIMPLE` và legacy.
+  - Chuyển tiện ích dùng chung khỏi `modules/sales-orders/`: `shared/utils/sales-commitments.js` (`COMMITTED_SALES_ORDER_STATUSES`), `shared/utils/sales-commitment-notifications.js`, `shared/utils/stock-reservation-tree.js`, `shared/utils/redact-prices.js`, `shared/utils/document-query.validation.js` và `modules/notifications/in-app.js`; bỏ `syncAllocationChain`. Cập nhật `product-availability.js` bỏ lọc `header.flow`.
+- **Module & Routes (`be/src/modules/sales-orders/`, `goods-issues/`, `replenishments/`, `return-workflows/`, `search/`)**:
+  - Gộp `sales-orders/` từ 14 tệp còn 7 tệp (`README.md`, `sales-order.access.js`, `sales-order.validation.js`, `sales-order.service.js`, `sales-order.read.service.js`, `sales-order.controller.js`, `sales-order.routes.js`). Gỡ các endpoint đã nghỉ (`/sales-orders/options`, `update-remainder`, `cancel-remainder`, `issue-requests`, `source-evidence`, `evidence`, `/outbound-deliveries`, `/delivery-schedules`, `/delivery-orders`); xóa module `delivery-orders/`.
+  - Chuyển xác nhận soạn hàng sang `goods-issues/sales-picking.service.js` + `sales-picking.routes.js` (`POST /api/picking-tasks/:id/confirm`), chặn `DIRECT`; gỡ 4 endpoint hậu xuất kho và 4 cờ `capabilities` tương ứng; chặn `POST /goods-issues/:id/picking-tasks` trên `DIRECT`; bỏ `salesOrder.flow`.
+  - Gỡ nguồn `SALES_SHORTAGE` ở `replenishments/`; giữ `header.salesOrderId` trên RR và bỏ kiểm `header.flow`. Ở `return-workflows/`, bỏ `orderFlow`, tra cứu đơn cũ `DELIVERED` theo SĐT (chỉ nhận `COMPLETED`), và gỡ endpoint ghi `failed-deliveries` (giữ `GET`). Cập nhật phạm vi đọc ở `search.service.js` và `notifications/sources.js` / `rules.js`.
+  - Cập nhật `scripts/release-legacy-so-holds.mjs` và `scripts/generate-db-overview.mjs` bỏ `header.flow = SIMPLE`.
+- **Frontend (`fe/src/`)**:
+  - Gỡ module `features/sales-delivery/`, `SalesInvoice.tsx`, các trang `LegacySalesOrderView`/`OutboundOrders`/`PickingTasks`, route `/sales-delivery*`, `/delivery-schedules`, `/delivery-orders*`, luồng ghi `failed-deliveries` (giữ xem lịch sử), và `flow` / 4 cờ hậu xuất trên phiếu xuất kho.
+- **Tài liệu & Kiểm thử**:
+  - Đồng bộ `MODEL_MAP.md`, `WMSD_Data_Dictionary.md`, `src/models/CHANGELOG.md`, `docs/04_so_do/WMSD_Backend_Packages_UML.md`, `docs/08_api/*.md`, `fe/context.md`; chạy `npm run docs:check`, bộ test tích hợp BE (`sales-order-simple`, `sales-goods-issue-simple`, `product-availability`, `phase4-receiving`, `phase5-direct-po`, `return-detail-read`, `customer-return-putaway`, `stock-lookup-reports`, `replenishment`, `purchase-order`) và FE (`tsc --noEmit && vite build`, `vitest`).
+
+## 14/12/2026 — Sơ đồ đơn bán SIMPLE và xuất kho bán hàng (đợt 10)
+
+- Theo phạm vi người dùng chốt ngày 14/12/2026, bộ sơ đồ mô tả SO `SIMPLE` và phiếu xuất trực tiếp trong một kho. Hai trang lớp và tám trang tuần tự tách mốc xác nhận SO, giữ tồn theo dòng phiếu và ghi `PGI`. Lifeline dùng tên rút từ mã nguồn, bỏ phần mở rộng cuối, có dấu `:` và stereotype theo vai trò. [Draw.io](docs/04_so_do/WMSD_SO_SIMPLE_Diagrams.drawio)
+- Đã xuất và kiểm hình 10 trang, đối chiếu 44 trang gốc trong sơ đồ tổng và ghi kết quả đợt 10 vào kế hoạch đồng bộ. Đã chạy 72 ca API được chọn trên MongoDB replica set cục bộ và 44 ca FE, tất cả đạt. Phạm vi thay đổi thuộc tài liệu.
+- Đã gộp 10 trang vào tệp BF01, chuẩn hóa lifeline của 21 sequence theo dạng `:PurchaseOrderService` và thêm lifeline model `<<entity>>` cho các sequence BF01. Rà lại quan hệ RR–SO theo phạm vi `SIMPLE`, chuyển tên thành phần và dẫn chiếu cất hàng sang module `putaway`. Xuất PNG đủ 26 trang và đồng bộ sơ đồ Mermaid trong hướng dẫn đọc. [Draw.io BF01](docs/04_so_do/WMSD_BF01_Diagrams.drawio) · [Hướng dẫn](docs/04_so_do/WMSD_BF01_Diagrams_Review.md)
+
+## 14/12/2026 — Đồng bộ giao diện trả hàng với Mua và Nhập
+
+- Thu gọn bộ lọc, đưa nút tạo sang phải trên máy tính, thống nhất tiêu đề, nút quay lại và vị trí lưu nháp, gửi duyệt. Danh sách trả NCC bỏ các bộ lọc thỏa thuận và biên nhận cũ.
+- Đặt đơn vị cạnh số lượng trả NCC. Quy đổi theo lô khi lấy hàng. Bộ đếm thực nhận tính cả dòng tách bao bì. Giữ nguyên API, quyền và xử lý tồn kho. Xem [luồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
+- 78 kiểm thử giao diện đạt. TypeScript, ESLint các tệp sửa và bản dựng sản xuất đạt. Đã thử tìm, xóa lọc trên Chromium 390 px và lọc trạng thái trên máy tính.
+- Atlas demo với hai sản phẩm mỗi luồng. Khách trả hiển thị 1 Hộp + 4 Viên cùng lô, nhập kho và cất đủ. Trả NCC chặn xuất trước duyệt, tự chọn khu tập kết khi đóng gói, một lần Xuất kho hoàn tất đơn. Kế toán không cần xác nhận. Chưa đánh giá lại hiệu năng 50 phiên.
+
+## 13/12/2026 — Chặn Owner kế thừa quyền tạo, ghi sổ và đảo Phiếu Nhập Khác
+
+- Nguồn quyết định: người dùng chốt ngày 13/12/2026 giữ bước Owner duyệt phiếu nhập khác và không cho Owner lập/sửa/ghi sổ/đảo phiếu.
+- BE (`src/config/permissions.js`): thêm `goods_receipt_other:create`, `goods_receipt_other:post` và `goods_receipt_other:reverse` vào `ownerInheritanceExclusions` để `OWNER` chỉ có `goods_receipt_other:read` và `goods_receipt_other:approve`, nhất quán với `goods_receipt_inspection:*`. Không cần sửa FE hay migrate DB vì FE đọc trực tiếp danh sách quyền và `capabilities` từ BE.
+- Tài liệu: cập nhật `git_doc/docs/08_api/GOODS_RECEIPTS.md`.
+- Kiểm thử: bổ sung ca `UT-MTD-OTHER-14` trong `test/unit/other-receipts/other-receipt.test.js` và chạy `npm run docs:check`.
+
+## 13/12/2026 — Nâng cấp luồng Tạo & Chi tiết Phiếu Nhập Khác (tự chọn khu tập kết, putaway và bằng chứng tùy chọn)
+
+- Nguồn quyết định: người dùng yêu cầu ngày 13/12/2026. Khi nhập kho không chọn vị trí nhận trên form; hệ thống tự chọn 1 vị trí tập kết (`STAGING`) cho dòng hàng đạt (`GOOD`) giống phiếu nhập mua (và ô `QUARANTINE` cho dòng khác `GOOD`), sau đó mở lệnh cất hàng (`PUTAWAY`) và hiển thị nút **Cất hàng** sang màn putaway.
+- BE (`other-receipt.service.js`, `goods-receipt.validation.js`, `goods-receipt.service.js`, `putaway.service.js`, `putaway-progress.js`): bỏ bắt buộc `destinationLocationId` và tự phân giải `STAGING`/`QUARANTINE`; bỏ bắt buộc bằng chứng khi `submit` và `post` (vẫn kiểm tra hợp lệ nếu có); tự mở cặp `ITR`/`TO` `PUTAWAY` khi `post` và hủy nếu đảo phiếu khi còn `OPEN` chưa lập kế hoạch; bổ sung `putawayTaskId`, `putawayStatus`, `capabilities.putaway`, `createdByName`, `postedByName` trên chi tiết phiếu `OTHER`; hỗ trợ `OTHER` trong `putaway`.
+- FE (`OtherReceiptForm.tsx`, `OtherReceiptDetail.tsx`, `OtherReceiptReverseModal.tsx`, `receiptsApi.ts`, `PutawayDialog.tsx`, `PutawayListPage.tsx`, `receipt.types.ts`): bỏ nút **Thêm dòng** và trường **Vị trí nhận**, thay bằng `ProductSearchInput` giống RR/SO; thiết kế lại chi tiết phiếu Nhập khác (bỏ card "Theo dõi tình trạng", chuyển bằng chứng tùy chọn kèm danh sách xem/tải vào **Thông tin chung**, thêm nút **Cất hàng** khi `POSTED`).
+- Tài liệu & quy tắc: cập nhật `git_doc/docs/08_api/GOODS_RECEIPTS.md`, `be/AGENTS.md` (đồng bộ `CLAUDE.md`, `GEMINI.md`) và `fe/AGENTS.md`.
+- Kiểm thử: `be/test/unit/other-receipts/other-receipt.test.js` (16/16 đạt) và `fe/test/features/receipts/OtherReceiptFlow.test.tsx`.
+
+## 13/12/2026 — Đồng bộ Database Design theo schema hiện hành (đợt 9)
+
+- Sau khi người dùng duyệt sơ đồ, đồng bộ các bảng I.3 Report 4 với 54 collection, bốn loại phiếu nhập và phạm vi một kho. Mục I.3.10 mô tả chuyển vị trí nội bộ và cất hàng từ phiếu mua hoặc khách trả. Đưa `delivery_schedules` về nhóm bán hàng với phạm vi tương thích.
+- Cập nhật generator, 11 trang Overview, Full Relationships, bảng quan hệ, Data Dictionary, `schema.json`, Model Map, Runtime, chỉ mục và Report 4 Draft. ERD SQL-style cũ được dẫn theo mốc lịch sử.
+- Thay năm hình trong Report 4 ở I.3.3 và I.3.7–10. Giữ chiều rộng và thu chiều cao hình I.3.10 theo tỉ lệ mới. Mục lục trỏ I.3.10 tới trang 25. Đối chiếu PDF 63 → 60 trang, xác nhận năm hình mới khớp ảnh duyệt và 49 hình còn lại giữ nguyên.
+- Đã kiểm XML của hai sơ đồ, nguồn 54 collection, bội số GR → ITR → TO và hai chế độ `--check` của generator. `npm run docs:check` đạt với 54 collection và 1.505 liên kết. Chân trang Report 4 còn mẫu tổng trang `/13` từ trước đợt này.
+
+## 13/12/2026 — Tải danh sách và chi tiết khách trả
+
+- Tách phần khởi tạo truy vấn khỏi giao diện, kiểm tra quyền theo tuyến và ưu tiên tải danh sách, chi tiết khách trả. Các yêu cầu đồng thời từ nhân viên kho có cùng phạm vi kho dùng chung lượt đọc phiếu đang chạy. Giao dịch ghi vẫn đọc độc lập. Xem [API trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
+- Đạt 6 test BE, 7 test FE, X-06 trên Atlas, typecheck, lint các tệp FE đã sửa và build. Đối chiếu 19 phản hồi API trước và sau sửa, dữ liệu và phân quyền khớp.
+- Atlas QA, 100.000 dòng tồn, 25 phiên PC và 25 phiên laptop. P95 hiển thị danh sách 5,532 s, tìm nguồn 1,350 s, chi tiết 3,166 s, chứng từ trang 1 và 2 lần lượt 2,044 s và 0,687 s. Không có lỗi HTTP trong 250 mẫu. TC-PERF-TP-01 và TC-PERF-TP-02 chưa đạt 95% trong 2 giây trên từng màn. So với lượt hai máy trước, danh sách chậm hơn 40 ms, chi tiết nhanh hơn 122 ms và trang đầu chứng từ vượt ngưỡng 44 ms.
+
+## 13/12/2026 — Giảm thời gian mở Hàng khách trả và Chứng từ theo lô
+
+- Gom lượt đọc tài khoản trong 8 ms cho các GET liên quan, kiểm tra token riêng và đọc lại quyền ở mỗi nhóm. Đọc song song liên kết phiếu xuất và chứng từ liên quan. Bảng khách trả chỉ lấy 5 trường, giảm phản hồi 21 dòng từ 52.511 xuống 4.057 byte. FE tải truy vấn cùng lúc với giao diện và không chờ phông chữ. Xem [API trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
+- Đạt 5 test BE, 6 test FE, X-06 trên Atlas, typecheck, lint các file FE đã sửa và build. Đối chiếu 19 phản hồi API với bản gốc và so sánh danh sách rút gọn với dữ liệu đầy đủ cho 4 vai trò. Không lệch dữ liệu hoặc phân trang.
+- Atlas, 100.000 dòng tồn, 50 phiên Chromium đồng thời trên một máy, 50 mẫu mỗi màn. P95 danh sách 4,791 s, tìm nguồn 1,520 s, chi tiết 3,899 s, chứng từ trang 1 và 2 lần lượt 3,083 s và 0,797 s. Không lỗi trong 250 mẫu. TC-PERF-TP-01 và TC-PERF-TP-02 vẫn chưa đạt ngưỡng 95% trong 2 giây.
+- Đối chứng một trình duyệt cùng 49 phiên gọi API chính và nền trên Atlas. Một mẫu hiển thị mỗi màn cho danh sách, chi tiết và trang đầu chứng từ lần lượt mất 601, 1.444 và 407 ms. Tải hiển thị đồng thời trên máy dùng chung ảnh hưởng đến kết quả. Chưa đo trên nhiều máy.
+
+## 13/12/2026 — Tối ưu danh sách, chi tiết khách trả và truy xuất lô
+
+- Gộp truy vấn trùng đang chạy theo phạm vi dữ liệu, đọc song song dữ liệu liên quan và dùng chung lịch sử giao dịch cho số lượng theo lô. Gộp các nhánh truy xuất lô, giữ bộ lọc loại phiếu. FE tách mã tải cho danh sách, chi tiết và truy xuất. Xem [API trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md).
+- Đã so sánh 19 phản hồi API trên Atlas trước và sau sửa, gồm phân trang, kho khác và các vai trò. Dữ liệu, trạng thái và metadata khớp. Đạt 4 kiểm thử đơn vị BE, X-06 trên Atlas, 6 kiểm thử FE, typecheck, lint các file FE đã sửa và build.
+- Đo lại 100.000 dòng tồn, 50 phiên Chromium đồng thời trên một máy, 50 mẫu mỗi màn hình. P95 (giây) danh sách 6,904, tìm nguồn 1,376, chi tiết 6,324, chứng từ trang 1 và 2 lần lượt 4,271 và 1,823. Không lỗi HTTP. TC-PERF-TP-01 và TC-PERF-TP-02 vẫn chưa đạt 95% trong 2 giây cho từng màn hình. Tải trình duyệt dùng chung máy với ứng dụng, chưa tách riêng chi phí CPU máy khách.
+
+## 13/12/2026 — Tìm đề nghị khách trả theo phiếu xuất gốc
+
+- Bổ sung tìm kiếm theo mã phiếu xuất bán và lý do từng dòng trên danh sách Hàng khách trả. Cập nhật gợi ý ô tìm kiếm và [tài liệu API](docs/08_api/RETURN_WORKFLOWS_NATIVE.md). Giữ phạm vi kho, người tạo và trạng thái.
+- X-06 tái hiện lỗi trước khi sửa và đạt sau khi sửa trên Atlas. ITC-CR-001 và ST_CR_01 đạt trên dữ liệu demo Atlas, gồm mở phiếu xuất từ đơn trả. Đã kiểm tra chéo hai kho, chạy 6 test giao diện trả hàng, typecheck và build. Chưa đo hiệu năng ở tải lớn.
+
+## 13/12/2026 — Phân biệt hàng chờ cất và hàng khả dụng xuất bán
+
+- Theo quyết định của người dùng, nhập hàng đạt ghi nhận tồn thực tế tại Khu tập kết trong cùng kho. Cất từng phần chỉ tăng lượng ở kệ tương ứng. Không đổi schema hay di chuyển dữ liệu.
+- product-availability, sellable-stock, warehouse-stock và sales-orders tách lượng trên kệ khỏi tập kết, cam kết và đơn mua. Replenishments và cảnh báo tồn tính nguồn chờ cất tự do. FE cập nhật Tra cứu hàng tồn và Đơn bán. Xem [hợp đồng tồn](docs/08_api/INVENTORY_AVAILABILITY.md) và [đơn bán](docs/08_api/sales-orders/README.md).
+- Đạt 137 kiểm thử BE liên quan (gồm HTTP với MongoDB cục bộ biệt lập và kiểm thử đơn vị), 50 kiểm thử FE, typecheck, lint và build. Chưa kiểm tra trình duyệt thật. Repo FE thiếu scripts/ui-check.sh.
+
+## 13/12/2026 — Đơn bán: hiển thị kho hết hàng và số hộp chưa cất
+
+- Nguồn quyết định: người dùng ngày 13/12/2026.
+- Trước: "Thiếu N" kèm "Chờ cất: M viên". Sau: khi kệ còn 0 hiện "Kho hết hàng"; kèm "Chưa cất: M hộp" theo đơn vị của dòng. Chỉ đổi giao diện, điều kiện xác nhận đơn không đổi.
+
+## 13/12/2026 — Đơn bán: số điện thoại khách là bắt buộc
+
+- Nguồn quyết định: người dùng ngày 13/12/2026.
+- Trước: `customerPhone` tuỳ chọn. Sau: bắt buộc khi tạo đơn và khi lưu đơn nháp (BE và FE); đơn cũ không bị chuyển đổi dữ liệu.
+- Ảnh hưởng: `POST /sales-orders`, `POST /sales-orders/:id/update`; lưu lịch đơn không cho xoá trắng số điện thoại.
+- Tài liệu đã cập nhật: CUSTOMER_DOCUMENT_SNAPSHOTS.md, GOODS_ISSUES.md, RETURN_WORKFLOWS_NATIVE.md.
+
+## 13/12/2026 — Report 1: đánh số đề mục Proposed Solution (đợt 9)
+
+- Nguồn quyết định: người dùng ngày 13/12/2026 (kiểm tra lại Report 1; đánh số các đề mục cho Proposed Solution).
+- Đã làm: thêm 8 đề mục đánh số vào mục IV và cập nhật mục lục; không đổi nội dung khác.
+- Còn lại (chưa sửa): Figure 1, bảng kèm theo và GAP-05 còn nội dung giao hàng (trái LI-12); bảng Figure 4, 5, 6 lệch bước so với sơ đồ; FE-06 chưa mô tả hàng lỗi.
+
+## 13/12/2026 — Report 3: đặc tả toàn bộ UC trong Project Tracking (đợt 8)
+
+- Nguồn quyết định: người dùng ngày 13/12/2026 (xoá 6 mục tóm tắt; mô tả spec cho toàn bộ UC có trong Project Tracking).
+- Đã làm: thêm 22 UC (15, 23, 54–58, 61, 70–74, 80, 92, 120–123, 149–151) vào mục II, bảng danh mục và ma trận quyền; xoá 6 mục không phải UC; đánh lại số mục; tổng 161 UC.
+- Mức rà: 22 UC viết theo route, quyền và thông báo lỗi trong code; chưa chạy thử trên ứng dụng.
+- Kiểm tra: đọc lại từ Drive; 161 đặc tả khớp danh mục, đúng 6 dòng 4 cột; phần ngoài mục II không đổi ngoài 22 dòng mới và số tổng UC.
+- Còn lại: mục lục; sơ đồ use case mục 4.3; code vẫn còn module giao hàng.
+- Bổ sung: ma trận quyền UC-109/111/112 ghi Accountant là "Historical compatibility" theo quyền supplier_return:record_agreement và supplier_return:close; Store Owner để "—" dù code cho kế thừa hai quyền này.
+
+## 13/12/2026 — Report 3: mô tả đủ và rà UC specification (đợt 7)
+
+- Nguồn quyết định: người dùng ngày 13/12/2026 (mô tả toàn bộ UC, rà đúng sai, giữ đúng khung bảng của template).
+- Đã làm: 139/139 UC có bảng 4 cột theo template (sửa 63, dựng lại 24 bảng 2 cột, thêm UC-93 đến UC-98); nội dung đối chiếu với code BE hiện tại, ví dụ UC-05 duyệt đúng lượng đề nghị, UC-06 có thao tác đóng đề nghị, UC-81/82 không có Warehouse Staff.
+- Mức rà: 93 UC được viết hoặc chỉnh lại; các UC còn lại đọc lướt theo quyền và quy tắc, chưa đối chiếu từng dòng.
+- Kiểm tra: đọc lại từ Drive; 139 đặc tả khớp danh mục, đúng 6 dòng 4 cột; phần ngoài mục II không đổi.
+- Còn lại: mục lục; 6 mục tóm tắt không phải UC trong mục II; ma trận quyền UC-109/111/112; code vẫn còn module giao hàng.
+
+## 13/12/2026 — Report 3: sửa mục II Use Case Specifications (đợt 6)
+
+- Nguồn quyết định: người dùng ngày 13/12/2026 ("sửa toàn bộ mục II"; xác nhận "Đúng, không giao hàng").
+- Đã làm: xoá mục chuyển kho, 4 use case đơn vị tính, các khối giao hàng và hoàn tất xuất bán trực tiếp (31 mục); đổi 177 dẫn chiếu UC theo Project Tracking; viết lại 15 câu; đánh lại số mục.
+- Kiểm tra: đọc lại từ Drive; phần ngoài mục II không đổi; 133 đặc tả UC trùng tên danh mục, không trùng mã; UC-93 đến UC-98 có trong danh mục nhưng không có đặc tả riêng.
+- Lưu ý: code BE và FE hiện vẫn còn module giao hàng (thay đổi bỏ giao hàng chưa commit đã không còn trong bản checkout), nên tài liệu đang đi trước code.
+- Còn lại: mã màn hình SC trong mục II chưa khớp bảng màn hình; chưa đối chiếu lại từng đặc tả với code; mục lục chưa cập nhật.
+- Dữ liệu và code: không đổi.
+
+## 13/12/2026 — Report 3: chỉnh thứ tự mục III theo template (đợt 5)
+
+- Nguồn quyết định: người dùng ngày 13/12/2026 ("Có, sửa giúp tôi" sau khi so với template Report 3).
+- Đã làm: chuyển mục In-App Notification Center thành III.15, trước Background Job Inventory (III.16) và External API Inventory (III.17); sửa dẫn chiếu ở bảng API và job; sửa số use case ở mục 4.2 từ 160 thành 139.
+- Kiểm tra: đọc lại từ Drive, chỉ 11 dòng liên quan thay đổi.
+- Còn lại: mục lục chưa cập nhật (người dùng chưa cần); mục II còn bản cũ.
+- Dữ liệu và code: không đổi.
+
+## 13/12/2026 — Report 3: xoá nội dung chuyển kho, đơn vị tính, giao hàng còn sót (đợt 4)
+
+- Nguồn quyết định: người dùng ngày 13/12/2026 ("Có, xoá tiếp"; mục I, III, IV, V, không sửa mục II).
+- Đã làm: xoá 3 khối (2 thực thể chuyển kho, mục danh mục đơn vị tính, mục lịch giao và đơn giao), 21 dòng (DR-08, BR-14 đến BR-16, các màn hình đã bỏ) và dòng viết tắt TR/TD; viết lại 58 câu; đánh lại mục III.15–18 thành III.14–17. Xoá một ký tự thừa "h" ở trang bìa do thao tác phím tắt trong phiên này.
+- Kiểm tra: đọc lại từ Drive và so từng dòng, mục II không đổi.
+- Còn lại: mục lục chưa cập nhật; ERD và sơ đồ là ảnh; mã SC có khoảng trống; mục II còn mã UC cũ.
+- Dữ liệu và code: không đổi.
+
+## 13/12/2026 — Report 3: đổi mã UC theo Project Tracking (đợt 3)
+
+- Nguồn quyết định: người dùng ngày 13/12/2026 ("Đổi số ngay"; không sửa mục II Use Case Specifications).
+- Đã làm: danh mục UC và ma trận quyền dùng mã theo Project Tracking; xoá UC-33–36 (đơn vị tính) và UC-105/106 (giao hàng) ở hai bảng. Đọc lại từ Drive: mỗi bảng 139 dòng, tên và mã khớp bảng đổi số, không trùng mã.
+- Đã đổi dẫn chiếu UC ở mục I, III, IV, V bằng Apps Script gắn với Report 3 (399 chỗ trên 218 dòng). Đọc lại từ Drive: khớp kết quả tính trước, các dòng khác kể cả mục II không đổi.
+- Chưa làm: mục II còn mã cũ; 12 dòng chỉ nói về chuyển kho hoặc đơn vị tính còn mã cũ, chờ xoá hoặc viết lại.
+- Dữ liệu và code: không đổi.
+
+## 13/12/2026 — Report 1, Report 3, Project Tracking: phiếu nhập và chuyển kho (đợt 2)
+
+- Nguồn quyết định: người dùng ngày 13/12/2026 (phiếu nhập không còn phân hàng đạt/hàng lỗi; mục A sửa tay, chưa sửa UC Spec).
+- Report 1: sửa FE-03 và phần xử lý của GAP-01, GAP-03. Project Tracking: sửa mô tả UC-17.
+- Report 3: xoá III.8.2, I.2.4 (BF-04), 15 dòng UC-79–93 ở danh mục UC và ma trận quyền; bỏ chuyển kho khỏi BR-07, BR-08, từ viết tắt GR và mục phân tách nhiệm vụ.
+- Chưa làm: phần chuyển kho còn lại (thực thể, BR-14–16, TR/TD, danh sách màn hình, sơ đồ), đơn vị tính, giao hàng, BF-03, UC còn thiếu, đánh số lại UC/FE; toàn bộ mục II (UC Spec).
+- Dữ liệu và code: không đổi.
+
+## 13/12/2026 — Report 3 và Project Tracking: sửa cho khớp code (đợt 1)
+
+- Nguồn quyết định: người dùng yêu cầu ngày 13/12/2026 (chỉ Sales Staff tạo yêu cầu bổ sung; bỏ calibre; hàng chờ cất nằm ở Khu tập kết).
+- Project Tracking (sheet WBS): sửa mô tả UC-01, UC-03, UC-04, UC-26, UC-27, UC-72, UC-73.
+- Report 3: BR-09 (có PO trực tiếp, một yêu cầu tách được nhiều PO); Quick Search; mỗi tài khoản một kho; thêm trường khối lượng mỗi viên; đơn vị gốc là ba đơn vị cố định; quyền Store Owner cho UC-30/31/70–73/173/174; dẫn chiếu REL-04 và UC-76. Đã đặt tên phiên bản trước khi sửa: "Truoc khi dong bo 13/12/2026".
+- Xác minh FE-03: luồng nhập mua luôn ghi GOOD/ACCEPT (goods-inspection.service.js); giữ hộ chỉ còn cho phiếu cũ. Report 1 FE-03 chưa sửa.
+- Chưa làm: đánh số lại UC/FE, bỏ chuyển kho/đơn vị tính/giao hàng, thêm BF-03 và các UC còn thiếu, danh sách màn hình, mã SC và Figure 4 trùng.
+- Dữ liệu và code: không đổi.
+
+## 13/12/2026 — Nhập và cất hàng khách trả
+
+Kho tạo phiếu từ đơn đã duyệt, lưu nháp nếu cần rồi nhập hàng vào khu tập kết. Hệ thống tạo lệnh cất hàng. Bỏ danh sách phiếu kiểm trên giao diện, giữ dữ liệu cũ và phân quyền khi ghi sổ. Hủy lệnh chưa thực hiện khi đảo phiếu đủ điều kiện.
+
+Đã kiểm tra test nghiệp vụ trả hàng, TypeScript, build và hai lượt nhập trên Atlas riêng với hai sản phẩm, gồm ca 1 Hộp + 4 Viên cùng lô. Đã đối chiếu tồn tập kết trước và sau cất. Atlas chặn cất lại, phiên bản cũ, đảo phiếu sai quyền và đảo sau khi đã cất. Frontend 185 đạt, 11 bỏ qua. Backend 6 đạt, không chạy 10 bộ tích hợp yêu cầu MongoDB local. Chưa thử đảo thành công trước khi cất trên Atlas.
+
+## 13/12/2026 — Report 1: đồng bộ với code
+
+Theo yêu cầu người dùng, sửa trên Google Doc WMSD_Report1: FE-01 (yêu cầu bổ sung do Sales Staff tạo), FE-03 (hàng đạt nhập vào khu tập kết), bỏ "actual calibre", phạm vi tìm nhanh ở FE-08, bảng từ viết tắt (bỏ PGI, thêm BF và SRS), số chú thích hình, thêm một dòng Change Log. Chưa sửa: bảng và hình Figure 1 (còn Outbound Delivery, PGI, hoá đơn nội bộ), tiêu đề trong hình Figure 3.
+
+## 13/12/2026 — Siết ràng buộc đơn vị và dữ liệu kho
+
+Đơn vị trên sản phẩm, quy đổi và dòng chứng từ dùng enum chuỗi cố định. Quy cách đóng gói dùng Hộp. Khối lượng phải dương khi ghi sản phẩm. Đối chiếu hệ số khi kiểm kê và lọc lô chưa xác minh. Scripts cũ không tạo lại uoms. Migration harden-unit-catalogue bổ sung index, giới hạn một kho hoạt động, bỏ index nhập tồn đầu cũ, siết validator và bù diện tích. Không thay hệ số lịch sử hoặc ID người tạo cũ.
+
+Kiểm tra 13/12/2026: 245 ca Node đạt trên replica set local cô lập, gồm luồng HTTP nhập hàng, cất hàng và chuyển vị trí. Frontend đạt 37 ca Vitest liên quan, typecheck và ESLint các file đã sửa. Atlas wmsd_database đã triển khai và preview lại không còn bước cần áp dụng. Hai sản phẩm GL-6060-M01 và GL-6060-X02 chờ khối lượng xác minh. Giữ ID người tạo cũ trên hai quy đổi để đối soát theo yêu cầu. Chưa phát hành ứng dụng.
+
+## 13/12/2026 — Bắt buộc Dài, Rộng, Độ dày, Khối lượng mỗi viên
+
+Theo yêu cầu người dùng. `PUT/PATCH` sản phẩm nay bắt buộc `unitWeightKg` (trước đó được bỏ trống hoặc xoá); tạo sản phẩm giữ nguyên quy tắc. FE: form tạo đánh dấu bắt buộc ba kích thước và bỏ giá trị mặc định ngầm 600×600×10 mm; hộp thoại sửa bắt buộc khối lượng. Không đổi schema; sản phẩm cũ thiếu khối lượng phải nhập khi sửa. [Hợp đồng](docs/08_api/NATIVE_MODEL_RUNTIME.md).
+
+## 13/12/2026 — Dọn dữ liệu mẫu và dữ liệu mồ côi trên Atlas
+
+Người dùng duyệt đề xuất. Trên DB dev `wmsd_database`: xoá 18.780 bản ghi (toàn bộ chứng từ, tồn kho, nhật ký, nhà cung cấp, kho và vị trí thừa, lô/quy đổi mồ côi, 16 tài khoản); gán tài khoản còn lại (trừ Admin) vào `KHO-ANH-01`. Sao lưu đủ 54 collection trước khi xoá (ngoài repo). Kiểm tra: tham chiếu còn hỏng chỉ ở `products.stockThresholds.warehouseId` (1) và `conversions.createdBy` (2); các API danh sách chính trả 200. Không đổi code hay schema. Sau đó, theo duyệt riêng: chuyển ngưỡng tồn của `TS25-VGP802` sang `KHO-ANH-01` và gỡ trường cũ `calibre` ở 3 lô.
+
+## 13/12/2026 — Hiển thị Hộp + Viên theo lô ở đơn xuất; khả dụng theo ĐVT
+
+Theo yêu cầu người dùng: đơn xuất đếm theo Hộp, lẻ hộp mới ra Viên, tính theo quy cách của từng lô; dòng nhỏ bên dưới theo đơn vị của đơn bán; cột "Khả dụng" theo ĐVT của dòng.
+
+- **API.** `lineProgress[].pickLots` (lô theo thứ tự lấy, kèm `piecesPerCarton`) và `sourceOptions[].piecesPerCarton`; không đổi model, quyền, payload lập lệnh hay quy tắc chọn lô. [Hợp đồng](docs/08_api/sales-orders/README.md).
+- **FE.** Hộp thoại lập lệnh xuất (nhập Hộp + Viên, ghi lô và quy cách), chi tiết/sửa phiếu xuất, hộp xác nhận xuất kho, phiếu in (tách dòng Hộp và Viên), cột "Khả dụng".
+- **Kiểm tra.** `tsc --noEmit`, `eslint` phần sửa, 49 test `sales-execution`/`goods-issues` đạt; xem trên trình duyệt (1440px, riêng hộp thoại thêm 375px) với DB tạm. Chưa chạy: `pnpm ui:check` (thiếu `scripts/ui-check.sh`), test BE cho `pickLots`, bước Xuất kho.
+- **Còn lại.** Dòng bán theo Hộp vẫn phải xuất bội số của hộp trên đơn bán; nếu lô có quy cách khác đơn bán, số Hộp của lô có thể không trùng bội số đó (quy tắc cũ, chưa đổi).
+
+## 13/12/2026 — Đơn vị tính là const, bỏ ObjectId; đã chuyển dữ liệu Atlas
+
+Theo yêu cầu người dùng (dùng const thuần, không `Object.freeze`; chạy thẳng trên DB dev).
+
+- **Mã.** `src/shared/utils/units.js` còn là danh sách const `UNITS` và `findUnit`; bỏ lớp giả lập truy vấn `Uom` và ba ObjectId cố định. `conversions.uomId` là chuỗi mã đơn vị (giữ tên trường và index). API trả `id` đơn vị bằng chính mã; FE không phải sửa.
+- **Object.freeze.** Gỡ khỏi toàn bộ `src/` và `scripts/` (quyền, mã lỗi, số chứng từ, tên collection, thiết lập...). Chỉ mất lớp chặn ghi đè, hành vi không đổi.
+- **Dữ liệu.** `scripts/migrate-conversion-unit-codes.mjs` (mặc định xem trước) đã chạy `--apply` trên Atlas `wmsd_database`: 770/770 quy đổi (517 Hộp, 253 Mét vuông), không còn ObjectId, không bản ghi lạ hay trùng khóa. Bản sao giá trị cũ lưu ngoài repo ở máy chạy: `E:/Doan/db-backups/conversions-uomId-2026-12-13.json`.
+- **Tương thích.** Mã cũ (kể cả `origin/main` hiện tại) không đọc được quy đổi đã chuyển: mọi máy/bản triển khai dùng DB này phải cập nhật mã.
+- **Kiểm tra.** Trên bản sao DB local (replica set tạm): chạy script xem trước/áp dụng/chạy lại; GET toàn bộ route không lỗi 500; tạo sản phẩm, thêm quy đổi, import, đơn mua theo m², kiểm và nhập hàng, chuyển vị trí, đơn bán, soạn và ghi xuất đều chạy. Trên Atlas: 770 bản ghi qua kiểm tra model; 4 sản phẩm hiện có đọc đủ Hộp và Mét vuông.
+- **Còn lại.** Atlas có quy đổi của 267 sản phẩm không còn tồn tại và nhiều chứng từ vẫn mang mã cũ `Thùng` (có từ trước, không đổi). Sơ đồ drawio chỉ sửa kiểu của `uomId`, chưa vẽ lại thực thể `uoms` cũ.
+
+## 12/12/2026 — Rà toàn bộ phần đơn vị tính sau khi bỏ collection uoms
+
+- Lỗi tìm thấy: danh mục đơn vị cố định bỏ mất `_id` khi truy vấn chọn trường (`select('code name')`); `GET /api/goods-issues/options` trả `conversions` rỗng (không chọn được Hộp/m² trên phiếu xuất), tìm lô kiểm kê cũng mất quy đổi. Đã giữ `_id` như MongoDB.
+- FE: phiếu kiểm tính m² khi đơn vị gốc là `Mét vuông` (trước đó so theo mã cũ `M2`).
+- Đã chạy thử trên bản sao DB local (MongoDB replica set tạm): tạo/sửa sản phẩm, quy đổi Hộp/m², lô, import, đề nghị bổ sung, đơn mua tính giá theo m², kiểm hàng, nhập, cất hàng, chuyển vị trí theo Hộp, đếm kiểm kê nhiều đơn vị, đơn bán, soạn và ghi xuất, tồn đầu; quét GET 145 route không lỗi 500.
+- Chưa thử: phiếu trả hàng khách/NCC (thao tác ghi), duyệt chênh lệch kiểm kê, giao diện. Chưa kiểm dữ liệu Atlas: chứng từ còn mã cũ `Thùng` ngoài RR/PO/kiểm/nhập/tồn (đã đổi 06/12) sẽ không khớp danh mục.
+
+## 12/12/2026 — Sửa lỗi "Unsupported unit filter operator 0"
+
+- Nguyên nhân: danh mục đơn vị cố định (`src/shared/utils/units.js`) không hiểu `$or`; ngữ cảnh kiểm hàng theo PO (`GET /api/purchase-orders/:id/inspection-context`, dùng chung khi tạo/sửa phiếu kiểm) lọc đơn vị bằng `$or`.
+- Sửa: bộ lọc hỗ trợ bằng nhau, mảng (ngầm `$in`), `$eq`, `$in`, `$nin`, `$ne`, `$or`, `$and`; toán tử khác vẫn báo lỗi rõ.
+- Kiểm tra: gọi GET 145 route trên bản sao DB local (MongoDB replica set tạm) không có lỗi 500; chưa kiểm tra các thao tác ghi và giao diện. Không đổi dữ liệu, không đổi hợp đồng API.
+
+## 12/12/2026 - Bỏ toàn bộ seed, sửa danh sách tài khoản
+
+Theo yêu cầu người dùng (dự án đã chạy bằng dữ liệu thật):
+
+- **Gỡ seed.** Xóa `src/seeds/` (bộ dựng dữ liệu mẫu, fixture), `src/migrations/rebuild/deploy.js` và `product-categories.js`, các script `add-product-categories`, `demo-return-workflows`, `deploy-reviewed-db`, `generate-fe06-thunder`, `migrate-seed-passwords`, `prepare-trung-demo`, `seed-bf03`, lệnh `seed`, `seed:goods-receipts`, `db:demo`, `db:local:seed`, `db:local:verify`, `db:deploy`, `db:categories`, `demo:returns`, `test:fe06:pack`, `test:db-rebuild`, các tài liệu và file kết quả seed trong git_doc, và hai test tích hợp dựng dữ liệu từ seed (`customer-return-accepted-quantity`, `supplier-return-regressions`).
+- **Giữ lại.** Danh mục quyền và vai trò cố định là mã chạy thật nên chuyển từ `src/seeds/data/permissions.data.js` sang `src/config/permissions.js` (không đổi nội dung). Collection `roles` vẫn còn: lưu năm vai trò cố định mà tài khoản tham chiếu.
+- **Danh sách tài khoản.** Sắp xếp theo `createdAt` rồi `_id`. Trước đây các tài khoản tạo cùng một thời điểm có thứ tự không ổn định khi phân trang nên một số tài khoản không hiện ở bảng, chỉ hiện khi tìm kiếm.
+- **Tự khóa.** Quản trị viên không thể khóa tài khoản của chính mình: máy chủ trả 400 ở `PATCH /users/:id/status`, giao diện vô hiệu nút ở danh sách và trang chi tiết (đã có từ trước, không đổi).
+- **Kiểm tra đã chạy.** Nạp `app.js`, `npm test`, `npm run docs:check`. Không chạy được test tích hợp (cần replica set).
+
+## 12/12/2026 - Chốt BF01-07 và tổng hợp tám quyết định BF-01
+
+Người dùng xác nhận hoãn thông báo thiếu nguồn do đảo phiếu nhập mua. Giữ SO và hiển thị lượng thiếu khi đọc lại chi tiết. Đã đối chiếu `sales-read.service.js` và `sales-execution/pages.tsx`. Cập nhật BR-DP-10, mục 10, PROJECT_GUIDE, kế hoạch và báo cáo đối chiếu. Năm mục nhóm A và B chờ triển khai. Không đổi code, dữ liệu hoặc trạng thái các ca kiểm thử.
+
+## 12/12/2026 - Chốt quyền đảo phiếu nhập mua BF01-06
+
+Thủ kho đủ quyền được đảo phiếu nhập mua mình đã ghi khi đủ điều kiện và có lý do, không cần Owner duyệt. Đã đối chiếu `reverseReceipt`, cập nhật BR-DP-01, PROJECT_GUIDE, kế hoạch và báo cáo rà soát. Không thay đổi code, dữ liệu hoặc quyền.
+
+## 12/12/2026 - Làm rõ phạm vi nhập mua và BF01-06
+
+Người dùng xác nhận đã bỏ giữ hộ NCC khỏi luồng nhập mua. Đã đối chiếu `goods-inspection.service.js` ghi `GOOD` và `ACCEPT`. Cập nhật BF-01, PROJECT_GUIDE, kế hoạch và báo cáo rà soát. BF01-06 chỉ còn quyết định về quyền đảo GR mua. Giữ thông tin chứng từ lịch sử, không đổi code, quyền hoặc dữ liệu.
+
+## 12/12/2026 - Chốt BF01-05 về email đơn mua
+
+Người dùng xác nhận giữ gửi thủ công cho PO nháp, đang mở và nhận một phần. Cập nhật BR-PO-18, BR-PO-22 và PROJECT_GUIDE theo [hợp đồng gửi thư](docs/08_api/NOTIFICATIONS.md#email-đơn-mua-gửi-nhà-cung-cấp). Đã đối chiếu điều kiện gửi tại `supplier-email.js`. Không gửi thư thử, không đổi code hay dữ liệu.
+
+## 12/12/2026 - Rà soát quy tắc mua và nhập hàng BF-01
+
+- Đối chiếu [BF-01](docs/02_nghiep_vu/WMSD_Quy_tac_nghiep_vu_mua_va_nhap_hang.md) với quyết định 02–10/12 và code BE, FE. Tách đơn vị đếm PO khỏi tồn lô, sửa quy tắc lô, khu tập kết, phiên bản, quyền, email và điều kiện đảo. Đồng bộ PROJECT_GUIDE, GOODS_RECEIPTS, NATIVE_MODEL_RUNTIME và tài liệu quy đổi trong workspace.
+- [Báo cáo đối chiếu](../../docs/rr-po-nhap-hang/doc-drift-report.md) ghi sai số khi nhận lẻ cùng hoặc khác quy cách, chốt thiếu ra phần viên, điều kiện hủy PO và các vấn đề cần xác nhận. Giữ nguyên code, test và dữ liệu. Không migration.
+- `npm run test:unit` đạt 140/140 bài. Kiểm tra bổ sung bằng hàm BE với dữ liệu giả lập. Chưa chạy HTTP, MongoDB, trình duyệt hoặc gửi thư trong lượt này.
+
+## 12/12/2026 - Nạp lại seed Hộp lượt 02 cho MinhTD
+
+- Nạp `wmsd_test_minhtd_hop_luot02_20261212` với 8 tài khoản, 4 kho, 28 sản phẩm, 56 lô và 37 mục dữ liệu. Chuyển API cổng 3190 sang lượt mới và tiếp tục dùng FE cổng 4190. Lượt cũ nằm trong database riêng.
+- Xác nhận manifest `READY`, hai RR mẫu ở `SUBMITTED` v2 và đăng nhập qua cổng 4190 đọc được `PKN-MTD-A-261212-000005` nháp 4 hộp = 24 viên theo ID lô của lượt mới. [Hướng dẫn seed](docs/09_phat_trien/MINHTD_TEST_SEED.md#bộ-hộp-cho-lượt-thủ-công-12122026)
+
+## 12/12/2026 - Chốt phạm vi chạy Manual UI của MinhTD
+
+- Lượt thủ công còn 42 ca Integration và 26 ca System. Bỏ sáu ca cần gọi API thủ công, mô phỏng mất phản hồi hoặc đo tải khỏi checklist và bỏ các bước kỹ thuật tùy chọn khỏi các ca còn lại. Giữ mã ca để đối chiếu bằng chứng.
+
+## 12/12/2026 - Đối chiếu checklist kiểm thử MinhTD với giao diện
+
+- Rà 45 ca Integration và 29 ca System theo FE đang chạy. Chuyển cách chạy chính của lượt thủ công sang UI và cập nhật tên nút, nhãn PO, Phiếu nhập kho, danh mục và trả hàng. Đưa các assertion HTTP, khóa retry, version cưỡng bức và đo tải vào mục đối chiếu kỹ thuật phù hợp.
+- Kiểm trên Chrome hộp thoại Duyệt của RR `YCBS-MTD-A-261212-000003` chỉ có ô ghi chú. Kế toán không có nút Tạo đơn trên RR chờ duyệt. Hai PO mẫu nhận đủ và chốt thiếu đều hiện Hoàn thành. Xác nhận hộp thoại Chốt thiếu khóa nút khi còn PKN nháp. Mở màn hình và hộp thoại để đối chiếu, kết quả từng ca ghi theo lượt thủ công. [Dữ liệu seed](docs/09_phat_trien/MINHTD_TEST_SEED.md#chọn-dữ-liệu-theo-ca)
+
+## 12/12/2026 - Nạp bộ seed Hộp cho lượt chạy thủ công MinhTD
+
+- Tạo database local `wmsd_test_minhtd_hop_20261212` từ bộ seed Hộp, chạy cùng build BE `e3d6f70` và FE `cdb50f01` tại cổng 3190 và 4190. Database có 8 tài khoản, 4 kho, 28 sản phẩm, 56 lô và 37 mục chứng từ. Các trường hợp cần nguồn cũ của trả hàng giữ lượng gốc.
+- Tạo PO theo hộp, PKN sửa và xung đột version, cặp PO biên chốt thiếu, cặp PO khác quy cách cho mỗi cấp test, PO đóng còn đủ điều kiện đảo, PO mobile, cùng các nháp Nhập khác để duyệt, từ chối và hủy. Luồng tạo mới dùng `MTD-P` và `MTD-P-INT` với tồn đầu 0. Seed kiểm trạng thái, số hộp và lượng quy đổi qua API thật và MongoDB local. [Dữ liệu theo ca](docs/09_phat_trien/MINHTD_TEST_SEED.md#chọn-dữ-liệu-theo-ca)
+
+## 12/12/2026 - Dữ liệu Hộp cho ca Integration và System của MinhTD
+
+- Đổi lượng thao tác RR, PO, kiểm nhận và Nhập khác sang Hộp trong danh sách chạy thủ công. Luồng chính đặt 10 hộp, nhận 6 và 4 hộp lô L6, đối chiếu tồn +36 và +24 viên. Cập nhật cách dựng chứng từ theo ca từ danh mục seed. [Hướng dẫn seed](docs/09_phat_trien/MINHTD_TEST_SEED.md#chọn-dữ-liệu-theo-ca)
+- Đối chiếu hai PO 10 hộp trong database thử thủ công, cả hai lưu quy cách đặt 6 viên/hộp. Dùng lô L4 để kiểm biên 10 và 11 hộp với quy cách thực nhận 4 viên/hộp. Ghi kết quả nghiệp vụ khi chạy lại các ca.
+
+## 12/12/2026 - Chuẩn hóa sơ đồ BF01 và đồng bộ Report 4
+
+- Đợt 7 chuẩn hóa 14 nhãn `<<boundary>>` thành tên file FE, thống nhất tiếng Anh cho bốn trang Purchase Receipt và gỡ mã UC khỏi 12 tên tab cùng điều kiện lập nháp sau đảo. Trang tạo PO dùng `CreatePurchaseOrderModal.tsx` để đại diện cho nhánh từ RR. Hướng dẫn ghi thêm đường vào PO độc lập. Kiểm 16 ID trang, 25 khung và 17 vạch ngăn nhánh, cùng thứ tự và điểm nối của 13 sơ đồ tuần tự. [Draw.io BF01](docs/04_so_do/WMSD_BF01_Diagrams.drawio) · [Hướng dẫn và Mermaid](docs/04_so_do/WMSD_BF01_Diagrams_Review.md)
+- Trang lớp Purchase Receipt gỡ `PurchaseReceiptItem`, `StockMovement` và năm đường nối kèm theo. Lớp chứa hiển thị `items` và `movements`. Hướng dẫn mô tả cách lần theo chứng từ kiểm nhận, số dư tồn, giao dịch gốc, giao dịch đảo và công việc cất hàng theo phạm vi nhập mua chuẩn.
+- Thay đúng 14 hình ở Report 4, II.4.1–4.3. Cập nhật tên nhóm Purchase Receipt trong mục lục và gỡ mã UC khỏi hai tiêu đề sequence. Kiểm đủ 14 hình trên trang 38–47 của PDF 62 trang và xác nhận vị trí, lề và các tiêu đề tương ứng. Giữ nguyên Report 3 theo yêu cầu. [Report 4](https://docs.google.com/document/d/1-TCgdv736-AAyBH4MC6-pKlxsgtwj7rWT0nmd4x6yZQ/edit?tab=t.0#heading=h.d0yj40oqd5ez)
+- Đạt 39 ca BE nhập mua, 12 ca BE cất hàng, 8 ca FE nhập mua và `npm run docs:check`. Đã kiểm lưu và hủy nháp, ghi nhập, cất một phần, đảo và chặn chốt thiếu khi còn nháp.
+
+## 12/12/2026 - Chuẩn hóa wireframe màn hình chính theo mẫu Figma
+
+- Làm lại 18 màn hình ở nhóm 15 sau khi đối chiếu các nhóm thiết kế WMSD. Thay văn bản và số liệu mẫu bằng vạch xám trong ô nhập, trường chỉ xem và ô dữ liệu của bảng. Áp dụng nền trắng, lưới viền xám và bố cục theo màn hình cùng loại. Phạm vi cập nhật là màn hình chính.
+- Thay đúng 18 ảnh trong phần III của Report 3. Đối chiếu từng ảnh với bản xuất Figma, kiểm bố cục 17 trang có ảnh cập nhật và xác nhận số trang vẫn là 231. [Wireframe Figma](https://www.figma.com/design/5e8V5HPezbC53OEUnbKhIU/WMSD?node-id=222-7638) · [Report 3](https://docs.google.com/document/d/1zXQlY6GgDUF1i519aKDfxMrgX1emym3GEW9T9Os1RhI/edit?tab=t.0)
+
+## 12/12/2026 - Đồng bộ wireframe màn hình chính của Report 3
+
+- Tạo 18 frame trong Figma theo bộ thành phần WMSD hiện có cho Phiếu nhập kho, Tài khoản, Lô hàng, Tồn đầu kỳ, Tra cứu hàng tồn, Đơn bán, Phiếu xuất kho và Báo cáo nhập xuất tồn. Thay 18 hình tương ứng ở phần III của Report 3 và bổ sung 3 frame Kế hoạch kiểm kê hiện có vào III.9.3.1. [Wireframe Figma](https://www.figma.com/design/5e8V5HPezbC53OEUnbKhIU/WMSD?node-id=222-7638) · [Report 3](https://docs.google.com/document/d/1zXQlY6GgDUF1i519aKDfxMrgX1emym3GEW9T9Os1RhI/edit?tab=t.0#heading=h.xz2mqe2eefu1)
+- Cập nhật mô tả đường vào nháp nhập mua tại III.5.1.4 và làm mới mục lục. Đối chiếu đủ 21 hình với bản xuất Figma và kiểm bố cục 19 trang có hình cập nhật trên PDF 231 trang. `npm run docs:check` đạt.
+
+## 12/12/2026 - Gỡ UC đã hủy khỏi Report 3
+
+- Theo phạm vi đợt 5, gỡ `UC-41`, `UC-48–54`, `UC-117`, `UC-119`, `UC-158–160` và `UC-170` khỏi danh sách và ma trận quyền Report 3. Gỡ 6 đặc tả và các dòng liên quan trong Screen Inventory và đặc tả màn hình. Đối chiếu đủ 160 mã và tên trong hai bảng với WBS. WBS lưu 14 dòng `Cancelled` để truy vết. [Report 3](https://docs.google.com/document/d/1zXQlY6GgDUF1i519aKDfxMrgX1emym3GEW9T9Os1RhI/edit?tab=t.0#heading=h.ejkmr4q2z58t) · [WBS](https://docs.google.com/spreadsheets/d/1DIZsys972_-QrwI8O7oIhsn4mnt6RvjWWUoWwPuTVMg/edit?gid=1904151254#gid=1904151254)
+- Cập nhật nội dung BF-07 và BF-08, phần yêu cầu và quy tắc của luồng trả hàng, phạm vi chứng từ cũ và điều kiện dùng `UC-105/106`. Giữ số mục của các đặc tả còn lại và làm mới mục lục. Đã kiểm bố cục các trang cập nhật trên PDF và chạy `npm run docs:check`. Figure 6 đã thiếu ảnh từ bản trước. Đợt 6 sẽ chèn sơ đồ BF-07 và đồng bộ BF-08 cùng các hình UC.
+- Đồng bộ 32 bảng đặc tả ở phần II và 38 bảng mô tả trường ở phần III từ cỡ 11 pt về 9 pt theo các bảng cùng loại. Giữ nội dung và định dạng đậm, nghiêng, sau đó làm mới số trang trong mục lục.
+
+## 12/12/2026 - Đồng bộ danh sách UC Report 3 và WBS
+
+- Đồng bộ danh sách UC và ma trận quyền Report 3 với WBS theo mã nguồn BE `e3d6f70` và FE `cdb50f0`. Khôi phục `UC-105–112`, giữ 14 mã lịch sử, cập nhật nháp phiếu nhập mua, tồn đầu, đơn bán `SIMPLE`, cấu hình điều chuyển và các nhánh trả hàng. Danh mục Khách hàng nằm ngoài phạm vi đợt 4 theo yêu cầu.
+- Đọc lại đủ 174 mã và tên UC trong cả ba bảng, kiểm trạng thái lịch sử và công thức tổng theo kỳ của WBS. Đã làm mới mục lục Report 3 và kiểm phần hàng lỗi cùng các dòng WBS mới trên trình duyệt. `npm run docs:check` đạt. [Report 3](https://docs.google.com/document/d/1zXQlY6GgDUF1i519aKDfxMrgX1emym3GEW9T9Os1RhI/edit?tab=t.0#heading=h.ejkmr4q2z58t) · [WBS](https://docs.google.com/spreadsheets/d/1DIZsys972_-QrwI8O7oIhsn4mnt6RvjWWUoWwPuTVMg/edit?gid=1904151254#gid=1904151254&range=A168:J175)
+
+## 12/12/2026 - Đồng bộ bổ sung hình thiết kế CSDL trong Report 4
+
+- Đối chiếu 10 hình nhóm CSDL với bản Draw.io và thay hình cũ ở I.3.2 Phê duyệt và nhật ký, I.3.5 Kiểm kê và điều chỉnh, I.3.6 Xử lý hàng lỗi, I.3.9 Trả hàng. Đối chiếu PDF 62 trang xác nhận các hình mới nằm đúng vị trí, nội dung bảng và mục lục giữ nguyên. [Nguồn Draw.io](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_DB_Design_Overview.drawio) · [Report 4](https://docs.google.com/document/d/1-TCgdv736-AAyBH4MC6-pKlxsgtwj7rWT0nmd4x6yZQ/edit?tab=t.0#heading=h.z256942s7x8e)
+
+## 12/12/2026 - Khôi phục khung sequence BF01 và đồng bộ Report 4
+
+- Khôi phục 17 khung `alt`, 7 khung `opt`, 1 khung `loop` và 17 vạch phân cách nhánh trên 13 trang sequence. So XML với bản chụp trước sửa để xác nhận vị trí, ID và thứ tự thông điệp gốc. Cập nhật hướng dẫn đọc khung lồng cho phát hành PO, Nhập kho và vòng lặp đảo movement. [Draw.io BF01](docs/04_so_do/WMSD_BF01_Diagrams.drawio) · [Hướng dẫn](docs/04_so_do/WMSD_BF01_Diagrams_Review.md#quy-ước-đọc-các-đường-nối)
+- Thay 13 hình ở II.4 Report 4. Đối chiếu bản PDF 62 trang và xem bố cục ở trang 38–43, 45–47. Giữ tiêu đề, số trang, mục lục, dẫn chiếu và lề hình. Report 3 dùng hình quy trình BF01 riêng ở I.2.1. [Report 4](https://docs.google.com/document/d/1-TCgdv736-AAyBH4MC6-pKlxsgtwj7rWT0nmd4x6yZQ/edit?tab=t.0#heading=h.d0yj40oqd5ez)
+- Đạt 39 ca BE nhập mua, 12 ca BE cất hàng và 8 ca FE nhập mua. Đã kiểm các bước lưu, hủy, ghi nhập, cất một phần, đảo phiếu và chặn chốt thiếu khi còn nháp. `npm run docs:check` đạt.
+
+## 12/12/2026 - Đồng bộ đợt 2 Report 3 và Report 4
+
+- Report 3 cập nhật nghiệp vụ và hình màn hình của lô hàng, tra cứu tồn, báo cáo nhập xuất tồn, tồn đầu và đơn bán `SIMPLE`. Sổ chi tiết giới hạn 20.000 dòng gồm cả đầu kỳ và cuối kỳ. Mốc 100.000 bản ghi áp dụng cho các danh sách hỗ trợ xuất phân trang. Mục tiêu thời gian xuất vẫn là đề xuất. Tồn đầu dùng mẫu `TonDau` năm cột và có thể ghi nhiều phiếu cùng mốc trước khi chốt kho. [Report 3](https://docs.google.com/document/d/1zXQlY6GgDUF1i519aKDfxMrgX1emym3GEW9T9Os1RhI/edit?tab=t.0)
+- Đồng bộ bảng quyền và hình quản trị theo năm vai trò cố định. Giữ UC-158–160, UC-170 và các mã màn hình tương ứng để truy vết. Report 4 thay bốn hình lớp và trình tự tại II.6. [Report 4](https://docs.google.com/document/d/1-TCgdv736-AAyBH4MC6-pKlxsgtwj7rWT0nmd4x6yZQ/edit?tab=t.0#heading=h.6f9amuoybqez)
+- Đã chạy 113 ca tích hợp BE trên MongoDB local cho chi tiết lô, tra cứu và báo cáo tồn, đơn bán và phiếu xuất `SIMPLE`. Kiểm thêm hai phiếu tồn đầu cùng mốc, chặn chốt khi còn nháp và từ chối nhập tiếp sau khi chốt. Ảnh màn hình sử dụng dữ liệu thử. Kiểm lại mục lục và bố cục các trang cập nhật từ bản PDF của hai báo cáo. `npm run docs:check` đạt. Đây là đợt cập nhật tài liệu.
+- Bốn bộ FE về chi tiết lô và đơn bán đạt 54 ca khi chạy tuần tự, 11 ca được bộ test bỏ qua. Lượt chạy song song có một ca lập RR từ đơn bán quá thời gian chờ, ca này đạt khi chạy lại. Chưa đo mục tiêu thời gian xuất trên môi trường triển khai.
+
+## 12/12/2026 - Đồng bộ đợt 1 BF01, Report 3 và Report 4
+
+- Đồng bộ luồng RR, PO và Phiếu nhập kho theo kế hoạch ngày 11/12. Lập, sửa, hủy nháp và Nhập kho dùng cùng phân hệ. Giữ mã UC-41 và UC-48–54 để truy vết, cùng phạm vi dữ liệu giữ hộ liên quan chứng từ đã có và trả NCC. [Report 3](https://docs.google.com/document/d/1zXQlY6GgDUF1i519aKDfxMrgX1emym3GEW9T9Os1RhI/edit?tab=t.0) · [Hướng dẫn sơ đồ BF01](docs/04_so_do/WMSD_BF01_Diagrams_Review.md)
+- Cập nhật hình BF01 và bảng thiết kế CSDL trong Report 4. Tổng quan CSDL khớp đủ 59 collection. Bảng quan hệ ghi hạn mức cộng dồn RR–PO, INS sinh tối đa một GR chuẩn và ITR cất hàng có nguồn GR mua hoặc điều chuyển đủ điều kiện. Chuẩn hóa hai bộ sơ đồ về đen trắng, bỏ tiêu đề trong canvas và các khung sequence. [Report 4](https://docs.google.com/document/d/1-TCgdv736-AAyBH4MC6-pKlxsgtwj7rWT0nmd4x6yZQ/edit?tab=t.0) · [Bảng quan hệ CSDL](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_Overview_Relationships.md)
+- Đã đối chiếu XML và xuất ảnh 16 trang BF01, 11 trang CSDL. Generator `--check` và `npm run docs:check` đạt. Đã chạy 39 ca tích hợp nhập mua, 12 ca cất hàng và 8 ca FE. Các bộ kiểm thử đều đạt. Thay đổi giới hạn ở tài liệu và generator sơ đồ.
+- Đã sao lưu hai sơ đồ trước khi chỉnh, ghi nhận phiên bản Google Docs nguồn và làm mới hai mục lục. Kiểm bản PDF Report 4 gồm 62 trang, đủ 16 hình BF01 cùng trang với tiêu đề. Đã xem Figure 1 và minh họa màn nhập mua trên Google Docs. Chưa kiểm bản PDF Report 3 vì thao tác xuất hết thời gian chờ.
+
+## 12/12/2026 - Ghi nhận một dòng nhập có hộp nguyên và viên lẻ
+
+Kiểm tra số lượng nguyên hộp đọc đúng quy cách Decimal128 trên phiếu xuất bán gốc. Hộp thoại chốt kiểm hiển thị chung phần nguyên hộp và phần lẻ. Hệ thống gộp các phần được chấp nhận của cùng dòng và ghi chú trước khi ghi nhập kho. Các phần bao bì và thể tích thực đo vẫn được lưu theo phần. Kiểm thử backend bao phủ quy cách đã lưu từ phiếu xuất và việc giữ riêng dòng nguồn hoặc ghi chú khác nhau. [Luồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#phone-search-and-direct-receiving)
+
+## 12/12/2026 - Hiển thị hộp và viên trên chứng từ trả hàng
+
+Tab **Chứng từ liên quan** và phiếu kiểm hiển thị phần nguyên hộp và phần lẻ trên cùng dòng khi cùng dòng nguồn, lô, chất lượng và ghi chú. Phiếu kiểm dùng thẻ hàng ở màn hình nhỏ. Kiểm tra trình duyệt trên Atlas và thêm kiểm thử hồi quy cho lượng hỗn hợp, lô khác và chất lượng khác. [Cách hiển thị](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#return-inspection-and-stock-screens) · [Kết quả kiểm tra](docs/08_api/RETURN_WORKFLOWS_VERIFICATION.md#12-december-2026-atlas-related-documents)
+
+## 12/12/2026 - Xóa test do hieudt tạo (mã sinh bởi AI)
+
+Theo yêu cầu người dùng: xóa các file test do hieudt tạo vì là mã AI sinh ra; kế hoạch kiểm thử sẽ lập lại sau. Backend: `test/putaway-capacity.test.js`, `test/putaway-mixed-partial.integration.test.js`, `test/phase5-capacity.integration.test.js`, `test/other-receipt-evidence.integration.test.js`, `test/helpers/putaway-fixture.js`. Frontend: `test/app/putawayRouteAccess.test.ts`, `test/features/putaway/putawayAllocation.test.ts`, `test/features/warehouse-3d/rackMixedSku.test.tsx`. Không đổi mã nguồn nghiệp vụ. Các tài liệu cũ vẫn nhắc các file này là bằng chứng kiểm tra có ngày (lịch sử, không còn file). Test của người khác tạo (kể cả file hieudt từng sửa) giữ nguyên.
+
+## 12/12/2026 - Gỡ khách hàng và quản lý đơn vị tính, một kho hoạt động
+
+Theo yêu cầu người dùng:
+
+- **Khách hàng.** Gỡ collection `customers`, API `/api/customers`, quyền `customer:*`, trang `/customers`, bộ chọn khách ở đơn bán và mọi trường `customerId`. Đơn bán chỉ nhập tên, điện thoại và địa chỉ giao ngay trên đơn. Hàng khách gửi giữ hộ có chủ sở hữu là yêu cầu trả hàng nhận hàng đó. Còn 57 collection (54 nghiệp vụ, 3 hệ thống).
+- **Đơn vị tính.** Chỉ dùng Hộp, Viên, Mét vuông, là hằng số trong code (`src/shared/utils/units.js`, frontend `fixedUnits.ts`). Gỡ collection `uoms`, mọi API `/api/uoms/*`, quyền `uom:*`, màn hình quản lý và script đổi mã đơn vị cũ.
+- **Kho.** Vẫn tạo và sửa được nhiều kho (vẽ lại sơ đồ, đổi quy mô) nhưng chỉ một kho hoạt động tại một thời điểm; tài khoản chỉ gán một kho.
+- **Kiểm tra đã chạy.** Backend `npm test` (36 ca, 32 đạt, 4 bỏ qua; mã đơn vị trong test tích hợp đổi sang Hộp/Viên/Mét vuông nhưng chưa chạy được), xem trước dữ liệu mẫu (55 collection nghiệp vụ), frontend `tsc --noEmit` và test route/đơn bán/phiếu xuất. Chưa chạy test tích hợp vì máy không có MongoDB replica set.
+
+## 12/12/2026 - Gỡ chuyển kho liên kho (BF04), tách module cất hàng
+
+Theo yêu cầu người dùng (cửa hàng chỉ có một kho): xóa BF04 khỏi code, dữ liệu mẫu, giao diện và tài liệu hiện hành; giữ cất hàng mua và BF03. Toàn bộ mã cũ nằm ở nhánh `backup/warehouse-transfer-bf04` của cả hai kho mã (tạo từ HEAD của HieuDT trước khi gỡ) để mở lại khi cần.
+
+**Gỡ.** Module `src/modules/transfers`; model `WarehouseTransferRequest`, `TransferDispatch`, `StockDiscrepancy` và các schema lồng liên quan (còn 56 collection nghiệp vụ, 59 gồm hệ thống); loại `TRANSFER` của phiếu nhập (`GoodsReceipt`) và phiếu xuất (`issueKind`); nguồn `TRANSFER_REQUEST` ở đề nghị bổ sung và trả hàng; hàng đợi chuyển kho và chênh lệch ở dashboard; thông báo chuyển kho; số tài liệu TR, TD, MWTR, DISC, YCĐC, PXĐC, PNĐC, CLCK; quyền `stock_transfer:create/update/approve/dispatch/approve_variance` (106 xuống 101 mục). Giữ `stock_transfer:read` và `stock_transfer:receive` (nay là đọc và xác nhận cất hàng), cùng tên lệnh `CREATE_TRANSFER_REQUIREMENT` và `CONFIRM_TRANSFER_TASK`.
+
+**Tách.** Module mới `src/modules/putaway` (gắn tại `/api/putaway`) chứa dịch vụ, route, validation, gợi ý vị trí, giữ chỗ ô đích, tiến độ và nhật ký cất hàng, cùng `destination-capacity.js` và `bin-candidates.js` mà chuyển vị trí và khách trả trực tiếp dùng chung. Thêm `GET /api/putaway/locations` cho ô chọn vị trí. `TransferOrder` và `InternalTransferRequirement` giữ lại vì cất hàng mua, BF03 và lấy hàng bán dùng chung. Phía giao diện: `src/features/putaway`, không còn trang `/transfers`.
+
+**Dữ liệu mẫu.** `drop-transfers.js` loại phần chuyển kho khỏi bộ mẫu lịch sử; ví dụ chuyển vị trí thay cho ví dụ chuyển kho.
+
+**Tài liệu.** MODEL_MAP, PROJECT_GUIDE, README, ba file luật, context; hợp đồng mới [PUTAWAY_API](docs/08_api/putaway/PUTAWAY_API.md); tài liệu BF04 cũ chuyển sang `docs/99_lich_su/transfers_BF04`. Các ảnh chụp từ điển dữ liệu theo ngày giữ nguyên làm lịch sử.
+
+**Kiểm tra đã chạy.** `npm test` (36 test, 32 đạt, 4 bỏ qua), kiểm cú pháp, nạp `app.js`, `node src/seeds/rebuild/run.js` (xem trước, kiểm tham chiếu, sổ kho, giữ chỗ), `npm run docs:check`. Frontend: `tsc --noEmit`, các test `putawayAllocation`, `putawayRouteAccess`, `PurchasingLists`, `LotDetailPage`, nhóm receipts và goods-issues. **Chưa chạy**: các test tích hợp cần MongoDB replica set (không có trên máy này); một số test tích hợp đã bỏ ca chuyển kho nên cần chạy lại khi có DB.
+
+## 12/12/2026 - Đồng bộ màn trả hàng với mua, nhập và xuất kho
+
+Màn trả hàng dùng bảng, thẻ di động và màu trạng thái như màn mua và nhập. Đề nghị khách trả và xác nhận lấy hàng NCC giữ phần nguyên hộp và phần lẻ người dùng nhập. Phiếu nhập khách trả và phiếu xuất NCC đã ghi sổ hiển thị theo bao bì thực tế. Hạn mức và tồn kho tiếp tục tính theo đơn vị gốc.
+
+Atlas ở 1440 và 390 px hiển thị `4 Viên`, `1 Hộp` và `1 Hộp + 4 Viên` trên đề nghị khách trả và phiếu nhập. Atlas từ chối phần nguyên hộp không khớp quy cách lô. Đơn `ĐTNCC-8C071E31-261212-000002` giữ 4 viên lẻ khi xác nhận lấy hàng. Kho bấm **Xuất kho** một lần, phiếu xuất `PXNCC-8C071E31-261212-000002` hoàn tất với 4 viên lẻ và màn Kế toán hết thao tác nghiệp vụ. [Chi tiết kiểm thử](docs/08_api/RETURN_WORKFLOWS_VERIFICATION.md#12-december-2026-atlas-unit-display)
+
+Chọn đơn bán để điền tên, điện thoại và địa chỉ gốc. Tìm được đơn bằng số trên đơn hoặc số hiện tại trong danh mục. Màn lập đơn trả NCC dùng bảng và thẻ di động theo bố cục đơn mua. Màn picking dùng quy cách lô để nhập theo hộp và viên, rồi gửi số lượng theo đơn vị gốc. Phiếu tạm giữ nhà cung cấp vẫn có thao tác trả NCC trong mã trên main. [Luồng trả hàng](docs/08_api/RETURN_WORKFLOWS_NATIVE.md)
+
+Kiểm trên Atlas ở 1440 và 390 px. Đơn `ĐTNCC-8C071E31-261212-000001` chọn một hộp, ghi lấy bốn viên và hoàn tất khi Kho bấm **Xuất kho** một lần. Kế toán xem kết quả. Build, lint tập tin sửa, ba ca giao diện và 32 ca backend mặc định đạt.
+
+## 11/12/2026 - Tạo dữ liệu kiểm thử tích hợp và hệ thống cho MinhTD
+
+- Thêm seed tổng hợp dành cho database riêng `wmsd_test_minhtd_v2` trên MongoDB local `rs0`. Tạo 8 tài khoản, 21 sản phẩm, 42 lô và 28 mục dữ liệu theo ca, gồm mua và nhập hàng, khóa kiểm kê, Nhập khác và phối hợp trả hàng. Các chứng từ do API tạo, tệp minh chứng lưu local. [Cách nạp dữ liệu và tra mã phiếu](docs/09_phat_trien/MINHTD_TEST_SEED.md)
+- Đã chạy seed ở checkout hiện tại và `origin/main`, kiểm đăng nhập, phạm vi kho, hai trạng thái trước/sau cất và các lệnh bị chặn khi khóa vị trí. Chưa chạy các ca System trên trình duyệt hoặc đo tải.
+
+## 11/12/2026 - Bổ sung unit test mua hàng, danh mục và nhập kho
+
+- Triển khai đủ 109 mã ca MinhTD trong các nhóm RR, PO, kiểm và nhập mua, danh mục và Nhập khác. Dùng model Mongoose thật để kiểm schema và thay I/O bằng fixture trong `test/helpers/unit-*.js`. Các bài giữ mã ca trong tên để đối chiếu với kết quả chạy. Hành vi ứng dụng giữ nguyên.
+- `npm run test:unit` đạt 145/145 bài trên Node.js 26.9.0, gồm 113 bài cho 109 mã ca MinhTD và 32 bài cất hàng, thông báo trả hàng. c8 riêng bộ unit phủ 16.036/43.802 dòng BE, tương đương 36,61%. Báo cáo độ phủ dòng chỉ dùng lượt chạy unit ở worktree này.
+
+## 11/12/2026 - Sắp xếp unit test theo luồng nghiệp vụ
+
+- Chuyển các ca sức chứa và cất hàng vào `test/unit/putaway/`, ca thông báo trả hàng vào `test/unit/returns/`. Thêm 15 ca unit dùng dữ liệu tổng hợp cho quyền và payload RR, hạn mức PO, cách tính tiền nhập và quy đổi đơn vị. Thêm `npm run test:unit` và mở rộng đường dẫn mà `npm test` và lệnh coverage tìm kiếm. [Cách chạy](docs/09_phat_trien/GITHUB_ACTIONS_CI.md#chạy-unit-test-be-theo-luồng).
+- Unit đạt 47/47. Bốn bộ tích hợp BF-01 về danh sách, PO độc lập, nhận hàng và trạng thái PO đạt 126/126 trên DB thử riêng với MongoDB local `rs0`. Lệnh coverage mặc định ghi 47 đạt và 3 ca hoặc bộ test được bỏ qua theo điều kiện chạy. Chưa chạy system test trên trình duyệt trong lượt này.
+
+## 11/12/2026 - Tự chọn khu tập kết khi đóng gói hàng trả nhà cung cấp
+
+Luồng nhập mua và đóng gói hàng trả dùng chung cách chọn ô tập kết đang hoạt động có mã nhỏ nhất trong kho. Kho chọn lô, ô kệ và số lượng khi lấy hàng. Khi đóng gói, hệ thống tự chuyển lượng đã chọn ra tập kết. Chủ cửa hàng vẫn duyệt trước khi Kho tạo phiếu xuất. Kho bấm **Xuất kho** để ghi xuất và hoàn tất đơn trả.
+
+Kiểm trên Atlas với `ĐTNCC-8C071E31-261211-000002` và `PXNCC-8C071E31-261211-000002`. Hệ thống chặn tạo phiếu xuất trước duyệt, chặn xuất trước đóng gói và giữ đơn ở trạng thái đã lấy hàng khi chưa có khu tập kết. Có hai ô đang hoạt động, hệ thống chọn `TAP-KET`. Một lần bấm **Xuất kho** đưa tồn tập kết từ 2 về 0 và ghi một giao dịch. Kế toán xem kết quả hoàn tất. Build, lint và ba ca kiểm tra giao diện đạt. [Kết quả Atlas](docs/08_api/RETURN_WORKFLOWS_VERIFICATION.md#tự-chọn-khu-tập-kết-khi-đóng-gói)
+
+Bản test local ghi kết quả Atlas tại `ST_SR_02` vòng 2 và bổ sung bằng chứng kiểm xuất lặp. BF-08 tiếng Việt và tiếng Anh ghi rõ bước duyệt, tập kết tự động và một lần bấm **Xuất kho**. [Chỉ mục sơ đồ](docs/04_so_do/README.md#business-flows)
+
+## 11/12/2026 - Rehearse customer and supplier returns on Atlas
+
+The supplier goods issue uses a direct **Xuất kho** button. In the local browser, one click posted four staged pieces and completed the request and goods issue together. Accounting saw the completed return with no follow-up actions. The stock-return detail follows the purchase and receipt layout and omits the handover date and inspection-round count. Atlas rejected a second Warehouse post, an Accounting attempt to post, and a request for nine pieces against a limit of eight.
+
+The customer rehearsal used phone lookup, Owner approval, and **Chốt kiểm và nhập kho**. The first return added three pieces to storage. A second return stayed open after one piece arrived and completed after a second receipt for two. Atlas rejected an attempted return of four when three remained eligible. The frontend build, focused lint and two component tests passed. The documentation checker still reports the existing missing link in `UNIT_CODE_RENAME.md`. [Atlas evidence](docs/08_api/RETURN_WORKFLOWS_VERIFICATION.md#11-december-2026-atlas-rehearsal)
+
+## 10/12/2026 - Post supplier returns in one step
+
+Warehouse clicks **Xuất kho** to post the packed goods issue and complete the supplier return in one transaction. Accounting can read the posted quantity for reconciliation. [Return workflow API](docs/08_api/RETURN_WORKFLOWS_NATIVE.md#store-stock-supplier-returns)
+
+The frontend click test and three supplier-return integration cases passed. The posting case verifies Warehouse authorization, automatic completion and a single stock posting after a retry.
+
+## 10/12/2026 - Customer directory and returns review
+
+Sales manages customer contacts and can link them to SIMPLE sales orders. Customer returns start with a phone search, show received quantity and support one-step inspection and receipt into storage. Accounting can create product-based supplier returns. Warehouse issues, picks, packs and posts the approved return. The BF-08 diagrams use distinct initial and final nodes.
+
+- Reference: [customer contacts](docs/08_api/CUSTOMER_DOCUMENT_SNAPSHOTS.md), [returns](docs/08_api/RETURN_WORKFLOWS_NATIVE.md), [sales orders](docs/08_api/sales-orders/README.md), [receipt API](docs/08_api/GOODS_RECEIPTS.md), [goods issues](docs/08_api/GOODS_ISSUES.md) and [data dictionary](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_Data_Dictionary.md).
+- Verification: 85 backend checks on an isolated MongoDB replica set covered customer editing, phone search, return approval and direct receipt, supplier issue and posting, and the related buying, receiving and sales cases. The frontend sales and return queues passed 29 component tests. Chromium checks used API fixtures at desktop and mobile widths. Repository-wide lint and the documentation checker still report unrelated existing failures.
+- SIMPLE sales have no commercial price. The legacy reversal command rejects new stock-return issues. Existing records stay in their original workflow.
+
+## 11/12/2026 - Kiểm lại giao diện Chi tiết lô hàng
+
+- FE đặt lại tab, trang và hộp thoại khi đổi lô. Skeleton hiển thị trong lúc tải chi tiết. Liên kết phiếu xuất chuyển kho dùng màn hình Phiếu xuất kho và kiểm quyền đọc tuyến. Hai chủ cùng loại tại cùng ô được phân biệt bằng mã định danh mà API đã trả.
+- Bảng lịch sử vừa vùng nội dung ở 1440 px, giữ cuộn trong bảng ở 390 px và dùng liên kết gạch chân với độ tương phản thấp nhất đo được 15,78:1. Đã cập nhật plan và bộ ca Chi tiết lô hàng trong workspace.
+- Vitest đạt 16/16 ca, Chrome đạt 5/5 trên MongoDB local cô lập. Áp ba file FE đã kiểm về `minhtd`. Hợp đồng BE và dữ liệu triển khai giữ nguyên.
+
+## 11/12/2026 - API Chi tiết và lịch sử lô hàng
+
+- Theo plan sửa Chi tiết lô hàng, `GET /api/lots/:id/movements` phân trang ở MongoDB và bổ sung `operation`, hai đầu số dư `from` và `to`, cùng `document` sau khi kiểm quyền đọc và kho của phiếu. BE che mã `sourceId` của phiếu chưa xác định được hoặc không được phép xem. `GET /api/lots/:id` trả `balanceId`, `ownerType` và `ownerId` trên từng dòng `stock[]`. Thay đổi ở module `lots` và phần lọc biến động dùng chung với `warehouse-stock`. [Hợp đồng API](docs/08_api/NATIVE_MODEL_RUNTIME.md#chi-tiết-và-lịch-sử-lô).
+- MongoDB local `rs0` đạt 11/11 ca chi tiết lô và 23/23 ca báo cáo, tra cứu tồn. Kiểm tra đọc trên demo local giữ đủ 1.010 dòng của 549 lô, trong đó 482 dòng có phiếu nguồn tra được cho Owner. Các liên kết gốc thiếu tiếp tục trả `document: null`. Bản sửa không cần migration.
+
+## 11/12/2026 - Tìm chứng từ mua và nhập hàng theo sản phẩm
+
+- Giai đoạn 1 của kế hoạch tìm theo mã hoặc tên sản phẩm và tab RR. API danh sách RR, PO và Phiếu nhập kho nhận `skuOrName`, dùng cách tìm của danh mục Sản phẩm. Tìm trên Phiếu nhập kho gồm nháp nhập mua theo quyền. Truy vấn sản phẩm loại phiếu điều chuyển khỏi phạm vi Sales được đọc. [Hợp đồng tìm chứng từ](docs/08_api/NATIVE_MODEL_RUNTIME.md#tìm-chứng-từ-theo-sản-phẩm)
+- Danh sách RR bổ sung `hasOrderableRemainingForPo` và `blockedRemainingLines` để giao diện hiển thị tình trạng đặt hàng. Hạn mức vẫn tính từ lượng duyệt và PO chưa hủy. [Hợp đồng RR](docs/08_api/REPLENISHMENT_COVERAGE.md#tùy-chọn-nhập-phiếu)
+- Giai đoạn 3 bổ sung kiểm tra tìm theo mã và tên ở mỗi bước duyệt RR, tạo PO và nhập kho. Chạy lại bốn bộ test mua và nhập hàng trên MongoDB local `rs0` với cơ sở dữ liệu biệt lập, đạt 115/115 ca HTTP. Các ca đối chứng bao gồm liên kết RR–PO dùng `ObjectId` lịch sử, hợp đồng xuất Phiếu nhập kho và phạm vi đọc tóm tắt của Sales. [Bộ test tìm chứng từ](../test/purchasing-lists.integration.test.js) · [API xuất phiếu nhập](docs/08_api/GOODS_RECEIPTS.md#api-xuất-phiếu-nhập-kho-11122026)
+- Kiểm thử Chrome phát hiện ô tìm Phiếu nhập kho có thể gửi `skuOrName=` trong 300 ms đầu. FE bỏ tham số cho tới khi có giá trị hợp lệ, đồng thời bỏ ngay khi xóa từ khóa hoặc Sales chọn Nhập điều chuyển. FE đạt 37/37 ca liên quan, typecheck và ESLint theo file.
+- T15 phát hiện bước nối PO của danh sách RR dùng chỉ mục trạng thái PO. Bổ sung điều kiện kiểu `string` và `ObjectId` để `$lookup` dùng chỉ mục một phần `replenishmentRequestId_1` hiện có. Trên mẫu 50 RR, `explain` giảm số PO phải đọc từ 200.050 xuống 50. [Hợp đồng RR](docs/08_api/REPLENISHMENT_COVERAGE.md#tùy-chọn-nhập-phiếu)
+- Đo HTTP cục bộ sau sửa với 2.003 sản phẩm, 4.000 RR, 4.000 PO, 4.000 phiếu nhập mua và 1.500 nháp. Mỗi cấu hình chạy 20 lượt sau 4 lượt làm nóng và đối chiếu tổng. Khi tìm `gach lat`, p95 là 777,7 ms với RR còn hạn mức, 459,0 ms với PO lọc tiến độ và 304,3 ms với phiếu nhập gộp nháp. RR còn hạn mức khi không có từ khóa có p95 1.520,2 ms. Số liệu dùng tải tuần tự trên dữ liệu thử, chưa đo môi trường đích.
+
+## 11/12/2026 - Test Chi tiết lô hàng
+
+- Thêm [11 ca HTTP cho chi tiết và lịch sử lô](../test/lot-detail.integration.test.js) và 13 ca FE trong `test/features/lots/detail/LotDetailPage.test.tsx` của repo frontend. Bộ test kiểm tra khóa định danh, quy cách, số dư theo chủ, hai đầu biến động, tra cứu phiếu theo quyền và phân trang. Dùng DB thử cô lập trên MongoDB local `rs0` cho BE và MSW cho FE.
+- Chạy trên phiên bản trước bản sửa, BE đạt 6 ca và FE đạt 5 ca. Với `RUN_LOT_DETAIL_ACCEPTANCE=1`, 5 ca BE và 8 ca FE chưa đạt do hành vi được mô tả trong kế hoạch. Ca `LOT-API-11` phát hiện `sourceId` chứa mã phiếu tồn đầu dù Warehouse thiếu quyền đọc phiếu. Các ca đo giao diện trên trình duyệt chờ bản sửa.
+
+## 11/12/2026 - Phase 5, xuất Excel từ danh sách Phiếu nhập kho
+
+- Theo yêu cầu hoàn tất Phase 5 và dùng dữ liệu mới, bổ sung [API xuất phiếu nhập](docs/08_api/GOODS_RECEIPTS.md) tại `GET /api/goods-receipts/export` trong routes, controller, validation và service của `goods-receipts`. Dùng chung bộ lọc, quyền, kho, tìm kiếm và DTO với danh sách. Cursor đọc snapshot cho toàn bộ tập phiếu, tối đa 100.000 chứng từ, trả lỗi nếu vượt giới hạn hoặc gián đoạn. Lọc sớm phiếu loại khác không khớp mã khi tìm chuyến giao.
+- FE cập nhật `receiptsApi.ts`, `ReceiptsListPage.tsx` và `context.md`. Xuất một lần theo bộ lọc đang xem, giữ một dòng Excel cho mỗi đơn vị gốc. Không thay đổi quyền, model, ghi tồn, seed hoặc liên kết dữ liệu cũ.
+- Local MongoDB 8.3.11 rs0 đạt 81/81 ca [nhập kho](../test/phase4-receiving.integration.test.js) và [PO độc lập](../test/phase5-direct-po.integration.test.js). FE đạt 48/48 ca liên quan, typecheck và ESLint theo file. Chromium đã kiểm tra các vai trò, lưu/sửa/hủy, nhập và đảo phiếu, file Excel thực tế khi ghi sổ giữa các đợt đọc. API trả đủ 100.000 mã, từ chối 100.001 và không trả dữ liệu một phần khi mô phỏng lỗi cursor.
+- Chưa triển khai hoặc kiểm tra MongoDB đích. Xác minh hỗ trợ snapshot ngoài giao dịch, bộ nhớ và thời gian xử lý trước phát hành. Triển khai BE trước FE. Lint toàn FE còn lỗi ở file ngoài phạm vi. Các script kiểm tra và dọn UI không có trong checkout.
+
+## 11/12/2026 - Danh sách Phiếu nhập kho trả thêm bản nháp nhập mua
+
+- Theo plan gộp nhập mua bản 2, `GET /api/goods-receipts` nhận `includePurchaseDrafts` để hiển thị phiếu kiểm nháp hoặc đã hủy theo quyền và kho. Mặc định `false` giữ danh sách và tìm kiếm hiện tại. Khi bật, `q` của nhập mua tìm thêm số chứng từ giao và người giao. Thay đổi nằm ở bộ lọc và truy vấn đọc trong `goods-receipts`. [Hợp đồng API và bàn giao FE](docs/08_api/GOODS_RECEIPTS.md#bản-nháp-nhập-mua-trong-danh-sách-phiếu-nhập-kho)
+- Trên `minhtd`, 35/35 ca HTTP mua và nhập kho đạt trên MongoDB local `rs0` 8.3.11, gồm liên kết ObjectId lịch sử, tìm theo chuyến giao khi bật và tắt cờ, chứng từ thiếu kho, phân trang và đọc đồng thời lúc ghi sổ. Bản phát hành cần xác nhận MongoDB đích từ 5.0 trở lên cho chế độ gộp. [Ca tích hợp](../test/phase4-receiving.integration.test.js)
+- Suite chứng cứ Nhập khác còn hai lỗi ở bước chọn vị trí `RECEIVING`, đã tái hiện trên checkout trước khi tích hợp.
+
+## 11/12/2026 - Hoàn thiện quan hệ và luồng BF-01
+
+- Trang 6 nối INS với ARR theo cặp chứng từ nhập mua. Trang 10 cộng lượng chốt thiếu trước khi tính lại PO. Trang 13 bổ sung nguồn ARR/INS của GR và tham chiếu GR của phiếu đảo. Trang 16 mô tả đảo phiếu nhập mua thường. [Sơ đồ BF-01](docs/04_so_do/WMSD_BF01_Diagrams.drawio)
+- Đồng bộ Mermaid và ghi điều kiện nghiệp vụ trong hướng dẫn đọc. Trang 14 chờ nghiệm thu luồng gộp danh sách Phiếu nhập kho. [Hướng dẫn đọc BF-01](docs/04_so_do/WMSD_BF01_Diagrams_Review.md)
+- Rà bản xuất của bốn trang sửa và render 16 sơ đồ Mermaid. Validator draw.io báo 0 lỗi cấu trúc và 122 cảnh báo bố cục, bằng mức trước khi sửa.
+
+## 11/12/2026 - Gộp luồng tiếp nhận vào sơ đồ nhập mua BF-01
+
+- Bỏ bốn sơ đồ inspection riêng. Sơ đồ tạo và ghi phiếu nhập thể hiện lần lưu tạo ARR/INS nháp và lệnh Nhập kho trên cặp đã lưu. Sơ đồ lớp và điều kiện chốt thiếu, hủy PO vẫn thể hiện phụ thuộc theo mã hiện hành. [Sơ đồ BF-01](docs/04_so_do/WMSD_BF01_Diagrams.drawio)
+- Đồng bộ hướng dẫn và Mermaid với 3 sơ đồ lớp và 13 sơ đồ tuần tự. Giữ giải thích sửa và hủy nháp trong hướng dẫn. Xuất 16 trang và render 16 khối Mermaid. Validator draw.io báo 0 lỗi và 122 cảnh báo bố cục. [Hướng dẫn đọc BF-01](docs/04_so_do/WMSD_BF01_Diagrams_Review.md)
+
+## 11/12/2026 - Chuẩn hóa sơ đồ BF-01 đen trắng
+
+- Thu gọn BF-01 còn 4 sơ đồ lớp và 16 sơ đồ tuần tự. Gộp hai trang cấu trúc phiếu nhập, bỏ các flowchart và luồng custody. Dùng nhãn `<<...>>`, `<<database>>` cho MongoDB và tên hành động `Send request to …` cho các lời gọi từ UI. [Sơ đồ BF-01](docs/04_so_do/WMSD_BF01_Diagrams.drawio)
+- Chuyển ghi chú ra khỏi hình và đưa vào phần giải thích theo từng trang. Đồng bộ thứ tự, tương tác và màu đen trắng từ draw.io sang Mermaid. [Hướng dẫn đọc BF-01](docs/04_so_do/WMSD_BF01_Diagrams_Review.md)
+- Xuất và rà 20 trang draw.io, render 20 khối Mermaid trong Chrome và kiểm 93 liên kết của hướng dẫn. Validator draw.io báo 0 lỗi và 146 cảnh báo bố cục. `docs:check` đạt.
+
+## 11/12/2026 - Sửa UML và Mermaid của BF-01
+
+- [Sơ đồ BF-01](docs/04_so_do/WMSD_BF01_Diagrams.drawio) thể hiện RR từ đơn bán SIMPLE, bội số ARR–INS, transaction Nhập kho từ PO và hai đích khi đảo movement. Trang tạo phiếu kiểm và sửa sai trỏ đến UC chi tiết. Hai trang cấu trúc phiếu nhập trình bày riêng quan hệ chứng từ/tồn và phụ thuộc giữa các thành phần.
+- [Tài liệu giải thích BF-01](docs/04_so_do/WMSD_BF01_Diagrams_Review.md) đồng bộ 26 mục Mermaid với các tab draw.io. Mục Cất hàng dùng luồng xác nhận PUTAWAY sau khi ghi phiếu nhập.
+- Đối chiếu 26 ID trang và tiêu đề, kiểm tra 108 liên kết Markdown, xuất 26 trang draw.io và render 27 khối Mermaid gồm sơ đồ tổng quan. Validator draw.io báo 0 lỗi cấu trúc và 164 cảnh báo bố cục, trong đó số cảnh báo giao đường giảm từ 40 xuống 18. `npm --prefix be run docs:check` đạt.
+
+## 11/12/2026 - Đồng bộ sơ đồ CSDL và BF01
+
+- [DB Design Overview](docs/03_thiet_ke/DB_Current_2026-11-12_58/WMSD_DB_Design_Overview.drawio) lấy 59 collection từ registry. Các trang cập nhật quan hệ RR–PO, nguồn nhập và cất hàng, giữ tồn khi xuất từ SO SIMPLE, thuộc tính lô, mốc tồn đầu và tải trọng. Lệnh `node scripts/generate-db-overview.mjs --diagram-only` chỉ xuất sơ đồ tổng quan.
+- [BF01 Diagrams](docs/04_so_do/WMSD_BF01_Diagrams.drawio) cập nhật quyền và trạng thái RR, PO độc lập, hạn mức duyệt, giao dịch Nhập kho tại STAGING, luồng cất hàng và đảo phiếu. Các trang giữ hộ mô tả cách xử lý chứng từ hiện có.
+- Kiểm tra 11 trang CSDL, 26 trang BF01, ID trang, đầu mút đường nối, 59 tên collection và các route nhận mua trong sơ đồ. Phạm vi thay đổi là tài liệu, không có migration.
+
+## 11/12/2026 - Lịch sử chuyển vị trí: bỏ dòng "phiên bản" ở mỗi sự kiện
+
+Theo yêu cầu người dùng ("bỏ cái chữ phiên bản này đi"), `MoveActivity.tsx` không còn ghi "· phiên bản 3 → 4" cạnh thời gian và người thao tác. API vẫn trả `versionBefore`/`versionAfter`; bảng dữ liệu trước / sau vẫn có dòng Phiên bản. Kiểm thử: FE `tsc`, eslint.
+
+## 11/12/2026 - Lịch sử chuyển vị trí: ghi mọi thay đổi, kể cả lý do chuyển
+
+Theo phản hồi người dùng ("đổi Lý do chuyển ko ghi lại vào thay đổi à? cứ có bất cứ thay đổi gì đều ghi lại vào thay đổi hết"). Dữ liệu trước / sau đã lưu đúng lý do (đơn LCV-KHO-ANH-01-261211-000002: "Sắp xếp lại kệ gạch" → "Dồn lô cùng màu/cỡ"); nguyên nhân là các lệnh sửa, xác nhận, hủy đơn không làm mới bộ nhớ đệm của giao diện, nên mở lại Lịch sử ngay sau khi sửa vẫn thấy bản cũ.
+
+- FE `location-moves/live/api.ts`: `editLiveLocationMove`, `confirmLiveLocationMove`, `cancelLiveLocationMove` thêm `invalidatesTags: ["NativeStock"]`; `MoveActivity` tải lại lịch sử mỗi lần mở.
+- FE `MoveActivity.tsx`: danh sách thay đổi so mọi giá trị đã lưu: trạng thái, kho, lý do chuyển, lý do hủy; từng dòng: mã hàng, tên hàng, lô, chất lượng, chủ hàng, ô nguồn, ô đích, số lượng, số đã nhập, dạng hàng, quy cách; dòng thêm, dòng bỏ và lượng đã chuyển. Đổi ô đích làm máy chủ tạo dòng mới, nên dòng mới được ghép với dòng cũ cùng phần tồn và hiện là "ô đích A → B" thay vì "Bỏ" và "Thêm". Lần tạo đơn ghi cả lý do chuyển. Trường mới thêm sau (kho, số đã nhập, chất lượng, chủ hàng) không bị coi là thay đổi khi bản trước chưa có.
+- BE `location-movement-snapshot.js`: mỗi dòng lưu thêm `sourceBalanceId` để ghép chính xác. [Hợp đồng](docs/08_api/location-movements/README.md)
+- Kiểm thử: chạy hàm so sánh trên dữ liệu thật của đơn LCV-KHO-ANH-01-261211-000002 (đọc từ `wmsd_database`): lần sửa 2 ra "Lý do chuyển: “Sắp xếp lại kệ gạch” → “Dồn lô cùng màu/cỡ”", lần sửa 1 ra hai dòng "ô đích K12-T01-O02 → K06-T03-O01" và "K01-T01-O01 → K06-T02-O01", lần tạo ra lý do và 4 dòng. FE `tsc`, eslint; BE `node --check`. Chưa xem trên trình duyệt.
+
+## 11/12/2026 - Chuyển vị trí và cất hàng: ô không chọn được ghi rõ lý do
+
+Theo yêu cầu người dùng ("phải ghi rõ là ô đang được giữ chỗ/tạm khoá để kiểm kê/không có hàng chứ"), thay câu chung "Ô … không dùng được cho lần chuyển này" bằng lý do cụ thể.
+
+- Bản đồ chọn vị trí nguồn (`MoveForm`, BF03): "đã ngưng sử dụng hoặc không thuộc kho đang chọn", "đang tạm khóa để kiểm kê", "không có hàng để chuyển", "chỉ có hàng của mã đã ngưng kinh doanh", "có hàng thuộc lô chưa xác minh", "toàn bộ hàng đang được giữ chỗ cho lệnh khác (đơn chuyển vị trí, lệnh cất hàng hoặc phiếu xuất đang mở)". Cột Tồn tại ô thêm "đang giữ chỗ … cho lệnh khác".
+- BE `GET /api/location-movements/options`: mỗi dòng tồn thêm `committedQtyBase` (lượng đã lập lệnh mở hoặc giữ cho phiếu xuất trực tiếp, cùng cách tính với lúc tạo đơn), trong `location-movement-committed.js`. [Hợp đồng](docs/08_api/location-movements/README.md)
+- Ô chọn vị trí đích dùng chung (`PutawayLocationField`, cả màn cất hàng): vị trí nguồn ghi "là vị trí nguồn của đơn này"; lý do của máy chủ (hết chỗ theo thể tích đã trừ phần đang giữ chỗ cho lệnh cất khác, hết tải trọng, chưa rõ kích thước, khóa kiểm kê…) được dùng trước kiểm tra kích thước ở trình duyệt; câu "Ô chưa sẵn sàng để cất hàng" thay bằng "không đủ chỗ hoặc kích thước cho hàng này"; "khóa kiểm kê" ghi là "tạm khóa để kiểm kê".
+- Kiểm thử: BE `node --check`, gọi `locationMovementOptions` chỉ đọc trên `wmsd_database` (kho KHO-ANH-01: 3 dòng tồn, 1 dòng 176 viên đã giữ chỗ hết, khoảng 1,1 giây). FE `tsc`, eslint, `test/features/transfers` 14/14. Chưa xem trên trình duyệt.
+
+## 11/12/2026 - Chuyển vị trí: chọn vị trí đích tự điền số lượng theo sức chứa
+
+Theo phản hồi người dùng ("bạn quên cái tự điền sức chứa"), `MoveForm` (BF03) làm như màn cất hàng: khi chọn vị trí đích (lần đầu hoặc đổi ô, kể cả chọn trên bản đồ 3D), ô SL chuyển tự điền lượng chứa được ở ô đó: sức chứa còn lại (số của máy chủ cho ô được gợi ý, nếu không thì thể tích còn lại và tải trọng khi kho chặn theo tải trọng), tối đa phần dòng tồn chưa chia cho vị trí đích khác, làm tròn xuống hộp nguyên khi đơn vị là hộp. Với "Hộp + rời", số hộp nguyên và hàng rời được chia theo phần còn lại ở nguồn. Khu tiếp nhận, tập kết, cách ly, giữ hộ không giới hạn sức chứa nên điền đủ phần còn lại. Người dùng vẫn sửa được. Không đổi API. File FE: `MoveForm.tsx` (dùng `locationRoom` của `putawayAllocation.ts`). Kiểm thử: FE `tsc`, eslint; chưa xem trên trình duyệt. [Hướng dẫn code BF03](docs/09_phat_trien/HUONG_DAN_CODE_BF03_CHUYEN_VI_TRI.md)
+
+## 11/12/2026 - Lịch sử chuyển vị trí: hiện đầy đủ dữ liệu trước và sau, đổi chữ "ảnh chụp" thành "dữ liệu"
+
+Theo yêu cầu người dùng ("Sửa thành dữ liệu, và hiển thị được dữ liệu đầy đủ của cả bản trước thay đổi và sau thay đổi"). Phần trước / sau là dữ liệu dạng chữ (JSON) trong `audit_logs.changes`, không phải hình ảnh; giao diện không còn dùng chữ "ảnh chụp".
+
+- BE `location-movement-snapshot.js`: dữ liệu lưu thêm mã và tên kho; mỗi dòng thêm số đã nhập và đơn vị nhập (`enteredQty`, `enteredUnit`), chất lượng (`qualityCode`), chủ hàng (`ownerType`). Dữ liệu lưu trước bổ sung này thiếu các trường đó và hiện "—". [Hợp đồng](docs/08_api/location-movements/README.md)
+- FE `MoveActivity.tsx`: nút "Xem dữ liệu trước / sau" mở hai bảng "Trước khi thay đổi" và "Sau khi thay đổi" (shared `Table`, cuộn ngang). Đầu mỗi bảng: phiên bản, kho, trạng thái, lý do chuyển, lý do hủy. Mỗi dòng: mã hàng, tên hàng, lô, chất lượng, chủ hàng, ô nguồn, ô đích, số lượng (Hộp + Viên), quy ra đơn vị gốc, số đã nhập, dạng hàng, quy cách, đã chuyển, còn phải chuyển. Giá trị khác bản kia có nền vàng (kèm chữ ẩn "đã đổi" cho trình đọc màn hình); dòng chỉ có ở bản sau ghi "Dòng mới", chỉ có ở bản trước ghi "Bị bỏ".
+- Kiểm thử: BE `node --check`, gọi `relocationSnapshot` chỉ đọc trên `wmsd_database` (đơn LCV-KHO-ANH-01-261211-000001 có đủ các trường mới). FE `tsc`, eslint, `test/features/transfers` 14/14. Chưa xem trên trình duyệt; chưa chạy lệnh ghi thật.
+
+## 11/12/2026 - Lịch sử chuyển vị trí: chi tiết thay đổi và ảnh chụp trước / sau
+
+Theo yêu cầu người dùng ("lịch sử phải hiển thị chi tiết những gì thay đổi, phải xem được snapshot trước và sau khi thay đổi"):
+
+- BE: tạo, sửa, xác nhận và hủy đơn chuyển vị trí (BF03) ghi vào bản ghi nhật ký của lệnh (`audit_logs.changes`, mục `field: 'snapshot'`) toàn bộ đơn trước và sau: trạng thái, lý do chuyển, lý do hủy, từng dòng (mã hàng, tên, lô, ô nguồn, ô đích, số lượng, dạng hàng, số viên/hộp, lượng đã chuyển). Tên, lô và mã ô được chép vào lúc ghi để đọc lại đúng như lúc đó. Code mới: `src/modules/location-movements/location-movement-snapshot.js`; `location-movement.service.js` trả `auditChanges` cho `command`. Không đổi model (trường `changes` đã có) và không đổi quyền.
+- `GET /api/location-movements/:id/activity` trả thêm `versionBefore`, `versionAfter`, `hasSnapshot`, `before`, `after`. [Hợp đồng](docs/08_api/location-movements/README.md)
+- FE `MoveActivity.tsx`: mỗi sự kiện ghi phiên bản trước → sau và danh sách thay đổi (thêm dòng, bỏ dòng, đổi vị trí nguồn/đích, đổi số lượng theo Hộp + Viên, đổi trạng thái hay lý do, lượng đã chuyển); nút "Xem trước / sau" mở hai khung đơn trước và sau. Hộp thoại Lịch sử của trang này rộng 840px (`ActivityHistoryButton` thêm `width`).
+- Giới hạn: các sự kiện ghi trước thay đổi này không có ảnh chụp, nên chỉ hiện thao tác, thời gian, người thao tác (và lượng đã chuyển khi xác nhận) kèm dòng ghi chú; không dựng lại được nội dung các lần sửa cũ. Ví dụ đơn LCV-KHO-ANH-01-261211-000001: cả 4 sự kiện đều chưa có ảnh chụp.
+- Kiểm thử: BE `node --check`; gọi `relocationSnapshot` và `locationMovementActivity` chỉ đọc trên `wmsd_database`. FE `tsc`, eslint, `test/features/transfers` 14/14. Chưa chạy lệnh ghi (tạo, sửa, xác nhận, hủy) thật vì test tích hợp BE tạo DB tạm khác `wmsd_database`; chưa xem trên trình duyệt.
+
+## 11/12/2026 - Chuyển vị trí: nút "Hủy phần chưa chuyển" đổi tên thành "Hủy đơn"
+
+Theo yêu cầu người dùng ("sửa nút huỷ phần chưa chuyển thành Huỷ đơn"), trang chi tiết đơn chuyển vị trí (BF03) đổi tên nút, tiêu đề hộp thoại hủy và tên sự kiện `CANCEL_RELOCATION` trong Lịch sử thành "Hủy đơn". Cách hoạt động không đổi: vẫn hỏi lý do, chỉ hủy phần chưa chuyển, các lần đã chuyển giữ nguyên; API không đổi. File FE: `MoveActions.tsx`, `MoveActivity.tsx`. Kiểm thử: FE `tsc`, eslint. [Hướng dẫn code BF03](docs/09_phat_trien/HUONG_DAN_CODE_BF03_CHUYEN_VI_TRI.md)
+
+## 11/12/2026 - Chuyển vị trí: ô chọn vị trí đích dùng gợi ý và cảnh báo như Cất hàng
+
+Theo yêu cầu người dùng ("làm gợi ý giống bên cất hàng, và hiển thị cũng như cảnh báo giống bên cất hàng"), cột Vị trí đích của `MoveForm` (BF03) dùng lại `PutawayLocationField`: nhóm Gợi ý (Cùng lô, Cùng sản phẩm), Khác (Ô trống, Ô ghép), Khu vực khác, Đã chọn ở dòng khác, Không phù hợp; mỗi ô ghi chỗ còn lại; dưới ô chọn là "Sức chứa tối đa" (theo thể tích và trọng tải) và một dòng đỏ "Vượt sức chứa tối đa" kèm chú thích; bản đồ 3D của từng dòng như bên cất hàng. Khu tiếp nhận, tập kết, cách ly, giữ hộ vẫn chọn được (nhóm "Khu vực khác", không tính sức chứa) vì API chuyển vị trí vẫn nhận các loại vị trí này. Ô nguồn không bao giờ có trong danh sách.
+
+- BE: `GET /api/location-movements/destination-suggestions?warehouseId=&balanceIds=a,b` (`stock_relocation:create`, quyền kho, chỉ đọc) trong `location-movement-suggestions.js`. Phần xếp hạng ô tách từ `putaway-suggestions.js` sang `transfers/bin-candidates.js` để hai bên dùng chung; kết quả gợi ý cất hàng không đổi. [Hợp đồng](docs/08_api/location-movements/README.md)
+- FE: `PutawayLocationField` thêm `areaTypes`; `location-moves/live/api.ts` thêm `getLocationMoveSuggestions`; `MoveForm.tsx` bỏ ô chọn và cảnh báo cũ.
+- Kiểm thử: BE `node --check`; gọi hàm chỉ đọc trên `wmsd_database` (kho KHO-ANH-01: 286 ô gợi ý, ô nguồn không có trong danh sách; kho không có quyền hoặc tồn của kho khác trả 404; gợi ý cất hàng sau khi tách vẫn chạy). FE `tsc`, eslint, `test/features/transfers` 14/14. Chưa xem trên trình duyệt vì khung trình duyệt của app chưa đăng nhập 3334. Không chạy test tích hợp BE (cần MongoDB cục bộ dạng replica set).
+
+## 11/12/2026 - Lịch sử hoạt động: tên người thao tác dẫn tới hồ sơ cho chủ cửa hàng
+
+Theo yêu cầu người dùng ("mục đó chỉ là nút lịch sử, được ghi lại toàn bộ thao tác, thời gian, người thao tác (có link dẫn tới profile người đó nếu là chủ cửa hàng xem lịch sử) để truy vết nếu có vấn đề"): trong hộp thoại Lịch sử (cất hàng, chuyển vị trí), tên người thao tác là link tới `/accounts/:id/profile` khi người xem là chủ cửa hàng; vai trò khác chỉ thấy tên. BE thêm `GET /api/users/:id/profile` chỉ đọc, chỉ OWNER (kiểm trong service); không đổi quyền hay dữ liệu. File BE: `src/modules/users/user.{routes,controller,service,validation}.js`; FE: `shared/components/ActivityHistoryButton.tsx` (`ActivityActorName`), `features/accounts/profile/ActorProfilePage.tsx`, `app/routes.config.ts`, `PutawayActivity.tsx`, `MoveActivity.tsx`. Kiểm thử: BE `node --check`, gọi service chỉ đọc trên `wmsd_database` (owner đọc được, kế toán bị 403); FE `tsc`, eslint, `test/features/transfers` 12/12. Chưa xem trên trình duyệt vì khung trình duyệt của app chưa đăng nhập 3334. [Hợp đồng](docs/08_api/USER_ACCESS_STATUS.md)
+
+## 11/12/2026 - Lịch sử hoạt động mở bằng nút "Lịch sử"; thêm lịch sử cho chuyển vị trí
+
+Theo yêu cầu người dùng ("thêm cả phần lịch sử hoạt động"; "các phần lịch sử hoạt động của các trang được hiện trong modal, thêm nút Lịch sử"):
+
+- FE dùng chung `ActivityHistoryButton` (`src/shared/components/ActivityHistoryButton.tsx`): nút "Lịch sử" mở hộp thoại "Lịch sử hoạt động, <số chứng từ>"; dữ liệu chỉ tải khi mở. Kèm `activityActorText` (tên · vai trò).
+- Trang Cất hàng (`PutawayDialog.tsx`): bỏ khung "Lịch sử hoạt động" dưới trang, thay bằng nút "Lịch sử" trên thanh nút đầu trang.
+- Trang chi tiết chuyển vị trí (BF03): nút "Lịch sử chuyển hàng" (chỉ các lần xác nhận) đổi thành "Lịch sử", hiện ai tạo, cập nhật, xác nhận chuyển (kèm hàng, lô, ô nguồn → ô đích, số lượng) và hủy phần chưa chuyển (kèm lý do). FE mới: `MoveActivity.tsx`, endpoint `getLocationMoveActivity`.
+- BE: `GET /api/location-movements/:id/activity` (`stock_relocation:read`, chỉ đọc) trong `location-movement-activity.js`, đọc `audit_logs` của đơn, `operation_records` và `stock_transactions`. Không đổi dữ liệu hay model. [Hợp đồng](docs/08_api/location-movements/README.md)
+- Kiểm thử: BE `node --check`; gọi hàm chỉ đọc trên `wmsd_database` cho đơn LCV-KHO-ANH-01-261211-000001 trả một sự kiện CREATE_RELOCATION của Chủ cửa hàng. FE `tsc`, eslint, `test/features/transfers` 12/12. Chưa xem trên trình duyệt vì khung trình duyệt của app chưa đăng nhập 3334. Các trang khác chưa có khung lịch sử hoạt động nên không đổi.
+
+## 11/12/2026 - Chuyển vị trí: bấm "Xác nhận chuyển" là chuyển xong, bỏ hộp thoại nhập lượng
+
+Theo yêu cầu người dùng ("bỏ modal này, chỉ cần bấm xác nhận ở ngoài là thành công, và đổi nút ở ngoài thành xác nhận chuyển"), trang chi tiết đơn chuyển vị trí bỏ hộp thoại "Xác nhận lượng chuyển" (ô Hộp/Viên, "Điền hết"). Nút ngoài đổi từ "Xác nhận số lượng chuyển" thành "Xác nhận chuyển" và gửi ngay đủ lượng còn lại của mọi dòng (`actualQtyBase = remainingQtyBase`). Hộp thoại chỉ hiện khi máy chủ báo vượt sức chứa (có "Bỏ qua cảnh báo và chuyển hàng"), có lỗi hoặc chưa rõ kết quả. "Hủy phần chưa chuyển" chuyển ra thanh nút, vẫn hỏi lý do. Giao diện không còn chuyển một phần hay nhập tải trọng đo được; API không đổi. File FE: `MoveActions.tsx` (viết lại), `pages.tsx`. Kiểm thử: FE `tsc`, eslint; chưa xem trên trình duyệt vì khung trình duyệt của app chưa đăng nhập 3334. [Hướng dẫn code BF03](docs/09_phat_trien/HUONG_DAN_CODE_BF03_CHUYEN_VI_TRI.md)
+
+## 11/12/2026 - Chuyển vị trí: tồn hiển thị theo Hộp + Viên, chỉ chọn Viên khi có viên lẻ
+
+Theo yêu cầu người dùng, cột "Tồn tại ô" của `MoveForm` (BF03) hiện như màn cất hàng: "44 Hộp", hoặc "1 Hộp + 1 Viên" khi có viên lẻ (dùng `formatCartons`); bỏ dòng "… hộp nguyên"; chỉ ghi thêm số viên trong hộp mở khi có. Phần "còn lại" cũng hiện theo Hộp + Viên. Ô Đơn vị tính chỉ có Viên và "Hộp + rời" khi dòng tồn có viên lẻ (tổng không chia hết số viên/hộp, hoặc có hàng rời hay hộp mở), hoặc mã hàng chưa có đơn vị hộp; đơn cũ đã lưu theo Viên vẫn giữ được đơn vị đó. Không đổi API hay dữ liệu. Kiểm thử: FE `tsc`, eslint; chưa xem trên trình duyệt vì khung trình duyệt của app chưa đăng nhập 3334.
+
+## 11/12/2026 - Chuyển vị trí: mỗi dòng hàng chọn vị trí đích riêng, chia được nhiều vị trí
+
+Theo yêu cầu người dùng ("đổi dạng table cho chuyển vị trí như này, vì 1 ô có thể chuyển nhiều hàng đi nhiều vị trí khác"), màn Tạo/Sửa đơn chuyển vị trí (`MoveForm`, BF03) đổi bảng hàng sang dạng của bảng cất hàng: cột Hàng, Tồn tại ô, Vị trí đích (kèm nút bản đồ), Đơn vị tính, SL chuyển và nút "+" / xoá. Mỗi dòng tồn có thể chia sang nhiều vị trí đích; bước 1 chỉ còn Kho và Vị trí nguồn. Cột Tồn tại ô báo phần còn lại hoặc "vượt tồn tại ô". Khi sửa đơn cũ, các dòng cùng tồn nguồn được gom lại theo vị trí đích.
+
+API không đổi: `createBody.lines[].toLocationId` vốn theo từng dòng, và máy chủ đã cộng tổng các dòng của cùng tồn nguồn. Không đổi dữ liệu. Kiểm sức chứa thể tích ở FE vẫn theo từng phần (không cộng các mã hàng khác nhau vào cùng ô); máy chủ vẫn kiểm khi xác nhận. Kiểm thử: FE `tsc`, eslint. Chưa kiểm trên trình duyệt vì phiên đăng nhập 3334 hết hạn. [Hướng dẫn code BF03](docs/09_phat_trien/HUONG_DAN_CODE_BF03_CHUYEN_VI_TRI.md)
+
+## 11/12/2026 - Bỏ ô "Tìm theo mã sản phẩm" khi tạo đơn chuyển vị trí
+
+Theo yêu cầu người dùng ("bỏ tìm theo sp"), màn Tạo đơn chuyển vị trí (`MoveForm`, BF03) bỏ ô "Tìm theo mã sản phẩm" thêm ngày 10/12/2026. Bước 1 còn ba ô: Kho, Vị trí nguồn, Vị trí đích; tìm hàng vẫn dùng ô tìm trong bảng hàng tại vị trí nguồn. Không đổi API hay dữ liệu. Kiểm thử: FE `tsc`, eslint; xem trên 3334.
+
+## 10/12/2026 - Phase 9: Kiểm tra tổng thể Báo cáo nhập xuất tồn và Tra cứu hàng tồn
+
+- Rà lại quy tắc chọn kho trong [hợp đồng Báo cáo](docs/08_api/OPERATIONAL_REPORTS.md) và làm rõ phần mô tả màn Tồn khả dụng cũ trong [hợp đồng Tra cứu](docs/08_api/INVENTORY_AVAILABILITY.md#stock-lookup). Đối chiếu hợp đồng chốt thiếu PO với payload `{ poLineId, qty, unit }` của FE.
+- MongoDB local `rs0` và Node test đạt 185/185 ca BE. Vitest đạt 55/55 ca FE. TypeScript, ESLint trên file liên quan và `npm run docs:check` đều đạt. ESLint toàn FE ghi nhận 4 lỗi và 2 cảnh báo ngoài các file của Phase 9.
+- Chrome kiểm tra bốn vai trò. Chủ cửa hàng, Thủ kho và Kế toán đọc được hai loại báo cáo. Sales bị từ chối ở cả giao diện và API báo cáo. Cả bốn vai trò kiểm tra được Tra cứu và Chi tiết. Sau khi ngừng kho thứ hai trong cơ sở dữ liệu thử và tải lại trang, ô Kho bị khóa và số liệu chỉ tính kho đang hoạt động. Cả hai tệp Excel tải từ giao diện đạt đối chiếu.
+- Thay đổi Phase 9 nằm trong tài liệu. Cơ sở dữ liệu thử local được dọn sau lượt kiểm tra.
+
+## 10/12/2026 - Kiểm sức chứa kho đích không tính trùng hàng chờ cất
+
+Lỗi: `checkDestinationSpace` tính hàng mua chờ cất ở khu tập kết hai lần (một lần theo tồn khu tập kết, một lần theo phiếu nhập mua), do hai thay đổi ngày 09/12 ở hai nhánh được gộp lại. Lệnh xuất điều chuyển có thể bị chặn dù kho đích còn chỗ.
+
+- `src/modules/transfers/destination-capacity.js`: bỏ `stagedPurchases`; hàng tốt ở khu tập kết tính một lần, trừ phần đã giữ ô đích theo lô (áp dụng cho mọi lệnh cất, gồm cả hàng nhận điều chuyển). Quy tắc tính mọi hàng ở khu tập kết giữ nguyên.
+- `test/putaway-mixed-partial.integration.test.js`: theo quy tắc chỉ cất từ khu tập kết (09/12), ca phiếu cũ ở ô Tiếp nhận nay kiểm việc bị từ chối, ca BF04 nhận vào ô Tập kết. FE `test/app/salesRouteAccess.test.tsx`: mọi lần chờ màn hình trong file tối đa 5 giây (T7-01, T7-02 đỏ khi tải màn quá 1 giây).
+- Không đổi API hay dữ liệu.
+
+## 10/12/2026 - Phase 8: Giao diện Báo cáo nhập xuất tồn và xuất Excel (FE)
+
+Theo mục 3.2, 5.6, 5.10 và 6.10 của kế hoạch Báo cáo nhập xuất tồn và Tra cứu hàng tồn:
+- Màn `/reports/stock-balance` dùng hộp thoại Chọn tham số, kỳ theo giờ Việt Nam và bộ chọn kho. Bảng tổng hợp có đủ 7 cột ở 1440 px. Bấm mã hàng mở sổ chi tiết cùng kỳ và kho. Sổ dựa trên `documentNo` để nhận diện hai dòng số dư. Phiếu nhập tồn đầu trong kỳ giữ mã chứng từ, kho, lô và lượng nhập trên bảng và Excel.
+- Hai file Excel dùng ô số kiểu `Number`. Chỉ các dòng quy đổi sang Hộp áp định dạng `#,##0.0000`. Dòng theo đơn vị gốc giữ định dạng số mặc định và giá trị gốc. Sheet `Thong tin` ghi kỳ, kho, thời điểm xuất và lưu ý làm tròn khi có Hộp.
+- **Route & Menu**: giữ duy nhất `/reports/stock-balance` cho `owner`, `warehouse`, `accountant` (`routes.config.ts`), gỡ 4 route báo cáo cũ trong `routes.config.ts` và `MainLayout.tsx`, cập nhật lối tắt trang chủ Kế toán (`RoleLandingPage.tsx`).
+- TypeScript, ESLint trên các file sửa, hai ca kiểm thử route và kiểm tra hàm đổi số đạt. Chrome với MongoDB local đã kiểm tra kỳ Tháng trước, chuyển sang sổ theo SKU, tải và đối chiếu cả hai tệp Excel, hộp thoại ở 390 px và từ chối Sales. Lint toàn FE báo 4 lỗi và 2 cảnh báo ở các file ngoài Phase 8.
+
+## 10/12/2026 - Phase 7: API báo cáo nhập xuất tồn theo kỳ
+
+Theo Q2, Q3, Q4 và mục 6.9 của kế hoạch Báo cáo nhập xuất tồn và Tra cứu hàng tồn, `operational-reports.routes.js` và `operational-reports.service.js` chuyển sang hai nhóm `stockBalance`, `stockLedger`, dùng `warehouseIds` và chỉ đọc kho đang hoạt động trong phạm vi của Chủ cửa hàng, Thủ kho hoặc Kế toán. 11 mã nhóm cũ và bộ lọc `warehouseId` bị từ chối với HTTP 400. [Hợp đồng báo cáo](docs/08_api/OPERATIONAL_REPORTS.md)
+
+- `period-stock-balance.js` dùng chung số dư đã lùi từ giao dịch sau kỳ. Sổ chi tiết trả số dư đầu kỳ, phát sinh theo giao dịch, kho, lô và số dư cuối kỳ. Giới hạn 20.000 dòng tính cả các dòng số dư. Hai báo cáo trả số lượng gốc và hệ số hiển thị Hộp cấp sản phẩm.
+- Kiểm tra trên MongoDB local `rs0` với cơ sở dữ liệu thử nghiệm riêng. `test/stock-lookup-reports.integration.test.js` đạt 23/23, gồm 5 ca báo cáo. `test/sales-order-simple.integration.test.js` đạt 61/61.
+- API chỉ đọc, không cần migration. Màn báo cáo được chuyển sang hợp đồng này ở Phase 8.
+
+## 10/12/2026 - Phase 6: Tra cứu hàng tồn FE và xóa màn Tồn khả dụng
+
+Theo Phase 6 và Q15 của `PLAN_bao_cao_va_tra_cuu_ton_2026-12-10.md`:
+- **FE**: thêm màn `/inventory/lookup` (`StockLookupPage.tsx`, endpoint `stockLookup` trong `warehouse-stock/api.ts`, `toDisplayQty` trong `shared/lib/displayQty.ts`, mục menu trong `roleNavigation.tsx`, icon trong `MainLayout.tsx`); xóa `/inventory/availability`, `/inventory/availability/:productId`, `AvailabilityPage.tsx`, `ProductAvailabilityPage.tsx`, `availabilityLabels.ts` và 2 endpoint cũ.
+- **BE**: gỡ 2 route `GET /inventory/availability`, `GET /inventory/availability/products/:productId`, `availabilityQuery` trong `warehouse-stock/validation.js` và xóa `warehouse-stock/availability.js`. [Hợp đồng Tra cứu](docs/08_api/INVENTORY_AVAILABILITY.md#stock-lookup)
+
+## 10/12/2026 - Tra cứu hàng tồn theo sản phẩm
+
+Phase 5 của `PLAN_bao_cao_va_tra_cuu_ton_2026-12-10.md` thêm `GET /api/inventory/lookup` trong `src/modules/warehouse-stock`. Endpoint dùng quyền `inventory:read`, đọc cùng nguồn tồn và cam kết với Đơn bán trên mọi kho đang hoạt động. `src/shared/utils/product-availability.js` cung cấp thêm chi tiết lô và vị trí khi Tra cứu yêu cầu. Tồn, đang giữ, sắp nhập, thông tin sản phẩm và hệ số Hộp cấp sản phẩm được đọc trong cùng một transaction snapshot. API chỉ đọc các collection hiện có. [Hợp đồng Tra cứu](docs/08_api/INVENTORY_AVAILABILITY.md#stock-lookup)
+
+- MongoDB replica set local `rs0`: 13/13 ca HTTP Phase 5 và 5/5 ca hồi quy Phase 1–2 đạt. Hai bộ tích hợp `product-availability.integration.test.js` và `sales-order-simple.integration.test.js` đạt 78/78. `npm run docs:check` đạt.
+- Phase 6 phụ trách giao diện Tra cứu và gỡ các endpoint Tồn khả dụng cũ.
+
+## 10/12/2026 - Nền dùng chung BE cho Báo cáo và Tra cứu tồn
+
+Theo Phase 4 của `PLAN_bao_cao_va_tra_cuu_ton_2026-12-10.md`, module `operational-reports` bổ sung hàm lọc kho đang hoạt động theo phạm vi người dùng và schema nhận danh sách ObjectId kho cách nhau bằng dấu phẩy. `src/shared/utils/conversions.js` bổ sung hàm lấy hệ số Hộp cấp sản phẩm mới nhất đã có hiệu lực. Hai hàm dùng được với session của bên gọi và chỉ đọc dữ liệu hiện có. [Bộ lọc kho](docs/08_api/OPERATIONAL_REPORTS.md#bộ-lọc-kho-và-kỳ-báo-cáo) · [Hệ số hiển thị Hộp](docs/08_api/CONVERSIONS.md#hệ-số-hiển-thị-hộp-cho-báo-cáo-và-tra-cứu-tồn)
+
+- Kiểm tra trực tiếp schema và hai hàm trên MongoDB replica set local `rs0`. Năm ca HTTP hồi quy Phase 1–2 về Sắp nhập và chốt thiếu PO đều qua. Ba bộ hồi quy `sales-order-simple.integration.test.js`, `product-availability.integration.test.js` và `phase5-direct-po.integration.test.js` đều qua. `npm run docs:check` đạt.
+- Tra cứu sẽ dùng hệ số Hộp ở Phase 5. Route báo cáo sẽ dùng bộ lọc kho và hệ số Hộp ở Phase 7, cùng các ca HTTP tương ứng.
+
+## 10/12/2026 - Yêu cầu chốt thiếu PO ghi rõ đơn vị
+
+Theo Q17 và mục 5.7 của `PLAN_bao_cao_va_tra_cuu_ton_2026-12-10.md`, API chốt thiếu PO nhận `lines: [{ poLineId, qty, unit }]`. Payload có `qtyBase` trả HTTP 400. Mã `unit` khác `quantityUnit` của dòng trả HTTP 409. Với dòng đặt theo hộp, BE dùng hệ số đã lưu trên PO để đổi lượng chốt về đơn vị gốc trước khi cộng vào `cancelledRemainderQtyBase`. Thay đổi nằm trong schema và lệnh của module `purchase-orders`. Dữ liệu hiện có dùng được với hợp đồng mới. [Hợp đồng API](docs/08_api/NATIVE_MODEL_RUNTIME.md#đơn-vị-khi-chốt-thiếu-po).
+
+- Kiểm thử trên MongoDB replica set local `rs0`. Nhóm ca Phase 1–2 trong `stock-lookup-reports.integration.test.js` qua 5/5. Ba file hồi quy về PO độc lập, khả dụng và đơn bán SIMPLE qua 120/120.
+- Hộp thoại FE cần gửi mã `quantityUnit` cùng `qty` khi cập nhật sang hợp đồng này.
+
+## 10/12/2026 - Tính Sắp nhập theo số hộp còn nhận
+
+Theo mục 5.1 và 6.3 của `PLAN_bao_cao_va_tra_cuu_ton_2026-12-10.md`, `incomingByProduct` trong `src/modules/purchase-orders/purchase-order.service.js` tính số hộp đã nhận từ quy cách từng dòng phiếu nhập, rồi đổi số hộp còn nhận về đơn vị gốc theo hệ số lưu trên PO. Trước đây phép trừ dùng số viên thực nhận, làm sai lượng Sắp nhập khi quy cách lô khác hệ số PO. Dòng đặt theo viên tiếp tục tính theo số viên. [Hợp đồng Sắp nhập](docs/08_api/INVENTORY_AVAILABILITY.md#incoming-purchase-quantities-for-sales-orders)
+
+- Kiểm thử trên MongoDB replica set local `rs0`. Bốn ca trong `test/stock-lookup-reports.integration.test.js` và 78 ca hồi quy trong `test/sales-order-simple.integration.test.js` và `test/product-availability.integration.test.js` đều qua.
+- Bản sửa chỉ đọc dữ liệu PO và phiếu nhập hiện có, không cần migration.
+
+## 10/12/2026 - Sửa lỗi và chuẩn hóa phiếu xuất kho
+
+Theo `PLAN_sua_phieu_xuat_kho_2026-12-10.md` (chốt C1 ẩn cột đơn giá/thành tiền và dòng cộng trên bản in phiếu xuất không phải hóa đơn, C2 giữ nguyên quy tắc Y7 nguyên hộp theo đơn bán, C3 làm trọn mục 2–4):
+
+- **BE**:
+  - `src/modules/goods-issues/direct-sales.service.js`: `draftIssue` lưu snapshot `header.customerName` / `header.customerPhone` từ đơn bán nguồn (không đổi schema); `post` gán `issue.occurredAt = issue.postedAt` và tách câu thông báo lỗi dùng thuật ngữ `"đơn bán"` cho luồng `SIMPLE`.
+  - `src/modules/goods-issues/goods-issue.service.js`: `present` bổ sung `salesOrder.{customerName, customerPhone, deliveryAddress}` (fallback `Customer` theo `customerId` cho đơn cũ), fallback `header.{customerName, customerPhone}` và `occurredAt: occurredAt ?? postedAt`; `listIssues` fallback lọc khoảng ngày `from`/`to` theo `postedAt` cho `SalesGoodsIssue` cũ chưa có `occurredAt`; `warehouseIssueAvailability` chặn `SALES` (403); `updateIssue`, `cancelIssue`, `getIssue` chặn `SALES` sửa/hủy nhánh `DeliveryOrder` cũ; `getIssue` đồng bộ `canCancel` chấp nhận task `CANCELLED` và trả thêm `baseUnitName` trên item của task soạn.
+  - `src/modules/goods-issues/transfer-issue.read.js`: bỏ `Promise.all` trên cùng MongoDB `session` ở `presentTransferIssue` thành `await` tuần tự; `transferIssueQueries` nhận và truyền `.session(session)`.
+  - `permissions.json`: bỏ `"SALES"` khỏi `goods_issue:create` và đồng bộ mô tả với `src/seeds/data/permissions.data.js`.
+- **FE**:
+  - `src/shared/components/VoucherExport.tsx` (C1): ẩn 2 cột `Đơn giá`, `Thành tiền` và dòng `Cộng` khi `invoice !== true` (giữ nguyên cho `SalesInvoice`).
+  - `src/features/goods-issues/IssueVoucher.tsx` & `api.ts`: sửa lấy tên Bên mua / Bên nhận theo loại phiếu (`SALE` lấy từ `header.customerName || salesOrder.customerName || issuedToName || handovers[-1]`; `OTHER`/khác lấy `supplierName || header.recipientName || handovers[-1] || issuedToName`), truyền `address` giao hàng và hiển thị số lượng/đơn vị bán (`SIMPLE`, phiếu nhập tay còn nguyên hệ số).
+  - `src/features/goods-issues/DirectSales.tsx` & `SimpleDirectDraftEditor.tsx`: bổ sung khối `Thông tin phiếu xuất` (`Descriptions`), thay nhãn `"Vị trí / Lô lấy hàng"` và đơn vị đóng gói từ `usePackagingUnit`, đồng bộ trạng thái chưa lưu `onDirtyChange` / `savedBaseline` để khóa nút **Xuất kho** khi còn thay đổi chưa lưu, và thay `<Input type="datetime-local">` ở luồng cũ bằng `DatePicker showTime={{ format: 'HH:mm:ss' }} disableFuture`.
+  - `src/features/goods-issues/presentation.ts` & `GoodsIssueListPage.tsx`: đổi nhãn `PENDING_APPROVAL` thành `"Chờ Chủ cửa hàng duyệt"`, thêm `issueStatusColors`, gộp nút `Xuất Excel` vào toolbar, mở rộng cột Tham chiếu & Ngày xuất (`occurredAt || postedAt`), và thay 2 ô ngày trong `AdvancedSearchDrawer` bằng `DatePicker.RangePicker`.
+  - `src/features/goods-issues/ManualPickingForm.tsx`, `GoodsIssueDetailPage.tsx`, `GoodsIssueCreatePage.tsx`: reset `sourceBalanceId` khi đổi dòng phiếu, dùng `baseUnitName` và `subDecimal`, đổi `"Store Owner"` → `"Chủ cửa hàng"`, tránh lặp `"10 Viên = 10 Viên"`, xử lý an toàn `reasonText` trống, và tự chọn kho khi chỉ có 1 kho ở `ManualIssueForm`.
+- **Tài liệu & Kiểm thử**:
+  - Cập nhật [GOODS_ISSUES.md](docs/08_api/GOODS_ISSUES.md) và thêm ca kiểm thử trong `test/sales-goods-issue-simple.integration.test.js`.
+  - BE: `node --check` 3 file sửa đạt; `permissions.json` hợp lệ; `npm run docs:check` đạt; chạy trên MongoDB replica set local (`rs0`, cổng 27017): `test/sales-goods-issue-simple.integration.test.js` đạt 18/18, `test/sales-order-simple.integration.test.js` đạt 61/61.
+  - FE: `pnpm typecheck` và `eslint` cho các file sửa đạt; `test/features/sales-execution/SalesOrderPages.test.tsx` đạt 28/28; `impeccable detect --json` trả `[]` (0 lỗi); `test/app/salesRouteAccess.test.tsx` có 2 ca hỏng sẵn không liên quan (`T7-01`, `T7-02` ở `/orders` và `/returns/cr-1`). Chưa kiểm tra trực quan trên trình duyệt.
+
+## 10/12/2026 - Bỏ calibre khỏi lô
+
+Người dùng duyệt triển khai plan bỏ `calibre` khỏi lô. Model, API danh mục lô, các phản hồi lô trong kiểm hàng, bán hàng, trả hàng, truy vết, kiểm kê và các DTO chứng từ hiện trả Tone cùng quy cách. GET/POST/PUT lô báo 400 khi client gửi khóa cũ. FE đã gỡ Cỡ gạch khỏi form, bộ lọc, Excel xuất lô và các màn nghiệp vụ dùng dữ liệu lô. Mẫu `Lo` và `TonDau` dùng hợp đồng C7. Cảnh báo trộn lô vẫn đếm `lotId` và `requiredCalibre` vẫn thuộc cấp dòng chứng từ.
+
+- Seed rebuild làm sạch khóa ở dữ liệu sinh trước khi dựng model. Script `scripts/migrate-lot-calibre.mjs` sao lưu EJSON và chỉ cập nhật đường dẫn `product_batches.calibre`. Rollback bảo toàn các giá trị có sau backup. [Hướng dẫn vận hành và mốc C7](docs/09_phat_trien/LOT_CALIBRE_MIGRATION.md).
+- Đã cập nhật MODEL_MAP, Data Dictionary, ERD, PROJECT_GUIDE và các hợp đồng API nhập hàng, truy vết, trả hàng và Excel.
+- Bộ test API/seed, 3 ca Excel, 20 ca FE kiểm hàng/phiếu nhập, ca FE cảnh báo ghép lô và diễn tập migration CLI local đều đạt. Chromium local kiểm danh sách và xuất Excel theo Tone, tạo lô VERIFIED, sửa ghi chú lô khóa ở màn hình 390 px, chọn hoặc tạo lô trong kiểm hàng, import file mới/cũ và chặn Sales truy cập form tạo lô. Hồi quy BE còn lỗi có sẵn ở ca trả NCC kiểm chiều cao ô sau đảo phiếu xuất. Đợt kiểm này chỉ ghi trên các DB thử local. Mốc kiểm triển khai lại C7 và apply trên DB đích thuộc đợt phát hành.
+
+## 10/12/2026 - Import sản phẩm theo danh mục thuộc tính và tồn đầu 5 cột
+
+Theo `PLAN_import_san_pham_ton_dau_2026-12-10.md` (người dùng duyệt C1–C7). Tồn đầu chỉ còn 5 cột SKU, Số lô, Vị trí, Số lượng, ĐVT. Sản phẩm được tra theo SKU + số lô (C1). SKU + lô khớp nhiều sản phẩm thì báo lỗi ở `sku`, cần sửa danh mục. Màn tồn đầu tự chọn kho khi chỉ có một kho đang hoạt động. Đổi kho khi bảng đã có dòng thì phải xác nhận, rồi bảng bị xóa. Xem trước và lưu nháp kiểm cả thể tích đã giữ chỗ và tải trọng ở kho `ENFORCED` như bước ghi tồn (C-13). Phần tải trọng tính trong bộ nhớ từ dữ liệu đã đọc, không sửa `stock.js`.
+
+Import sản phẩm nhận Công dụng theo tên. Công dụng chưa có thì tạo khi lưu, chỉ OWNER. Thương hiệu, Xuất xứ, Chất liệu, Bề mặt dùng danh mục `PRODUCT_ATTRIBUTE_*`: giá trị đã ngừng dùng bị từ chối, giá trị mới được ghi bằng một `bulkWrite` trong transaction. Sản phẩm mới bắt buộc khối lượng và luôn có ĐVT gốc Viên. Bỏ cột "Mã nhóm", "Đơn vị gốc" và cột Calibre của sheet `Lo`. Số lô được so bằng `lotKey` ở cả hai phía, nên lô cũ lưu với nhiều khoảng trắng vẫn được nhận ra. Lô của sản phẩm đã ngừng bị chặn, kể cả file chỉ có sheet `Lo`. Lỗi lúc lưu trả `fieldErrors` theo dòng; trùng khóa danh mục do thao tác đồng thời trả 409. Form Lô bỏ bắt buộc Calibre (thay một phần QĐ-01). [Hợp đồng import và tồn đầu](docs/08_api/EXCEL_AND_OPENING_STOCK.md#cập-nhật-10122026-mẫu-5-cột-và-thuộc-tính-sản-phẩm)
+
+BE và FE phải phát hành cùng lúc, vì schema mới từ chối payload cũ. BE: `npm test` đạt 32 ca, bỏ qua 3 ca. Kịch bản thử trên database cục bộ tạm (replica set) đạt các ca Công dụng mới, thuộc tính ngừng dùng, gửi lại cùng file, lô nhiều khoảng trắng, lô của sản phẩm đã ngừng, tra C1, tải trọng khi xem trước và lưu nháp ở kho `ENFORCED`. FE: `pnpm typecheck` và `eslint` các file sửa đạt. Vitest đạt 171/172; ca còn lại `salesRouteAccess` không liên quan thay đổi này và đạt khi chạy riêng. Chưa kiểm tra trực quan trên trình duyệt.
+
+## 10/12/2026 - Chi tiết đề nghị bổ sung so tiến độ PO theo hộp
+
+Theo yêu cầu người dùng ("sửa luôn màn chi tiết đề nghị bổ sung cho khớp hộp"), tiếp theo mục so dòng PO theo hộp cùng ngày. `GET /api/replenishments/:id` → `purchaseLineLinks[]`: với dòng PO đặt theo hộp, `receivedQtyBase` = số hộp đã nhận (mỗi lô theo số viên/hộp của lô, qua `receivedCount` của `po-line-count.js`) × hệ số PO, cùng thang với `linkedQtyBase` và lượng duyệt; thêm `countsCartons` và `receivedCount`. Trước đây trường này là số viên thực nhận, nên PO 10.000 Hộp (hệ số 4) nhận lô 6 viên/hộp bị tính đã nhận 60.000 so với 40.000. Dòng PO theo đơn vị gốc không đổi. FE màn chi tiết RR (`ReplenishmentLinesTab.tsx`) giữ nguyên logic, chỉ thêm trường vào kiểu dữ liệu.
+
+- File: BE `src/modules/replenishments/replenishment.service.js`; FE `src/features/replenishments/api/nativeReplenishmentMapping.ts`, `src/shared/types/replenishments/replenishment.types.ts`; tài liệu `git_doc/docs/08_api/REPLENISHMENT_COVERAGE.md`, `NATIVE_MODEL_RUNTIME.md`.
+- Kiểm tra: BE `node --check`; `test/sales-order-simple.integration.test.js` 61/61 (có đọc chi tiết RR) trên mongod replica set tạm cổng 27019; kiểm phép tính bằng script tạm (10.000 hộp lô 6 → 40.000 theo hệ số 4; 3+3 viên lô 6 → 1 hộp). Chưa có test tích hợp riêng cho RR có PO đặt theo hộp. FE tsc, eslint sạch; vitest `test/features/replenishments` 20/20. Chưa kiểm trên trình duyệt.
+
+## 10/12/2026 - Dòng PO đặt theo hộp được so theo hộp khi nhập kho
+
+Theo yêu cầu người dùng ("tại sao lại chênh 5k hộp, và lúc tôi tạo đơn chỉ ghi hộp chứ không ghi viên nên không thể quy đổi thế được!", đồng ý đề xuất "Làm theo đề xuất"). Trước đây PO đặt 10.000 Hộp được lưu thành 40.000 Viên theo hệ số mặc định 4 viên/hộp; nhận 10.000 Hộp lô 6 viên/hộp (60.000 Viên) bị báo "Vượt 5.000 Hộp" và máy chủ chặn Nhập kho.
+
+- BE: hàm mới `src/shared/utils/po-line-count.js`. `purchaseOrderQuantities` (PO) trả thêm `quantityUnit`, `countsCartons`; dòng đặt theo hộp tính đặt, đã nhập, nháp, chốt thiếu, còn nhận, còn được nhận bằng số hộp (lượng PO chia hệ số PO, dòng phiếu nhập chia số viên/hộp của lô, cộng theo cỡ hộp rồi làm tròn 6 số). Dòng đặt theo đơn vị gốc không đổi. Áp dụng cho xác nhận nhập kho (`goods-inspection.service.js`), nhận hàng giữ hộ (`custody.service.js`), chốt thiếu (`purchase-order.commands.js`: `lines[].qtyBase` theo đơn vị đếm, lưu `cancelledRemainderQtyBase` = hộp × hệ số PO), danh sách PO, phần "đang về" của đề nghị bổ sung (`replenishment.evaluation.js`) và báo cáo mua hàng (`operational-reports.service.js`); hai chỗ sau ước số hộp còn chờ ra đơn vị gốc bằng hệ số PO. Không đổi schema, không cần chuyển dữ liệu.
+- FE: phiếu nhập kho (cột "Thực nhận / Còn nhận", cảnh báo vượt, thẻ di động) so theo hộp; chi tiết PO (bảng tiến độ, % tiến độ quy theo hệ số PO), danh sách PO và hộp thoại chốt thiếu hiển thị/nhập theo hộp cho dòng đặt theo hộp. File: `inspectionQuantities.ts`, `InspectionLinesGrid.tsx`, `InspectionLinesMobileCards.tsx`, `purchaseOrdersApi.ts`, `purchaseOrderLineUtils.ts`, `PurchaseOrderProgressTable.tsx`, `PurchaseOrderDetailPage.tsx`, `PurchaseOrdersListPage.tsx`, `ClosePurchaseOrderRemainderModal.tsx`, types `purchase-order.types.ts`, `receiving.types.ts`.
+- Tài liệu: `git_doc/docs/08_api/NATIVE_MODEL_RUNTIME.md` (mục "Đơn vị đếm của dòng PO", chốt thiếu), `OPERATIONAL_REPORTS.md`, `REPLENISHMENT_COVERAGE.md`, `git_doc/docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md`.
+- Kiểm tra: BE thêm 1 case vào `test/phase4-receiving.integration.test.js` (PO 10 hộp hệ số 4, nhận 10 hộp lô 6 viên → khớp, PO COMPLETED; 11 hộp → bị chặn), chạy trên mongod replica set tạm cổng 27019: phase4-receiving 22/22, phase5-direct-po, purchase-order-status-filter, phase4-migration đạt; `putaway-mixed-partial` hỏng 3 ca, hỏng y hệt trên HEAD sạch nên là lỗi có sẵn. `npm test` 31 đạt, 3 bỏ qua. FE tsc, eslint sạch; vitest inspections + purchase-orders 48/48. Chưa kiểm trên trình duyệt.
+- Hạn chế: chi tiết đề nghị bổ sung (`purchaseLineLinks`) vẫn so `linkedQtyBase` (hệ số PO) với `receivedQtyBase` (viên thực nhận); nhận hàng giữ hộ, phần đang về và báo cáo chưa có test riêng cho dòng hộp.
+
+## 10/12/2026 - Lô mới không lấy theo lô trước; số viên/hộp khóa sau khi tạo lô
+
+Theo yêu cầu người dùng ("mở hộp thoại cũng tính lại luôn, đừng lấy theo lô trước nếu lô đã nhập không tồn tại, và lô đã tạo không thể sửa số lượng viên nữa"):
+
+- FE: form tạo lô trong hộp thoại "Chọn số lô" của phiếu nhập kho mở ra trống, không còn điền sẵn số viên/hộp và kích thước hộp theo lô gần nhất của sản phẩm (bỏ prop `defaults` của `LotFormFields`). Dài, rộng, cao chỉ lấy từ số viên × kích thước viên khi người dùng nhập số viên. Ghi chú dưới form báo số viên/hộp không sửa được sau khi lưu lô.
+- BE: `PUT /api/lots/:id` từ chối đổi `piecesPerCarton` của lô đã tạo, kể cả lô chưa có chứng từ hoặc tồn (trước đây chỉ khóa khi đã có tham chiếu). Gửi lại đúng giá trị đang lưu vẫn hợp lệ. Màn chi tiết lô trên FE vốn không gửi trường này nên không đổi. Không thay đổi dữ liệu đã lưu.
+- File: FE `src/features/lots/components/LotFormFields.tsx`, `src/features/inspections/components/LotPickerModal.tsx`; BE `src/modules/lots/lot.service.js`; tài liệu `git_doc/docs/08_api/NATIVE_MODEL_RUNTIME.md`, `git_doc/docs/09_phat_trien/HUONG_DAN_CODE_RR_NHAP_CAT_HANG.md`.
+- Kiểm tra: FE tsc, eslint sạch; vitest `test/features/inspections` 17/17 (case quy cách hộp kiểm thêm form mở ra trống dù sản phẩm đã có lô). BE chỉ `node --check`; chưa có test cho `updateLot` và chưa chạy API vì DB local đang tắt. Chưa kiểm trên trình duyệt.
+
+## 10/12/2026 - Quy cách hộp của lô mới tự tính theo số viên và kích thước viên
+
+Theo yêu cầu người dùng ("Quy cách hộp sẽ thay đổi dài, rộng, dày theo số viên, kích thước viên nhân lên"), khi tạo lô mới trong hộp thoại "Chọn số lô" của phiếu nhập kho, mỗi lần đổi ô "Viên / hộp" thì Dài, Rộng, Cao (m) được điền lại: dài và rộng bằng kích thước một viên của sản phẩm, cao bằng số viên × độ dày một viên (ví dụ viên 0,6 × 0,6 m dày 10 mm, 4 viên/hộp thì hộp 0,6 × 0,6 × 0,04 m). Giá trị mở hộp thoại lần đầu vẫn lấy theo lô trước nếu có; người dùng vẫn sửa được nếu bao bì thực nhận khác. Sản phẩm thiếu một trong ba kích thước thì không tự điền. Chỉ đổi giao diện, API không đổi.
+
+- File: FE `src/features/lots/components/LotFormFields.tsx` (hàm `cartonSizeFromPieces`), `src/features/inspections/components/LotPickerModal.tsx`, `InspectionLinesGrid.tsx`; tài liệu `git_doc/docs/08_api/NATIVE_MODEL_RUNTIME.md`.
+- Kiểm tra: FE tsc, eslint sạch; vitest `test/features/inspections` 17/17 (thêm 1 case vào `InspectionReceivePhase4.test.tsx`). Chưa kiểm trên trình duyệt.
+
+## 10/12/2026 - Ẩn dòng quy đổi sang đơn vị gốc khi dòng đề nghị bổ sung chưa chọn lô
+
+Theo yêu cầu người dùng ("bỏ dòng quy đổi sang viên đi, có chọn lô đâu mà biết số viên"), dòng quy đổi dưới ô số lượng (ví dụ "1.000 Hộp = 4.000 Viên") trên màn tạo/sửa đề nghị bổ sung chỉ hiện khi dòng đã chọn lô, trên cả bảng và thẻ di động. Chưa chọn lô thì không hiện. Chỉ đổi giao diện, API và cách server quy đổi không đổi.
+
+- File: FE `src/features/replenishments/components/ReplenishmentProductTable.tsx` (`QuantityConversionHint`); tài liệu `git_doc/docs/08_api/REPLENISHMENT_COVERAGE.md`.
+- Kiểm tra: FE tsc, eslint sạch; vitest `test/features/replenishments` 20/20. Chưa kiểm trên trình duyệt.
+
+## 10/12/2026 - Bỏ đề xuất số lượng trên dòng đề nghị bổ sung
+
+Theo yêu cầu người dùng ("bỏ đề xuất số lượng đi"), màn tạo/sửa đề nghị bổ sung không còn hiện dòng "Đề xuất X Viên · Áp dụng" (và các câu "Chưa cần nhập thêm", "Chưa có ngưỡng") dưới ô số lượng, trên cả bảng và thẻ di động. FE thôi gọi `POST /replenishments/suggestions`; API giữ nguyên. Luồng điền sẵn từ thiếu hàng của đơn bán không đổi.
+
+- File: FE `src/features/replenishments/components/ReplenishmentDraftEditor.tsx`; tài liệu `git_doc/docs/08_api/REPLENISHMENT_COVERAGE.md`.
+- Kiểm tra: FE tsc, eslint sạch; vitest `test/features/replenishments` và `test/features/sales-execution` 64/64. Chưa kiểm trên trình duyệt.
+
+## 10/12/2026 - Cảnh báo gửi duyệt đề nghị bổ sung hiển thị theo đơn vị của dòng
+
+Theo yêu cầu người dùng ("cái này phải là hộp chứ không phải viên, phải theo đơn vị của đơn hàng"), hộp thoại "Cần xác nhận trước khi gửi duyệt" của đề nghị bổ sung hiển thị tồn khả dụng, mức tối thiểu, lượng đang về, lượng còn thiếu của PO và tồn kho khác theo đơn vị của dòng (ví dụ "51 Hộp", "51 Hộp + 2 Viên"), thay cho đơn vị gốc. Dòng nhập theo đơn vị gốc giữ nguyên. Chỉ đổi giao diện, API không đổi.
+
+- File: FE `src/features/replenishments/components/replenishmentUtils.ts` (hàm `quantityInLineUnit`), `ReplenishmentDraftEditor.tsx`; tài liệu `git_doc/docs/08_api/REPLENISHMENT_COVERAGE.md`.
+- Sửa lỗi "qty is not a function" (người dùng báo): hộp thoại không lưu hàm định dạng trong state nữa mà quy đổi lúc hiển thị từ dòng của bản nháp đang chờ gửi, nên danh sách cảnh báo cũ (ví dụ sau khi trình duyệt nạp lại code) không làm vỡ trang. Trang lỗi chung của router (`src/app/router.tsx`) không còn in thông báo kỹ thuật cho người dùng; chỉ hiện câu hướng dẫn (404 có câu riêng), chi tiết vẫn ghi ở console.
+- Kiểm tra: FE tsc, eslint sạch; vitest `test/features/replenishments`, `SalesOrderReplenishment.test.tsx` và `test/app` 49/49 (thêm 2 case `quantityInLineUnit` vào `replenishmentDefaultUnit.test.ts`). Chưa kiểm trên trình duyệt.
+
+## 10/12/2026 - Tồn kho theo lô & vị trí hiển thị theo hộp
+
+Theo yêu cầu người dùng ("đây phải hiển thị là hộp không phải viên"), `GET /inventory` trả thêm `piecesPerCarton` của lô (chuỗi, `null` khi lô chưa có quy cách hộp) ở cả dạng summary và full; số lượng vẫn theo đơn vị gốc. FE trang "Tồn kho theo lô & vị trí" và trang chi tiết số dư hiển thị Tồn vật lý, Khả dụng và các lượng chi tiết theo hộp (ví dụ "12 Hộp + 4 Viên", "0 Hộp"); lô không có quy cách hộp vẫn hiện đơn vị gốc bằng tên đơn vị. Xuất Excel có thêm cột "SL gốc / đơn vị đóng gói".
+
+- File: BE `src/modules/warehouse-stock/service.js`; FE `src/features/warehouse-stock/pages.tsx`, `api.ts`; tài liệu `git_doc/docs/08_api/HIEUDT_WAREHOUSE_SCOPE.md`.
+- Kiểm tra: FE tsc và eslint sạch; vitest toàn bộ 166/167 (1 lỗi ở `test/app/salesRouteAccess.test.tsx` khi chạy cả bộ, chạy riêng 9/9 đạt; tệp này không liên quan thay đổi). Chưa chạy test BE và chưa kiểm trên trình duyệt vì MongoDB local của phiên đã dừng.
+
+## 10/12/2026 - Mục "Gợi ý" trống khi cất hàng
+
+Theo yêu cầu người dùng, khi không có ô nào thuộc "Cùng lô" hoặc "Cùng sản phẩm", ô chọn vị trí cất hàng đưa tiêu đề "Gợi ý" xuống cuối danh sách, kèm một dòng không chọn được "Hiện không còn ở các mục". Không đổi API hay dữ liệu. File FE: `PutawayLocationField.tsx`. Kiểm thử: `tsc`, eslint, `test/features/transfers` 12/12; trên 3334 lệnh LCV-KHO-ANH-01-261209-000001 hiện mục này ở cuối danh sách. [Hợp đồng](docs/08_api/transfers/BF04_API.md)
+
+## 10/12/2026 - Gộp cảnh báo vượt sức chứa khi cất hàng
+
+Theo yêu cầu người dùng, màn cất hàng bỏ khối cảnh báo vàng "Ô …: Vượt dung lượng vị trí" (kèm nút "Chọn ô khác") dưới bảng. Dưới ô chọn vị trí, hai dòng "Vượt thể tích" và "Vượt tải" gộp thành một dòng đỏ "Vượt sức chứa tối đa"; chi tiết hiện khi rê chuột hoặc focus, và trình đọc màn hình đọc được. Cảnh báo thiếu dữ liệu tải trọng giữ nguyên. Hộp xác nhận vẫn liệt kê phần vượt trước khi bỏ qua cảnh báo; máy chủ vẫn kiểm như cũ. [Hợp đồng](docs/08_api/transfers/BF04_API.md)
+
+File FE: `PutawayFit.tsx`, `PutawayLocationField.tsx`, `putawayAllocation.ts` (`PickerNote.over`). Không đổi API hay dữ liệu. Kiểm thử: `tsc`, eslint, `test/features/transfers` 12/12. Trên 3334, chọn K06-T01-O02 với 767 hộp chỉ hiện một dòng đỏ, không còn khối vàng; chưa bấm xác nhận.
+
+## 10/12/2026 - Thứ tự gợi ý vị trí cất hàng: cùng lô, cùng sản phẩm, ô trống, ô ghép
+
+Theo yêu cầu người dùng, ô chọn vị trí cất chia thành **Gợi ý** (cùng lô, rồi cùng sản phẩm) và **Khác** (ô trống, rồi ô ghép), sau đó là "Đã chọn ở dòng khác" và "Không phù hợp". Bỏ giới hạn 5 ô của nhóm Gợi ý và nhóm "Vị trí khác". Máy chủ đổi thứ tự ưu tiên cho thống nhất: `putawayPriority` trả 3 cho ô trống và 4 cho ô đang có mã hàng khác, nên phần tự điền cũng chọn ô trống trước ô ghép. Mã `priorityCode` giữ nguyên. [Hợp đồng gợi ý](docs/08_api/transfers/BF04_API.md) · [Quy tắc kệ](docs/08_api/RACK_STORAGE.md)
+
+File: `src/models/capacity.js`, `src/modules/transfers/putaway-suggestions.js`, FE `PutawayLocationField.tsx` (bỏ `PRIORITY_LABELS` không còn dùng). Không đổi schema, index hay dữ liệu.
+
+Kiểm thử: `putaway-capacity.test.js` 30/30 (đã sửa các ca kỳ vọng thứ tự cũ). Sửa ca Mixed SKU trong `putaway-mixed-partial.integration.test.js` theo thứ tự mới nhưng chưa chạy vì cần DB riêng. FE: `tsc`, eslint và `test/features/transfers` 12/12 đạt. Trên 3334, lệnh LCV-KHO-ANH-01-261209-000001 hiện nhóm "Khác / Ô trống"; dữ liệu hiện tại không có ô cùng lô, cùng sản phẩm hoặc ô ghép nên chưa thấy các nhóm đó trên giao diện.
+
+## 09/12/2026 - Tồn khả dụng để bán và gap analysis Phase 6
+
+Theo yêu cầu Phase 6 của người dùng, thêm màn và API chỉ đọc cho tồn khả dụng. Tồn hiện có được chia thành bốn phần không trùng nhau: đang giữ cho đơn bán, cam kết khác, hàng bị khóa (kèm lý do) và khả dụng để bán. Màn chi tiết SKU cho biết đơn bán nào đang giữ hàng, gồm lượng đã giữ, đã xuất, đã nhả, đã chuyển và còn giữ. Cách tính dùng lại `stockQuantities()` và điều kiện của `sellableBalances()`, không thêm cách tính giữ hàng thứ hai. Giữ chỗ ô đích khi cất hàng không làm giảm tồn khả dụng. [Hợp đồng và gap analysis](docs/08_api/INVENTORY_AVAILABILITY.md)
+
+API mới: `GET /inventory/availability` và `GET /inventory/availability/products/:productId` (quyền `inventory:read`, phạm vi kho; tên khách chỉ trả khi có `sales_order:read`). Không đổi model, index, migration hay lệnh ghi. Lịch giao nhiều đợt cho PO, gộp nhiều đơn bán vào một đề nghị nhập hàng và hoạch định sức chứa theo thời gian chưa làm: ngày 10/12/2026 người dùng giữ quyết định cũ (PO một ngày dự kiến, không lịch giao theo đợt, mỗi đơn bán một RR hiện hành), nên các phần này nằm ngoài phạm vi.
+
+Kiểm thử: gọi thật hai API trên BE cổng 3333 (chỉ đọc). Tổng bốn phần khớp tồn hiện có ở cấp toàn hệ thống và từng SKU. Đơn ĐBH-KD-261127-000001 giữ 88 viên, đã xuất 80, còn giữ 8. Chưa có test tự động mới vì người dùng chưa yêu cầu tạo file test. FE: `tsc` và eslint sạch, kiểm trên trình duyệt ở 1440 px và 390 px.
+
 ## 10/12/2026 - Bỏ chữ FIFO trong thông báo và tài liệu đơn bán
 
 Theo yêu cầu người dùng, bỏ chữ `FIFO` khỏi thông báo lỗi chọn nguồn trong `src/modules/sales-orders/sales-execution.service.js` (`chọn nguồn FIFO` đổi thành `chọn nguồn nhận trước`) và trong [tài liệu API đơn bán](docs/08_api/sales-orders/README.md#warehouse-issue-orders-and-short-closure). Trên FE cũng cập nhật chú thích ở hộp thoại lập lệnh xuất kho (`src/features/sales-execution/components/SalesOrderCreateIssueDialog.tsx`) thành `(hoặc ghép nhiều lô)`. Các tên hàm nội bộ, trường API (`fifoExceptionReason`, `fifoPriority`) và chú thích mã nguồn cũ được giữ nguyên để không đổi hợp đồng.
@@ -148,6 +978,7 @@ Chưa commit.
 - **Hàng tốt chỉ nhập và cất từ ô Tập kết; bỏ tab Tải trọng; lọc loại vị trí theo kho (quyết định người dùng 09/12/2026, thay quy tắc "Tiếp nhận hoặc Tập kết" cùng ngày):** `INBOUND_LOCATION_TYPES = ['STAGING']` nên nhập mua, nhập khác, nhận chuyển kho (BF04), giữ hộ, trả hàng và cất hàng chỉ nhận ô Tập kết cho hàng tốt; Nhập kho từ phiếu kiểm chọn ô Tập kết hoạt động có mã nhỏ nhất, kho không có thì báo "Kho chưa có khu tập kết đang hoạt động"; kiểm sức chứa đích BF04 tính tồn chờ cất ở ô Tập kết. FE `INBOUND_KINDS = ['STAGING']`, `DirectSales` và `return-workflows/command.tsx` bỏ `RECEIVING`. Trang chi tiết kho bỏ tab "Tải trọng" (chuyển `MONITOR`/`ENFORCED` không còn trên giao diện; KHO-ANH-01 vẫn `ENFORCED`); bộ lọc "Loại vị trí" chỉ liệt kê loại có trong kho. File BE: `shared/utils/stock.js`, `goods-inspection.service.js`, `transfers/destination-capacity.js`, `transfer.service.js`; FE: `WarehouseDetailPage.tsx`, `warehouseLocationsApi.ts`, `DirectSales.tsx`, `return-workflows/command.tsx`. Tài liệu: GOODS_RECEIPTS, RACK_STORAGE, HIEUDT_WAREHOUSE_SCOPE, BR-KH-09/13, BR-GR-07, BR-GH-09, LocationMove_TransferWarehouse. Ảnh hưởng dữ liệu: tồn hàng tốt đang ở ô Tiếp nhận không cất trực tiếp được, phải chuyển vị trí sang ô Tập kết. Kiểm tra: BE `putaway-capacity.test.js` 29/29, `node --check`; FE vitest receipts, inspections, transfers, return-workflows 35/35, `tsc`, eslint; trên 3334 KHO-ANH-01 chỉ còn tab "Hàng trong kho", "Vị trí lưu trữ", bộ lọc chỉ có "Vị trí lưu trữ", "Khu tập kết". Chưa chạy: test tích hợp BE (cần DB riêng); các fixture còn tạo ô `RECEIVING` làm nơi nhập (`test/helpers/putaway-fixture.js`, `phase4-fixture.js`, `phase4-receiving`, `putaway-mixed-partial`, `other-receipt-evidence`, `customer-return-accepted-quantity`) sẽ cần đổi sang `STAGING`.
 - **Lịch sử hoạt động cho cất hàng (yêu cầu người dùng 09/12/2026):** API chỉ đọc `GET /api/warehouse-transfers/tasks/:id/activity` (`src/modules/transfers/putaway-activity.js`, controller `getPutawayActivity`, route trong `transfer.routes.js`) ghép người tạo và thời gian tạo TO, các audit thành công trên TO (giữ chỗ, bỏ giữ chỗ kèm lý do, xác nhận cất kèm ô và lượng, trạng thái sau lần cất) và giữ chỗ hết hạn; mới nhất trước. FE: mục "Lịch sử hoạt động" dưới "Danh sách hàng cần cất" trên trang `/transfer-tasks/:id` (`PutawayActivity.tsx`, `usePutawayActivityQuery`, tự tải lại sau mỗi lệnh vì cùng tag `Transfers`), mỗi mục ghi việc làm, giờ, người và vai trò, các ô và số hộp. Hợp đồng: BF04_API.md. Không đổi model hay dữ liệu. Kiểm tra: chạy chỉ đọc trên `wmsd_database` với LCV-KHO-ANH-01-261209-000001 ra 4 sự kiện (tạo bởi "Thủ kho & Điều phối", giữ chỗ K01-T01-O01 24 và K06-T01-O01 176 viên, bỏ toàn bộ giữ chỗ, xác nhận cất một phần cùng hai ô); `node --check`; FE `tsc`, eslint, `test/features/transfers` 12/12; trên 3334 mục hiện đủ 4 sự kiện, số hộp 6 và 44. Chưa có test BE riêng cho hàm này (không tạo file test mới khi chưa được yêu cầu).
 - **Ghi cả lần bị từ chối vào lịch sử cất hàng (yêu cầu người dùng 09/12/2026):** `command()` (`src/shared/utils/document-command.js`) ghi thêm `audit_logs` khi lệnh trong `REJECTION_AUDITED` (`RESERVE_PUTAWAY_DESTINATIONS`, `RELEASE_PUTAWAY_RESERVATION`, `CONFIRM_TRANSFER_TASK`, chủ thể `transfer_orders`) bị từ chối: ghi sau khi transaction đã hủy, `result` `REJECTED` cho `ApiError` dưới 500 (`reason` = thông báo người dùng thấy) hoặc `FAILED` cho lỗi khác (`reason` cố định, không lộ lỗi nội bộ), `changes` = `destinations`, `reservationId`, `reasonCode`, `note`, `acceptedRackFit`, `expectedVersion` có trong yêu cầu. Ghi audit hỏng không thay lỗi trả cho người dùng. `auditEvent()` (`audit.js`) nhận thêm `result` (mặc định `SUCCESS`). Chỉ bật cho ba lệnh này vì các màn khác đọc `audit_logs` (lịch sử đơn mua, trả hàng, dashboard) chưa lọc theo `result`. `putaway-activity.js` trả các lần này kèm ô và lượng đã định làm; FE `PutawayActivity.tsx` hiện "… bị từ chối" (đỏ), "Lý do: …" và "Đã định thực hiện:". Kiểm tra: chạy `command()` trên `wmsd_database` với lệnh cố ý lỗi và chặn `AuditLog.save` (không ghi): `CONFIRM_TRANSFER_TASK` ra audit REJECTED hợp lệ schema với đúng lý do, lỗi nội bộ ra FAILED, `CREATE_TRANSFER_REQUEST` không ghi, người gọi vẫn nhận lỗi cũ; đưa audit đó qua `putawayActivity` ra sự kiện REJECTED với dòng TAP-KET 24. FE `tsc`, eslint, `test/features/transfers` 12/12. Chưa thấy trên giao diện một lần bị từ chối thật (cần ghi vào `wmsd_database`); chưa có test BE (test `command()` đều cần DB).
+- **Danh sách ô cất hàng: bỏ "còn 0 Hộp" và ô không có số (phản hồi người dùng 09/12/2026):** nguyên nhân (1) K01-T01-O01 còn tải cho 1 viên (24 kg, 17 kg/viên) nhưng không đủ 1 hộp 4 viên, máy chủ tính chỗ theo viên còn màn hình làm tròn xuống hộp; (2) `putaway-suggestions` chỉ trả 20 ô có tính chỗ (`CANDIDATE_LIMIT`), các ô khác do FE tự thêm nên chỉ có mã. Sửa: BE bỏ giới hạn 20 ô (`putaway-suggestions.js`); FE `PutawayLocationField.tsx` đưa ô còn chỗ ít hơn một hộp nguyên vào "Không phù hợp" ("Không đủ chỗ cho 1 hộp nguyên (còn N viên)") và chặn chọn ô đó cả trên bản đồ. Không đổi dữ liệu. Kiểm tra: `putaway-capacity.test.js` 29/29, `node --check`; FE `tsc`, eslint, `test/features/transfers` 12/12; trên 3334 với LCV-KHO-ANH-01-261209-000001 danh sách có 288 ô, không còn dòng "còn 0" hay dòng chỉ có mã, K01-T01-O01 nằm trong "Không phù hợp".
 - **Hạn chế khác:** kích thước, cửa và chiều cao kệ là ước lượng, cần đo thực tế rồi chỉnh trên màn thiết kế. Kho mới chưa được gán cho nhân viên kho nào nên hiện chỉ Chủ cửa hàng thấy.
 
 ## 09/12/2026 - Kiểm tải trọng theo giai đoạn, bỏ từng giữ chỗ ô đích, dropdown vị trí cất có nhóm

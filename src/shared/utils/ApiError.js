@@ -8,7 +8,7 @@ export class ApiError extends Error {
   }
 }
 
-export const ERROR_CODES = Object.freeze({
+export const ERROR_CODES = {
   VALIDATION: "ERR-CORE-400-001",
   UNAUTHENTICATED: "ERR-CORE-401-001",
   FORBIDDEN: "ERR-CORE-403-001",
@@ -31,7 +31,7 @@ export const ERROR_CODES = Object.freeze({
   STOCKTAKE_PLAN_STATE: "ERR-STP-409-001",
   STOCKTAKE_PLAN_NOT_DUE: "ERR-STP-409-002",
   STOCKTAKE_PLAN_PERIOD_EXISTS: "ERR-STP-409-003",
-});
+};
 
 export const validationError = (message, fieldErrors = []) =>
   new ApiError(400, message, { code: ERROR_CODES.VALIDATION, fieldErrors });

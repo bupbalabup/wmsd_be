@@ -22,9 +22,18 @@ Sales có quyền `replenishment_request:create` và `replenishment_request:upda
 
 `GET /api/replenishments` (16/11/2026) chạy một aggregation trả trang và tổng: lọc `hasPurchaseOrder`/`poCreated` bằng `$lookup` sang `purchase_orders` theo `replenishmentRequestId` thay vì `distinct` toàn bộ PO. Mỗi dòng trả thêm `purchaseOrders[{_id,documentNo,workflowStatus}]` (chỉ PO còn hiệu lực; PO đã hủy không còn liên kết) và không trả `submissions` (chỉ chi tiết RR và `/submissions` có). Index mới `{documentKind, header.warehouseId, createdAt, _id}` phục vụ lọc theo kho.
 
+`$lookup` đối chiếu `replenishmentRequestId` theo kiểu chuỗi và `ObjectId` lịch sử để MongoDB sử dụng được chỉ mục một phần `replenishmentRequestId_1` đã có. Lọc theo PO chưa hủy và tính hạn mức theo từng dòng áp dụng cho cả hai kiểu ID.
+
+Từ 11/12/2026, danh sách nhận [`skuOrName`](NATIVE_MODEL_RUNTIME.md#tìm-chứng-từ-theo-sản-phẩm) và kết hợp đồng thời với `search` theo số đề nghị cùng các bộ lọc hiện có. Điều kiện sản phẩm và điều kiện còn hạn mức xét độc lập trên cùng RR. Tìm sản phẩm A đã đặt đủ vẫn trả RR nếu sản phẩm B còn hạn mức và truy vấn bật `hasRemainingForPo=true`.
+
+- `status=APPROVED&hasRemainingForPo=true` lấy RR còn hạn mức theo từng dòng. Hạn mức bằng lượng duyệt trừ lượng trên PO chưa hủy, kể cả PO nháp. `hasPurchaseOrder=true` lấy RR có PO chưa hủy, kể cả RR đã đóng khi bỏ `status`.
+- `hasOrderableRemainingForPo` cho biết RR đã duyệt còn hạn mức ở ít nhất một dòng có sản phẩm đang hoạt động. `blockedRemainingLines` gồm `{ lineId, productSku, productName, reason }` của các dòng còn hạn mức có sản phẩm đã ngừng hoạt động (`INACTIVE_PRODUCT`) hoặc thiếu trong danh mục (`MISSING_PRODUCT`). Mã và tên lấy từ danh mục, dùng giá trị đã lưu trên dòng hoặc `null` khi thiếu. Lệnh tạo PO kiểm tra lại trạng thái sản phẩm lúc gửi.
+
+Trên FE, URL `status=approved` mở tab **Lập đơn mua** và gửi `status=APPROVED&hasRemainingForPo=true`. URL `status=has-po` mở tab **Đã có đơn mua** và chỉ gửi `hasPurchaseOrder=true` trong nhóm tham số trạng thái và cờ PO. RR đặt một phần có thể xuất hiện ở cả hai tab. Khi hết dòng đặt được, giao diện báo **Chưa thể lập đơn mua** kèm mặt hàng bị chặn. Khi còn dòng đặt được, hộp thoại cho chọn các dòng đủ điều kiện.
+
 `GET /api/replenishments/options/lots?productId=<id>&warehouseId=<id>&page=1&limit=20` lấy quy cách thùng cho form RR. Mặc định page 1, limit 20, tối đa 100. Khi tạo, quyền là `replenishment_request:create`. Thêm `requestId=<id>` khi sửa, dùng `replenishment_request:update` và kiểm người lập, kho hiện tại, trạng thái còn sửa được và chưa có PO. Kho nhận phải đang hoạt động và nằm trong phạm vi của người dùng. Response `data: { items: [{ id, manufacturerLot, piecesPerCarton }], total, page, limit }` chỉ gồm lô VERIFIED của sản phẩm đang hoạt động, sắp theo mã lô. Đây là thông tin quy đổi trên danh mục sản phẩm, không chứa lượng tồn hoặc vị trí. FE dùng API này cho danh sách chọn lô, tải khi đã chọn kho và sản phẩm, tải thêm trang khi cuộn.
 
-`GET /api/replenishments/options?mode=CREATE|FILTER` trả `data: { warehouses, products, sources: [] }`. Mỗi sản phẩm đang hoạt động có thêm `units: [{ id, code, name, isCarton, basePerUnit }]`. Danh sách gồm đơn vị gốc đang hoạt động với hệ số `"1"` và, cho mỗi đơn vị đang hoạt động, phiên bản quy đổi đang hiệu lực. Đơn vị thùng (30/11/2026): quy đổi cấp lô có `validFrom` hiệu lực mới nhất, nếu chưa có thì cấp sản phẩm. Đơn vị khác: cấp sản phẩm trước, nếu chưa có thì cấp lô. Khi trùng `validFrom`, ưu tiên `_id` giảm dần. `basePerUnit` là chuỗi thập phân. Chọn lô là tùy chọn, kể cả với đơn vị thùng (quyết định 29/11/2026): không chọn lô thì frontend hiển thị quy đổi theo `basePerUnit` này và server tính bằng cùng thứ tự ưu tiên. Khi đã chọn lô, quy đổi cấp lô được tra riêng theo lô đó. Endpoint giữ mảng `sources` rỗng để tương thích với frontend và bỏ truy vấn danh sách chứng từ nguồn.
+`GET /api/replenishments/options?mode=CREATE|FILTER` trả `data: { warehouses, products, sources: [] }`. Mỗi sản phẩm đang hoạt động có thêm `units: [{ id, code, name, isCarton, basePerUnit }]`. Danh sách gồm đơn vị gốc đang hoạt động với hệ số `"1"` và, cho mỗi đơn vị đang hoạt động, phiên bản quy đổi đang hiệu lực. Đơn vị thùng (30/11/2026): quy đổi cấp lô có `validFrom` hiệu lực mới nhất, nếu chưa có thì cấp sản phẩm. Đơn vị khác: cấp sản phẩm trước, nếu chưa có thì cấp lô. Khi trùng `validFrom`, ưu tiên `_id` giảm dần. `basePerUnit` là chuỗi thập phân. Chọn lô là tùy chọn, kể cả với đơn vị thùng (quyết định 29/11/2026): không chọn lô thì server tính bằng cùng thứ tự ưu tiên. Từ 10/12/2026 frontend chỉ hiện dòng quy đổi sang đơn vị gốc dưới ô số lượng khi đã chọn lô, vì chưa có lô thì chưa biết chắc số đơn vị gốc mỗi thùng. Khi đã chọn lô, quy đổi cấp lô được tra riêng theo lô đó. Endpoint giữ mảng `sources` rỗng để tương thích với frontend và bỏ truy vấn danh sách chứng từ nguồn.
 
 Khi sửa, thêm `requestId=<id>` để kiểm quyền `replenishment_request:update` và điều kiện sửa RR như tùy chọn lô. `mode=FILTER` dùng quyền đọc, bao gồm tùy chọn `includePriceUnits=true` cho PO. Đánh giá RR đã lưu cần quyền đọc RR.
 
@@ -44,6 +53,8 @@ Cả ba request yêu cầu `replenishment_request:create`. Form gọi tìm kiế
 
 ## Gợi ý số lượng lazy (29/11/2026)
 
+Cập nhật 10/12/2026 (yêu cầu người dùng "bỏ đề xuất số lượng đi"): FE không còn gọi API này và không hiện dòng "Đề xuất … · Áp dụng" dưới ô số lượng của đề nghị bổ sung. API vẫn giữ nguyên cho client khác.
+
 `POST /api/replenishments/suggestions` tính lượng gợi ý khi thêm dòng, đổi kho nhận trên RR mới hoặc mở nháp đã có dòng. Client gọi `POST /api/replenishments/evaluate` để xem cảnh báo trước khi lưu hoặc gửi duyệt.
 
 - **Quyền và phạm vi**: tạo mới cần `replenishment_request:create`; sửa phiếu (`requestId`) cần `replenishment_request:read` và kiểm quyền truy cập phiếu giống `POST /evaluate`. Kho nhận phải đang hoạt động và thuộc phạm vi `requireWarehouseAccess(user, warehouseId)`.
@@ -60,10 +71,8 @@ Mỗi dòng có `productId` và có thể có `id`, `source`, `lotId`, `enteredU
 `POST /evaluate` nhận các loại nguồn lịch sử sau để client có thể đánh giá lại RR cũ.
 
 - `MANUAL_OTHER` là nguồn mặc định. `STOCK_THRESHOLD` là loại lý do theo ngưỡng sản phẩm/kho.
-- `SALES_SHORTAGE` gửi `documentType` là `sales_orders` hoặc `warehouse_issue_requests`, cùng `documentId`, `itemId` và `version`. Server kiểm quyền đọc, dòng nguồn hợp lệ và sản phẩm khớp. WIR giữ tham chiếu WIR và thêm liên kết SO gốc. Khi gửi lại, dùng các trường đầu vào của source, bỏ ba trường SO do server bổ sung.
+- `SALES_SHORTAGE` đã bị gỡ khỏi `POST /evaluate` (trả HTTP 400 nếu gửi lên). Khi lập RR từ lượng thiếu của đơn bán, gửi `MANUAL_OTHER` hoặc bỏ `source`.
 - `STOCKTAKE_LOW_STOCK` gửi `documentType: "stocktakes"`, `documentId` và `version`. Server kiểm quyền đọc, sản phẩm, kho nhận và kiểm kê đã chốt có thời điểm hoàn tất.
-
-Với nguồn `SALES_SHORTAGE` trỏ tới SO có `header.flow = SIMPLE`, trực tiếp hoặc qua WIR, server trả HTTP 400 cho cả yêu cầu với thông báo `Đơn bán luồng mới không làm nguồn yêu cầu mua hàng`. Khi lập RR từ lượng thiếu của đơn `SIMPLE`, gửi `MANUAL_OTHER` hoặc bỏ `source`.
 
 Response `data` là mảng theo thứ tự dòng đầu vào.
 
@@ -73,11 +82,11 @@ Response `data` là mảng theo thứ tự dòng đầu vào.
 | `availableQtyBase` | Tồn GOOD sở hữu STORE ở vị trí STORAGE hoạt động và có thể lấy, theo lô VERIFIED. Đã trừ giữ hàng, công việc chuyển vị trí chưa thực hiện và hàng bị giữ do lỗi. Bỏ qua vị trí đang khóa kiểm kê. |
 | `minimumQtyBase`, `targetQtyBase` | Ngưỡng và mục tiêu của sản phẩm tại kho nhận. Cả hai là `null` nếu kho chưa cấu hình. |
 | `pendingRequestQtyBase`, `relatedRequests` | Tổng lượng RR đang mở và danh sách `{ id, documentNo, workflowStatus, qtyBase }` theo phiếu. Owner, Accountant và người lập phiếu liên quan xem được chi tiết trong kho có quyền. Tổng lượng vẫn tính cả phiếu bị ẩn chi tiết. |
-| `incomingQtyBase`, `incomingPurchaseOrders` | Tổng lượng PO còn phải nhận và danh sách `{ id, documentNo, workflowStatus, expectedOn, outstandingQtyBase }` theo PO cùng kho. `expectedOn` là ISO 8601 hoặc `null`. |
+| `incomingQtyBase`, `incomingPurchaseOrders` | Tổng lượng PO còn phải nhận và danh sách `{ id, documentNo, workflowStatus, expectedOn, outstandingQtyBase }` theo PO cùng kho. `expectedOn` là ISO 8601 hoặc `null`. Từ 10/12/2026, dòng PO đặt theo hộp tính số hộp còn chờ (hộp đã nhận theo số viên/hộp của lô) rồi ước ra đơn vị gốc bằng hệ số của PO. |
 | `otherWarehouseAvailableQtyBase`, `restrictedOtherWarehouseQtyBase`, `otherWarehouseOptions` | Tồn khả dụng tại các kho khác đang hoạt động. Tùy chọn `{ warehouseId, qtyBase }` chỉ hiện cho kho có quyền. Tổng hạn chế là phần ở các kho còn lại. |
 | `warnings`, `warningRequired` | Danh sách mã cảnh báo. `warningRequired` là `true` khi có ít nhất một mã. |
 
-Các lượng trong response là chuỗi thập phân theo đơn vị gốc. Hàng ở RECEIVING, STAGING và hàng SUPPLIER giữ hộ nằm ngoài tồn khả dụng. Tồn kho khác dùng để tham khảo.
+Các lượng trong response là chuỗi thập phân theo đơn vị gốc. Hàng ở RECEIVING, STAGING và hàng SUPPLIER giữ hộ nằm ngoài tồn khả dụng. Tồn kho khác dùng để tham khảo. FE (10/12/2026, yêu cầu người dùng "phải theo đơn vị của đơn hàng") hiển thị mọi lượng trong hộp thoại cảnh báo trước khi gửi duyệt theo đơn vị của dòng: dòng nhập theo hộp hiện "51 Hộp + 2 Viên", đơn vị khác chia theo hệ số của dòng, dòng nhập theo đơn vị gốc giữ nguyên. API không đổi.
 
 ### Điều kiện phát cảnh báo
 
@@ -115,14 +124,14 @@ Các input `evaluationKey` và `quantityAdjustmentReason` của RR, `evaluations
 
 Các snapshot coverage đời cũ có thể còn trên dữ liệu đã lưu. Khi tạo PO, transaction cập nhật `updatedAt` của RR nguồn. Nếu lệnh tạo PO chạy cùng lúc với lệnh sửa RR, cả hai cùng ghi một RR và MongoDB thử lại giao dịch gặp xung đột. Lệnh thử lại kiểm tra PO liên kết hoặc trạng thái RR mới nhất. Xem [hướng dẫn migration lịch sử](../09_phat_trien/DB_PHASE_ONE.md) và [nhật ký kiểm chứng](../../change_logs.md).
 
-## Yêu cầu mua hàng từ đơn bán SIMPLE
+## Yêu cầu mua hàng từ đơn bán
 
-`POST /api/replenishments` nhận `salesOrderId` tùy chọn ở đầu body, dưới dạng mã chứng từ hoặc ObjectId lịch sử. Người gọi cần `replenishment_request:create`, `sales_order:update`, là người tạo SO `SIMPLE` đang `DRAFT` và có quyền tại kho nhận đang hoạt động. Đơn ngoài phạm vi trả 404. Sai luồng hoặc trạng thái trả 400. Các dòng vẫn dùng `MANUAL_OTHER` và qua quy tắc cảnh báo hiện có. `PUT /api/replenishments/:id` từ chối trường `salesOrderId` trong body. Liên kết đã lưu được giữ khi sửa.
+`POST /api/replenishments` nhận `salesOrderId` tùy chọn ở đầu body, dưới dạng mã chứng từ hoặc ObjectId lịch sử. Người gọi cần `replenishment_request:create`, `sales_order:update`, là người tạo SO đang `DRAFT` và có quyền tại kho nhận đang hoạt động. Đơn ngoài phạm vi trả 404. Sai trạng thái trả 400. Các dòng vẫn dùng `MANUAL_OTHER` và qua quy tắc cảnh báo hiện có. `PUT /api/replenishments/:id` từ chối trường `salesOrderId` trong body. Liên kết đã lưu được giữ khi sửa.
 
-Một SO có tối đa một RR trong các trạng thái `DRAFT`, `SUBMITTED`, `APPROVED`, `CLOSED`. RR `REJECTED` và `CANCELLED` giữ liên kết để tra lịch sử và cho phép lập RR thay thế khi SO còn Nháp. Cùng `creationKey` và payload trả biên nhận cũ sau khi kiểm lại quyền, kể cả sau khi SO đổi trạng thái. Key khác đụng RR hiện hành trả 409 `ERR-RR-409-005`. Cảnh báo đánh giá vẫn trả `ERR-RR-409-004`. FE tải lại [chi tiết SO](sales-orders/README.md#replenishment-for-simple-orders) khi gặp `ERR-RR-409-005`.
+Một SO có tối đa một RR trong các trạng thái `DRAFT`, `SUBMITTED`, `APPROVED`, `CLOSED`. RR `REJECTED` và `CANCELLED` giữ liên kết để tra lịch sử và cho phép lập RR thay thế khi SO còn Nháp. Cùng `creationKey` và payload trả biên nhận cũ sau khi kiểm lại quyền, kể cả sau khi SO đổi trạng thái. Key khác đụng RR hiện hành trả 409 `ERR-RR-409-005`. Cảnh báo đánh giá vẫn trả `ERR-RR-409-004`. FE tải lại [chi tiết SO](sales-orders/README.md#replenishment-for-sales-orders) khi gặp `ERR-RR-409-005`.
 
 `GET /api/replenishments/:id` trả `salesOrder: { id, documentNo, workflowStatus }` khi người gọi có `sales_order:read` và đọc được SO liên kết. RR lịch sử trả cùng trường theo quyền. Danh sách RR và `header` trong DTO chi tiết ẩn ID SO lưu nội bộ.
 
-Chi tiết RR trả `purchaseOrders` có liên kết đúng RR qua `replenishmentRequestId` hoặc dấu vết nguồn lưu trên PO lịch sử, gồm PO hủy để đối chiếu. `purchaseLineLinks` tính tiến độ cho các PO chưa hủy. Xem ngày dự kiến và các lượng theo dòng qua API chi tiết PO trong phạm vi quyền của người gọi. RR, PO và nhập hàng ở khu nhận chưa tạo giữ cho SO. Giữ hàng chỉ được tạo khi xác nhận SO thành công với tồn đã lên kệ.
+Chi tiết RR trả `purchaseOrders` có liên kết đúng RR qua `replenishmentRequestId` hoặc dấu vết nguồn lưu trên PO lịch sử, gồm PO hủy để đối chiếu. `purchaseLineLinks` tính tiến độ cho các PO chưa hủy. Từ 10/12/2026, với dòng PO đặt theo hộp, `receivedQtyBase` là số hộp đã nhận (mỗi lô theo số viên/hộp của lô) nhân hệ số của PO, cùng thang với `linkedQtyBase` và lượng duyệt; kèm `countsCartons` và `receivedCount` (số hộp đã nhận). Nhờ vậy dòng RR báo "Đã nhận đủ" khi nhận đủ số hộp, dù lô thực nhận khác số viên/hộp mặc định. Xem ngày dự kiến và các lượng theo dòng qua API chi tiết PO trong phạm vi quyền của người gọi. RR, PO và nhập hàng ở khu nhận chưa tạo giữ cho SO. Giữ hàng chỉ được tạo khi xác nhận SO thành công với tồn đã lên kệ.
 
 Cài [index Phase 6](../09_phat_trien/DB_PHASE_ONE.md#index-rr-từ-đơn-bán--09122026) trước khi mở API trên DB triển khai.

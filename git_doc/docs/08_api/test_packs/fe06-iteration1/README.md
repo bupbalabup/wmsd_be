@@ -35,7 +35,7 @@ nếu cổng 27136 đã có tiến trình. Với máy khác cần chuẩn bị r
 - Import `FE06.postman_environment.json`, chọn environment **FE06 local isolated demo**.
 - Bộ file dùng Postman 2.1, được [Thunder Client hỗ trợ import](https://docs.thunderclient.com/features/import).
 - Nếu phiên bản extension không hỗ trợ import, tạo request thủ công theo bảng API
-  dưới đây; JSON mẫu ở `create-sales-order.json`, IDs ở `seed-ids.json`.
+  dưới đây; JSON mẫu ở `create-sales-order.json`, IDs ở `seed-ids.json` (file đã gỡ 12/12/2026).
 - Không cần chạy script Postman; tất cả biến quan trọng được copy thủ công.
 
 Tài khoản **chỉ dành cho dữ liệu demo**:

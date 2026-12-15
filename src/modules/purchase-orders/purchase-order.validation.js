@@ -1,3 +1,4 @@
+import { UNIT_CODES } from '../../shared/utils/units.js';
 import { documentIdentifier } from "../../shared/utils/document-id.validation.js";
 import { z } from "zod";
 import {
@@ -43,6 +44,7 @@ export const listPurchaseOrdersSchema = z.object({
       page: positiveInteger(1),
       limit: positiveInteger(10, 100),
       search: z.string().trim().max(100).optional(),
+      skuOrName: z.string().trim().min(1).max(200).optional(),
       supplierId: objectIdString.optional(),
       warehouseId: objectIdString.optional(),
       status: z.string().trim().min(1).max(30).optional(),
@@ -89,11 +91,11 @@ const evaluations = z
 const lineFields = {
   id: objectIdString.optional(),
   enteredQty: qty,
-  priceUnit: z.string().trim().min(1).max(60),
+  priceUnit: z.enum(UNIT_CODES, { error: 'Đơn vị không hợp lệ' }),
   unitPurchasePrice: decimalStringSchema(),
   note: z.string().trim().min(1).max(2000).optional(),
 };
-const uomCode = z.string().trim().min(1).max(60);
+const uomCode = z.enum(UNIT_CODES, { error: 'Đơn vị không hợp lệ' });
 const rrLine = z.object({
   ...lineFields,
   rrLineId: objectIdString,
@@ -128,7 +130,7 @@ function validateSourceMode(body, ctx) {
 const action = (fields) =>
   z.object({ ...commandBody, evaluations, ...fields }).strict();
 const closeLines = z
-  .array(z.object({ poLineId: objectIdString, qtyBase: qty }).strict())
+  .array(z.object({ poLineId: objectIdString, qty, unit: uomCode }).strict())
   .min(1)
   .max(100);
 

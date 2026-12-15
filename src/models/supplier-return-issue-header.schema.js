@@ -12,6 +12,7 @@ export function createSupplierReturnIssueHeaderSchema() {
   );
   schema.add({
     supplierReturnId: ref("SupplierReturn", false),
+    stagingLocationId: ref("WarehouseLocation", false),
     issuedAt: date(false),
     issuedBy: ref("User", false),
     receivedByName: opt(160),

@@ -2,7 +2,7 @@
 
 Ngày 09/12/2026. Trạng thái: **ĐÃ DUYỆT VÀ TRIỂN KHAI (09/12/2026)**, xem mục 5. Mục 1–4 là bản khảo sát và đề xuất ban đầu (Phase 1–3), giữ làm lịch sử; số dòng trong đó có thể đã lệch so với mã nguồn hiện tại. Không ghi Atlas.
 
-> Quyết định của người dùng ngày 09/12/2026 (chỉ thị duyệt và triển khai) khác đề xuất ban đầu ở ba điểm: cho phép một ô chứa nhiều mã hàng và nhiều lô (Mixed SKU); làm C (cất hàng một phần BF04, thay quyết định 17/11 "xác nhận một lần"); hoãn B (tải trọng). Quy tắc hiện hành: [RACK_STORAGE.md](RACK_STORAGE.md) và [BF04_API.md](transfers/BF04_API.md).
+> Quyết định của người dùng ngày 09/12/2026 (chỉ thị duyệt và triển khai) khác đề xuất ban đầu ở ba điểm: cho phép một ô chứa nhiều mã hàng và nhiều lô (Mixed SKU); làm C (cất hàng một phần BF04, thay quyết định 17/11 "xác nhận một lần"); hoãn B (tải trọng). Quy tắc hiện hành: [RACK_STORAGE.md](RACK_STORAGE.md) và [BF04_API.md](putaway/PUTAWAY_API.md).
 
 Khi lập đề xuất, quy tắc sức chứa là RACK_STORAGE.md bản 08/12/2026 (mỗi ô một lô). Bản hiện hành đã cập nhật theo mục 5.
 
@@ -273,7 +273,7 @@ Kiểm tra: test/putaway-capacity.test.js (21 unit), test/putaway-mixed-partial.
 
 ### 5.1 Tồn đọng màn 3D (kiểm tra 09/12/2026; đã sửa cùng ngày trong Phase 5A)
 
-Đã xử lý theo chỉ thị Phase 5 ngày 09/12/2026: sơ đồ 3D nhận ô đích đang có hàng, liệt kê mọi lô và tính cảnh báo bằng thể tích máy chủ. Tải trọng (phương án B) và giữ chỗ ô đích cũng đã triển khai. Xem [RACK_STORAGE.md](RACK_STORAGE.md) mục "Sơ đồ 3D theo Mixed SKU" và "Tải trọng ô và giữ chỗ ô đích", [BF04_API.md](transfers/BF04_API.md). Nội dung dưới đây là ghi nhận lúc kiểm tra.
+Đã xử lý theo chỉ thị Phase 5 ngày 09/12/2026: sơ đồ 3D nhận ô đích đang có hàng, liệt kê mọi lô và tính cảnh báo bằng thể tích máy chủ. Tải trọng (phương án B) và giữ chỗ ô đích cũng đã triển khai. Xem [RACK_STORAGE.md](RACK_STORAGE.md) mục "Sơ đồ 3D theo Mixed SKU" và "Tải trọng ô và giữ chỗ ô đích", [BF04_API.md](putaway/PUTAWAY_API.md). Nội dung dưới đây là ghi nhận lúc kiểm tra.
 
 Module `features/warehouse-3d` chưa theo quy tắc Mixed SKU:
 

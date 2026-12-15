@@ -1,5 +1,6 @@
 import { registerWarehouseWork } from '../../shared/utils/warehouse-work.js';
 import { rackContents } from '../../shared/utils/rack-contents.js';
+import { assertStorageDimensions } from '../../shared/utils/location-space.js';
 import { databaseId } from "../../models/document-identity.js";
 import { escapeRegex } from "../../shared/utils/domain.js";
 import mongoose from "mongoose";
@@ -20,7 +21,6 @@ import {
   StockReservation,
   ProductBatch,
   Product,
-  Uom,
   Conversion,
   User,
 } from "../../models/runtime.js";
@@ -46,6 +46,8 @@ import {
   same,
 } from "../../shared/utils/document-command.js";
 import { makeItem } from "../../shared/utils/document-items.js";
+import { relocationSnapshot, snapshotChange } from "./location-movement-snapshot.js";
+import { committedQuantities } from "./location-movement-committed.js";
 import {
   sourceContext,
   locationAt,
@@ -60,6 +62,7 @@ import {
   splitPortions,
   stocktakeLockedLocations,
 } from "../../shared/utils/stock.js";
+import { UNITS } from '../../shared/utils/units.js';
 export { pendingTaskQuantity } from "../../shared/utils/stock.js";
 
 async function task(id, user, session) {
@@ -134,6 +137,22 @@ async function movementDisplay(documents, includeLines = false) {
     }),
   }));
 }
+// The same destination rules apply to a new plan and to every trip, including a rerouted remainder.
+async function relocationTarget(ctx, id, warehouse, session) {
+  const target = await locationAt(id, warehouse._id,
+    ["RECEIVING", "STORAGE", "STAGING", "QUARANTINE", "CUSTODY"], session);
+  if (same(ctx.location._id, id))
+    throw validationError("Vị trí nguồn và đích trùng nhau");
+  assertStorageDimensions(ctx.product, target, warehouse);
+  return target;
+}
+
+async function relocationWarehouse(id, session) {
+  const warehouse = await Warehouse.findById(id).select("clearHeightMm").session(session).lean();
+  if (!warehouse) throw validationError("Không tìm thấy kho");
+  return warehouse;
+}
+
 export async function relocationItems(
   user,
   warehouseId,
@@ -142,6 +161,7 @@ export async function relocationItems(
   excludeTaskId,
   previous = [],
 ) {
+  const warehouse = await relocationWarehouse(warehouseId, session);
   const result = [],
     totals = new Map(),
     packaging = new Map();
@@ -156,14 +176,7 @@ export async function relocationItems(
       throw validationError("Tồn nguồn không hợp lệ");
     if (ctx.balance.version !== line.sourceBalanceVersion)
       throw versionConflict("Tồn nguồn đã thay đổi", ctx.balance.version);
-    await locationAt(
-      line.toLocationId,
-      warehouseId,
-      ["RECEIVING", "STORAGE", "STAGING", "QUARANTINE", "CUSTODY"],
-      session,
-    );
-    if (same(ctx.location._id, line.toLocationId))
-      throw validationError("Vị trí nguồn và đích trùng nhau");
+    await relocationTarget(ctx, line.toLocationId, warehouse, session);
     if (typeof line.enteredQty !== "string" || !/^\d+$/.test(line.enteredQty))
       throw validationError("Số hộp hoặc viên phải là số nguyên");
     const old = previous.find(
@@ -272,10 +285,27 @@ export function createLocationMovement(user, input) {
         },
         items: await relocationItems(actor, input.warehouseId, input, session),
       }).save({ session });
-      return { document };
+      // 11/12/2026: every command keeps the order before and after in its audit (history shows the change).
+      return { document, auditChanges: snapshotChange(null, await relocationSnapshot(document, session)) };
     },
   );
 }
+// A line keeps its id across trips. Read each actual destination from the posting, never from the latest plan.
+async function postedDestinations(transactions, warehouseId) {
+  const ids = transactions.flatMap(t => t.movements.map(m => m.toBalanceId)).filter(Boolean);
+  if (!ids.length) return new Map();
+  const balances = await InventoryBalance.find({ _id: { $in: ids } }).select("holdingPointId").lean();
+  const points = await StockHoldingPoint.find({
+    _id: { $in: balances.map(b => b.holdingPointId) }, type: "LOCATION",
+  }).select("locationId").lean();
+  const locations = await WarehouseLocation.find({
+    _id: { $in: points.map(p => p.locationId) }, warehouseId,
+  }).select("code name").lean();
+  const byId = new Map(locations.map(l => [String(l._id), { id: String(l._id), code: l.code, name: l.name }]));
+  const byPoint = new Map(points.map(p => [String(p._id), byId.get(String(p.locationId))]));
+  return new Map(balances.map(b => [String(b._id), byPoint.get(String(b.holdingPointId))]));
+}
+
 export async function getLocationMovement(user, id) {
   requirePermission(user, "stock_relocation:read");
   const document = await TransferOrder.findById(id)
@@ -291,15 +321,21 @@ export async function getLocationMovement(user, id) {
       .lean(),
     movementDisplay([dto(document)], true),
   ]);
-  const performers = transactions.length
-    ? await User.find({ _id: { $in: transactions.map((t) => t.performedBy) } })
-        .select("_id fullName")
-        .lean()
-    : [];
+  const [performers, destinations] = await Promise.all([
+    transactions.length
+      ? User.find({ _id: { $in: transactions.map(t => t.performedBy) } }).select("_id fullName").lean()
+      : [],
+    postedDestinations(transactions, document.header.warehouseId),
+  ]);
   return {
     ...display,
     transactions: transactions.map((t) => ({
       ...dto(t),
+      movements: t.movements.map(m => ({
+        sourceLineId: String(m.sourceLineId),
+        quantityBase: String(m.quantityBase),
+        toLocation: destinations.get(String(m.toBalanceId)) ?? null,
+      })),
       performedByName:
         performers.find((u) => same(u._id, t.performedBy))?.fullName ||
         "Không còn trong danh mục",
@@ -395,8 +431,7 @@ export async function locationMovementOptions(user, warehouseId) {
   })
     .select(optionFields.product)
     .lean();
-  const [units, conversions] = await Promise.all([
-    Uom.find({ isActive: true }).select("_id code name isCarton").lean(),
+  const [conversions, committed] = await Promise.all([
     Conversion.find({
       productId: { $in: products.map((p) => p._id) },
       validFrom: { $lte: new Date() },
@@ -404,9 +439,10 @@ export async function locationMovementOptions(user, warehouseId) {
       .select(optionFields.conversion)
       .sort({ validFrom: -1 })
       .lean(),
+    committedQuantities(balances.map((row) => row._id)),
   ]);
   return {
-    units: units.map(dto),
+    units: UNITS.map(({ id, code, name, isCarton }) => ({ id, code, name, isCarton })),
     conversions: conversions.map(dto),
     warehouses: warehouses.map(dto),
     locations: locations.map((row) => ({
@@ -417,7 +453,8 @@ export async function locationMovementOptions(user, warehouseId) {
       lockedByStocktake: frozen.has(String(row._id)),
     })),
     holdingPoints: points.map(dto),
-    balances: balances.map(dto),
+    // 11/12/2026: committedQtyBase = already planned by open tasks or pinned by a direct sales issue (relocationItems counts the same).
+    balances: balances.map((row) => ({ ...dto(row), committedQtyBase: committed.get(String(row._id)) ?? "0" })),
     batches: batches.map(dto),
     products: products.map(dto),
   };
@@ -437,6 +474,7 @@ export function editLocationMovement(user, id, input) {
         throw forbiddenError("Chỉ người lập được sửa lệnh");
       if (document.workflowStatus !== "OPEN")
         throw validationError("Lệnh không còn mở");
+      const snapshotBefore = await relocationSnapshot(document, session);
       document.items = await relocationItems(
         actor,
         document.header.warehouseId,
@@ -446,9 +484,11 @@ export function editLocationMovement(user, id, input) {
         document.items,
       );
       document.header.reason = input.reason;
+      const saved = await saveVersion(document, input.expectedVersion, session);
       return {
-        document: await saveVersion(document, input.expectedVersion, session),
+        document: saved,
         versionBefore: input.expectedVersion,
+        auditChanges: snapshotChange(snapshotBefore, await relocationSnapshot(saved, session)),
       };
     },
   );
@@ -468,6 +508,7 @@ export function cancelLocationMovement(user, id, input) {
         throw forbiddenError("Chỉ người lập được hủy lệnh");
       if (!["OPEN", "PARTIAL"].includes(document.workflowStatus))
         throw validationError("Lệnh không còn mở");
+      const snapshotBefore = await relocationSnapshot(document, session);
       await guardLocations(
         document.items.map((item) => item.details.fromLocationId),
         session,
@@ -476,13 +517,44 @@ export function cancelLocationMovement(user, id, input) {
       document.cancelReason = input.reason;
       document.cancelledBy = actor._id;
       document.cancelledAt = new Date();
+      const saved = await saveVersion(document, input.expectedVersion, session);
       return {
-        document: await saveVersion(document, input.expectedVersion, session),
+        document: saved,
         versionBefore: input.expectedVersion,
+        auditChanges: snapshotChange(snapshotBefore, await relocationSnapshot(saved, session)),
       };
     },
   );
 }
+// Resolve all defaults against the original order. Each split is a separate ledger
+// movement, while the quantity limit belongs to the entire source line.
+function tripAllocations(document, lines, moved) {
+  if (!lines.length) throw validationError("Chọn ít nhất một dòng để chuyển");
+  const groups = new Map();
+  const selected = lines.map(actual => {
+    const item = document.items.find(row => same(row._id, actual.lineId));
+    if (!item || !/^\d{1,14}$/.test(actual.actualQtyBase) || !exact(actual.actualQtyBase).gt(0))
+      throw validationError("Dòng hàng không hợp lệ hoặc lượng thực chuyển không dương");
+    const id = String(item._id);
+    const toLocationId = actual.toLocationId ?? item.details.toLocationId;
+    const group = groups.get(id) ?? { item, destinations: new Set(), left: exact(item.qtyBase).minus(moved(item)) };
+    if (group.destinations.has(String(toLocationId)))
+      throw validationError("Một dòng hàng không được chọn hai lần cùng vị trí đích");
+    group.destinations.add(String(toLocationId));
+    group.left = group.left.minus(actual.actualQtyBase);
+    if (group.left.lt(0)) throw validationError("Tổng lượng thực chuyển vượt phần còn lại của dòng hàng");
+    groups.set(id, group);
+    return { item, toLocationId, quantity: actual.actualQtyBase, measuredLoad: actual.measuredLoad };
+  });
+  for (const { item, destinations } of groups.values()) {
+    if (document.workflowStatus === "OPEN" && !destinations.has(String(item.details.toLocationId)))
+      throw validationError("Hãy cập nhật lệnh để đổi vị trí đích trước lần chuyển đầu tiên");
+    // The first chosen destination is the next default when the operator reroutes a remainder.
+    if (document.workflowStatus === "PARTIAL") item.details.toLocationId = destinations.values().next().value;
+  }
+  return selected;
+}
+
 export function confirmLocationMovement(user, id, input) {
   return command(
     user,
@@ -498,12 +570,7 @@ export function confirmLocationMovement(user, id, input) {
         throw forbiddenError("Chỉ người lập được xác nhận lệnh");
       if (!["OPEN", "PARTIAL"].includes(document.workflowStatus))
         throw validationError("Lệnh không còn mở");
-      if (
-        !input.lines.length ||
-        new Set(input.lines.map((row) => String(row.lineId))).size !==
-          input.lines.length
-      )
-        throw validationError("Dòng xác nhận phải khác nhau");
+      const snapshotBefore = await relocationSnapshot(document, session);
       const previous = await StockTransaction.find({
         sourceType: "transfer_orders",
         sourceId: id,
@@ -514,31 +581,26 @@ export function confirmLocationMovement(user, id, input) {
           .flatMap((t) => t.movements)
           .filter((m) => same(m.sourceLineId, item._id))
           .reduce((n, m) => n.plus(String(m.quantityBase)), exact("0"));
-      const selected = input.lines.map((actual) => {
-        const item = document.items.find((i) => same(i._id, actual.lineId));
-        if (
-          !item ||
-          !/^\d{1,14}$/.test(actual.actualQtyBase) ||
-          !exact(actual.actualQtyBase).gt(0) ||
-          exact(actual.actualQtyBase).gt(exact(item.qtyBase).minus(moved(item)))
-        )
-          throw validationError(
-            "Lượng thực chuyển phải lớn hơn 0 và không vượt phần còn lại",
-          );
-        return { item, quantity: actual.actualQtyBase, measuredLoad:actual.measuredLoad };
-      });
+      const selected = tripAllocations(document, input.lines, moved);
+      const warehouse = await relocationWarehouse(document.header.warehouseId, session);
       const before = await InventoryBalance.find({
         _id: { $in: document.items.map((i) => i.details.sourceBalanceId) },
       })
         .select("_id version")
         .session(session);
-      for (const { item } of selected) {
-        const ctx = await sourceContext(item.details.sourceBalanceId, session);
+      const confirmedMoves = [];
+      const sources = new Map();
+      for (const { item, toLocationId, quantity } of selected) {
+        const sourceId = String(item.details.sourceBalanceId);
+        const ctx = sources.get(sourceId) ?? await sourceContext(sourceId, session);
+        sources.set(sourceId, ctx);
         if (ctx.balance.version !== item.details.sourceBalanceVersion)
           throw versionConflict(
             "Tồn đã thay đổi; hủy phần còn lại và lập lại lệnh nếu đã chuyển một phần",
           );
         if (
+          !ctx.location || !same(ctx.location._id, item.details.fromLocationId) ||
+          !same(ctx.location.warehouseId, warehouse._id) ||
           !same(ctx.batch._id, item.lotId) ||
           ctx.balance.qualityStatus !== item.details.qualityCode ||
           ctx.balance.ownerType !== item.details.ownerType ||
@@ -546,23 +608,17 @@ export function confirmLocationMovement(user, id, input) {
             !same(ctx.balance.ownerId, item.details.ownerId))
         )
           throw validationError("Tồn không khớp lệnh");
-        await locationAt(
-          item.details.toLocationId,
-          document.header.warehouseId,
-          null,
-          session,
-        );
+        const target = await relocationTarget(ctx, toLocationId, warehouse, session);
+        confirmedMoves.push({ lineId: String(item._id), qtyBase: quantity, toLocationCode: target.code });
       }
-      const locations = selected.flatMap(({ item }) => [
-        item.details.fromLocationId,
-        item.details.toLocationId,
-      ]);
+      const locations = selected.flatMap(({ item, toLocationId }) => [item.details.fromLocationId, toLocationId]);
       await guardLocations(locations, session);
       const posting = beginStock(document, actor, "RELOCATE", input);
-      for (const { item, quantity, measuredLoad } of selected) {
-        const ctx = await sourceContext(item.details.sourceBalanceId, session);
+      for (const { item, toLocationId, quantity, measuredLoad } of selected) {
+        // Only the lot/owner/quality identity is reused. moveStock reads the live quantities for each allocation.
+        const ctx = sources.get(String(item.details.sourceBalanceId));
         const destination = await balanceAt(
-          { type: "LOCATION", locationId: item.details.toLocationId },
+          { type: "LOCATION", locationId: toLocationId },
           ctx.balance,
           ctx.balance.qualityStatus,
           session,
@@ -583,7 +639,7 @@ export function confirmLocationMovement(user, id, input) {
           },
         );
       }
-      await verifyCapacity(locations, session, selected.map(({item}) => item.details.toLocationId), {accepted: input.acceptedRackFit});
+      await verifyCapacity(locations, session, selected.map(part => part.toLocationId), { accepted: input.acceptedRackFit });
       await posting.save({ session });
       const after = await InventoryBalance.find({
         _id: { $in: before.map((b) => b._id) },
@@ -614,10 +670,12 @@ export function confirmLocationMovement(user, id, input) {
         document.header.confirmedAt = new Date();
       }
       document.stockTransactionId = posting._id;
+      const saved = await saveVersion(document, input.expectedVersion, session);
       return {
-        document: await saveVersion(document, input.expectedVersion, session),
+        document: saved,
         versionBefore: input.expectedVersion,
         stockTransactionId: posting._id,
+        auditChanges: snapshotChange(snapshotBefore, { ...await relocationSnapshot(saved, session), confirmedMoves }),
       };
     },
   );

@@ -1,3 +1,4 @@
+import { UNIT_CODES } from '../../shared/utils/units.js';
 import { documentIdentifier } from '../../shared/utils/document-id.validation.js';
 import { z } from "zod";
 import { decimalStringSchema } from "../../shared/utils/domain.js";
@@ -78,6 +79,7 @@ export const listQuerySchema = z
     page: positiveInteger(1),
     limit: positiveInteger(10, 100),
     search: z.string().trim().max(100).optional(),
+    skuOrName: z.string().trim().min(1).max(200).optional(),
     warehouseId: objectIdSchema.optional(),
     createdBy: objectIdSchema.optional(),
     status: z
@@ -142,7 +144,6 @@ export const sourceSchema = z.discriminatedUnion('triggerType', [
   manualSourceSchema,
   z.object({ triggerType: z.literal('STOCK_THRESHOLD') }).strict(),
   z.object({ triggerType: z.literal('STOCKTAKE_LOW_STOCK'), documentType: z.literal('stocktakes'), documentId: documentIdentifier, version: expectedVersion }).strict(),
-  z.object({ triggerType: z.literal('SALES_SHORTAGE'), documentType: z.enum(['sales_orders','warehouse_issue_requests']), documentId: documentIdentifier, itemId: objectIdSchema, version: expectedVersion }).strict(),
 ]);
 // Deprecated coverage fields remain accepted for existing clients.
 const assessmentFields = {
@@ -154,7 +155,7 @@ const assessmentFields = {
 const createLineSchema = z
   .object({
     productId: objectIdSchema,
-    enteredUnit: z.string().trim().min(1).max(60), lotId: objectIdSchema.optional(),
+    enteredUnit: z.enum(UNIT_CODES, { error: 'Đơn vị không hợp lệ' }), lotId: objectIdSchema.optional(),
     enteredQty: lineQty,
     reasonNote: reasonNote.optional(),
     source: manualSourceSchema.optional(),
@@ -180,7 +181,7 @@ const updateLineSchema = z
   .object({
     id: objectIdSchema.optional(),
     productId: objectIdSchema,
-    enteredUnit: z.string().trim().min(1).max(60), lotId: objectIdSchema.optional(),
+    enteredUnit: z.enum(UNIT_CODES, { error: 'Đơn vị không hợp lệ' }), lotId: objectIdSchema.optional(),
     enteredQty: lineQty,
     reasonNote: reasonNote.nullable().optional(),
     source: manualSourceSchema.optional(),
@@ -272,7 +273,7 @@ export const evaluateReplenishmentSchema = z.object({
   body: z.object({ warehouseId: objectIdSchema, neededOn: calendarDate,
     requestId: documentIdentifier.optional(),
     lines: z.array(z.object({ id: objectIdSchema.optional(), productId: objectIdSchema,
-      source: sourceSchema.optional(), enteredUnit: z.string().trim().min(1).max(60).optional(),
+      source: sourceSchema.optional(), enteredUnit: z.enum(UNIT_CODES, { error: 'Đơn vị không hợp lệ' }).optional(),
       lotId: objectIdSchema.optional(), enteredQty: lineQty.optional(), reasonNote: reasonNote.optional(),
     }).strict()).min(1).max(100),
   }).strict(),

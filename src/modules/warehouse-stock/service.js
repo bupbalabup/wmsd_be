@@ -11,17 +11,19 @@ import { locationLoads, weightReadiness } from '../../shared/utils/location-spac
 import { locationVolume, productVolume } from '../../models/capacity.js';
 import { remainingReservation, verifyCapacity, guardWarehouses } from '../../shared/utils/stock.js';
 import { stockQuantities } from '../../shared/utils/stock-availability-read.js';
+import { productAvailability } from '../../shared/utils/product-availability.js';
+import { productCartonFactors } from '../../shared/utils/conversions.js';
 import { ApiError, ERROR_CODES, notFoundError, validationError } from '../../shared/utils/ApiError.js';
 import { appendAudit } from '../../shared/utils/audit.js';
+import { stockMovementMatch } from '../../shared/utils/movement-list.js';
 const escape = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export const warehouseScope = user => isOwner(user) ? {} : { _id: { $in: user.warehouseIds || [] } };
 async function scopeContext(user, query = {}, session, scopedWarehouses) {
   if (query.warehouseId) requireWarehouseAccess(user, query.warehouseId);
   const warehouses = scopedWarehouses ?? await m.Warehouse.find({ ...warehouseScope(user), ...(query.warehouseId && { _id: query.warehouseId }) }).select('_id code name isActive clearHeightMm').session(session).lean();
-  const locations = await m.WarehouseLocation.find({ warehouseId: { $in: warehouses.map(w => w._id) }, ...(query.locationId && { _id: query.locationId }) }).select('_id warehouseId code name isActive isPickable').session(session).lean();
-  const dispatches = query.locationId ? [] : await m.TransferDispatch.find({ 'header.sourceWarehouseId': { $in: warehouses.map(w => w._id) } }).select('_id header.sourceWarehouseId items._id').session(session).lean();
-  const points = await m.StockHoldingPoint.find({ $or: [{ locationId: { $in: locations.map(l => l._id) } }, { dispatchLineId: { $in: dispatches.flatMap(d => d.items.map(i => i._id)) } }] }).select('_id type locationId dispatchLineId').session(session).lean();
-  return { warehouses, locations, dispatches, points };
+  const locations = await m.WarehouseLocation.find({ warehouseId: { $in: warehouses.map(w => w._id) }, ...(query.locationId && { _id: query.locationId }) }).select('_id warehouseId code name isActive isPickable locationType').session(session).lean();
+  const points = await m.StockHoldingPoint.find({ locationId: { $in: locations.map(l => l._id) } }).select('_id type locationId dispatchLineId').session(session).lean();
+  return { warehouses, locations, points };
 }
 export async function options(user, permission) {
   requirePermission(user, permission);
@@ -49,13 +51,19 @@ export function saveWarehouse(user, id, input) {
     requirePermission(actor, id ? 'warehouse_location:update' : 'warehouse_location:create');
     const { idempotencyKey, expectedUpdatedAt, ...fields } = input;
     let row;
+    // 12/12/2026 (user decision): several warehouses may exist (the layout can be redrawn or the shop can resize),
+    // but only one is active at a time. A new warehouse starts active only when no other is.
+    const otherActive = () => m.Warehouse.exists({ isActive: true, ...(id && { _id: { $ne: id } }) }).session(session);
     if (!id) {
-      row = await new m.Warehouse({ ...fields, isActive: fields.isActive ?? true }).save({ session });
+      const active = fields.isActive ?? !(await otherActive());
+      if (active && await otherActive()) throw validationError('Chỉ một kho được hoạt động tại một thời điểm. Hãy ngừng kho đang hoạt động trước.');
+      row = await new m.Warehouse({ ...fields, isActive: active }).save({ session });
     } else {
       row = await warehouseReplay(id, actor, session);
       const currentUpdatedAt = row.updatedAt?.toISOString();
       if (!expectedUpdatedAt || currentUpdatedAt !== new Date(expectedUpdatedAt).toISOString()) throw validationError('Kho đã thay đổi, hãy tải lại');
       if (fields.code !== row.code) throw validationError('Mã kho không được đổi sau khi tạo');
+      if (!row.isActive && fields.isActive === true && await otherActive()) throw validationError('Chỉ một kho được hoạt động tại một thời điểm. Hãy ngừng kho đang hoạt động trước.');
       if (row.isActive && fields.isActive === false) {
         const locations = await m.WarehouseLocation.find({ warehouseId: row._id }).select('_id').session(session);
         const locationIds = locations.map(l => l._id);
@@ -605,7 +613,7 @@ export function setLocationsMaxLoad(user, input) {
 
 const inventoryFields = { _id:1, holdingPointId:1, batchId:1, quantityBase:1, qualityStatus:1, ownerType:1, version:1 };
 const inventoryJoins = () => [
-  {$lookup:{from:m.ProductBatch.collection.name,localField:'batchId',foreignField:'_id',pipeline:[{$project:{_id:1,productId:1,manufacturerLot:1,identificationStatus:1}}],as:'batch'}},
+  {$lookup:{from:m.ProductBatch.collection.name,localField:'batchId',foreignField:'_id',pipeline:[{$project:{_id:1,productId:1,manufacturerLot:1,identificationStatus:1,piecesPerCarton:1}}],as:'batch'}},
   {$unwind:'$batch'},
   {$lookup:{from:m.Product.collection.name,localField:'batch.productId',foreignField:'_id',pipeline:[{$project:{_id:1,name:1,sku:1,baseUnit:1,isActive:1}}],as:'product'}},
   {$unwind:'$product'},
@@ -621,13 +629,16 @@ async function inventoryRows(user, rows, view, session) {
   const frozenLocations=new Set(locks.map(row=>String(row.locationId)));
   const eligible=row=>row.warehouse?.isActive&&row.point?.type!=='IN_TRANSIT'&&!frozenLocations.has(String(row.location?._id))
     &&row.ownerType==='STORE'&&row.qualityStatus==='GOOD'&&row.batch.identificationStatus==='VERIFIED'&&row.product.isActive&&row.location?.isActive;
-  const quantities=await stockQuantities(summary||sales?rows.filter(row=>eligible(row)&&row.location.isPickable):rows,session);
+  const pickable=row=>eligible(row)&&row.location.locationType==='STORAGE'&&row.location.isPickable;
+  const quantities=await stockQuantities(summary||sales?rows.filter(pickable):rows,session);
   return rows.map(row=>{
     const {point,location,warehouse,batch,product}=row,transit=point?.type==='IN_TRANSIT';
     const amounts=quantities.get(String(row._id));
-    const available=eligible(row)&&location.isPickable?ExactDecimal.max(0,amounts.free).toFixed():'0';
+    const available=pickable(row)?ExactDecimal.max(0,amounts.free).toFixed():'0';
     const base={id:String(row._id),warehouse:warehouse?.name??null,location:location?.code??(transit?'Đang chuyển':null),
-      product:product.name,sku:product.sku,batch:batch.manufacturerLot,unit:product.baseUnit,availableQtyBase:available};
+      product:product.name,sku:product.sku,batch:batch.manufacturerLot,unit:product.baseUnit,availableQtyBase:available,
+      // 10/12/2026: base units per carton of the lot, so the stock list can show quantities in cartons (null when unknown).
+      piecesPerCarton:batch.piecesPerCarton==null?null:String(batch.piecesPerCarton)};
     if(!summary)Object.assign(base,{warehouseId:warehouse?String(warehouse._id):null,locationId:location?String(location._id):null,
       productId:String(product._id),batchId:String(batch._id)});
     if(sales)return base;
@@ -637,6 +648,30 @@ async function inventoryRows(user, rows, view, session) {
       transitQtyBase:transit?String(row.quantityBase):'0',custodyQtyBase:row.ownerType==='STORE'?'0':String(row.quantityBase),
       reservedQtyBase:amounts.reserved.toFixed(),heldQtyBase:amounts.held.toFixed(),pendingQtyBase:amounts.pending.toFixed(),
       frozen:frozenLocations.has(String(location?._id)),version:row.version};
+  });
+}
+
+export async function stockLookup(user, productIds) {
+  requirePermission(user, 'inventory:read');
+  return transaction(async session => {
+    const stock = await productAvailability(productIds, session, { includePlaces: true });
+    if (!stock.size) return [];
+
+    const products = await m.Product.find({ _id: { $in: productIds } }).select('_id sku name baseUnit').session(session).lean();
+    const byId = new Map(products.map(product => [String(product._id), product]));
+    const display = await productCartonFactors([...byId.keys()], session);
+    return productIds.flatMap(productId => {
+      const product = byId.get(productId);
+      if (!product) return [];
+      const { onHand, staging, storage, projected, otherUse, committed, incoming, available, places } = stock.get(productId);
+      const { sku, name, baseUnit: unit } = product;
+      return [{
+        productId, sku, name, unit, ...(display.get(productId) ?? { displayUnit: unit, displayFactor: '1' }),
+        stagingBase: staging.toFixed(), storageBase: storage.toFixed(), projectedBase: projected.toFixed(),
+        onHandBase: onHand.toFixed(), heldBase: otherUse.plus(committed).toFixed(),
+        incomingBase: incoming.toFixed(), availableBase: available.toFixed(), places,
+      }];
+    });
   });
 }
 
@@ -661,10 +696,9 @@ export async function inventory(user,query) {
     const [result]=await m.InventoryBalance.aggregate(pipeline).session(session);
     const byId=rows=>new Map(rows.map(row=>[String(row._id),row]));
     const points=byId(ctx.points),locations=byId(ctx.locations),warehouses=byId(ctx.warehouses);
-    const dispatchWarehouses=new Map(ctx.dispatches.flatMap(d=>d.items.map(item=>[String(item._id),d.header.sourceWarehouseId])));
     const rows=result.items.map(row=>{
       const point=points.get(String(row.holdingPointId)),location=locations.get(String(point?.locationId));
-      return {...row,point,location,warehouse:warehouses.get(String(location?.warehouseId??dispatchWarehouses.get(String(point?.dispatchLineId))))};
+      return {...row,point,location,warehouse:warehouses.get(String(location?.warehouseId))};
     });
     const items=await inventoryRows(user,rows,query.view,session);
     return {items,total:result.total[0]?.value??0,page:query.page,limit:query.limit,
@@ -679,11 +713,10 @@ export async function inventoryDetail(user,id) {
     const [row]=await m.InventoryBalance.aggregate([
       {$match:{_id:databaseId(id)}},{$project:inventoryFields},...inventoryJoins(),...salesInventoryFilter(user),
       lookup(m.StockHoldingPoint,'holdingPointId','_id',{_id:1,type:1,locationId:1,dispatchLineId:1},'point'),{$unwind:'$point'},
-      lookup(m.WarehouseLocation,'point.locationId','_id',{_id:1,warehouseId:1,code:1,isActive:1,isPickable:1},'locations'),
-      lookup(m.TransferDispatch,'point.dispatchLineId','items._id',{_id:1,'header.sourceWarehouseId':1},'dispatches'),
-      {$set:{location:{$arrayElemAt:['$locations',0]},warehouseId:{$ifNull:[{$arrayElemAt:['$locations.warehouseId',0]},{$arrayElemAt:['$dispatches.header.sourceWarehouseId',0]}]}}},
+      lookup(m.WarehouseLocation,'point.locationId','_id',{_id:1,warehouseId:1,code:1,isActive:1,isPickable:1,locationType:1},'locations'),
+      {$set:{location:{$arrayElemAt:['$locations',0]},warehouseId:{$arrayElemAt:['$locations.warehouseId',0]}}},
       lookup(m.Warehouse,'warehouseId','_id',{_id:1,name:1,isActive:1},'warehouse'),{$unwind:'$warehouse'},
-      {$project:{locations:0,dispatches:0,warehouseId:0}},
+      {$project:{locations:0,warehouseId:0}},
     ]).session(session);
     if(!row||(!isOwner(user)&&!(user.warehouseIds??[]).some(wh=>same(wh,row.warehouse._id))))throw notFoundError();
     return (await inventoryRows(user,[row],'full',session))[0];
@@ -697,7 +730,7 @@ export async function movements(user,query,id) {
   if(query.productId){const batches=await m.ProductBatch.find({productId:query.productId}).select('_id').lean();filter.batchId={$in:batches.map(b=>b._id)};}
   const balances=await m.InventoryBalance.find(filter).select('_id').lean(),balanceIds=balances.map(b=>b._id);
   const match={...((query.from||query.to)&&{occurredAt:{...(query.from&&{$gte:new Date(query.from)}),...(query.to&&{$lte:new Date(query.to)})}}),...(query.operation&&{operation:query.operation})};
-  const pipeline=[{$match:match},{$unwind:'$movements'},{$match:{$or:[{'movements.fromBalanceId':{$in:balanceIds}},{'movements.toBalanceId':{$in:balanceIds}}]}}];
+  const pipeline=stockMovementMatch(balanceIds,match);
   if(query.q){const regex=new RegExp(escape(query.q),'i');const products=await m.Product.find({$or:[{name:regex},{sku:regex}]}).select('_id').lean();const batches=await m.ProductBatch.find({$or:[{manufacturerLot:regex},{productId:{$in:products.map(p=>p._id)}}]}).select('_id').lean();const locationIds=ctx.locations.filter(l=>regex.test(l.code)||regex.test(l.name??'')).map(l=>l._id);const points=ctx.points.filter(p=>locationIds.some(l=>same(l,p.locationId))).map(p=>p._id);const matching=await m.InventoryBalance.find({_id:{$in:balanceIds},$or:[{batchId:{$in:batches.map(b=>b._id)}},{holdingPointId:{$in:points}}]}).select('_id').lean();const ids=matching.map(b=>b._id);pipeline.push({$match:{$or:[{operation:regex},{'movements.fromBalanceId':{$in:ids}},{'movements.toBalanceId':{$in:ids}}]}});}
   if(id)pipeline.push({$match:{'movements._id':databaseId(id)}});
   pipeline.push({$sort:{occurredAt:-1,'movements._id':-1}},{$facet:{items:[{$skip:id?0:(query.page-1)*query.limit},{$limit:id?1:query.limit}],total:[{$count:'value'}]}});
@@ -711,8 +744,8 @@ export async function movements(user,query,id) {
   for(const t of result.items){const move=t.movements,from=await endpoint(move.fromBalanceId),to=await endpoint(move.toBalanceId);
     const performer=await m.User.findById(t.performedBy).select('fullName username').lean();
     let source=null;const Model=m.models.get(t.sourceType);
-    const permissions={transfer_orders:'stock_relocation:read',transfer_dispatches:'stock_transfer:read',transfer_receipts:'stock_transfer:read',warehouse_transfer_requests:'stock_transfer:read',goods_receipts:'goods_receipt:read',sales_goods_issues:'goods_issue:read'};
-    if(Model&&permissions[t.sourceType]){const doc=await Model.findById(t.sourceId).select('documentNo header note documentKind').lean();const permission=t.sourceType==='transfer_orders'&&doc?.header?.taskKind!=='RELOCATE'?'stock_transfer:read':t.sourceType==='goods_receipts'&&doc?.documentKind==='TRANSFER'?'stock_transfer:read':permissions[t.sourceType];if(doc&&hasPermission(user,permission))source={documentNo:doc.documentNo,type:t.sourceType,reason:doc.header?.reason??doc.note??null};}
+    const permissions={transfer_orders:'stock_relocation:read',goods_receipts:'goods_receipt:read',sales_goods_issues:'goods_issue:read'};
+    if(Model&&permissions[t.sourceType]){const doc=await Model.findById(t.sourceId).select('documentNo header note documentKind').lean();const permission=t.sourceType==='transfer_orders'&&doc?.header?.taskKind!=='RELOCATE'?'stock_transfer:read':permissions[t.sourceType];if(doc&&hasPermission(user,permission))source={documentNo:doc.documentNo,type:t.sourceType,reason:doc.header?.reason??doc.note??null};}
     items.push({id:String(move._id),transactionId:String(t._id),operation:t.operation,occurredAt:t.occurredAt,recordedAt:t.recordedAt,performedBy:performer?.fullName??performer?.username??null,source,quantityBase:String(move.quantityBase),from:from?{...from,before:String(move.fromBefore),after:String(move.fromAfter)}:null,to:to?{...to,before:String(move.toBefore),after:String(move.toAfter)}:null});
   }
   const rows=items;
@@ -722,7 +755,7 @@ export async function movements(user,query,id) {
 
 export async function overview(user){requirePermission(user,'inventory:read');const ctx=await scopeContext(user);const ids=ctx.warehouses.map(w=>w._id);const openTasks=(taskKind)=>m.TransferOrder.countDocuments({'header.warehouseId':{$in:ids},'header.taskKind':taskKind,workflowStatus:{$in:['OPEN','PARTIAL']}});
   // To-do counts for the warehouse overview (25/11/2026): open putaway/pick tasks and goods issues still in draft.
-  const [balanceCount,openRelocations,pendingTransfers,openPutaways,openPicks,draftIssues]=await Promise.all([m.InventoryBalance.countDocuments({holdingPointId:{$in:ctx.points.map(p=>p._id)},quantityBase:{$gt:0}}),m.TransferOrder.countDocuments({'header.warehouseId':{$in:ctx.warehouses.map(w=>w._id)},'header.taskKind':'RELOCATE',workflowStatus:{$in:['OPEN','PARTIAL']}}),m.WarehouseTransferRequest.countDocuments({workflowStatus:{$nin:['COMPLETED','REJECTED','CANCELLED']},$or:[{'header.sourceWarehouseId':{$in:ctx.warehouses.map(w=>w._id)}},{'header.destinationWarehouseId':{$in:ctx.warehouses.map(w=>w._id)}}]}),openTasks('PUTAWAY'),openTasks('PICK'),m.SalesGoodsIssue.countDocuments({'header.warehouseId':{$in:ids},workflowStatus:'DRAFT'})]);return {warehouseCount:ctx.warehouses.length,locationCount:ctx.locations.length,balanceCount,openRelocations,pendingTransfers,openPutaways,openPicks,draftIssues};}
+  const [balanceCount,openRelocations,openPutaways,openPicks,draftIssues]=await Promise.all([m.InventoryBalance.countDocuments({holdingPointId:{$in:ctx.points.map(p=>p._id)},quantityBase:{$gt:0}}),m.TransferOrder.countDocuments({'header.warehouseId':{$in:ctx.warehouses.map(w=>w._id)},'header.taskKind':'RELOCATE',workflowStatus:{$in:['OPEN','PARTIAL']}}),openTasks('PUTAWAY'),openTasks('PICK'),m.SalesGoodsIssue.countDocuments({'header.warehouseId':{$in:ids},workflowStatus:'DRAFT'})]);return {warehouseCount:ctx.warehouses.length,locationCount:ctx.locations.length,balanceCount,openRelocations,openPutaways,openPicks,draftIssues};}
 
 /**
  * Products on hand in one warehouse (bins only, not stock in transit), one row per product with its lots.

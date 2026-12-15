@@ -1,3 +1,4 @@
+import { UNIT_CODES } from '../../shared/utils/units.js';
 import { measuredLoad } from '../../shared/utils/measured-load.validation.js';
 import { documentIdentifier } from '../../shared/utils/document-id.validation.js';
 import { movementListFields, validDateRange } from '../../shared/utils/movement-list.js';
@@ -17,7 +18,7 @@ export const createBody = z.object({
     sourceBalanceId: objectId,
     sourceBalanceVersion: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
     toLocationId: objectId,
-    enteredUnit: z.string().trim().min(1).max(60),
+    enteredUnit: z.enum(UNIT_CODES, { error: 'Đơn vị không hợp lệ' }),
     enteredQty: quantity,
     packagingState: z.enum(['SEALED', 'LOOSE']).optional(),
   }).strict()).min(1).max(100),
@@ -40,6 +41,9 @@ export const listSchema = z.object({ query: z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20),
 }).strict().refine(validDateRange, { message: 'Ngày bắt đầu phải trước ngày kết thúc' }) });
 export const optionsSchema = z.object({ query: z.object({ warehouseId: objectId.optional() }).strict() });
+/** 11/12/2026: ?warehouseId=&balanceIds=a,b (1–100 source balances of the relocation form). */
+export const suggestionsSchema = z.object({ query: z.object({ warehouseId: objectId,
+  balanceIds: z.string().transform(s => s.split(',').map(id => id.trim()).filter(Boolean)).pipe(z.array(objectId).min(1).max(100)) }).strict() });
 export const editSchema = z.object({ params: z.object({ id: documentIdentifier }).strict(),
   body: z.object({ idempotencyKey: createBody.shape.idempotencyKey,
     reason: createBody.shape.reason, lines: createBody.shape.lines,
@@ -61,11 +65,12 @@ export const confirmSchema = z.object({ params: z.object({ id: documentIdentifie
   expectedVersion: z.number().int().min(1),
   idempotencyKey: z.string().trim().min(1).max(64).regex(/^[\w.-]+$/),
   acceptedRackFit: z.string().regex(/^[a-f0-9]{64}$/).optional(),
-  lines: z.array(z.object({ lineId: objectId, actualQtyBase: quantity, measuredLoad }).strict()).min(1).max(100),
+  lines: z.array(z.object({ lineId: objectId, actualQtyBase: quantity, toLocationId: objectId.optional(), measuredLoad }).strict()).min(1).max(100),
 }).strict().superRefine((body, ctx) => {
-  const ids = new Set();
+  const pairs = new Set();
   body.lines.forEach((line, index) => {
-    if (ids.has(line.lineId)) ctx.addIssue({ code: 'custom', path: ['lines', index], message: 'Duplicate line' });
-    ids.add(line.lineId);
+    const pair = `${line.lineId}:${line.toLocationId ?? ''}`;
+    if (pairs.has(pair)) ctx.addIssue({ code: 'custom', path: ['lines', index], message: 'Một dòng hàng không được chọn hai lần cùng vị trí đích' });
+    pairs.add(pair);
   });
 }) });

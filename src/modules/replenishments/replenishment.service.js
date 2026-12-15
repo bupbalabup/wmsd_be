@@ -8,7 +8,6 @@ import {
   User,
   Product,
   ProductBatch,
-  Uom,
   SalesOrder,
   Stocktake,
 } from "../../models/runtime.js";
@@ -17,12 +16,15 @@ import { hasPermission, requirePermission } from "../../shared/utils/access.js";
 import { dto, serialize } from "../../shared/utils/persistence.js";
 import { notFoundError } from "../../shared/utils/ApiError.js";
 import { escapeRegex } from "../../shared/utils/domain.js";
+import { findProductIdsBySkuOrName } from "../../shared/utils/product-search.js";
 import { isCartonLine, loadCartonCodes } from "../../shared/utils/conversions.js";
+import { countsInCartons, orderSideBase, receivedCount } from "../../shared/utils/po-line-count.js";
 import { replenishmentScope } from "./replenishment.access.js";
 import { readRequest } from "./replenishment.commands.js";
 import { creationDateRange } from "./replenishment.validation.js";
 import { addFallbackPiecesPerCarton, enrichLineItems } from "../../shared/utils/document-items.js";
-import { inSimpleSalesOrderScope } from "../sales-orders/sales-read.service.js";
+import { inSalesOrderScope } from "../sales-orders/sales-order.access.js";
+import { AREA_UNITS } from '../../shared/utils/units.js';
 
 function rrLineIdOf(item) {
   return (
@@ -34,11 +36,10 @@ function rrLineIdOf(item) {
   );
 }
 
-function hasRemainingApprovedQty(rr, purchaseOrders = []) {
-  if (rr.workflowStatus !== "APPROVED") return false;
+function remainingApprovedLines(rr) {
+  if (rr.workflowStatus !== "APPROVED") return [];
   const orderedByLine = new Map();
-  for (const po of purchaseOrders) {
-    if (po.workflowStatus === "CANCELLED") continue;
+  for (const po of rr.purchaseOrders || []) {
     for (const row of po.items || []) {
       const lineId = rrLineIdOf(row);
       if (!lineId) continue;
@@ -49,7 +50,7 @@ function hasRemainingApprovedQty(rr, purchaseOrders = []) {
       );
     }
   }
-  return (rr.items || []).some((item) => {
+  return (rr.items || []).filter((item) => {
     const approved = exact(String(item.approvedQtyBase ?? "0"));
     if (approved.lte(0)) return false;
     const ordered = orderedByLine.get(String(item._id)) ?? exact("0");
@@ -57,14 +58,13 @@ function hasRemainingApprovedQty(rr, purchaseOrders = []) {
   });
 }
 
-function stripPoItems(row) {
-  const hasRemainingForPo = hasRemainingApprovedQty(row, row.purchaseOrders);
+function stripPoItems(row, remainingLines = remainingApprovedLines(row)) {
   const purchaseOrders = (row.purchaseOrders || []).map((po) => ({
     _id: po._id,
     documentNo: po.documentNo,
     workflowStatus: po.workflowStatus,
   }));
-  return { ...dto({ ...row, purchaseOrders }), hasRemainingForPo };
+  return { ...dto({ ...row, purchaseOrders }), remainingLines };
 }
 
 // Live POs are joined through the replenishmentRequestId index (cancelled POs no
@@ -82,6 +82,11 @@ async function pageWithPurchaseOrders(
       localField: "_id",
       foreignField: "replenishmentRequestId",
       pipeline: [
+        // Match the partial index predicate for both current IDs and historical ObjectIds.
+        { $match: {
+          replenishmentRequestId: { $type: ["objectId", "string"] },
+          workflowStatus: { $ne: "CANCELLED" },
+        } },
         {
           $project: {
             documentNo: 1,
@@ -108,12 +113,12 @@ async function pageWithPurchaseOrders(
         : [{ $match: { "purchaseOrders.0": { $exists: hasPo } } }]),
       { $project: { submissions: 0, "header.salesOrderId": 0 } },
     ]);
-    const matched = rows.filter(
-      (row) => hasRemainingApprovedQty(row, row.purchaseOrders) === hasRemainingForPo,
-    );
+    const matched = rows
+      .map((row) => ({ row, remainingLines: remainingApprovedLines(row) }))
+      .filter(({ remainingLines }) => (remainingLines.length > 0) === hasRemainingForPo);
     const pagedRows = matched.slice((page - 1) * limit, page * limit);
     return {
-      items: pagedRows.map(stripPoItems),
+      items: pagedRows.map(({ row, remainingLines }) => stripPoItems(row, remainingLines)),
       total: matched.length,
       page,
       limit,
@@ -140,7 +145,7 @@ async function pageWithPurchaseOrders(
     },
   ]);
   return {
-    items: result.items.map(stripPoItems),
+    items: result.items.map((row) => stripPoItems(row)),
     total: result.total[0]?.count ?? 0,
     page,
     limit,
@@ -176,6 +181,11 @@ export async function listReplenishments(user, query) {
     });
   }
   if (and.length) filter.$and = and;
+  if (query.skuOrName) {
+    const productIds = await findProductIdsBySkuOrName(query.skuOrName);
+    if (!productIds.length) return { items: [], total: 0, page: query.page ?? 1, limit: query.limit ?? 10 };
+    filter["items.productId"] = { $in: productIds };
+  }
   const paged = await pageWithPurchaseOrders(
     filter,
     query,
@@ -221,7 +231,7 @@ export async function listReplenishments(user, query) {
   const warehouseMap = new Map(warehouses.map((w) => [String(w._id), w]));
   const userMap = new Map(users.map((u) => [String(u._id), u]));
   const productMap = new Map(products.map((p) => [String(p._id), p]));
-  paged.items = paged.items.map((item) => {
+  paged.items = paged.items.map(({ remainingLines, ...item }) => {
     const w = warehouseMap.get(String(item.header?.warehouseId));
     const u = userMap.get(String(item.createdBy));
     const cancelledByUser = item.cancelledBy
@@ -230,6 +240,17 @@ export async function listReplenishments(user, query) {
     const closedByUser = item.closedBy
       ? userMap.get(String(item.closedBy))
       : undefined;
+    const blockedRemainingLines = [];
+    for (const line of remainingLines) {
+      const product = productMap.get(String(line.productId));
+      if (product?.isActive === true) continue;
+      blockedRemainingLines.push({
+        lineId: String(line._id),
+        productSku: product?.sku || line.productSkuSnapshot || null,
+        productName: product?.name || line.productNameSnapshot || null,
+        reason: product ? "INACTIVE_PRODUCT" : "MISSING_PRODUCT",
+      });
+    }
     const items = (item.items || []).map((line) => {
       const prod = productMap.get(String(line.productId));
       return {
@@ -243,6 +264,9 @@ export async function listReplenishments(user, query) {
     return {
       ...item,
       items,
+      hasRemainingForPo: remainingLines.length > 0,
+      hasOrderableRemainingForPo: remainingLines.length > blockedRemainingLines.length,
+      blockedRemainingLines,
       ...(w && {
         warehouse: { id: String(w._id), code: w.code, name: w.name },
       }),
@@ -317,7 +341,7 @@ export async function getReplenishment(user, id) {
         "header.purchaseOrderId": { $in: activePoIds },
         workflowStatus: "POSTED",
       })
-        .select("header.purchaseOrderId items.purchaseOrderItemId items.qtyBase")
+        .select("header.purchaseOrderId items.purchaseOrderItemId items.qtyBase items.packagingSnapshot")
         .lean()
     : [];
   const receivedByPoLine = new Map();
@@ -326,10 +350,7 @@ export async function getReplenishment(user, id) {
     for (const row of receipt.items || []) {
       if (!row.purchaseOrderItemId) continue;
       const key = `${poKey}:${String(row.purchaseOrderItemId)}`;
-      receivedByPoLine.set(
-        key,
-        (receivedByPoLine.get(key) ?? exact("0")).plus(String(row.qtyBase ?? "0")),
-      );
+      receivedByPoLine.set(key, [...(receivedByPoLine.get(key) ?? []), row]);
     }
   }
   const cartonCodes = await loadCartonCodes();
@@ -343,13 +364,18 @@ export async function getReplenishment(user, id) {
       const rrLineId = rrLineIdOf(row);
       if (!rrLineId) continue;
       const poLineId = String(row._id);
-      const received = receivedByPoLine.get(`${poId}:${poLineId}`) ?? exact("0");
+      // A carton PO line is counted in cartons (user decision 10/12/2026): received cartons (each lot by its own
+      // carton size) are expressed at the PO factor, the same scale as linkedQtyBase and the approved quantity.
+      const counted = receivedCount(row, receivedByPoLine.get(`${poId}:${poLineId}`) ?? [], cartonCodes);
+      const received = orderSideBase(row, counted, cartonCodes);
       purchaseLineLinks.push({
         id: `${poId}:${poLineId}`,
         replenishmentLineId: String(rrLineId),
         purchaseLineId: poLineId,
         linkedQtyBase: exact(String(row.qtyBase ?? "0")).toFixed(),
         receivedQtyBase: received.toFixed(),
+        countsCartons: countsInCartons(row, cartonCodes),
+        receivedCount: counted.toFixed(),
         // BR-08: a whole-carton line lets the RR line total pass its approval by strictly less than one carton.
         roundingAllowanceQtyBase:
           isCartonLine(row, cartonCodes) && exact(String(row.enteredQty ?? "0")).isInteger()
@@ -416,7 +442,7 @@ export async function getReplenishment(user, id) {
       : [],
     salesOrderSourceIds.length
       ? SalesOrder.find({ _id: { $in: salesOrderSourceIds } })
-          .select("_id documentNo workflowStatus version createdBy header.flow")
+          .select("_id documentNo workflowStatus version createdBy")
           .lean()
       : [],
     sourceDocIds.length
@@ -480,12 +506,9 @@ export async function getReplenishment(user, id) {
   const baseDoc = dto(document);
   delete baseDoc.header.salesOrderId;
   const salesOrder = salesOrders.find((order) => String(order._id) === String(salesOrderId));
-  const canReadSalesOrder = salesOrder?.header?.flow === "SIMPLE" &&
-    hasPermission(user, "sales_order:read") && inSimpleSalesOrderScope(user, salesOrder);
-  const areaUoms = await Uom.find({ areaMm2: { $ne: null } }).select("code areaMm2").lean();
-  const areaByCode = new Map(
-    areaUoms.map((u) => [u.code, String(u.areaMm2)]),
-  );
+  const canReadSalesOrder = Boolean(salesOrder) &&
+    hasPermission(user, "sales_order:read") && inSalesOrderScope(user, salesOrder);
+  const areaByCode = new Map(AREA_UNITS.map((u) => [u.code, u.areaMm2]));
   if (baseDoc.items) {
     baseDoc.items = baseDoc.items.map((item) => {
       const prod = productMap.get(String(item.productId));

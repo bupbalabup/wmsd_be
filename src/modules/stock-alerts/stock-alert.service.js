@@ -6,7 +6,7 @@ import { initialEmailDelivery } from "../notifications/email.js";
 import { currentSystemSettings } from "../settings/system-settings.service.js";
 
 // Low-stock alerts (user decision 23/11/2026). A product is "below threshold" in a warehouse when its available
-// GOOD, store-owned, unreserved stock in pickable storage locations (the same rule as replenishment evaluation)
+// GOOD, store-owned, unreserved stock on pickable shelves or in staging (the same rule as replenishment evaluation)
 // is lower than the product's minimumQty for that warehouse. Quantities are in the product's base unit.
 // Since 25/11/2026 the Administrator may set (system settings) a default minimum for product×warehouse pairs that
 // hold stock but have no threshold of their own, and a "near threshold" level (status NEAR, shown but not notified).

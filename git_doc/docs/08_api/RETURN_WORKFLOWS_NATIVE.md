@@ -1,3 +1,64 @@
+## Return lists and quantities
+
+Customer Return and Supplier Return use the purchasing filter bar. On phones, open **Bộ lọc** to search or clear filters. Selecting a status filters the list. Opening a record and returning to the list preserves the search, status and page.
+
+Supplier Return shows the stock order stages from draft and owner review through picking, packing and completion. Posting the issue completes the order. The list omits the former agreement and acknowledgement queues. The supplier product lookup provides the base unit and available quantity before a lot is chosen. The request uses that unit. Picking uses the selected lot's packaging and sends the quantity in base units.
+
+For Customer Return, the receipt counter counts the visible rows after a split. A carton row and a loose-piece row both count towards entry progress. Confirmation still groups quantities for the same source line and lot.
+
+## Concurrent reads
+
+The Customer Return list and detail, issue-line quantities and lot trace share matching reads only while a database request is pending in the same server process. Results and errors are discarded from the pending map on settlement. The list key includes the effective filter, including the creator for Sales. For Warehouse Staff, concurrent detail reads of the same Customer Return and warehouse assignment share the initial document lookup after checking read permission. Each caller still passes the warehouse and ownership checks before receiving data. Transactional reads bypass this lookup sharing. Sales links and action flags are evaluated for the caller. Trace requests are separated by role, warehouse assignments, lot, section, page and limit.
+
+The source picker computes the posted total and lot quantities from one set of active transactions. Posting still validates the source within the write transaction. Lot trace combines the scoped collection scans with `$unionWith` and explicitly filters receipt kinds in each discriminator branch. Pagination still sorts by occurrence, creation time and ID.
+
+GET requests for the Customer Return list and detail, workflow options, lot trace records and unread count use an 8 ms window to batch account and role reads. Each request verifies its own token and receives a separate account document. The batch is detached before the database call. No account or permission result is cached between batches. Return detail loads source links alongside related documents after checking access.
+
+On direct navigation without query parameters, the app starts the matching RTK Query request for the Customer Return list, detail or lot trace during startup after checking route access. The production build starts this query from a separate module while the UI loads. The page reuses the same store entry. Customer Return list and detail requests use the high fetch priority hint. The Inter stylesheet loads without blocking the first render.
+
+## Customer return list
+
+`GET /customer-returns?compact=true` returns only `_id`, `documentNo`, `workflowStatus`, `createdAt` and `note` (when present) for table rows. The same filters, scope, ordering and pagination apply. Read sharing distinguishes compact and full results and price visibility. Omitting `compact` keeps full rows for other consumers, including receipt selection and Excel export.
+
+`GET /customer-returns?search=PXB-MN1312-261213-000003&status=COMPLETED` matches the original sales goods issue number stored in the return line's `RETURN_SOURCE` link. Search also covers line reasons, return numbers and notes. Text matches are literal, case-insensitive substrings. Status, warehouse scope and Sales ownership still apply before pagination. The phone lookup on the creation form is separate.
+
+## Phone search and direct receiving
+
+The customer return creation screen starts with an empty order picker. **Tìm theo số điện thoại** searches within the caller's authorized sale and warehouse scope. It matches either the sale's saved phone or the linked customer's current phone. Multiple matching completed sales stay selectable. Selecting a sale fills the contact name, phone and address from the original order when recorded. Missing values can fall back to the linked customer. Source-specific links continue to open their authorized sale or goods issue directly.
+
+Sales orders complete through their posted goods issues. The issue posting records the pickup quantity in the existing handover snapshot. Older sales that use delivery records retain their historical read-only customer-receipt evidence (write endpoints for failed deliveries — `POST /failed-deliveries`, `/:id/inspect`, `/:id/receipt` — are retired and return 404; `GET` endpoints stay read-only). Phone return lookup matches `COMPLETED` sales orders. The server caps a return against the lower of the stock quantity still effectively posted and the recorded eligible quantity. Cumulative claims and received quantities uphold the cap through partial returns, resubmission and concurrent requests. A request holds return allowance and has zero stock effect. [Source commands](../../../src/modules/return-workflows/native.service.js) · [Lookup](../../../src/modules/return-workflows/native.lookup.js)
+
+The customer request form uses one expected receipt date and accepts cartons and loose pieces together for the selected source and lot. Separate allocations retain their original issue line and lot. **Đã nhận lại** shows net posted receipts after reversals. The sale-price snapshot and currency determine the line estimates where the sale recorded a positive price. Current sales carry no commercial price, so those requests show missing price information. The estimate has no payment effect. The accepted return stores the source price fields and the customer address when available.
+
+Customer request creation and draft commands accept optional `cartonQtyBase` per line. It counts the base units entered as whole cartons. Send `"0"` for an explicitly loose quantity. A positive value must fit the line total and divide evenly by the selected lot's carton size. Request details return it under `details.cartonQtyBase`. Direct receipts record their own `cartonQtyBase` from the sealed portions actually received. Quantity limits, inventory postings and partial-return claims still use `qtyBase`.
+
+**Tạo phiếu nhập kho** opens an approved customer return. Warehouse Staff enter received quantities by source line and lot. A saved draft keeps the sealed and loose entries editable on the request without moving stock. Posting combines portions with the same line and note into one receipt line while retaining their packaging breakdown.
+
+The return order lookup accepts customerPhone, a complete phone of up to 30 characters, on GET /api/return-workflows/lookup with kind=return-orders. An empty request without a direct sale reference returns an empty result. The same phone filter on a customer-return sources lookup supports standalone and verified historical sources. Posted source lookups return returnAllowance.receivedQty as a decimal string. When priced, they also return salePrice with amount, unit, baseUnitsPerUnit and currencyCode.
+
+For current ACCEPTED_ONLY returns, POST /api/customer-returns/:id/inspect with receiveNow: true, expectedVersion, idempotencyKey and the arrival lines requires both customer_return:inspect and customer_return:post. The [direct receipt service](../../../src/modules/return-workflows/direct-customer-return.js) records the arrival, posts accepted stock to the active STAGING location and opens a putaway task in one transaction. Warehouse Staff open **Cất hàng** from the posted receipt and confirm storage bins and quantities. A completed return may still have an open putaway task. Reversal of an eligible receipt cancels the untouched task and its requirement. Legacy inspection records remain available for traceability.
+
+## Store stock supplier returns
+
+Accounting creates a store stock order without a purchase order, receipt line, lot or bin reference. The product picker uses effective posted receipts to establish the supplier's catalogue. The return limit uses the lower of remaining eligible purchases and the selected warehouse's available good store stock. The server validates the limit when saving a draft and submitting. Draft or returned-for-revision orders can be edited and resubmitted by their Accounting creator. [Stock return service](../../../src/modules/return-workflows/supplier-stock-return.js)
+
+The Owner approves the request before Warehouse can create the linked goods issue. Pick selects the actual product, lot, bin and quantity and reserves the selected stock. Pack uses the same staging rule as purchase receiving. It selects the active STAGING bin with the lowest code in the issuing warehouse, then moves and reserves the picked stock there. If the warehouse has no active staging bin, the return stays PICKED and the API returns 400. Warehouse clicks **Xuất kho** on the packed issue. The command posts the packed quantities and sets the return to COMPLETED in the same transaction. The posted goods issue is the record of the actual outbound quantity. Accounting can read the posted quantities and return price for reconciliation. The Owner can read the return price during approval. Warehouse reads physical quantities. The legacy receipt-linked agreement and acknowledgement workflow continues for its original records. [Supplier return diagram](../04_so_do/WMSD_Mainflows_VI_EN.drawio)
+
+| Method | Route | Request fields | Permission and result |
+|---|---|---|---|
+| GET | /api/return-workflows/lookup | kind=supplier-stock-products, supplierId, warehouseId, optional search, page and limit. | Accounting with supplier_return:create. Returns product id, SKU, name, unit and availableQty. |
+| POST | /api/supplier-returns | stockOrder: true, supplierId, warehouseId, note, idempotencyKey, lines and optional saveDraft: true. | Accounting with supplier_return:create. Creates DRAFT or PENDING_APPROVAL. |
+| POST | /api/supplier-returns/:id/draft/edit or /draft/submit | Same order fields and expectedVersion. | Creator in DRAFT or REVISION_REQUIRED. Saves or submits the order. |
+| POST | /api/supplier-returns/:id/review | expectedVersion, idempotencyKey, decision APPROVE or REVISE, reason on REVISE. | Owner with supplier_return:review. Moves to READY or REVISION_REQUIRED. |
+| POST | /api/supplier-returns/:id/stock/issue | expectedVersion and idempotencyKey. | Warehouse with supplier_return:dispatch and goods_issue:create. Moves READY to ISSUE_DRAFT. |
+| POST | /api/supplier-returns/:id/stock/pick | expectedVersion, idempotencyKey and lines with lineId, balanceId, qtyBase and optional cartonQtyBase. | Warehouse with supplier_return:dispatch. Moves ISSUE_DRAFT to PICKED. |
+| POST | /api/supplier-returns/:id/stock/pack | expectedVersion and idempotencyKey. The old optional stagingLocationId is accepted for retries. The server resolves the destination for new commands. | Warehouse with supplier_return:dispatch. Moves PICKED to PACKED. |
+| POST | /api/supplier-returns/:id/stock/post | expectedVersion and idempotencyKey. | Warehouse with supplier_return:dispatch. Moves PACKED to COMPLETED. |
+
+Each order line requires productId, qtyBase and unitReturnPrice. Quantities and VND unit prices use decimal strings with up to six decimal places. Quantities are positive and prices can be zero. A request includes 1 to 100 distinct products. Pick allocations can split an item across eligible balances without exceeding the approved amount. The lookup accepts kind=balances, stockOrderPick=true, warehouseId and productId for these allocations. Commands return the versioned command receipt with resultRefs for the stock issue. Invalid or unavailable stock and invalid states return 400. Permission and warehouse checks can return 403, missing records return 404, and stale versions return 409. [Request validation](../../../src/modules/return-workflows/native.validation.js)
+
+The supplier stock request shows the product's base unit next to quantity and return price per base unit. After Warehouse selects the lot and storage bin, the picking control uses the lot's carton size and catalogue unit. It sends the exact base-unit total in `qtyBase` and the entered sealed-carton portion in `cartonQtyBase`. Warehouse reserves and moves stock by the total base quantity. The posted issue records the carton subtotal from the sealed stock actually dispatched. Legacy request and issue lines can omit the carton subtotal.
+
 The workflow router applies authentication, permissions and validation before calling the [return workflow controller](../../../src/modules/return-workflows/workflow.controller.js). The controller calls the read or write service and formats the HTTP response.
 
 
@@ -5,7 +66,7 @@ The workflow router applies authentication, permissions and validation before ca
 
 Customer and supplier return details share one layout from draft to completion. The header keeps the document number and permitted actions in the same place. **Thông tin chung** sits next to **Theo dõi tình trạng**, which shows the status, inspection rounds and posted stock documents. Draft stock links appear when available. Customer inspection replacements keep their original round number.
 
-For a supplier return from store stock, the request header sets the warehouse and supplier. Each product row selects its own stock balance by lot and bin, then selects a source receipt line for that stock. Changing the balance clears the row's source, quantity, unit and defect hold. A store-stock draft can edit these selections and add or remove rows. Save changes to the source rows before sending so the review checks the saved lines and their current stock allowances. The create and draft endpoints continue to take `balanceId` per line.
+For a legacy receipt-linked return from store stock, the request header sets the warehouse and supplier. Each product row selects its own stock balance by lot and bin, then selects a source receipt line for that stock. Changing the balance clears the row's source, quantity, unit and defect hold. A store-stock draft can edit these selections and add or remove rows. Save changes to the source rows before sending so the review checks the saved lines and their current stock allowances. The create and draft endpoints continue to take `balanceId` per line.
 
 The first tab, **Tiến độ mặt hàng**, shows quantities in the main table. Customer lines show quantity received into stock and quantity not yet brought in. Supplier lines show the agreed, dispatched, confirmed and remaining quantities. The row expander shows additional quantities and the line return reason when available. **Chứng từ liên quan** shows inspection rounds, their linked receipts or issues, and the stock document register with supplier acknowledgements. **Lịch sử & chứng cứ** shows activity, actor snapshots when available, evidence and supplier agreement history.
 
@@ -37,9 +98,9 @@ Each review is recorded in `approval_history` with scope `CUSTOMER_RETURN_REQUES
 
 Run the existing permission catalogue synchronization with `npm run seed:sync-permissions` for the environment before using the workflow. For an existing local database, `scripts/sync-iteration1-permissions.mjs --uri=<local-database-uri> --apply` adds the new Owner permission.
 
-### Return inspection list
+### Legacy inspection API
 
-Warehouse Staff can open **Hàng lỗi & trả hàng → Phiếu kiểm hàng trả** at `/return-inspections`. The menu opens a shared queue for customer returns, store stock returns to suppliers and supplier-owned custody returns. A supplier request spanning both ownership types appears once and matches either supplier flow filter.
+The historical inspection endpoint is retained for compatibility. Current Warehouse navigation starts from the return request. There is no separate inspection queue in the UI.
 
 `GET /return-workflows/inspections` accepts `page`, `limit`, `search` (literal return document code), `warehouseId`, `flow` (`CUSTOMER`, `STORE`, `CUSTODY`, `MIXED`) and `status` (`WAITING`, `DRAFT`, `CONFIRMED`, `DISPATCHED`, `CANCELLED`). Filters apply before pagination. It returns summary rows in `data` and `total`, `page`, `limit` in `meta`. Access requires either the customer-return read and inspect pair or the supplier-return read and dispatch pair. Each row is restricted by the permission pair for its flow and the warehouse scope of the parent return.
 
@@ -61,9 +122,11 @@ The list reads existing records and has no schema migration or stock effect. Sav
 
 ### Return inspection and stock screens
 
-Customer and supplier return screens use the original lot's saved packaging conversion and show unit names from the catalogue. Ten pieces from a lot with four pieces per carton appear as **2 Hộp + 2 Viên**. Lines without a carton size and source totals spanning multiple lots display base units. Source lookup returns the packaging code and size for each issued lot. When a new return document copies a retired carton code, it resolves an active code using the lot conversion, the product conversion, then the active carton unit. The recorded conversion factor and carton dimensions carry over. Historical records stay readable as Hộp in screens and Excel. If the catalogue cannot resolve a replacement code, the copy keeps the saved source code.
+Customer and supplier return screens use the original lot's saved packaging conversion and the fixed unit labels Hộp, Viên and Mét vuông. Lines without a carton size and source totals spanning multiple lots display base units. Source lookup returns the packaging code and size for each issued lot.
 
-The [source lookup](../../../src/modules/return-workflows/native.lookup.js) includes optional `baseUnitsPerPackage` on each `sourceLots[]` entry for a sales issue. It also exposes a carton size at the source-row level when the issue has one lot. Supplier receipt and stock lookups use saved source packaging or the size recorded on that same lot. The [detail response](../../../src/modules/return-workflows/native.read.js) exposes the matching size on return lines and related document lines where available. It also returns the read-only `packageUnit` code, using the saved snapshot first and the lot's catalogue unit when no code was saved.
+**Chứng từ liên quan** and the inspection detail group inspected portions within the same return line, lot, quality and note. They add the recorded sealed-carton quantity and the loose or open quantity using the lot conversion. A four-piece sealed carton and four loose pieces display as **1 Hộp + 4 Viên** on one line, matching the posted receipt for that quantity. Different return lines, quality results or notes stay separate. The inspection detail shows the packaging conditions and uses cards on mobile.
+
+The [source lookup](../../../src/modules/return-workflows/native.lookup.js) includes optional `baseUnitsPerPackage` on each `sourceLots[]` entry for a sales issue. It also exposes a carton size at the source-row level when the issue has one lot. Supplier receipt and stock lookups use saved source packaging or the size recorded on that same lot. The [detail response](../../../src/modules/return-workflows/native.read.js) exposes the matching size on return lines and related document lines where available. It also returns the read-only `packageUnit` code, using the saved snapshot first and the fixed carton label when the lot supports cartons.
 
 Return request allowances, inspection quantities, and return receipt and dispatch rows use this display. Entry units remain selectable where the source has a saved conversion, including square metres for eligible requests. Quantity validation and stock commands continue to use exact base quantities.
 
@@ -239,7 +302,7 @@ Submission reserves stock without moving it. Returning a request for revision re
 
 ## Customer details on documents — 18 November 2026
 
-User decision: customers are not managed as catalogue records. New sales orders require `customerName` (1–160 characters) and allow `customerPhone` (up to 30 characters); the delivery address remains on the order. Creating an order does not query or create a Customer. Sales options return an empty compatibility `customers` array.
+User decision: customers are not managed as catalogue records. New sales orders require `customerName` (1–160 characters) and `customerPhone` (1–30 characters; required since 13 December 2026, also when a draft is saved again); the delivery address remains on the order. Creating an order does not query or create a Customer. Sales options return an empty compatibility `customers` array.
 
 Customer-return creation uses a posted SALE Goods Issue line or a verified historical delivery; it does not require a Sales Order or a customer catalogue. Sales may select a warehouse-created standalone SALE issue when it has an external reference and belongs to the selected warehouse; this path does not require a customer-receipt confirmation. The server uses customer details already present on the source, or requires `customerName` (1–160 characters) when the Goods Issue has no customer name. Multiple lines and split parts are supported under the source rules above. Warehouse and eligible-source scope, source quantity, existing claims, evidence, versions and idempotency remain enforced.
 
@@ -369,7 +432,7 @@ All business creations use a stable `idempotencyKey`; commands also require `exp
 
 ## Selection and review interface
 
-The frontend requests `GET /return-workflows/options?compact=true` for warehouses and permissions only. Growing catalogs are not bundled into that response. Existing callers without `compact=true` retain the older options response for compatibility.
+The frontend requests `GET /return-workflows/options?compact=true` for warehouses and permissions only. Growing catalogs are not bundled into that response. Full options include the verified lot records in `lots[]`. Both these records and `lot` in `GET /lots/:id/trace` include the lot code, Tone and carton specifications. The API omits legacy `calibre` keys before the stored field is removed.
 
 `GET /return-workflows/lookup` accepts `kind`, `search` (literal text, maximum 100 characters), `page`, and `limit` (default 10, maximum 25). Kinds are customers, suppliers, parties, lots, locations, balances, sources, documents, document-lines, evidence, stocktakes and holds. Optional identity filters are warehouseId, customerId, supplierId, lotId, balanceId and documentId; locationKinds is a bounded comma-separated set. `sources` uses a workflow `purpose` and optional defect sourceKind. Responses use array `data` plus `meta.total/page/limit`. Queries recheck permissions and warehouse assignments, preserve Sales source ownership, and project only selection metadata. Source rows show advisory remaining claim quantity; balances show advisory free quantity. Actual commands still lock and revalidate all limits transactionally.
 

@@ -19,7 +19,6 @@ export function createProductBatchSchema() {
       manufacturerLot: text(100),
       identificationStatus: code(["VERIFIED", "UNKNOWN"]),
       tone: optionalText(20),
-      calibre: optionalText(20),
       verificationReference: optionalText(500),
       notes: optionalText(500),
       verifiedAt: date(false),

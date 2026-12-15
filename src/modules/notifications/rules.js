@@ -48,8 +48,7 @@ async function customerReceiptNotice({ op, doc }) {
 }
 
 export const rules = {
-  POST_GOODS_ISSUE: direct('Hàng đã xuất kho, chờ xác nhận khách nhận'),
-  RECEIVE_UNDELIVERED_ISSUE: direct('Hàng chưa giao đã nhập lại kho'),
+  POST_GOODS_ISSUE: direct('Hàng đã xuất kho'),
   CREATE_REPLENISHMENT: submitted,
   SUBMIT_REPLENISHMENT: submitted,
   UPDATE_REPLENISHMENT: ({ op, doc }) => op.statusBefore === 'APPROVED' ? [
@@ -70,18 +69,9 @@ export const rules = {
   APPROVE_OTHER_RECEIPT: ({ op, doc }) => [op.resultCode === 'APPROVED'
     ? send('Phiếu nhập khác đã duyệt, chờ ghi nhập', 'goods_receipt_other:post', doc.createdBy)
     : requester('Phiếu nhập khác đã có quyết định', doc)],
-  CREATE_TRANSFER_REQUEST: () => [send('Yêu cầu điều chuyển chờ duyệt', 'stock_transfer:approve')],
-  REVIEW_TRANSFER_REQUEST: ({ op, doc }) => op.resultCode === 'APPROVED'
-    ? [send('Yêu cầu đã duyệt, chờ xuất điều chuyển', 'stock_transfer:dispatch', null, doc.header.sourceWarehouseId)]
-    : [requester('Yêu cầu điều chuyển đã có quyết định', doc)],
-  CONFIRM_TRANSFER_TASK: ({ original, doc }) => original.header.taskKind === 'PICK'
-    ? [send('Hàng điều chuyển đã xuất, chờ kho đích nhận', 'stock_transfer:receive', null, doc.header.destinationWarehouseId)] : [],
-  RECEIVE_TRANSFER: putaway,
   POST_PURCHASE_RECEIPT: putaway,
   RECEIVE_GOODS_INSPECTION: putaway,
   CREATE_TRANSFER_REQUIREMENT: putaway,
-  REPORT_TRANSFER_DIFFERENCE: () => [send('Chênh lệch điều chuyển chờ xem xét', 'stock_transfer:approve_variance')],
-  REVIEW_TRANSFER_DIFFERENCE: ({ original }) => [requester('Chênh lệch điều chuyển đã có quyết định', original)],
   CREATE_STOCKTAKE: ({ doc }) => stocktakeCounters('Phiếu kiểm kê mới được phân công', doc, slipMessage(doc, doc.header?.reason)),
   GENERATE_STOCKTAKE_FROM_PLAN: ({ doc }) => stocktakeCounters('Phiếu kiểm kê định kỳ mới được tạo', doc, slipMessage(doc, doc.header?.reason)),
   UPDATE_STOCKTAKE: ({ doc }) => stocktakeCounters('Phiếu kiểm kê được phân công đã cập nhật', doc, slipMessage(doc, doc.header?.reason)),
@@ -115,6 +105,8 @@ export const rules = {
     ? [requester('Đề nghị khách trả đã được duyệt', doc), { ...send('Phiếu khách trả chờ kiểm tra', 'customer_return:inspect'), targetAction: 'inspect' }]
     : [requester('Đề nghị khách trả được trả lại để sửa', doc)],
   INSPECT_CR: customerReceiptNotice,
+  INSPECT_AND_RECEIVE_CR: ({ op, doc }) => op.resultRefs?.some(row => row.documentType === 'goods_receipts')
+    ? [requester('Đã ghi nhận hàng khách trả', doc)] : [],
   REASSESS_CR: customerReceiptNotice,
   RECEIVE_CR: ({ op, doc }) => op.resultCode === 'COMPLETED' ? [requester('Đã ghi nhận hàng khách trả', doc)] : [],
   HANDBACK_CR: ({ doc }) => [requester('Đã bàn giao lại hàng cho khách', doc)],
@@ -130,7 +122,9 @@ export const rules = {
   SUBMIT_DRAFT_SR: () => [send('Đề nghị trả nhà cung cấp chờ chủ cửa hàng duyệt', 'supplier_return:review')],
   REVIEW_SR_REQUEST: ({ op, doc }) => op.resultCode === 'AGREEMENT_PENDING'
     ? [requester('Đề nghị trả nhà cung cấp đã được duyệt', doc), send('Phiếu trả nhà cung cấp chờ thỏa thuận', 'supplier_return:record_agreement')]
-    : [requester('Đề nghị trả nhà cung cấp được trả lại để sửa', doc)],
+    : op.resultCode === 'READY'
+      ? [requester('Đơn trả nhà cung cấp đã được duyệt', doc), send('Đơn trả nhà cung cấp chờ tạo phiếu xuất', 'supplier_return:dispatch')]
+      : [requester('Đề nghị trả nhà cung cấp được trả lại để sửa', doc)],
   AGREEMENT_SR: ({ op, doc }) => op.resultCode === 'READY'
     ? [{ ...send('Phiếu trả nhà cung cấp chờ kiểm hàng', 'supplier_return:dispatch'),
       ...(doc.header.inspectionRequired && { targetAction: 'supplier' }) }] : [],
@@ -165,18 +159,6 @@ export async function resolveSource(event, op) {
     sourceVersion = doc?.version;
   } else if (event.eventType.endsWith('STOCKTAKE_PLAN')) {
     sourceType = 'stocktakes';
-  } else if (['transfer_orders', 'stock_discrepancies'].includes(sourceType)) {
-    let dispatchId = original.header.dispatchId ?? original.header.sourceRef?.documentId;
-    if (sourceType === 'transfer_orders') {
-      if (original.header.taskKind !== 'PICK') return null;
-      const requirement = await m.InternalTransferRequirement.findById(original.header.requirementId).lean();
-      dispatchId = requirement?.header.sourceDocumentId;
-    }
-    const dispatch = await m.TransferDispatch.findById(dispatchId).lean();
-    doc = await m.WarehouseTransferRequest.findById(dispatch?.header.requestId).lean();
-    sourceType = 'warehouse_transfer_requests';
-    sourceId = doc?._id;
-    sourceVersion = doc?.version;
   }
   if (!sourceId) return null;
   return { original, doc, sourceType, sourceId, sourceVersion };

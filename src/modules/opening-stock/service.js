@@ -1,7 +1,7 @@
 import { registerWarehouseWork } from '../../shared/utils/warehouse-work.js';
 import * as m from '../../models/runtime.js';
 import { exact, ExactDecimal } from '../../models/model-utils.js';
-import { checkBinCapacity } from '../../models/capacity.js';
+import { checkBinCapacity, locationLoadCheck } from '../../models/capacity.js';
 import { dto, transaction } from '../../shared/utils/persistence.js';
 import { command, scopedDocument, same, checkVersion, saveVersion, newId } from '../../shared/utils/document-command.js';
 import { nextDocumentFields } from '../../shared/utils/document-number.js';
@@ -12,9 +12,11 @@ import { guardWarehouses, guardLocations, beginStock, balanceAt, receiveStock, v
 import { appendAudit } from '../../shared/utils/audit.js';
 import { cartonUnitCode, resolveConversion, toBaseQuantity } from '../../shared/utils/conversions.js';
 import { normalizeCode } from '../../shared/utils/domain.js';
-import { lotCodeCollation } from '../../shared/utils/lotIdentity.js';
-import { fold, pickProduct, preloadProductsBySkus } from '../../shared/utils/product-lookup.js';
+import { lotKey } from '../../shared/utils/lotIdentity.js';
+import { activeDestinationReservations, rowsVolume } from '../../shared/utils/location-space.js';
+import { fold, preloadProductsBySkus } from '../../shared/utils/product-lookup.js';
 import { openingRow, CLOCK_SKEW_MS } from './validation.js';
+import { UNITS } from '../../shared/utils/units.js';
 
 const ACTIVE = ['DRAFT', 'POSTED'];
 const LIMIT = '100000000000000';
@@ -33,11 +35,10 @@ const hasActiveDocuments = (warehouseId, session) =>
 
 export async function options(user) {
   allowed(user, 'opening_stock:read');
-  const [warehouses, counts, units, locations] = await Promise.all([
+  const [warehouses, counts, locations] = await Promise.all([
     m.Warehouse.find({ isActive: true }).select('_id code name openingCutoffAt openingClosedAt').lean(),
     m.OpeningStock.aggregate([{ $match: { workflowStatus: { $in: ACTIVE } } },
       { $group: { _id: { warehouseId: '$header.warehouseId', status: '$workflowStatus' }, count: { $sum: 1 } } }]),
-    m.Uom.find({ isActive: true, areaMm2: null }).select('code name isCarton').lean(),
     m.WarehouseLocation.find({ isActive: true, locationType: 'STORAGE' }).select('_id warehouseId code name').lean(),
   ]);
   const count = (warehouseId, status) => counts.find(row => same(row._id.warehouseId, warehouseId) && row._id.status === status)?.count ?? 0;
@@ -48,7 +49,7 @@ export async function options(user) {
       return { id: String(row._id), code: row.code, name: row.name, closed, draftCount, postedCount,
         cutoffAt: (draftCount + postedCount > 0 || closed) && row.openingCutoffAt ? row.openingCutoffAt.toISOString() : null };
     }),
-    units: units.map(u => ({ code: u.code, name: u.name, isCarton: Boolean(u.isCarton) })),
+    units: UNITS.filter(u => u.areaMm2 == null).map(u => ({ code: u.code, name: u.name, isCarton: u.isCarton })),
     locations: locations.filter(l => active.has(String(l.warehouseId)))
       .map(l => ({ id: String(l._id), warehouseId: String(l.warehouseId), code: l.code, name: l.name ?? null })),
   };
@@ -63,7 +64,7 @@ export async function get(user, id) {
   const document = dto(await replay(id, user));
   const [products, batches, locations, warehouse] = await Promise.all([
     m.Product.find({ _id: { $in: document.items.map(i => i.productId) } }).select('_id sku').lean(),
-    m.ProductBatch.find({ _id: { $in: document.items.map(i => i.lotId) } }).select('_id manufacturerLot tone calibre').lean(),
+    m.ProductBatch.find({ _id: { $in: document.items.map(i => i.lotId) } }).select('_id manufacturerLot tone').lean(),
     m.WarehouseLocation.find({ warehouseId: document.header.warehouseId }).select('_id code name').lean(),
     m.Warehouse.findById(document.header.warehouseId).select('code name').lean(),
   ]);
@@ -71,7 +72,6 @@ export async function get(user, id) {
     sku: products.find(p => same(p._id, item.productId))?.sku,
     manufacturerLot: batches.find(b => same(b._id, item.lotId))?.manufacturerLot,
     tone: batches.find(b => same(b._id, item.lotId))?.tone,
-    calibre: batches.find(b => same(b._id, item.lotId))?.calibre,
     locationCode: locations.find(l => same(l._id, item.locationId))?.code,
   })) };
 }
@@ -166,19 +166,39 @@ async function capacityErrors(warehouse, rows, batchesById, session) {
   const balances = await m.InventoryBalance.find({ holdingPointId: { $in: points.map(p => p._id) } }).session(session ?? null).lean();
   const missing = balances.map(b => String(b.batchId)).filter(id => !batchesById.has(id));
   for (const batch of missing.length ? await m.ProductBatch.find({ _id: { $in: missing } }).session(session ?? null).lean() : []) batchesById.set(String(batch._id), batch);
-  const products=await m.Product.find({_id:{$in:[...batchesById.values()].map(row=>row.productId)}}).session(session??null).lean();
+  const reservations = await activeDestinationReservations(locationIds, session);
+  const productIds = [...batchesById.values()].map(row => row.productId).concat(reservations.map(row => row.productId));
+  const products=await m.Product.find({_id:{$in:productIds}}).session(session??null).lean();
+  const productOf = id => products.find(p => same(p._id, id));
+  const productOfBatch = id => productOf(batchesById.get(String(id))?.productId);
   const errors = new Map();
   for (const locationId of locationIds) {
     const point = points.find(p => same(p.locationId, locationId)) ?? { _id: locationId, type: 'LOCATION', locationId };
-    const added = rows.flatMap(r => r.items).filter(i => same(i.locationId, locationId))
-      .map(item => ({ holdingPointId: point._id, batchId: item.lotId, measuredLoad:item.measuredLoad, quantityBase: item.qtyBase, packagingPortions: [portionFor(item)] }));
+    const items = rows.flatMap(r => r.items).filter(i => same(i.locationId, locationId));
+    const added = items.map(item => ({ holdingPointId: point._id, batchId: item.lotId, measuredLoad:item.measuredLoad, quantityBase: item.qtyBase, packagingPortions: [portionFor(item)] }));
+    // C-13 (10/12/2026): posting (receiveStock -> verifyCapacity) also counts other tasks' reserved volume here.
+    const held = reservations.filter(r => same(r.locationId, locationId));
+    const reservedVolume = held.length ? rowsVolume(held.map(r => ({ product: productOf(r.productId), quantityBase: r.openQty.toFixed() }))) : null;
     try {
       // 09/12/2026: several products/lots may share a STORAGE location; only the combined volume is checked.
       checkBinCapacity({ products, warehouses: [warehouse], warehouse_locations: locations, product_batches: [...batchesById.values()],
-        stock_holding_points: [point], inventory_balances: [...balances.filter(b => same(b.holdingPointId, point._id)), ...added] }, new Set([String(locationId)]));
+        stock_holding_points: [point], inventory_balances: [...balances.filter(b => same(b.holdingPointId, point._id)), ...added],
+        reserved_volumes: new Map(reservedVolume?.gt(0) ? [[String(locationId), reservedVolume]] : []) }, new Set([String(locationId)]));
     } catch (error) {
       errors.set(locationId, CAPACITY_MESSAGES[error.message] ?? error.message);
+      continue;
     }
+    // C-13: the load rule posting applies (assertLocationLoad), computed in memory from the rows loaded above:
+    // no extra reads per location, and nothing runs in parallel on the transaction session.
+    if (warehouse.weightEnforcement !== 'ENFORCED') continue;
+    const location = locations.find(l => same(l._id, locationId));
+    const check = locationLoadCheck({ maxLoadKg: location.maxLoadKg,
+      occupied: balances.filter(b => same(b.holdingPointId, point._id)).map(b => ({ product: productOfBatch(b.batchId), quantityBase: String(b.quantityBase) })),
+      reserved: held.map(r => ({ product: productOf(r.productId), quantityBase: r.openQty.toFixed() })),
+      requested: items.map(i => ({ product: productOf(i.productId), quantityBase: i.qtyBase })) });
+    if (check.reason === 'LOCATION_MAX_LOAD_MISSING') errors.set(locationId, `Ô ${location.code} chưa khai báo tải trọng tối đa; nhập tải trọng tối đa (kg) ở trang sửa vị trí.`);
+    else if (check.status === 'WEIGHT_NOT_CONFIGURED') errors.set(locationId, `Ô ${location.code} có mã hàng chưa khai báo khối lượng đơn vị; nhập khối lượng trước.`);
+    else if (check.status === 'EXCEEDED') errors.set(locationId, `Ô ${location.code}: vượt tải trọng tối đa ${check.maxLoadKg} kg (đang có ${check.occupiedKg} kg, đã giữ chỗ ${check.reservedKg} kg, thêm ${check.requestedKg} kg).`);
   }
   return errors;
 }
@@ -190,13 +210,17 @@ async function resolveRows(input, warehouse, session, { warnings = false } = {})
   const ok = parsed.filter(p => p.success).map(p => p.data);
   // Sequential: a transaction session does not support parallel operations.
   const locations = await m.WarehouseLocation.find({ warehouseId: warehouse._id }).session(session ?? null).lean();
-  const uoms = await m.Uom.find({ isActive: true }).session(session ?? null).lean();
   const cache = await preloadProductsBySkus(ok.map(r => r.sku), session);
   const productIds = [...cache.values()].flat().map(p => p._id);
-  const lotNames = [...new Set(ok.map(r => r.manufacturerLot).filter(Boolean).flatMap(code => [code, normalizeCode(code)]))];
-  const batches = productIds.length && lotNames.length
-    ? await m.ProductBatch.find({ productId: { $in: productIds }, manufacturerLot: { $in: lotNames } })
-      .collation(lotCodeCollation).session(session ?? null).lean() : [];
+  // Every lot of these SKUs' products: a stored code with double spaces would be missed by a query on the normalized code.
+  const batches = productIds.length
+    ? await m.ProductBatch.find({ productId: { $in: productIds } }).session(session ?? null).lean() : [];
+  const lotsByProduct = new Map();
+  for (const batch of batches) {
+    const lots = lotsByProduct.get(String(batch.productId)) ?? new Map();
+    lots.set(lotKey(batch.manufacturerLot), [...(lots.get(lotKey(batch.manufacturerLot)) ?? []), batch]);
+    lotsByProduct.set(String(batch.productId), lots);
+  }
   const locks = await m.StocktakeLocationLock.find({ locationId: { $in: locations.map(l => l._id) }, status: 'LOCKED' }).select('locationId').session(session ?? null).lean();
   const factors = new Map();
   const rows = [];
@@ -212,20 +236,23 @@ async function resolveRows(input, warehouse, session, { warnings = false } = {})
       continue;
     }
     const row = parsed[index].data;
-    if (row.warehouseCode && fold(row.warehouseCode) !== fold(warehouse.code)) error('warehouseCode', `Dòng ghi kho ${row.warehouseCode}, khác kho đã chọn ${warehouse.code}`);
-    const found = pickProduct(cache.get(normalizeCode(row.sku)) ?? [], row);
-    let product = found.product;
-    if (found.error) error(found.error.field, found.error.message);
-    else if (!product.isActive) { error('sku', 'Sản phẩm đã ngừng hoạt động'); product = null; }
-    let batch;
-    if (!row.manufacturerLot) error('manufacturerLot', 'Thiếu số lô');
-    else if (product) {
-      const lotCode = fold(normalizeCode(row.manufacturerLot));
-      const matches = batches.filter(b => same(b.productId, product._id) && fold(normalizeCode(b.manufacturerLot)) === lotCode);
-      batch = matches.find(b => b.manufacturerLot === row.manufacturerLot) ?? (matches.length === 1 ? matches[0] : undefined);
-      if (!batch && matches.length > 1) error('manufacturerLot', 'Có nhiều lô khớp mã. Nhập đúng chữ hoa và chữ thường của lô cần dùng');
-      else if (!batch) error('manufacturerLot', `Lô chưa có trong danh mục của SKU ${product.sku}`);
-      else if (batch.identificationStatus !== 'VERIFIED') { error('manufacturerLot', 'Lô chưa xác minh'); batch = null; }
+    // C1: the file has no manufacturer/colour, so SKU + lot picks the product. Ambiguity is judged over every product
+    // of the SKU, inactive ones included, before checking the one found is active.
+    const sameSku = cache.get(normalizeCode(row.sku)) ?? [];
+    const hits = sameSku.map(p => ({ product: p, lots: lotsByProduct.get(String(p._id))?.get(row.manufacturerLot) ?? [] })).filter(h => h.lots.length);
+    let product, batch;
+    if (!sameSku.length) error('sku', 'SKU chưa có trong danh mục');
+    else if (!hits.length) {
+      error('manufacturerLot', sameSku.length === 1
+        ? `Lô chưa có trong danh mục của SKU ${sameSku[0].sku}`
+        : `Không sản phẩm nào của SKU ${row.sku} có lô ${row.manufacturerLot}`);
+    } else if (hits.length > 1) {
+      error('sku', `SKU ${row.sku} lô ${row.manufacturerLot} có ở ${hits.length} sản phẩm (hãng/màu: ${hits.map(h => `${h.product.manufacturerCode}/${h.product.color}`).join(', ')}), cần sửa danh mục`);
+    } else if (hits[0].lots.length > 1) error('manufacturerLot', 'Danh mục có nhiều lô cùng mã sau khi chuẩn hóa');
+    else if (!hits[0].product.isActive) error('sku', 'Sản phẩm đã ngừng hoạt động');
+    else {
+      [product, batch] = [hits[0].product, hits[0].lots[0]];
+      if (batch.identificationStatus !== 'VERIFIED') { error('manufacturerLot', 'Lô chưa xác minh'); batch = null; }
       else if (!Number.isSafeInteger(batch.piecesPerCarton) || batch.piecesPerCarton < 1) { error('manufacturerLot', 'Lô thiếu số viên mỗi hộp hợp lệ'); batch = null; }
     }
     const location = locations.find(l => fold(l.code) === fold(row.locationCode));
@@ -236,7 +263,7 @@ async function resolveRows(input, warehouse, session, { warnings = false } = {})
     else if (locks.some(lock => same(lock.locationId, location._id))) error('locationCode', 'Vị trí đang khóa kiểm kê');
     let uom;
     if (product) {
-      const unit = allowedUnit(uoms, product, row.enteredUnit);
+      const unit = allowedUnit(UNITS, product, row.enteredUnit);
       if (unit.error) error('enteredUnit', unit.error);
       uom = unit.uom;
     }
@@ -270,7 +297,7 @@ async function resolveRows(input, warehouse, session, { warnings = false } = {})
     catch (err) { error('enteredUnit', err.message); continue; }
     result.items = openingItems(product, batch, uom, qty, location, result.errors, packageUnit);
     if (measured) for (const item of result.items) item.measuredLoad = size;
-    Object.assign(result, { product: product.name, sku: product.sku, batch: batch.manufacturerLot, tone: batch.tone ?? null, calibre: batch.calibre ?? null,
+    Object.assign(result, { product: product.name, sku: product.sku, batch: batch.manufacturerLot, tone: batch.tone ?? null,
       location: location.code, quantityBase: qty.toFixed(), unit: product.baseUnit, pair: `${batch._id}|${location._id}` });
   }
 

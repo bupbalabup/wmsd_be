@@ -1,3 +1,4 @@
+import { UNIT_CODES, CARTON_CODES } from '../../shared/utils/units.js';
 import { z } from 'zod';
 import { documentIdentifier } from '../../shared/utils/document-id.validation.js';
 import {
@@ -21,21 +22,22 @@ const query = z.object({
   status: z.string().max(40).optional(),
 }).strict();
 
-const unifiedQuery = query.extend({
+const unifiedFilters = query.omit({ page: true, limit: true }).extend({
   kind: z.enum(GOODS_RECEIPT_KINDS).optional(),
+  includePurchaseDrafts: z.enum(['true', 'false']).transform(value => value === 'true').default(false),
   purchaseOrderId: documentIdentifier.optional(),
   q: z.string().trim().min(1).max(100).optional(),
   from: z.iso.datetime({ offset: true }).optional(),
   to: z.iso.datetime({ offset: true }).optional(),
-}).refine(validDateRange);
+});
 
 const otherCommand = { expectedVersion: ver, operationKey: key };
 const otherLine = z.object({
   productId: hexId,
   lotId: hexId,
-  enteredUnit: z.string().min(1).max(60),
+  enteredUnit: z.enum(UNIT_CODES, { error: 'Đơn vị không hợp lệ' }),
   enteredQty: qty,
-  destinationLocationId: hexId,
+  destinationLocationId: hexId.optional(),
   qualityCode: z.enum(['GOOD', 'DAMAGED', 'PENDING', 'BLOCKED']),
 }).strict();
 
@@ -50,7 +52,7 @@ const otherPackaging = z.array(
         measuredVolumeMm3: qty.optional(),
         extraOccupiedVolumeMm3: qty.optional(),
         packagingSnapshot: z.object({
-          packageUnit: z.string().min(1).max(60),
+          packageUnit: z.enum(CARTON_CODES),
           baseUnitsPerPackage: qty,
           outerLengthMm: qty,
           outerWidthMm: qty,
@@ -63,7 +65,11 @@ const otherPackaging = z.array(
 
 export const listKindReceiptsSchema = schema(empty, empty, query);
 export const getKindReceiptSchema = schema();
-export const listUnifiedReceiptsSchema = schema(empty, empty, unifiedQuery);
+export const listUnifiedReceiptsSchema = schema(empty, empty, unifiedFilters.extend({
+  ...pagination,
+  skuOrName: z.string().trim().min(1).max(200).optional(),
+}).refine(validDateRange));
+export const exportUnifiedReceiptsSchema = schema(empty, empty, unifiedFilters.refine(validDateRange));
 export const getUnifiedReceiptSchema = schema();
 
 export const createOtherReceiptSchema = schema(

@@ -50,6 +50,15 @@ Mọi endpoint dưới đây chỉ cần đăng nhập (`authenticate`), không 
 
 **Giao diện.** Menu tài khoản ở cuối sidebar → "Thông tin tài khoản" mở `/profile` (không đặt dưới `/accounts/*` vì các route đó yêu cầu `user:read`): thẻ tóm tắt tài khoản (không hiển thị mã tài khoản), tab "Thông tin cá nhân" (xem/sửa họ tên, số điện thoại; nút "Đổi email" mở hộp thoại OTP), tab "Vai trò & phạm vi" (chỉ đọc) và tab "Bảo mật" (đổi mật khẩu).
 
+## Hồ sơ người thao tác cho chủ cửa hàng — 11/12/2026
+
+Theo yêu cầu người dùng: trong lịch sử hoạt động, tên người thao tác có link tới hồ sơ người đó khi người xem là chủ cửa hàng, để truy vết khi có vấn đề.
+
+- `GET /api/users/:id/profile`: đăng nhập là đủ qua middleware; service chỉ cho vai trò OWNER (người khác nhận 403 "Chỉ chủ cửa hàng xem được hồ sơ người thao tác"). Không thêm quyền mới, không đổi `user:read` của Quản trị viên.
+- Trả `{ id, username, fullName, phone, email, roleCode, roleName, warehouses[{ id, code, name }], status, createdAt, lastLogin }`; không trả mật khẩu, danh sách quyền hay lý do khóa. Chỉ đọc.
+- FE: trang `/accounts/:id/profile` ("Hồ sơ người thao tác", chỉ owner); `ActivityActorName` trong `ActivityHistoryButton.tsx` gắn link cho tên người thao tác khi vai trò hiện tại là owner.
+- Kiểm tra: gọi service chỉ đọc trên `wmsd_database`: owner đọc được hồ sơ một tài khoản kế toán; tài khoản kế toán gọi hồ sơ owner bị 403.
+
 ## Đổi email bằng OTP — 23/11/2026
 
 **Nguồn quyết định.** Người dùng yêu cầu ngày 23/11/2026: người dùng được tự đổi email nhưng cần OTP; quản trị viên đổi email cho người dùng cũng phải qua OTP. Việc gửi OTP tới **email mới** là lựa chọn triển khai (email là kênh nhận mật khẩu nên phải chứng minh địa chỉ mới nhận được thư); chưa có quyết định riêng về việc gửi thêm mã tới email cũ.
