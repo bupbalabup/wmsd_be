@@ -15,7 +15,7 @@ import { notFoundError } from '../../shared/utils/ApiError.js';
 export async function putawayActivity(user, id) {
   requirePermission(user, 'stock_transfer:read'); requirePermission(user, 'stock_transfer:receive');
   const task = await TransferOrder.findById(id)
-    .select('_id header.warehouseId header.taskKind header.requirementId createdBy createdAt items._id items.sources destinationReservations').lean();
+    .select('_id header.warehouseId header.taskKind header.requirementId createdBy createdAt items._id items.sources items.details.cartonQtyBase destinationReservations').lean();
   if (!task || task.header?.taskKind !== 'PUTAWAY' || !task.header.requirementId) throw notFoundError();
   requireWarehouseAccess(user, task.header.warehouseId);
 
@@ -40,6 +40,7 @@ export async function putawayActivity(user, id) {
   ]);
   const byId = rows => new Map(rows.map(row => [String(row._id), row]));
   const locationOf = byId(locations), userOf = byId(users), balanceOf = byId(balances), pointOf = byId(points), operationOf = byId(operations), postingOf = byId(postings);
+  const cartonOf = new Map((task.items ?? []).map(item => [String(item._id), item.details?.cartonQtyBase]));
   const receiptLineOf = new Map((task.items ?? []).map(item => [String(item._id), String(item.sources?.[0]?.itemId ?? '')]));
   const code = locationId => locationOf.get(String(locationId))?.code ?? null;
   const actor = (actorId, snapshot) => {
@@ -69,7 +70,8 @@ export async function putawayActivity(user, id) {
     } else if (audit.transactionId) {
       lines = (postingOf.get(String(audit.transactionId))?.movements ?? []).map(move => {
         const point = pointOf.get(String(balanceOf.get(String(move.toBalanceId))?.holdingPointId));
-        return { receiptLineId: receiptLineOf.get(String(move.sourceLineId)) || null, locationCode: code(point?.locationId), qtyBase: String(move.quantityBase) };
+        const boxed = cartonOf.get(String(move.sourceLineId));
+        return { ...(boxed != null && { cartonQtyBase: String(boxed) }), receiptLineId: receiptLineOf.get(String(move.sourceLineId)) || null, locationCode: code(point?.locationId), qtyBase: String(move.quantityBase) };
       });
     }
     events.push({ id: String(audit._id), action: audit.action, at, actor: audit.actorType === 'SYSTEM' ? null : actor(audit.actorId, audit.actorSnapshot),

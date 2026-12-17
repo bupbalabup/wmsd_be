@@ -2,10 +2,29 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as models from '../../../src/models/runtime.js';
 import { createHistoricalSource, recordExternalReference, traceLot } from '../../../src/modules/return-workflows/native.read.js';
+import { traceRecordsSchema } from '../../../src/modules/return-workflows/native.validation.js';
 import { traceRecords } from '../../../src/modules/return-workflows/native.trace.js';
 import { captureSaves, captureVersionWrites, mockCommand, mockTransaction, read } from '../../helpers/unit-persistence.js';
 import { actor, baseLine, id, product, warehouse } from '../../helpers/unit-purchasing.js';
 import { lot } from '../../helpers/unit-stock.js';
+
+test('trace filters validate the date range and apply before pagination', async t => {
+  const parse = query => traceRecordsSchema.parse({ params: { id: String(lot._id) }, query }).query;
+  const query = parse({ section: 'documents', q: ' PX. ', kind: 'GI_SALE', status: 'POSTED', from: '2026-12-17', to: '2026-12-17', page: 2 });
+  assert.equal(query.q, 'PX.');
+  assert.throws(() => parse({ ...query, to: '2026-12-16' }));
+  assert.throws(() => parse({ ...query, q: 'x'.repeat(121) }));
+  read(t, models.ProductBatch, 'findById', lot);
+  const scan = t.mock.method(models.PurchaseOrder, 'aggregate', async () => [{ modelIndex: 0, _id: 'PX.1', itemIds: [] }]);
+  await traceRecords(actor('WAREHOUSE', [warehouse._id]), String(lot._id), query);
+  const pipeline = scan.mock.calls.at(-1).arguments[0];
+  const items = pipeline.at(-1).$facet.items;
+  assert.equal(items[0].$match.documentNo.$regex, 'PX\\.');
+  assert.equal(items[0].$match.traceDate.$gte.toISOString(), '2026-12-16T17:00:00.000Z');
+  assert.equal(items[0].$match.traceDate.$lt.toISOString(), '2026-12-17T17:00:00.000Z');
+  assert.deepEqual(items[0], pipeline.at(-1).$facet.count[0]);
+  assert.equal(items.at(-2).$skip, 10);
+});
 
 const accountant = actor('ACCOUNTANT');
 const evidenceId = id();

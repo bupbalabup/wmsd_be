@@ -28,7 +28,15 @@ export const returnInspectionListSchema = z.object({ query: z.object({
  flow: z.enum(['CUSTOMER', 'STORE', 'CUSTODY', 'MIXED']).optional(),
  status: z.enum(['WAITING', 'DRAFT', 'CONFIRMED', 'DISPATCHED', 'CANCELLED']).optional(),
 }).strict() });
-export const traceRecordsSchema=z.object({params,query:z.object({section:z.enum(['documents','movements','reservations','evidence','history']),page:z.coerce.number().int().min(1).max(10000).default(1),limit:z.coerce.number().int().min(1).max(25).default(10)}).strict()});
+export const traceRecordsSchema = z.object({ params, query: z.object({
+  section: z.enum(['documents', 'movements', 'reservations', 'evidence', 'history']),
+  page: z.coerce.number().int().min(1).max(10000).default(1),
+  limit: z.coerce.number().int().min(1).max(25).default(10),
+  q: z.string().trim().max(120).optional(),
+  kind: z.string().trim().max(100).optional(),
+  status: z.string().trim().max(60).optional(),
+  from: z.iso.date().optional(), to: z.iso.date().optional(),
+}).strict().refine(q => !q.from || !q.to || q.from <= q.to, { message: 'Ngày kết thúc phải từ ngày bắt đầu trở đi' }) });
 export const lookupSchema=z.object({query:z.object({
  kind:z.enum(['suppliers','lots','locations','balances','sources','documents','document-lines','evidence','stocktakes','holds','return-orders','supplier-stock-products']),
  page:z.coerce.number().int().min(1).max(10000).default(1),limit:z.coerce.number().int().min(1).max(25).default(10),

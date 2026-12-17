@@ -48,7 +48,7 @@ export const closeSupplierReturn = command(service.closeSupplierReturn);
 export const uploadEvidence = send(req=>read.uploadEvidence(req.user,req.params.id,req.file));
 export const downloadEvidence = send(req=>{v.id.parse(req.params.evidenceId);return read.downloadEvidence(req.user,req.params.id,req.params.evidenceId);});
 export const traceLot = send(req=>read.traceLot(req.user,req.params.id));
-export const lotRecords = catchAsync(async(req,res)=>{const result=await traceRecords(req.user,req.params.id,req.validated.query);res.set('Cache-Control','no-store');formatApiResponse(res,{data:{items:result.items,lot:result.lot},meta:{total:result.total,page:result.page,limit:result.limit}});});
+export const lotRecords = catchAsync(async(req,res)=>{const result=await traceRecords(req.user,req.params.id,req.validated.query);res.set('Cache-Control','no-store');formatApiResponse(res,{data:{items:result.items,lot:result.lot,kinds:result.kinds,statuses:result.statuses},meta:{total:result.total,page:result.page,limit:result.limit}});});
 export const lotEvidence = send(async req=>{v.id.parse(req.params.evidenceId);const trace=await read.traceLot(req.user,req.params.id),attachment=trace.evidence.find(e=>e._id===req.params.evidenceId);if(!attachment)throw validationError('Tệp này không thuộc lô hàng đang xem. Hãy chọn lại tệp.');return read.downloadEvidence(req.user,attachment.ownerDocumentId,attachment._id);});
 export const listExternalReferences = send(async req => {
   const warehouses = req.user.warehouseIds ?? [];

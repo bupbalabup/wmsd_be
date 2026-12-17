@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as models from '../../../src/models/runtime.js';
+import { issueQuantities } from '../../../src/modules/return-workflows/native.shared.js';
 import { createSupplierReturn } from '../../../src/modules/return-workflows/native.service.js';
 import { captureSaves, mockCommand, mockDocumentNumbers, read } from '../../helpers/unit-persistence.js';
 import { actor, id, product, supplier, warehouse } from '../../helpers/unit-purchasing.js';
@@ -56,4 +57,21 @@ test('UTC-SR-003 lượng trả vượt hạn mức mua dù tồn khả dụng �
     statusCode: 400, message: /Số lượng trả vượt hạn mức mua hoặc tồn khả dụng/,
   });
   assert.deepEqual([requests.length, issues.length, movements.length], [0, 0, 0]);
+});
+
+test('Chỉ tính lượng thực xuất trả NCC, không cộng lần chuyển ra tập kết', async (t) => {
+  const line = id(), storage = id(), staging = id();
+  const issue = { _id: 'PXNCC-KTEST-261217-000001', documentKind: 'GI_SUPPLIER_RETURN',
+    workflowStatus: 'POSTED', items: { id: () => ({ _id: line, lotId: lot._id }) } };
+  const movement = { sourceLineId: line, quantityBase: '2' };
+  read(t, models.StockTransaction, 'find', [
+    { _id: id(), operation: 'PACK_SR', movements: [{ ...movement, fromBalanceId: storage, toBalanceId: staging }] },
+    { _id: id(), operation: 'GI_SR', movements: [{ ...movement, fromBalanceId: staging }] },
+  ]);
+  read(t, models.StockTransaction, 'findOne', null);
+  read(t, models.InventoryBalance, 'find', [storage, staging].map(_id => ({ _id, batchId: lot._id })));
+  read(t, models.ProductBatch, 'find', [{ _id: lot._id, productId: product._id }]);
+  const result = await issueQuantities(issue, line);
+  assert.equal(result.posted.toFixed(), '2');
+  assert.deepEqual(result.lots.map(row => row.quantityBase), ['2']);
 });

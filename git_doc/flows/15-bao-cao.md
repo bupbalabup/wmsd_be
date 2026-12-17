@@ -13,6 +13,20 @@
 3. Tra cứu một lô từ lần nhận, các lượt cất và chuyển vị trí đến xuất bán, trả hàng hoặc điều chỉnh. Đối chiếu lượng theo cùng đơn vị gốc.
 4. Khi cần điều tra thao tác, người đủ quyền xem nhật ký hệ thống. Administrator xem tình trạng hệ thống, mở chi tiết lỗi và ghi nhận xử lý. Người nhận thông báo mở chứng từ liên quan theo quyền hiện tại.
 
+## Truy xuất nguồn gốc lô
+
+Mở **Lô hàng → Truy xuất nguồn gốc**. Đổi tab hoặc chọn **Xóa lọc** để xem lại từ trang đầu. Khoảng ngày tính cả hai ngày theo giờ Việt Nam.
+
+| Tab | Tìm theo | Lọc thêm theo |
+| --- | --- | --- |
+| Chứng từ | Mã chứng từ | Loại chứng từ và trạng thái |
+| Biến động thực tế | Mã chứng từ | Loại biến động |
+| Giữ chỗ | Mã phiếu xuất hoặc mã chứng từ giữ chỗ gắn với lô | Trạng thái giữ chỗ |
+| Chứng cứ | Tên tệp | Loại tệp |
+| Lịch sử thao tác | Tên đăng nhập | Thao tác |
+
+`GET /lots/:id/trace/records` nhận `section`, `q`, `kind`, `status`, `from`, `to`, `page` và `limit`. Máy chủ tìm theo chuỗi con, không phân biệt hoa thường, rồi đếm và phân trang. Dùng ngày dạng `YYYY-MM-DD`. Danh sách `kinds` và `statuses` lấy từ các bản ghi người dùng được xem trong tab của lô. Đơn bán ẩn không tính vào tổng chứng từ. Khi đơn bán chưa chỉ định lô, hệ thống đối chiếu dòng phiếu xuất để xác định phần giữ chỗ.
+
 ## Quy tắc nghiệp vụ
 
 - **BC-01.** Tìm nhanh chỉ trả kết quả từ nhóm người dùng được đọc. Mở trực tiếp đường dẫn vẫn phải qua kiểm tra của nghiệp vụ đích.
