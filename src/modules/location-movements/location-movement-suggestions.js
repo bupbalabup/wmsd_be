@@ -1,4 +1,4 @@
-import { InventoryBalance, Product, ProductBatch, StockHoldingPoint, WarehouseLocation } from '../../models/runtime.js';
+import { InventoryBalance, Product, ProductBatch, StockHoldingPoint, TransferOrder, WarehouseLocation } from '../../models/runtime.js';
 import { productVolume } from '../../models/capacity.js';
 import { exact } from '../../models/model-utils.js';
 import { requirePermission, requireWarehouseAccess } from '../../shared/utils/access.js';
@@ -12,9 +12,14 @@ import { binCandidates, loadOf } from '../putaway/bin-candidates.js';
  * screen uses the same picker (Gợi ý: cùng lô, cùng sản phẩm / Khác: ô trống, ô ghép / Không phù hợp).
  * The source location is left out. Nothing is written or reserved; create and confirm check every destination again.
  */
-export async function locationMovementSuggestions(user, { warehouseId, balanceIds }) {
+export async function locationMovementSuggestions(user, { warehouseId, balanceIds, taskId }) {
   requirePermission(user, 'stock_relocation:create');
   requireWarehouseAccess(user, warehouseId);
+  if (taskId) {
+    const task = await TransferOrder.findById(taskId).select('header.warehouseId header.taskKind workflowStatus').lean();
+    if (task?.header.taskKind !== 'RELOCATE' || String(task.header.warehouseId) !== String(warehouseId) ||
+        !['OPEN', 'PARTIAL'].includes(task.workflowStatus)) throw notFoundError();
+  }
   const balances = await InventoryBalance.find({ _id: { $in: balanceIds } }).select('_id holdingPointId batchId quantityBase').lean();
   const points = await StockHoldingPoint.find({ _id: { $in: balances.map(row => row.holdingPointId) } }).select('_id locationId').lean();
   const locations = await WarehouseLocation.find({ _id: { $in: points.map(point => point.locationId).filter(Boolean) } }).select('_id warehouseId').lean();
@@ -24,7 +29,7 @@ export async function locationMovementSuggestions(user, { warehouseId, balanceId
   if (balances.length !== new Set(balanceIds).size || balances.some(row => String(warehouseOf(row)) !== String(warehouseId))) throw notFoundError();
   const batches = await ProductBatch.find({ _id: { $in: balances.map(row => row.batchId) } }).select('_id productId manufacturerLot').lean();
   const products = await Product.find({ _id: { $in: batches.map(row => row.productId) } }).select('lengthMm widthMm heightMm baseUnit unitWeightKg').lean();
-  const storage = await storageBins(warehouseId, null, { strict: false });
+  const storage = await storageBins(warehouseId, null, { strict: false, excludeTaskId: taskId });
 
   const lines = balances.map(balance => {
     const batch = batches.find(row => String(row._id) === String(balance.batchId));

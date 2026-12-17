@@ -698,7 +698,11 @@ export async function moveStock(
     (sum, row) => sum.plus(remainingReservation(row)),
     exact("0"),
   );
-  const pinned = preserveReservations ? await pinnedDirectIssueHolds(reservations, session) : [];
+  // Relocation holds belong to their source bin. Only the confirming line can consume them.
+  const pinned = preserveReservations ? [
+    ...await pinnedDirectIssueHolds(reservations, session),
+    ...reservations.filter(row => row.demandRef.documentType === "transfer_orders"),
+  ] : [];
   const pinnedIds = new Set(pinned.map(row => String(row._id)));
   const reservedAtSource = preserveReservations
     ? pinned.reduce((sum, row) => sum.plus(remainingReservation(row)), exact(0))

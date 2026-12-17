@@ -41,7 +41,7 @@ export function createTransferOrderSchema() {
       stockTransactionId: ref("StockTransaction", false),
       postedBy: ref("User", false),
       postedAt: date(false),
-      // 09/12/2026 (Phase 5E): destination space held for a PUTAWAY TO after the receiver confirms the plan.
+      // Destination space held by a PUTAWAY plan or automatically by a RELOCATE order.
       destinationReservations: { type: [createDestinationReservationSchema()], default: undefined },
     },
     options("transfer_orders"),
