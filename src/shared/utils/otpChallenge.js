@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { validationError } from './ApiError.js';
+import { accessTokenSecret } from '../../config/jwt.js';
 
 // One-time code primitives shared by email change and forgot-password-by-OTP (user decisions 23/11/2026).
 // Stateless: the code is never stored; only its HMAC travels inside a signed, short-lived challenge token.
@@ -10,8 +11,7 @@ import { validationError } from './ApiError.js';
 export const OTP_TTL_MINUTES = 10;
 export const OTP_MAX_ATTEMPTS = 5;
 export const OTP_RESEND_SECONDS = 60;
-const BASE_SECRET = process.env.JWT_SECRET || 'wmsd_default_super_secret_jwt_key_2026';
-const secretFor = (purpose) => crypto.createHmac('sha256', BASE_SECRET).update(`wmsd:otp:${purpose}:v1`).digest('hex');
+const secretFor = (purpose) => crypto.createHmac('sha256', accessTokenSecret()).update(`wmsd:otp:${purpose}:v1`).digest('hex');
 
 // In-process limits (like the forgot-password cooldown): lost on restart and not shared between instances.
 const lastIssued = new Map();

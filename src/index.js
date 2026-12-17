@@ -2,6 +2,7 @@ import 'dotenv/config';
 import mongoose from 'mongoose';
 import app from './app.js';
 import { connectDatabase } from './config/database.js';
+import { assertAuthSecrets } from './config/jwt.js';
 import { startNotificationWorker } from './modules/notifications/worker.js';
 import { startBackgroundJobs } from './modules/notifications/background.js';
 import { recordError } from './shared/utils/errorLog.js';
@@ -21,6 +22,7 @@ process.on('uncaughtException', (error) => {
 });
 
 async function startServer() {
+  assertAuthSecrets();
   await connectDatabase();
 
   const port = Number(process.env.PORT) || 3000;

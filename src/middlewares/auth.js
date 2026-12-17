@@ -3,12 +3,10 @@ import { ApiError, ERROR_CODES } from "../shared/utils/ApiError.js";
 import { User } from "../models/runtime.js";
 import { currentRole } from "../shared/utils/userRole.js";
 import { withAuditActor } from "../shared/utils/audit-actor-context.js";
+import { accessTokenSecret } from "../config/jwt.js";
 
 const unauthenticated = (message) =>
   new ApiError(401, message, { code: ERROR_CODES.UNAUTHENTICATED });
-
-const JWT_SECRET =
-  process.env.JWT_SECRET || "wmsd_default_super_secret_jwt_key_2026";
 
 const AUTHENTICATED = Symbol("authenticated");
 
@@ -60,7 +58,7 @@ export const authenticate = async (req, _res, next) => {
       );
     }
 
-    const decoded = jwt.verify(token, JWT_SECRET);
+    const decoded = jwt.verify(token, accessTokenSecret());
     const user = await loadAccount(req, decoded.userId);
     if (!user || !user.isActive || !currentRole(user)) {
       return next(

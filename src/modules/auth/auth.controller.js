@@ -4,12 +4,23 @@ import * as authService from "./auth.service.js";
 import { verifyRefreshToken } from "../../config/jwt.js";
 import { setCookie, clearCookie } from "../../config/cookie.js";
 import { ApiError } from "../../shared/utils/ApiError.js";
+import { assertLoginAllowed, clearLoginFailures, recordLoginFailure } from "./login-throttle.js";
+
+// On Cloudflare the client address comes from the edge header; locally it is the socket address.
+const clientIp = (req) => (req.app.locals.trustCloudflareIp && req.get("cf-connecting-ip")) || req.ip;
 
 export const login = catchAsync(async (req, res) => {
-  const result = await authService.loginUser(
-    req.body.username,
-    req.body.password,
-  );
+  const { username, password } = req.body;
+  const ip = clientIp(req);
+  assertLoginAllowed(username, ip);
+  let result;
+  try {
+    result = await authService.loginUser(username, password);
+  } catch (error) {
+    if (error instanceof ApiError && error.statusCode === 401) recordLoginFailure(username, ip);
+    throw error;
+  }
+  clearLoginFailures(username, ip);
   setCookie(res, "refresh_token", result.refreshToken, {
     maxAge: 7 * 24 * 60 * 60 * 1000,
   }); // Set refresh token in cookie for 7 days
