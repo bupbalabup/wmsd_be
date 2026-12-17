@@ -1,6 +1,7 @@
 import { StockHoldingPoint, InventoryBalance, ProductBatch, Product, Warehouse, Supplier } from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
 import { productVolume, volumeCapacity, locationVolume } from '../../models/capacity.js';
+import { rowsVolume } from './location-space.js';
 const dimensionsOf = product => product && ({
  baseUnit: product.baseUnit,
  lengthMm: product.lengthMm?.toString(), widthMm: product.widthMm?.toString(), heightMm: product.heightMm?.toString(),
@@ -71,6 +72,41 @@ export async function rackContents(locations) {
   contents.set(key,row);
  }
  return contents;
+}
+
+/** Summarise destination holds without exposing transfer orders or treating planned stock as a pallet. */
+export function mapCapacity(location, warehouse, contents, load) {
+ const capacityVolumeMm3 = storageCapacityVolume(location, warehouse);
+ const reserved = load?.reserved ?? [];
+ if (!reserved.length) return { contents, capacityVolumeMm3 };
+ const groups = new Map();
+ let nextReservationExpiry;
+ for (const row of reserved) {
+   const kind = row.taskKind ?? 'OTHER';
+   if (!groups.has(kind)) groups.set(kind, []);
+   groups.get(kind).push(row);
+   if (!nextReservationExpiry || row.expiresAt < nextReservationExpiry) nextReservationExpiry = row.expiresAt;
+ }
+ const reservationGroups = Array.from(groups, ([taskKind, rows]) => ({
+   taskKind, orderCount: new Set(rows.map(row => row.taskId)).size, volumeMm3: rowsVolume(rows)?.toFixed() ?? null,
+ }));
+ const info = { capacityVolumeMm3, reservationGroups, nextReservationExpiry };
+ if (!capacityVolumeMm3 || contents?.capacityUnknown || load.reservedVolumeMm3 == null) {
+   return { ...info, contents: contents && { ...contents, remainingVolumeMm3: undefined, remainingQuantityBase: undefined } };
+ }
+ const free = exact(capacityVolumeMm3).minus(contents?.occupiedVolumeMm3 ?? '0').minus(load.reservedVolumeMm3);
+ const remaining = free.gt(0) ? free : exact(0);
+ if (contents) {
+   return { ...info, contents: { ...contents, remainingVolumeMm3: remaining.toFixed(),
+     remainingQuantityBase: contents.maxQuantityBase == null ? undefined : remaining.div(contents.unitVolumeMm3).floor().toFixed(0) } };
+ }
+ // An empty bin has a meaningful piece count only when all holds refer to one product.
+ const product = reserved[0].product;
+ if (product && reserved.every(row => String(row.product?._id) === String(product._id))) {
+   return { ...info, reservedProduct: { sku: product.sku, baseUnit: product.baseUnit,
+     remainingQuantityBase: remaining.div(productVolume(product)).floor().toFixed(0) } };
+ }
+ return info;
 }
 
 /** Capacity of a STORAGE location in mm³, or undefined when its size is not set up (phase 5A, empty locations too). */

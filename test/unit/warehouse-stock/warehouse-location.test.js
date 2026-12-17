@@ -62,6 +62,48 @@ test("UTC-HD-002 | UC-46 Normal | Warehouse with assigned location A1 | Detail i
   );
 });
 
+test("UC-46 | warehouseDetail | 3D groups open holds and uses only free volume for the remaining quantity", async () => {
+  const warehouse = { _id: id(1), isActive: true, clearHeightMm: '1000' };
+  const bins = [2, 3, 4, 5].map(n => ({ _id: id(n), warehouseId: id(1), locationType: 'STORAGE',
+    code: 'A' + n, usableLengthMm: '1000', usableWidthMm: '1000', maxLoadKg: '300' }));
+  const product = { _id: id(6), sku: 'T1', baseUnit: 'Viên', lengthMm: '500', widthMm: '500', heightMm: '40', unitWeightKg: '2' };
+  const expiresAt = new Date(Date.now() + 60000);
+  const hold = (n, qty, used = 0) => ({ locationId: id(n), productId: product._id, status: 'ACTIVE',
+    reservedQty: String(qty), consumedQty: String(used), expiresAt });
+  read(m.Warehouse, 'findById', warehouse);
+  read(m.Warehouse, 'find', [warehouse]);
+  read(m.WarehouseLocation, 'find', bins);
+  read(m.Supplier, 'find', []);
+  read(m.StockHoldingPoint, 'find', [{ _id: id(7), locationId: id(2) }]);
+  read(m.InventoryBalance, 'find', [{ _id: id(8), holdingPointId: id(7), batchId: id(9), quantityBase: '40', ownerType: 'STORE' }]);
+  read(m.ProductBatch, 'find', [{ _id: id(9), productId: product._id }]);
+  read(m.Product, 'find', [product]);
+  read(m.TransferOrder, 'find', [
+    { _id: 'P', header: { taskKind: 'PUTAWAY' }, destinationReservations: [hold(2, 12, 2), hold(2, 5),
+      { ...hold(4, 2), expiresAt: new Date(0) }, { ...hold(4, 5), status: 'RELEASED' }] },
+    { _id: 'R', header: { taskKind: 'RELOCATE' }, destinationReservations: [hold(2, 25, 5), hold(3, 100), hold(4, 3, 3),
+      { ...hold(5, 1), productId: id(99) }] },
+  ]);
+  const [mixed, held, free, unknown] = (await warehouseDetail(user(), warehouse._id)).locations;
+  assert.deepEqual(mixed.reservationGroups, [
+    { taskKind: 'PUTAWAY', orderCount: 1, volumeMm3: '150000000' },
+    { taskKind: 'RELOCATE', orderCount: 1, volumeMm3: '200000000' },
+  ]);
+  assert.equal(mixed.reservedVolumeMm3, '350000000');
+  assert.equal(mixed.contents.occupiedVolumeMm3, '400000000');
+  assert.equal(mixed.contents.remainingVolumeMm3, '250000000');
+  assert.equal(mixed.contents.maxQuantityBase, '100');
+  assert.equal(mixed.contents.remainingQuantityBase, '25');
+  assert.equal(mixed.load.reservedKg, '70');
+  assert.equal(mixed.nextReservationExpiry, expiresAt);
+  assert.equal(held.contents, undefined);
+  assert.equal(held.reservedProduct.remainingQuantityBase, '0');
+  assert.equal(free.reservationGroups, undefined);
+  assert.equal(free.reservedVolumeMm3, '0');
+  assert.equal(unknown.reservedVolumeMm3, null);
+  assert.equal(unknown.reservedProduct, undefined);
+});
+
 test("UTC-HD-003 | UC-47 Abnormal | Unknown storage location ID | Detail rejects lookup with 404", async () => {
   const warehouse = { _id: id(1), name: "Warehouse", isActive: true };
   const location = {
