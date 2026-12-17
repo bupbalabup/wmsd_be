@@ -71,10 +71,10 @@ Tra [sáu quy trình chính theo sơ đồ](README.md) để theo dõi toàn b�
 | UC-63 | Scan Low-Stock Alerts | FE-04 | [Tồn kho, cam kết và cảnh báo](flows/03-ton-kho.md) |
 | UC-64 | View location movement list | FE-04 | [Chuyển vị trí trong kho](flows/08-chuyen-vi-tri.md) |
 | UC-65 | View location movement details | FE-04 | [Chuyển vị trí trong kho](flows/08-chuyen-vi-tri.md) |
-| UC-66 | Create location movement | FE-04 | [Chuyển vị trí trong kho](flows/08-chuyen-vi-tri.md) |
-| UC-67 | Update Location Movement | FE-04 | [Chuyển vị trí trong kho](flows/08-chuyen-vi-tri.md) |
-| UC-68 | Cancel Location Movement | FE-04 | [Chuyển vị trí trong kho](flows/08-chuyen-vi-tri.md) |
-| UC-69 | Confirm actual location movement | FE-04 | [Chuyển vị trí trong kho](flows/08-chuyen-vi-tri.md) |
+| UC-66 | Create location movement | FE-04 | [Chuyển vị trí trong kho](flows/08-chuyen-vi-tri.md) · Giữ hàng tại nguồn và tự động giữ chỗ ở ô lưu trữ đích. |
+| UC-67 | Update Location Movement | FE-04 | [Chuyển vị trí trong kho](flows/08-chuyen-vi-tri.md) · Cập nhật lượng giữ ở nguồn và chỗ giữ ở đích theo kế hoạch mới. |
+| UC-68 | Cancel Location Movement | FE-04 | [Chuyển vị trí trong kho](flows/08-chuyen-vi-tri.md) · Nhả hàng và chỗ cho phần chưa chuyển. |
+| UC-69 | Confirm actual location movement | FE-04 | [Chuyển vị trí trong kho](flows/08-chuyen-vi-tri.md) · Giảm lượng giữ theo lượt và chuyển chỗ giữ khi đổi ô cho phần dư. |
 | UC-70 | View Put-away Task List | FE-04 | [Sức chứa và cất hàng](flows/07-cat-hang.md) |
 | UC-71 | View Put-away Task Details | FE-04 | [Sức chứa và cất hàng](flows/07-cat-hang.md) |
 | UC-72 | Create Put-away Task from Posted Receipt | FE-04 | [Sức chứa và cất hàng](flows/07-cat-hang.md) |

@@ -24,7 +24,7 @@ Bảng liệt kê từng collection trong ứng dụng. Nhấn tên model để 
 | `stock_holding_points` | [StockHoldingPoint](../src/models/stock-holding-point.model.js) | Điểm giữ hàng dùng làm khóa liên kết số dư với vị trí. |
 | `inventory_balances` | [InventoryBalance](../src/models/inventory-balance.model.js) | Số dư theo điểm giữ, lô, quyền sở hữu và chất lượng. |
 | `stock_transactions` | [StockTransaction](../src/models/stock-transaction.model.js) | Giao dịch đã ghi sổ cùng các dòng dịch chuyển. |
-| `stock_reservations` | [StockReservation](../src/models/stock-reservation.model.js) | Phần hàng dành cho một nhu cầu và lượng đã dùng hoặc nhả. |
+| `stock_reservations` | [StockReservation](../src/models/stock-reservation.model.js) | Phần hàng dành cho một nhu cầu và lượng đã dùng hoặc nhả. Với lệnh chuyển vị trí, `demandRef` và `executionRef` cùng trỏ đến dòng lệnh, `balanceId` chỉ số dư nguồn. |
 | `supply_allocations` | [SupplyAllocation](../src/models/supply-allocation.model.js) | Liên kết lượng cung với nhu cầu. |
 | `approval_history` | [ApprovalHistory](../src/models/approval-history.model.js) | Người duyệt, nội dung quyết định và phiên bản được duyệt. |
 | `attachments` | [Attachment](../src/models/attachment.model.js) | Thông tin tệp và liên kết chứng từ. |
@@ -44,7 +44,7 @@ Bảng liệt kê từng collection trong ứng dụng. Nhấn tên model để 
 | `goods_arrivals` | [GoodsArrival](../src/models/goods-arrival.model.js) | Thông tin đợt giao hàng tại kho. |
 | `goods_inspections` | [GoodsInspection](../src/models/goods-inspection.model.js) | Kết quả kiểm nhận theo đợt giao. |
 | `goods_receipts` | [GoodsReceipt](../src/models/goods-receipt.model.js) | Phiếu nhập dùng chung, phân biệt nguồn bằng documentKind. |
-| `transfer_orders` | [TransferOrder](../src/models/transfer-order.model.js) | Lệnh thao tác kho, phân biệt RELOCATE, PUTAWAY và loại khác bằng taskKind. |
+| `transfer_orders` | [TransferOrder](../src/models/transfer-order.model.js) | Lệnh kho phân loại theo taskKind. `destinationReservations` lưu chỗ giữ tại ô đích. `receiptLineId` trỏ đến dòng lệnh với RELOCATE và dòng phiếu nhận với PUTAWAY. |
 | `internal_transfer_requirements` | [InternalTransferRequirement](../src/models/internal-transfer-requirement.model.js) | Yêu cầu nội bộ nối phiếu nhập với lệnh cất. |
 | `sales_orders` | [SalesOrder](../src/models/sales-order.model.js) | Đơn bán và phần nhu cầu theo sản phẩm. |
 | `warehouse_issue_requests` | [WarehouseIssueRequest](../src/models/warehouse-issue-request.model.js) | Yêu cầu xuất kho liên kết ở các luồng có dùng chứng từ này. |
