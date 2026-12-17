@@ -82,7 +82,7 @@ export async function listPutaways(user, { status, page, limit, q }) {
 
 export async function getPutawayTask(user, id) {
   requirePermission(user, 'stock_transfer:read'); requirePermission(user, 'stock_transfer:receive');
-  const task = await TransferOrder.findById(id).select('_id documentNo workflowStatus version header.warehouseId header.taskKind header.requirementId items._id items.qtyBase items.details.toLocationId items.sources.documentId items.sources.itemId destinationReservations').lean();
+  const task = await TransferOrder.findById(id).select('_id documentNo workflowStatus version header.warehouseId header.taskKind header.requirementId items._id items.qtyBase items.details.cartonQtyBase items.details.toLocationId items.sources.documentId items.sources.itemId destinationReservations').lean();
   if (!task || task.header.taskKind !== 'PUTAWAY' || !task.header.requirementId) throw notFoundError();
   requireWarehouseAccess(user, task.header.warehouseId);
   const requirement = await InternalTransferRequirement.findById(task.header.requirementId).select('_id header.sourceDocumentId header.taskKind header.warehouseId').lean();
@@ -111,7 +111,7 @@ export async function getPutawayTask(user, id) {
       return { receiptLineId: String(item._id), productId: String(item.productId), lotId: item.lotId ? String(item.lotId) : null, receivingLocationId: receivingBin(item) ? String(receivingBin(item)) : null, productName: item.productNameSnapshot, lotLabel: item.lotLabelSnapshot || batch?.manufacturerLot || null, fromLocationLabel: source?.name || source?.code || null, qtyBase: String(item.qtyBase), baseUnit: item.baseUnitSnapshot, productDimensions: dto(products.find(row => String(row._id) === String(item.productId)) ?? {}), piecesPerCarton: batch?.piecesPerCarton != null ? String(batch.piecesPerCarton) : null, toLocationId: planned?.details.toLocationId ? String(planned.details.toLocationId) : null, toLocationLabel: target?.name || target?.code || null,
         requestedQtyBase: state.requestedQtyBase, confirmedQtyBase: state.previouslyConfirmedQtyBase, remainingQtyBase: state.remainingQtyBase,
         // 30/11/2026: every bin of a split putaway with its quantity. 09/12/2026: only bins really put away (posted).
-        placements: placedRows.map(row => { const bin = locations.find(loc => String(loc._id) === String(row.details.toLocationId)); return { locationId: String(row.details.toLocationId), locationLabel: bin?.name || bin?.code || null, qtyBase: String(row.qtyBase) }; }) };
+        placements: placedRows.map(row => { const bin = locations.find(loc => String(loc._id) === String(row.details.toLocationId)); return { locationId: String(row.details.toLocationId), locationLabel: bin?.name || bin?.code || null, qtyBase: String(row.qtyBase), ...(row.details.cartonQtyBase != null && { cartonQtyBase: String(row.details.cartonQtyBase) }) }; }) };
     }) };
 }
 
@@ -156,11 +156,12 @@ export function putawayParts(rows, destinations, remaining = new Map(rows.map(ro
     if (!chosen.length) return [];
     const left = remaining.get(String(row._id)) ?? exact('0'), label = row.productNameSnapshot || 'Dòng hàng', unit = row.baseUnitSnapshot || '';
     if (!left.gt(0)) throw validationError(`${label}: đã cất đủ, không còn lượng chờ cất`);
+    if (chosen.some(part => part.cartonQtyBase != null && !part.qtyBase)) throw validationError('Thiếu tổng số lượng cất');
     if (chosen.length === 1 && !chosen[0].qtyBase) return [{ row, parts: [{ locationId: chosen[0].locationId, qtyBase: left.toFixed() }] }];
     if (chosen.some(value => !value.qtyBase)) throw validationError('Nhập số lượng cho từng vị trí khi chia một dòng ra nhiều ô');
     const total = chosen.reduce((sum, value) => sum.plus(value.qtyBase), exact('0'));
     if (total.gt(left)) throw validationError(`${label}: số lượng cất ${total.toFixed()} vượt lượng còn chờ cất ${left.toFixed()} ${unit}`.trim());
-    return [{ row, parts: chosen.map(value => ({ locationId: value.locationId, qtyBase: exact(value.qtyBase).toFixed() })) }];
+    return [{ row, parts: chosen.map(value => ({ locationId: value.locationId, qtyBase: exact(value.qtyBase).toFixed(), ...(value.cartonQtyBase != null && { cartonQtyBase: value.cartonQtyBase }) })) }];
   });
 }
 /**
@@ -176,7 +177,20 @@ async function planPutaway(task, requirement, receipt, destinations, session, { 
   const current = [], fresh = [];
   for (const entry of plan) {
     const prior = planned.filter(item => same(receiptLineOfItem(item, receipt), entry.row._id));
-    if (entry.parts.length === 1 && prior.length === 1 && exact(String(prior[0].qtyBase)).eq(entry.parts[0].qtyBase)) {
+    const { row, parts } = entry;
+    if (parts.some(part => part.cartonQtyBase != null)) {
+      if (receipt.documentKind !== 'CUSTOMER_RETURN' || row.cartonQtyBase == null || parts.some(part => part.cartonQtyBase == null))
+        throw validationError('Quy cách cất hàng không khớp phiếu khách trả');
+      const placed = task.items.filter(item => posted.has(String(item._id)) && same(receiptLineOfItem(item, receipt), row._id));
+      if (placed.some(item => item.details.cartonQtyBase == null)) throw validationError('Thiếu quy cách của lượt cất trước');
+      const left = remaining.get(String(row._id));
+      const boxes = placed.reduce((n, item) => n.minus(String(item.details.cartonQtyBase)), exact(String(row.cartonQtyBase)));
+      const now = parts.reduce((n, part) => n.plus(part.cartonQtyBase), exact(0));
+      const pieces = parts.reduce((n, part) => n.plus(part.qtyBase).minus(part.cartonQtyBase), exact(0));
+      if (parts.some(part => exact(part.cartonQtyBase).gt(part.qtyBase)) || now.gt(boxes) || pieces.gt(left.minus(boxes)))
+        throw validationError('Số hộp hoặc hàng lẻ vượt lượng còn chờ cất');
+    }
+    if (entry.parts.length === 1 && entry.parts[0].cartonQtyBase == null && prior.length === 1 && exact(String(prior[0].qtyBase)).eq(entry.parts[0].qtyBase)) {
       const target = await locationAt(entry.parts[0].locationId, task.header.warehouseId, ['STORAGE'], session);
       if (same(prior[0].details.fromLocationId, target._id)) throw validationError('Vị trí nguồn hoặc đích không hợp lệ');
       prior[0].details.toLocationId = target._id;
@@ -202,7 +216,11 @@ async function planPutaway(task, requirement, receipt, destinations, session, { 
       if (!ctx.location || !same(ctx.location.warehouseId, task.header.warehouseId) || same(ctx.location._id, target._id)) throw validationError('Vị trí nguồn hoặc đích không hợp lệ');
       if (ctx.product.wholeBaseUnits && !exact(part.qtyBase).isInteger()) throw validationError(`${row.productNameSnapshot || 'Dòng hàng'}: số lượng phải là số nguyên ${row.baseUnitSnapshot || ''}`.trim());
       lineNo += 1;
-      const fields = { lineNo, lineKind: 'WAREHOUSE_TASK', sources: [sourceLink(receipt, row, part.qtyBase)], details: { sourceBalanceId: ctx.balance._id, sourceBalanceVersion: ctx.balance.version, fromLocationId: ctx.location._id, toLocationId: target._id, qualityCode: ctx.balance.qualityStatus } };
+      if (part.cartonQtyBase != null && exact(part.cartonQtyBase).gt(0)) {
+        const size = row.packagingSnapshot?.baseUnitsPerPackage ?? ctx.batch.piecesPerCarton;
+        if (!size || !exact(part.cartonQtyBase).mod(String(size)).isZero()) throw validationError('Số hộp cất phải là số nguyên');
+      }
+      const fields = { lineNo, lineKind: 'WAREHOUSE_TASK', sources: [sourceLink(receipt, row, part.qtyBase)], details: { ...(part.cartonQtyBase != null && { cartonQtyBase: part.cartonQtyBase }), sourceBalanceId: ctx.balance._id, sourceBalanceVersion: ctx.balance.version, fromLocationId: ctx.location._id, toLocationId: target._id, qualityCode: ctx.balance.qualityStatus } };
       requirement.items.push(copyItem(row, part.qtyBase, fields)); task.items.push(copyItem(row, part.qtyBase, fields));
       current.push(task.items[task.items.length - 1]);
     }
@@ -268,7 +286,7 @@ function confirmTaskCommand(user, id, input) {
       assertStorageDimensions(ctx.product, target, warehouse);
       const destination = await balanceAt({ type: 'LOCATION', locationId: item.details.toLocationId }, ctx.balance, ctx.balance.qualityStatus, session);
       await moveStock(ctx.balance._id, destination._id, item.qtyBase, item._id, posting, actor, session, {
-        excludeTaskId: id, allowOpening: false,
+        excludeTaskId: id, allowOpening: false, cartonQtyBase: item.details.cartonQtyBase,
         measuredLoad: input.destinations?.find(row => same(row.receiptLineId, origin._id) && same(row.locationId, item.details.toLocationId))?.measuredLoad,
       });
     }

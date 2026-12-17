@@ -161,7 +161,10 @@ export async function resolveClaim(itemId,quantity,kind,document,user,session) {
 async function activeSourceTransactions(doc,session) {
  const roots=await m.StockTransaction.find({sourceId:doc._id,reversedTransactionId:{$exists:false}}).session(session);
  const active=[];
- for(const root of roots){let isActive=true,current=root,seen=new Set();while(current){if(seen.has(String(current._id)))throw validationError('Lịch sử đảo có vòng lặp');seen.add(String(current._id));const next=await m.StockTransaction.findOne({reversedTransactionId:current._id}).session(session);if(!next)break;isActive=!isActive;current=next;}if(isActive)active.push(root);}
+ for(const root of roots){
+  // Packing moves stock to staging under the same issue and line as the final dispatch.
+  if(doc.documentKind==='GI_SUPPLIER_RETURN'&&root.operation==='PACK_SR')continue;
+  let isActive=true,current=root,seen=new Set();while(current){if(seen.has(String(current._id)))throw validationError('Lịch sử đảo có vòng lặp');seen.add(String(current._id));const next=await m.StockTransaction.findOne({reversedTransactionId:current._id}).session(session);if(!next)break;isActive=!isActive;current=next;}if(isActive)active.push(root);}
  return active;
 }
 export async function supplierSourceAvailable(doc, itemId, session) {

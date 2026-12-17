@@ -393,8 +393,17 @@ export function splitPortions(
   portions,
   quantity,
   actorId,
-  { allowOpening = false, allowLooseSplit = false, preferExactPortion = false } = {},
+  { allowOpening = false, allowLooseSplit = false, preferExactPortion = false, cartonQtyBase } = {},
 ) {
+  if (cartonQtyBase != null) {
+    const boxed = exact(String(cartonQtyBase));
+    const loose = exact(quantity).minus(boxed);
+    if (boxed.lt(0) || loose.lt(0)) throw validationError("Số lượng hộp nguyên không hợp lệ");
+    const sealed = splitPortions(portions.filter(p => p.packagingState === "SEALED"), boxed.toFixed(), actorId);
+    const pieces = splitPortions(portions.filter(p => p.packagingState !== "SEALED"), loose.toFixed(), actorId,
+      { allowLooseSplit: true, preferExactPortion: true });
+    return { kept: [...sealed.kept, ...pieces.kept], taken: [...sealed.taken, ...pieces.taken] };
+  }
   let remaining = exact(quantity);
   const kept = [],
     taken = [];
@@ -653,6 +662,7 @@ export async function moveStock(
     preserveReservations = false,
     excludeTaskId,
     portionIds,
+    cartonQtyBase,
     allowOpening = false,
     packagingState,
   } = {},
@@ -721,7 +731,7 @@ export async function moveStock(
     source.packagingPortions.filter(inPool),
     amount,
     user._id,
-    { allowOpening, allowLooseSplit: packagingState === "LOOSE" },
+    { allowOpening, allowLooseSplit: packagingState === "LOOSE", cartonQtyBase },
   );
   const kept = [
       ...source.packagingPortions

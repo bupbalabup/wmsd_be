@@ -9,7 +9,7 @@
 ## Cách xử lý
 
 1. Phiếu mua, khách trả hoặc nhập khác đã ghi sổ có dòng GOOD đủ điều kiện thì phát sinh yêu cầu cất và lệnh PUTAWAY. Mở lại sử dụng lệnh hiện có.
-2. Kiểm tra các dòng theo lô, số đã cất và còn lại. Xem ô gợi ý, tách dòng để chọn nhiều ô hoặc giữ chỗ cho kế hoạch.
+2. Kiểm tra các dòng theo lô, số đã cất và còn lại. Xem ô gợi ý, tách dòng để chọn nhiều ô hoặc giữ chỗ cho kế hoạch. Với hàng khách trả, tổng lượng theo lô giữ số hộp nguyên và viên lẻ từ phiếu nhập. Khi có đủ quy cách, cột SL cất cho nhập riêng số hộp nguyên và viên lẻ. Không được vượt lượng còn lại của từng loại. Sau mỗi lượt, kho chỉ chuyển phần đã chọn. Lệnh còn mở nếu chưa cất đủ. Lệnh cũ thiếu dữ liệu bao bì giữ cách nhập một đơn vị. Phiếu mua và nhập khác vẫn dùng bộ chọn đơn vị.
 3. Nhập lượng thực cất từng ô. Hệ thống kiểm tra lại các ô trong cùng lượt. Khi thành công, tồn chuyển từ staging vào storage.
 4. Lệnh PARTIAL còn hàng để cất tiếp. Khi hết phần còn lại, lệnh thành CONFIRMED và yêu cầu nội bộ thành COMPLETED.
 

@@ -33,6 +33,8 @@ Accountant đề nghị trả hàng trong hạn mức còn được trả. Sau k
 
 Hạn mức mua còn 25 hộp nhưng chỉ còn 18 hộp khả dụng thì tối đa trả 18. Đóng gói chuyển vị trí của hàng trong kho. Ghi sổ xuất mới làm tổng tồn giảm.
 
+Kho có thể lấy ít hơn lượng được duyệt. Phần không xuất hiển thị trên đơn đã hoàn tất. Nếu cần trả thêm, kế toán lập đề nghị mới. Khi tính hạn mức trả tiếp, chỉ tính lượng đã xuất còn hiệu lực trên phiếu đã ghi sổ. Không cộng giao dịch chuyển ra tập kết (`PACK_SR`) cùng phiếu. Ví dụ mua 40 viên, hai lần xuất 2 viên thì còn hạn mức mua 36 viên. Tồn khả dụng hoặc yêu cầu khác có thể giới hạn thêm.
+
 ## Đối chiếu với ứng dụng
 
 Các đường dẫn chính trên FE gồm `/supplier-returns`.

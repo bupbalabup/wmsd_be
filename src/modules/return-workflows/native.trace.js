@@ -1,3 +1,4 @@
+import { escapeRegex } from '../../shared/utils/movement-list.js';
 import { shareRead } from './share-read.js';
 import * as s from './native.shared.js';
 import { currentRole } from '../../shared/utils/userRole.js';
@@ -6,8 +7,37 @@ const itemIdsFor = (lot, field = '$$item._id') => ({
   $map: { input: { $filter: { input: '$items', as: 'item', cond: { $eq: ['$$item.lotId', lot] } } }, as: 'item', in: field },
 });
 async function paginate(Model, stages, query) {
-  const [result] = await Model.aggregate([...stages, { $sort: { occurredAt: -1, createdAt: -1, _id: -1 } }, { $facet: { items: [{ $skip: (query.page - 1) * query.limit }, { $limit: query.limit }], count: [{ $count: 'total' }] } }]);
-  return { items: result?.items || [], total: result?.count[0]?.total || 0, page: query.page, limit: query.limit };
+  const section = query.section;
+  const date = section === 'evidence' ? '$uploadedAt' : '$occurredAt';
+  const kind = { documents: { $ifNull: ['$recordType', '$taskKind', '$documentKind'] },
+    movements: '$operation', history: '$action', evidence: '$mediaType' }[section];
+  const filters = {};
+  if (query.q) {
+    const field = { documents: 'documentNo', movements: 'documentNo', reservations: 'documentNo',
+      evidence: 'originalName', history: 'actorName' }[section];
+    filters[field] = { $regex: escapeRegex(query.q), $options: 'i' };
+  }
+  if (query.kind) filters.traceKind = query.kind;
+  if (query.status) filters.workflowStatus = query.status;
+  if (query.from || query.to) {
+    const nextDay = new Date(query.to + 'T00:00:00+07:00');
+    filters.traceDate = {
+      ...(query.from && { $gte: new Date(query.from + 'T00:00:00+07:00') }),
+      ...(query.to && { $lt: new Date(nextDay.getTime() + 86400000) }),
+    };
+  }
+  const match = { $match: filters };
+  const [result] = await Model.aggregate([...stages,
+    { $set: { traceDate: { $ifNull: [date, '$createdAt'] }, ...(kind && { traceKind: kind }) } },
+    { $facet: {
+      items: [match, { $sort: { traceDate: -1, createdAt: -1, _id: -1 } }, { $skip: (query.page - 1) * query.limit }, { $limit: query.limit }],
+      count: [match, { $count: 'total' }],
+      options: [{ $group: { _id: null, kinds: { $addToSet: '$traceKind' }, statuses: { $addToSet: '$workflowStatus' } } }],
+    } },
+  ]);
+  const options = result?.options?.[0];
+  return { items: result?.items ?? [], total: result?.count?.[0]?.total ?? 0, page: query.page, limit: query.limit,
+    kinds: options?.kinds?.filter(Boolean) ?? [], statuses: options?.statuses?.filter(Boolean) ?? [] };
 }
 export async function traceRecords(user, id, query) {
   s.requirePermission(user, 'stock_movement:read');
@@ -62,7 +92,7 @@ async function loadTrace(user, id, query) {
   const itemIds = [...graph.values()].flatMap(rows => rows.flatMap(row => row.itemIds));
   let result;
   if (query.section === 'documents') {
-    const entries = [...graph];
+    const entries = [...graph].filter(([model]) => ![m.SalesOrder, m.WarehouseIssueRequest, m.DeliveryOrder].includes(model));
     if (!entries.length) result = { items: [], total: 0, page: query.page, limit: query.limit };
     else {
       const projection = { documentNo: 1, documentKind: 1, workflowStatus: 1, createdAt: 1, occurredAt: 1 };
@@ -77,10 +107,22 @@ async function loadTrace(user, id, query) {
     }
   } else if (query.section === 'movements') {
     result = await paginate(m.StockTransaction, [{ $match: { sourceId: { $in: ids } } }, { $unwind: '$movements' }, { $match: { 'movements.sourceLineId': { $in: itemIds } } },
-      { $project: { _id: { $concat: [{ $toString: '$_id' }, ':', { $toString: '$movements.lineNo' }] }, occurredAt: 1, quantityBase: '$movements.quantityBase', fromBefore: '$movements.fromBefore', fromAfter: '$movements.fromAfter', toBefore: '$movements.toBefore', toAfter: '$movements.toAfter', fromBalanceId: '$movements.fromBalanceId', toBalanceId: '$movements.toBalanceId' } }], query);
+      { $project: { _id: { $concat: [{ $toString: '$_id' }, ':', { $toString: '$movements.lineNo' }] }, occurredAt: 1, operation: 1, documentNo: { $toString: '$sourceId' }, quantityBase: '$movements.quantityBase', fromBefore: '$movements.fromBefore', fromAfter: '$movements.fromAfter', toBefore: '$movements.toBefore', toAfter: '$movements.toAfter', fromBalanceId: '$movements.fromBalanceId', toBalanceId: '$movements.toBalanceId' } }], query);
     result.items = result.items.map(row => { const { fromBalanceId, toBalanceId, ...rest } = row; return rest; });
   } else if (query.section === 'reservations') {
-    result = await paginate(m.StockReservation, [{ $match: { 'demandRef.documentId': { $in: ids }, 'demandRef.itemId': { $in: itemIds } } }, { $project: { reservedQty: 1, consumedQty: 1, releasedQty: 1, movedQty: 1, createdAt: 1 } }], query);
+    const linked = ref => ({ [ref + '.documentId']: { $in: ids }, [ref + '.itemId']: { $in: itemIds } });
+    const used = { $add: [{ $ifNull: ['$consumedQty', 0] }, { $ifNull: ['$releasedQty', 0] }, { $ifNull: ['$movedQty', 0] }] };
+    result = await paginate(m.StockReservation, [
+      { $match: { $or: [linked('demandRef'), linked('executionRef')] } },
+      { $project: { reservedQty: 1, consumedQty: 1, releasedQty: 1, movedQty: 1, createdAt: 1,
+        documentNo: { $toString: { $cond: [{ $and: [{ $in: ['$executionRef.itemId', itemIds] }, { $in: ['$executionRef.documentId', ids] }] }, '$executionRef.documentId', '$demandRef.documentId'] } },
+        workflowStatus: { $switch: { branches: [
+          { case: { $lt: [used, '$reservedQty'] }, then: 'RESERVED' },
+          { case: { $gt: ['$consumedQty', 0] }, then: 'CONSUMED' },
+          { case: { $gt: ['$releasedQty', 0] }, then: 'RELEASED' },
+        ], default: 'MOVED' } },
+      } },
+    ], query);
   } else if (query.section === 'evidence') {
     result = await paginate(m.Attachment, [{ $match: { ownerDocumentId: { $in: ids }, status: 'ATTACHED', accessCategory: 'BUSINESS' } }, { $project: { originalName: 1, mediaType: 1, uploadedAt: 1, ownerDocumentId: 1, createdAt: 1 } }], query);
   } else {

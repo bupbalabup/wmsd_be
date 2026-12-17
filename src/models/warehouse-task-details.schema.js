@@ -3,6 +3,7 @@ import {
   embeddedOptions,
   ref,
   integer,
+  decimal,
   code,
   rules,
   sameId,
@@ -19,6 +20,7 @@ export function createWarehouseTaskDetailsSchema() {
       // Optional for historical tasks; UC-66 always records the source identity.
       sourceBalanceId: ref("StockBalance", false),
       sourceBalanceVersion: integer(0, { required: false }),
+      cartonQtyBase: decimal({ required: false }),
       packagingState: code(['SEALED', 'LOOSE'], { required: false }),
       ownerPartyId: ref("Party", false),
     },

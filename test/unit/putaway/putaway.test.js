@@ -29,7 +29,8 @@ import {
   releaseDestinationReservation,
   reserveDestinations,
 } from "../../../src/modules/putaway/destination-reservations.js";
-import { putawayListQuery } from "../../../src/modules/putaway/putaway.validation.js";
+import { splitPortions } from "../../../src/shared/utils/stock.js";
+import { putawayListQuery, taskConfirmBody } from "../../../src/modules/putaway/putaway.validation.js";
 import { ERROR_CODES } from "../../../src/shared/utils/ApiError.js";
 import {
   captureSaves,
@@ -65,6 +66,26 @@ const bin = {
 };
 const stagePoint = { _id: id(), type: "LOCATION", locationId: staging._id };
 const binPoint = { _id: id(), type: "LOCATION", locationId: bin._id };
+
+test("customer putaway distinguishes four loose pieces from a sealed carton", () => {
+  const body = taskConfirmBody.parse({ idempotencyKey: "partial", expectedVersion: 1,
+    destinations: [{ receiptLineId: String(id()), locationId: String(id()), qtyBase: "4", cartonQtyBase: "0" }] });
+  const stock = [
+    { packagingState: "SEALED", quantityBase: "4", sealedPackCount: 1, packagingSnapshot: { baseUnitsPerPackage: "4" } },
+    { packagingState: "LOOSE", quantityBase: "4" },
+  ];
+  const result = splitPortions(stock, "4", id(), body.destinations[0]);
+  assert.equal(result.taken[0].packagingState, "LOOSE");
+  assert.equal(result.kept[0].packagingState, "SEALED");
+  const full = splitPortions(stock, "8", id(), { cartonQtyBase: "4" });
+  assert.deepEqual(full.taken.map(row => row.packagingState), ["SEALED", "LOOSE"]);
+  assert.equal(full.kept.length, 0);
+  const carton = splitPortions([...stock].reverse(), "4", id(), { cartonQtyBase: "4" });
+  assert.equal(carton.taken[0].packagingState, "SEALED");
+  assert.equal(carton.kept[0].packagingState, "LOOSE");
+  assert.throws(() => splitPortions(stock, "4", id(), { cartonQtyBase: "8" }));
+  assert.throws(() => splitPortions(stock, "4", id(), { cartonQtyBase: "2" }));
+});
 
 function purchaseReceipt(user) {
   return new PurchaseReceipt({

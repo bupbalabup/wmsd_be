@@ -7,7 +7,7 @@ Bảng liệt kê từng collection trong ứng dụng. Nhấn tên model để 
 ## Lần theo một giao dịch
 
 1. Từ mã chứng từ, xác định đúng loại và kho. Lấy dòng nguồn theo định danh dòng, không ghép bằng tên sản phẩm.
-2. Khi nhận hàng, lần theo `goods_receipts` → `internal_transfer_requirements` → `transfer_orders`. Từng lượt cất có thể tạo một giao dịch riêng.
+2. Khi nhận hàng, lần theo `goods_receipts` → `internal_transfer_requirements` → `transfer_orders`. Từng lượt cất có thể tạo một giao dịch riêng. Với khách trả có quy cách, `POST /putaway/tasks/:id/confirm` nhận `destinations[].qtyBase` là tổng theo đơn vị gốc và `cartonQtyBase` là phần còn nguyên hộp tính theo cùng đơn vị. Lệnh lưu `items[].details.cartonQtyBase` để xác định lượng đã cất theo ô. Giá trị `0` là toàn bộ hàng lẻ. Dữ liệu cũ thiếu trường này không xác định được số hộp của từng lượt.
 3. Từ `stock_transactions` đối chiếu lượng đi và đến. Kiểm tra số dư theo lô tại từng điểm giữ. Không cộng số dư hiện tại vào các lần biến động.
 4. Khi cần giải thích ai làm gì, xem lịch sử duyệt và nhật ký. Kiểm tra mã thao tác khi người dùng gửi lại yêu cầu.
 

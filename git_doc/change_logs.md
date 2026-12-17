@@ -1,3 +1,17 @@
+## 17/12/2026
+
+Truy xuất nguồn gốc lô hỗ trợ tìm và lọc trên máy chủ ở cả năm tab. Giao diện hiển thị tên tiếng Việt, không đếm đơn bán ẩn trong danh sách chứng từ và nhận diện giữ chỗ theo dòng phiếu xuất khi đơn bán chưa có lô. Đã kiểm tra trên Atlas demo với hai lô, phạm vi Kế toán, phân trang và lọc theo ngày Việt Nam. Build đạt, 36 test backend và 26 test frontend đạt, 11 test frontend bỏ qua. Mã chưa có bản dịch hiển thị “Khác”.
+
+Thực nhận của phiếu khách trả dùng hai ô hộp nguyên và viên lẻ. Khi mở nháp, gộp cặp nguyên và lẻ liền nhau cùng dòng nguồn, chất lượng và ghi chú. Build và 33 test giao diện đạt. Đã chạy trọn luồng trên Atlas demo với hai mặt hàng từ đề nghị, duyệt, lưu và mở nháp đến ghi sổ và cất đủ 12 viên. Tập kết về 0. Phiếu nhập, chứng từ liên quan và tồn kệ giữ đúng 1 hộp nguyên và 4 viên lẻ ở dòng đầu. Lượt đầu phát hiện Còn theo đề nghị hiện 8 Viên, Cất hàng hiện 2 Hộp.
+
+Đã sửa Còn theo đề nghị và tiến độ chi tiết theo bao bì của dòng khách trả. Cất hàng đọc thêm phiếu nhập riêng cho khách trả. Chạy lại trên Atlas với ĐTK-MN1312-261217-000004, mở lại nháp, ghi sổ PNKT-MN1312-261217-000003 và cất đủ theo LCV-MN1312-261217-000003. Cùng lô hiện 1 Hộp + 4 Viên đến ô A01-01. Tập kết về 0. Build và 109 test giao diện đạt, gồm mua và nhập. Đã cập nhật video trong index.html. Lượt này chỉ cất đủ.
+
+SL cất khách trả dùng hai ô Hộp và Viên. Máy chủ kiểm tra riêng phần nguyên hộp và hàng lẻ, lưu quy cách từng lần chuyển và hiển thị trong lịch sử. Giữ bộ chọn đơn vị cho nhập mua. Hai lượt thử trên Atlas với ĐTK-MN1312-261217-000005 và 000006 đều chuyển 1 hộp và 2 viên, mở lại lệnh rồi chuyển nốt 2 viên lẻ. Mặt hàng thứ hai cất đủ 1 hộp ngay lần đầu. TK-01 về 0, lệnh CONFIRMED. Video trong index.html dùng đơn 000006. Typecheck, build, 112 test giao diện và 91 test máy chủ đạt. Chưa chạy lại mua nhập trên Atlas.
+
+Bỏ giá bán, thành tiền và tổng tiền hoàn trả dự kiến trên form và chi tiết khách trả. Không đổi đơn bán hay dữ liệu giá. Build và 11 test giao diện trả hàng đạt, gồm đơn cũ có giá. Kiểm tra trên Chrome với Atlas QA ở hai độ rộng màn hình, chọn 1 hộp và 4 viên khi lập đơn và xem đơn đã hoàn tất. Không gửi đơn mới hoặc lưu sửa đổi.
+
+Trả NCC loại chuyển hàng ra tập kết khỏi lượng đã xuất theo dòng và lô. Trên Atlas QA, hai lượt xuất 2 viên từ 40 cho hạn mức 36 thay vì 32. Xuất thêm 2 còn 34. Gửi lại cùng lệnh không trừ lần hai, lấy vượt lượng duyệt và xuất lại bằng lệnh mới bị chặn. Không sửa giao dịch cũ. Chưa kiểm thử mọi chuỗi đảo phiếu lịch sử.
+
 ## 15/12/2026
 
 Chốt phiếu kiểm kê khớp sổ giữ nguyên lượng hàng lỗi và cho phép kho đề xuất xử lý sau khi mở khóa. Đổi phẩm cấp ưu tiên phần có sẵn đúng số lượng. Trên Atlas QA, phiếu kiểm đủ 12 viên có 4 viên bị giữ đã chốt thành công. Hai lần đổi phẩm cấp, mỗi lần 2 viên, để lại 8 viên tốt và 4 viên hỏng. Dòng lệch có hàng bị giữ vẫn không được tự động điều chỉnh. Chứng cứ của ứng dụng thử nghiệm lưu cục bộ.
