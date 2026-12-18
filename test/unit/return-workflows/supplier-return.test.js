@@ -3,7 +3,9 @@ import test from 'node:test';
 import * as models from '../../../src/models/runtime.js';
 import { issueQuantities } from '../../../src/modules/return-workflows/native.shared.js';
 import { createSupplierReturn } from '../../../src/modules/return-workflows/native.service.js';
-import { captureSaves, mockCommand, mockDocumentNumbers, read } from '../../helpers/unit-persistence.js';
+import { lookupSchema } from '../../../src/modules/return-workflows/native.validation.js';
+import { executeStockOrder } from '../../../src/modules/return-workflows/supplier-stock-return.js';
+import { captureSaves, mockCommand, mockDocumentNumbers, query, read } from '../../helpers/unit-persistence.js';
 import { actor, id, product, supplier, warehouse } from '../../helpers/unit-purchasing.js';
 import { lot } from '../../helpers/unit-stock.js';
 
@@ -14,9 +16,9 @@ const input = {
   lines: [{ productId: String(product._id), qtyBase: '3', unitReturnPrice: '1000' }],
 };
 
-function mockPurchaseHistory(t, receivedQty) {
+function mockPurchaseHistory(t, receivedQty, receivedLot = lot._id) {
   const receiptLine = id();
-  const receipt = { _id: 'PNM-KTEST-261211-000001', workflowStatus: 'POSTED', items: [{ _id: receiptLine, productId: product._id }] };
+  const receipt = { _id: 'PNM-KTEST-261211-000001', workflowStatus: 'POSTED', items: [{ _id: receiptLine, productId: product._id, lotId: receivedLot }] };
   const balance = { _id: id(), batchId: lot._id, quantityBase: '3' };
   mockCommand(t, accountant);
   mockDocumentNumbers(t, warehouse, [models.SupplierReturn]);
@@ -33,7 +35,8 @@ function mockPurchaseHistory(t, receivedQty) {
   read(t, models.StocktakeLocationLock, 'find', []);
   read(t, models.StockHoldingPoint, 'find', [{ _id: id() }]);
   read(t, models.ProductBatch, 'find', [lot]);
-  read(t, models.InventoryBalance, 'find', [balance]);
+  t.mock.method(models.InventoryBalance, 'find', filter =>
+    query(filter.batchId.$in.some(batch => batch.equals(balance.batchId)) ? [balance] : []));
   read(t, models.StockReservation, 'find', []);
   read(t, models.TransferOrder, 'find', []);
   read(t, models.DefectReport, 'find', []);
@@ -49,6 +52,41 @@ test('UTC-SR-001 gửi yêu cầu trả NCC trong hạn mức và chờ duyệt'
   assert.equal(result.workflowStatus, 'PENDING_APPROVAL');
   assert.equal(String(requests[0].items[0].qtyBase), '3');
   assert.deepEqual([issues.length, movements.length], [0, 0]);
+});
+
+test('Không tính tồn cùng sản phẩm thuộc lô chưa nhập từ NCC', async t => {
+  const { requests } = mockPurchaseHistory(t, '10', id());
+  await assert.rejects(createSupplierReturn(accountant, input), /vượt hạn mức mua hoặc tồn khả dụng/);
+  assert.equal(requests.length, 0);
+});
+
+test('Tra lô xuất trả yêu cầu đúng bộ lọc, tra tồn thông thường vẫn độc lập', () => {
+  const filters = { kind: 'balances', stockOrderPick: 'true', warehouseId: input.warehouseId,
+    supplierId: input.supplierId, productId: input.lines[0].productId };
+  assert.ok(lookupSchema.safeParse({ query: filters }).success);
+  for (const key of ['warehouseId', 'productId', 'supplierId']) {
+    assert.equal(lookupSchema.safeParse({ query: { ...filters, [key]: undefined } }).success, false);
+  }
+  assert.ok(lookupSchema.safeParse({ query: { kind: 'balances' } }).success);
+});
+
+test('executeStockOrder kiểm tra lại lô theo NCC trên đơn trước khi giữ hàng', async t => {
+  mockPurchaseHistory(t, '10', id());
+  const line = { _id: id(), productId: product._id, qtyBase: '4' };
+  const doc = { _id: id(), workflowStatus: 'ISSUE_DRAFT', header: { stockOrder: true,
+    warehouseId: warehouse._id, supplierId: supplier._id }, items: Object.assign([line], { id: () => line }) };
+  const balance = { _id: id(), holdingPointId: id(), batchId: lot._id, ownerType: 'STORE', qualityStatus: 'GOOD' };
+  read(t, models.SupplierReturnIssue, 'findOne', { items: [] });
+  read(t, models.InventoryBalance, 'findById', balance);
+  read(t, models.StockHoldingPoint, 'findById', { locationId: id() });
+  read(t, models.ProductBatch, 'findById', lot);
+  read(t, models.WarehouseLocation, 'findById', { warehouseId: warehouse._id, locationType: 'STORAGE', isPickable: true, isActive: true });
+  const reservations = captureSaves(t, models.StockReservation);
+  await assert.rejects(executeStockOrder('pick', doc, actor(), null, {
+    lines: [{ lineId: String(line._id), balanceId: String(balance._id), qtyBase: '4' }],
+  }), /Lô hàng không có phiếu nhập mua/);
+  assert.equal(doc.workflowStatus, 'ISSUE_DRAFT');
+  assert.equal(reservations.length, 0);
 });
 
 test('UTC-SR-003 lượng trả vượt hạn mức mua dù tồn khả dụng đủ', async (t) => {

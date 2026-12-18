@@ -24,8 +24,10 @@ Accountant đề nghị trả hàng trong hạn mức còn được trả. Sau k
 
 ## Quy tắc nghiệp vụ
 
-- **NCC-01 · Bước 1.** Giới hạn theo sản phẩm là số nhỏ hơn giữa lượng mua từ nhà cung cấp còn được trả và lượng tốt thuộc cửa hàng đang khả dụng. Tính các yêu cầu đã chiếm hạn mức.
-- **NCC-02 · Bước 5.** Chỉ chọn lô đã xác minh ở ô STORAGE hoạt động, cho phép lấy, đúng kho và không bị khóa. Không lặp tổ hợp sản phẩm, lô, ô cho cùng lần lấy.
+- **NCC-01 · Bước 1.** Giới hạn theo sản phẩm là số nhỏ hơn giữa hạn mức mua còn lại sau khi trừ hàng đã trả và các yêu cầu đang chiếm hạn mức, và tồn tốt khả dụng thuộc cửa hàng trong kho xuất. Chỉ tính tồn của lô có dòng nhập mua cùng sản phẩm từ nhà cung cấp đã chọn, trên phiếu đã ghi sổ và còn lượng nhập hiệu lực sau các lần đảo. Có thể gộp nhiều phiếu nhập.
+- **NCC-02 · Bước 5.** Danh sách lô dùng cùng điều kiện nguồn nhập với bước 1. Khi xác nhận lấy, máy chủ kiểm tra lại theo nhà cung cấp trên đơn đã duyệt. Chỉ chọn lô đã xác minh ở ô STORAGE hoạt động, cho phép lấy, đúng kho và không bị khóa. Không lặp tổ hợp sản phẩm, lô, ô cho cùng lần lấy.
+
+  Nếu hai nhà cung cấp cùng giao một mã lô của cùng sản phẩm, điều kiện này chỉ xác minh lô từng được nhập từ nhà cung cấp đã chọn. Tồn đã gộp không phân biệt từng viên theo nhà cung cấp.
 - **NCC-03 · Bước 4–6.** Chỉ thao tác theo đúng trạng thái. Trước khi đóng gói và ghi sổ, lượng giữ thực tế phải khớp với phiếu. Nếu lượng giữ đã thay đổi, dừng để đối chiếu lại.
 - **NCC-04 · Bước 6.** Luồng hàng tồn kết thúc khi ghi sổ xuất. Không yêu cầu một bước thỏa thuận hoặc xác nhận riêng sau xuất. Hàng giữ hộ nhà cung cấp đi theo [chứng từ giữ hộ](05-nhap-mua.md).
 
@@ -37,6 +39,6 @@ Kho có thể lấy ít hơn lượng được duyệt. Phần không xuất hi�
 
 ## Đối chiếu với ứng dụng
 
-Các đường dẫn chính trên FE gồm `/supplier-returns`.
+Ở `/supplier-returns`, tra cứu lô khi lấy hàng dùng `GET /api/return-workflows/lookup` với `kind=balances`, `stockOrderPick=true`, `warehouseId`, `supplierId` và `productId`. Nguồn nhập giữ hộ và đề nghị gắn trực tiếp với dòng nhập dùng luồng riêng.
 
 [supplier-stock-return.js](../../src/modules/return-workflows/supplier-stock-return.js) · [native.service.js](../../src/modules/return-workflows/native.service.js) · [workflow.routes.js](../../src/modules/return-workflows/workflow.routes.js)

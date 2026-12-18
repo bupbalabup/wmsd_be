@@ -158,7 +158,7 @@ export async function resolveClaim(itemId,quantity,kind,document,user,session) {
  const before=claim.version;claim.events.push({kind,quantityBase:String(quantity),sourceRef:ref(document),performedBy:user._id,performedAt:new Date()});claim.version++;
  await claim.validate();const result=await m.ReturnQuantityClaim.updateOne({_id:claim._id,version:before},{$set:{events:claim.events},$inc:{version:1}},{session});if(result.matchedCount!==1)throw versionConflict();
 }
-async function activeSourceTransactions(doc,session) {
+export async function activeSourceTransactions(doc,session) {
  const roots=await m.StockTransaction.find({sourceId:doc._id,reversedTransactionId:{$exists:false}}).session(session);
  const active=[];
  for(const root of roots){
