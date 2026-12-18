@@ -15,7 +15,7 @@ const layout = [
   'approval_history audit_logs operation_records stock_reversals stock_reservations stock_holding_points warehouse_locations',
   'stocktake_location_locks stocktake_snapshots opening_stocks stock_transactions inventory_balances supply_allocations warehouses',
   'stocktake_counts stocktakes stocktake_plans categories product_batches products conversions',
-  'stock_adjustments defect_reports stock_scrap_records stock_quality_changes external_references - sales_orders warehouse_issue_requests delivery_orders delivery_schedules',
+  'stock_adjustments defect_reports stock_scrap_records stock_quality_changes external_references - customer_requests warehouse_issue_requests delivery_orders delivery_schedules',
   'custody_receipts supplier_return_issues supplier_returns suppliers - return_quantity_claims customer_returns sales_goods_issues return_source_locks',
   'custody_releases replenishment_requests purchase_orders goods_arrivals goods_inspections goods_receipts failed_deliveries',
   '- - - - - internal_transfer_requirements transfer_orders',
@@ -32,7 +32,7 @@ const groups = [
     'categories products product_batches inventory_balances*', 'warehouses* conversions']],
   ['ton-kho', 'Kho và tồn kho', [
     'users* warehouses warehouse_locations stock_holding_points', 'products* supply_allocations product_batches* inventory_balances operation_records*',
-    'opening_stocks stock_reservations stock_reversals stock_transactions audit_logs*', 'sales_orders* sales_goods_issues*']],
+    'opening_stocks stock_reservations stock_reversals stock_transactions audit_logs*', 'customer_requests* sales_goods_issues*']],
   ['kiem-ke', 'Kiểm kê và điều chỉnh', [
     'stocktake_plans stocktakes stocktake_snapshots', 'stock_adjustments stocktake_location_locks stocktake_counts']],
   ['hang-loi', 'Xử lý hàng lỗi', ['stock_scrap_records defect_reports stock_quality_changes']],
@@ -41,7 +41,7 @@ const groups = [
     'suppliers supplier_returns* - goods_receipts custody_receipts',
     'customer_returns* custody_releases - internal_transfer_requirements* sales_goods_issues*']],
   ['ban-hang', 'Bán hàng và xuất kho', [
-    'warehouse_issue_requests sales_orders delivery_schedules', 'delivery_orders sales_goods_issues stock_reservations*',
+    'warehouse_issue_requests customer_requests delivery_schedules', 'delivery_orders sales_goods_issues stock_reservations*',
     'customer_returns* return_source_locks* failed_deliveries return_quantity_claims* goods_receipts*']],
   ['tra-hang', 'Trả hàng', [
     'external_references sales_goods_issues* return_source_locks', 'goods_receipts* customer_returns return_quantity_claims failed_deliveries*',
@@ -93,14 +93,14 @@ const primaryRefs = [
   ['goods_receipts', '{PURCHASE}.header.arrivalId', 'goods_arrivals', '0..1', '0..n'],
   ['goods_receipts', '{PURCHASE}.header.purchaseOrderId', 'purchase_orders', '0..1', '0..n'],
   ['transfer_orders', 'header.requirementId', 'internal_transfer_requirements', '0..1', '0..1'],
-  ['sales_goods_issues', 'header.salesOrderId', 'sales_orders', '0..1', '0..n'],
+  ['sales_goods_issues', 'header.customerRequestId', 'customer_requests', '0..1', '0..n'],
   ['failed_deliveries', 'header.goodsIssueId', 'sales_goods_issues', '0..1', '0..n'],
   ['goods_receipts', '{FAILED_DELIVERY}.header.goodsIssueId', 'sales_goods_issues', '0..1', '0..n'],
   ['supplier_returns', 'header.supplierId', 'suppliers', '1', '0..n'],
   ['supplier_return_issues', 'header.supplierReturnId', 'supplier_returns', '0..1', '0..n'],
   ['goods_receipts', '{CUSTOMER_RETURN}.header.returnId', 'customer_returns', '0..1', '0..n'],
   ['sales_goods_issues', 'header.deliveryOrderId', 'delivery_orders', '0..1', '0..n'],
-  ['delivery_schedules', 'salesOrderId', 'sales_orders', '1', '0..1'],
+  ['delivery_schedules', 'customerRequestId', 'customer_requests', '1', '0..1'],
   ['delivery_schedules', 'deliveries[].doId', 'delivery_orders', '0..n', '0..n'],
   ['opening_stocks', 'header.warehouseId', 'warehouses', '0..1', '0..n'],
   ['custody_releases', 'acknowledgements[].header.supplierReturnId', 'supplier_returns', '0..n', '0..n'],
@@ -121,9 +121,9 @@ const logical = [
   ['goods_receipts', '{PURCHASE}.items[].sources[].itemId', 'goods_inspections', purchase, 'Đích là dòng items[] của phiếu kiểm nhận cùng documentId.'],
   ['custody_receipts', 'sources[].documentId', 'goods_inspections', 'src/modules/custody/custody.service.js', 'Tham chiếu của luồng giữ hộ trước đây. Lệnh Nhập kho từ PO hiện hành không sinh phiếu giữ hộ.', '0..1', '0..n'],
   ['internal_transfer_requirements', 'header.sourceDocumentId', 'goods_receipts', putaway, 'sourceType = goods_receipts. ITR PUTAWAY của phiếu PURCHASE hoặc CUSTOMER_RETURN đủ điều kiện.', '1', '0..1'],
-  ['stock_reservations', 'demandRef.documentId', 'sales_orders', salesHolds, 'Tham chiếu dòng nhu cầu của phiếu xuất nháp từ đơn bán.', '1', '0..n'],
+  ['stock_reservations', 'demandRef.documentId', 'customer_requests', salesHolds, 'Tham chiếu dòng nhu cầu của phiếu xuất nháp từ yêu cầu khách hàng.', '1', '0..n'],
   ['stock_reservations', 'executionRef.documentId', 'sales_goods_issues', salesHolds, 'Tham chiếu dòng phiếu xuất nháp đã giữ nguồn theo số dư.', '1', '0..n'],
-  ['customer_returns', 'items[].sources[].documentId', 'sales_goods_issues', returns, 'RETURN_SOURCE. Có thể dùng nhiều phiếu xuất đã ghi sổ của cùng một đơn bán, cùng kho xử lý và cùng chế độ tiếp nhận. Nhánh xuất độc lập dùng một phiếu xuất.', '0..n', '0..n'],
+  ['customer_returns', 'items[].sources[].documentId', 'sales_goods_issues', returns, 'RETURN_SOURCE. Có thể dùng nhiều phiếu xuất đã ghi sổ của cùng một yêu cầu khách hàng, cùng kho xử lý và cùng chế độ tiếp nhận. Nhánh xuất độc lập dùng một phiếu xuất.', '0..n', '0..n'],
   ['customer_returns', 'items[].sources[].documentId', 'external_references', returns, 'RETURN_SOURCE. Nhánh lịch sử dùng một chứng từ ngoài đã xác minh.', '0..1', '0..n'],
   ['customer_returns', 'items[].sources[].itemId', 'sales_goods_issues', returns, 'ID dòng xuất thực tế trong chứng từ do documentId xác định.'],
   ['customer_returns', 'items[].sources[].itemId', 'external_references', returns, 'ID dòng giao lịch sử trong chứng từ do documentId xác định.'],
@@ -132,7 +132,7 @@ const logical = [
   ['return_quantity_claims', 'sourceLineId', 'sales_goods_issues', returns, 'sourceKind = GOODS_ISSUE hoặc DELIVERY_CONFIRMATION. ID được lưu vẫn là dòng phiếu xuất.'],
   ['return_quantity_claims', 'sourceLineId', 'external_references', returns, 'sourceKind = EXTERNAL. ID dòng chứng từ lịch sử đã xác minh.'],
   ['return_source_locks', 'sourceDocumentId', 'sales_goods_issues', directSales, 'sourceKind = sales_goods_issues. Khóa theo sourceItemId của dòng phiếu xuất.', '1', '0..n'],
-  ['return_source_locks', 'sourceDocumentId', 'sales_orders', directSales, 'sourceKind = sales_orders. Khóa dòng đơn bán khi lập hoặc ghi xuất.'],
+  ['return_source_locks', 'sourceDocumentId', 'customer_requests', directSales, 'sourceKind = customer_requests. Khóa dòng yêu cầu khách hàng khi lập hoặc ghi xuất.'],
   ['return_source_locks', 'sourceDocumentId', 'external_references', returns, 'sourceKind = external_references. Khóa dòng chứng từ ngoài khi kiểm lượng khách trả.'],
   ['return_source_locks', 'sourceDocumentId', 'goods_receipts', returns, 'sourceKind = goods_receipts. Khóa dòng phiếu nhập mua khi đề nghị trả NCC.'],
   ['return_source_locks', 'sourceDocumentId', 'custody_receipts', returns, 'sourceKind = custody_receipts. Khóa dòng nhập giữ hộ NCC khi đề nghị trả.'],
@@ -143,7 +143,7 @@ const logical = [
   ['audit_logs', 'subjectId', 'error_logs', 'src/modules/system/monitor.service.js', 'subjectType = error_logs, thao tác đánh dấu đã xử lý.'],
   ['stock_scrap_records', 'header.planId', 'defect_reports', returns, 'Đích là resolutionPlans[] của báo lỗi. sources[].documentId lưu ID báo lỗi.', '1', '0..n'],
   ['stock_quality_changes', 'header.planId', 'defect_reports', returns, 'Đích là resolutionPlans[] của báo lỗi. sources[].documentId lưu ID báo lỗi.', '1', '0..n'],
-  ['warehouse_issue_requests', 'header.salesOrderId', 'sales_orders', 'src/modules/goods-issues/goods-issue.service.js', 'Tương thích nhánh xuất qua yêu cầu xuất.', '1', '0..n'],
+  ['warehouse_issue_requests', 'header.customerRequestId', 'customer_requests', 'src/modules/goods-issues/goods-issue.service.js', 'Tương thích nhánh xuất qua yêu cầu xuất.', '1', '0..n'],
   ['delivery_orders', 'header.issueRequestId', 'warehouse_issue_requests', 'src/modules/goods-issues/goods-issue.service.js', 'Tương thích nhánh xuất qua lệnh giao.', '1', '0..n'],
   ['transfer_orders', 'sources[].documentId', 'sales_goods_issues', 'src/modules/goods-issues/goods-issue.service.js', 'Service của nhánh xuất có lấy hàng tra trực tiếp TransferOrder bằng nguồn sales_goods_issues.'],
   ['stocktakes', 'header.scopeLocationIds', 'warehouse_locations', 'src/modules/stocktake-closure/stocktake-count-sheet.service.js', 'Phần tử khai báo alias Location. Service tra WarehouseLocation theo ID và kho của phiếu.'],
@@ -443,7 +443,7 @@ const pageNotes = {
   'danh-muc': 'products.baseUnit và conversions.uomId lưu mã Hộp, Viên hoặc Mét vuông. Mỗi lô là duy nhất theo productId + manufacturerLot. Lô VERIFIED cần tone. piecesPerCarton là số đơn vị gốc mỗi hộp và bằng 1 khi đơn vị gốc là Hộp.',
   'ton-kho': 'Mỗi kho có một mốc tồn đầu, có thể nhập nhiều phiếu trước khi chốt. STAGING nhận hàng tốt. Ô STORAGE chịu giới hạn maxLoadKg khi kho bật ENFORCED. IN_TRANSIT, dispatchLineId, supply_allocations và ownerType CUSTOMER còn trong schema để đọc dữ liệu lịch sử.',
   'mua-hang': 'Một RR có thể cấp nhiều PO theo hạn mức từng dòng. PO độc lập không có RR. Nhập kho ghi ARR, INS, GR và tồn tại STAGING trong một giao dịch. GR mua sinh ITR cất hàng khi đủ điều kiện. Liên kết INS với giữ hộ thể hiện dữ liệu lịch sử.',
-  'ban-hang': 'Xác nhận đơn bán tạo cam kết lượng theo sản phẩm. Phiếu xuất nháp giữ nguồn theo số dư qua demandRef và executionRef. Ghi xuất tiêu thụ phần giữ và trừ tồn. Tên và điện thoại khách được lưu trên chứng từ.',
+  'ban-hang': 'Xác nhận yêu cầu khách hàng tạo cam kết lượng theo sản phẩm. Phiếu xuất nháp giữ nguồn theo số dư qua demandRef và executionRef. Ghi xuất tiêu thụ phần giữ và trừ tồn. Tên và điện thoại khách được lưu trên chứng từ.',
   'dieu-chuyen': 'ITR PUTAWAY tham chiếu GR PURCHASE hoặc CUSTOMER_RETURN đủ điều kiện qua header.sourceDocumentId. Mỗi GR nguồn có tối đa một ITR và mỗi ITR có tối đa một TO. Hàng đạt được cất từ STAGING vào STORAGE. TO lưu phần giữ sức chứa ô đích trong destinationReservations[].',
 };
 const pages = [{ id: 'overview', name: 'Tổng quan thiết kế CSDL', cells: [
@@ -510,8 +510,8 @@ const relationDoc = [
     'Các đường cùng đích, nguồn lưu và loại liên kết chia sẻ một nét trên sơ đồ.',
   '',
   'Phiếu khách trả lưu `documentId` và `itemId` nguồn trên từng dòng. ' +
-    'Backend suy ra đơn bán qua `sales_goods_issues.header.salesOrderId` hoặc chuỗi lệnh giao và yêu cầu xuất của dữ liệu cũ. ' +
-    '`customer_returns.header.salesOrderReference` là mã tham chiếu dạng văn bản. ' +
+    'Backend suy ra yêu cầu khách hàng qua `sales_goods_issues.header.customerRequestId` hoặc chuỗi lệnh giao và yêu cầu xuất của dữ liệu cũ. ' +
+    '`customer_returns.header.customerRequestReference` là mã tham chiếu dạng văn bản. ' +
     'Xem [luồng khách trả hàng](../../../flows/10-khach-tra.md).',
   '',
   'Các đường nối ở nhóm trả hàng, phê duyệt, nhật ký và quản trị chọn quan hệ đại diện. ' +

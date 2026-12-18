@@ -13,7 +13,7 @@ if (!['backup', 'apply', 'restore'].includes(mode) || !file || extra.length ||
 
 const lock = 'replenishment_locks';
 const targets = [
-  ['sales_orders', 'replenishmentPlanningVersion'],
+  ['customer_requests', 'replenishmentPlanningVersion'],
   ['warehouse_transfer_requests', 'header.executionStatus'],
 ];
 const { MongoClient, BSON } = mongoose.mongo;

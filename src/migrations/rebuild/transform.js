@@ -66,7 +66,7 @@ export function transformSnapshot(source) {
     };
     if (!exact(value.enteredQty).mul(String(value.baseUnitsPerUnit)).eq(String(value.qtyBase))) throw new Error('Historical quantity mismatch on item ' + row._id);
     if (doc.documentKind === 'PO' && value.unitPurchasePrice == null) flag('purchase_orders', row, 'items.unitPurchasePrice');
-    if (doc.documentKind === 'SALES_ORDER' && value.unitSellingPrice == null) flag('sales_orders', row, 'items.unitSellingPrice');
+    if (doc.documentKind === 'CUSTOMER_REQUEST' && value.unitSellingPrice == null) flag('customer_requests', row, 'items.unitSellingPrice');
     doc.items.push(value);
     transformedItems.set(String(row._id), value);
   }
