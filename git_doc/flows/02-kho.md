@@ -10,8 +10,8 @@
 
 1. Chọn kho hoạt động, khai báo mặt bằng và chiều cao sử dụng. Lưu bản thiết kế rồi áp dụng khi bố trí hợp lệ.
 2. Tạo khu vực, kệ, tầng và ô. Cấu hình kích thước, trạng thái, khả năng lấy hàng và giới hạn tải trọng.
-3. Lập phiếu tồn đầu kỳ theo cùng một mốc kiểm đếm của kho. Nhập hoặc tải dữ liệu, kiểm tra sản phẩm, lô, vị trí, quy cách và số lượng.
-4. Đối chiếu thực tế rồi ghi sổ phiếu hợp lệ. Hủy nháp không dùng. Khi mọi nháp đã xử lý, chủ cửa hàng đóng kỳ khởi tạo.
+3. Chủ cửa hàng lập phiếu theo cùng một mốc kiểm đếm của kho. Nhập tay hoặc tải Excel, rồi chọn ô thực đếm cho từng dòng từ danh sách hoặc bản đồ 3D. Kiểm tra lại cả bảng sau khi sửa. Nếu trùng lô và ô, đối chiếu cảnh báo trước khi lưu nháp.
+4. Đối chiếu thực tế rồi xác nhận ghi tồn. Hệ thống kiểm tra lại các ô tại thời điểm ghi. Nếu một dòng không đạt, phiếu vẫn ở trạng thái nháp và hiện lý do. Chủ cửa hàng có thể hủy nháp và lập lại nếu cần sửa. Khi mọi nháp đã xử lý, chủ cửa hàng đóng kỳ khởi tạo.
 
 ## Quy tắc nghiệp vụ
 
@@ -20,10 +20,11 @@
 - **KHO-03.** Kéo, xoay hoặc sửa sơ đồ không xác nhận một giao dịch chuyển hàng. Trước khi ngừng dùng hoặc xóa vị trí, kiểm tra tồn, khóa và các tham chiếu đang sử dụng vị trí.
 - **KHO-04.** Chỉ Store Owner lập, ghi sổ và đóng tồn đầu kỳ. Phiếu nháp còn mở chặn đóng kỳ. Sau khi đóng, xử lý sai lệch qua kiểm kê.
 - **KHO-05.** Khi bật bắt buộc tải trọng, kiểm tra dữ liệu cân nặng và giới hạn của ô. Xem [cách tính sức chứa](07-cat-hang.md).
+- **KHO-06.** Mỗi dòng tồn đầu ghi nhận một ô lưu trữ đúng với số đếm tại mốc tồn đầu. Nếu hàng thực tế nằm ở nhiều ô, dùng một dòng cho mỗi ô. Khi mở gợi ý, sức chứa tính cả tồn đang có, phần giữ chỗ còn hiệu lực và lượng của các dòng khác trong bảng. Kiểm tra một đơn vị hàng có vừa ô khi xoay và tổng lượng có vừa sức chứa. Chế độ theo dõi tải trọng hiển thị cảnh báo.
 
 ## Tác động tồn kho
 
-Chỉ các dòng được ghi sổ mới xác lập số dư. Không cộng lại cùng một lượng khi người dùng gửi lại cùng thao tác. Đóng kỳ không tạo thêm một lần nhập.
+Khi ghi tồn thành công, hệ thống cộng toàn bộ phiếu trực tiếp theo lô và ô lưu trữ trong một giao dịch. Lưu nháp và xem gợi ý chỉ phục vụ chuẩn bị phiếu. Khi thử lại cùng thao tác ghi, hệ thống trả kết quả cũ. Đóng kỳ xác nhận kết thúc khởi tạo.
 
 ## Đối chiếu với ứng dụng
 

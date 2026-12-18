@@ -55,13 +55,14 @@ async function productsFor(batchIds, productIds, session) {
  * Per location: occupied rows (every positive balance) and reserved rows (other tasks), with products.
  * Returns Map(locationId -> {location, occupied:[{product, quantityBase}], reserved:[{product, quantityBase}]}).
  */
-export async function locationContents(locationIds, session, { excludeTaskId, now } = {}) {
+export async function locationContents(locationIds, session, { excludeTaskId, now, locations: knownLocations } = {}) {
   const wanted = ids(locationIds);
-  const [locations, points, reservations] = await Promise.all([
-    WarehouseLocation.find({ _id: { $in: wanted } }).select('_id code maxLoadKg').session(session ?? null).lean(),
-    StockHoldingPoint.find({ type: 'LOCATION', locationId: { $in: wanted } }).select('_id locationId').session(session ?? null).lean(),
-    activeDestinationReservations(wanted, session, { excludeTaskId, now }),
-  ]);
+  if (!wanted.length) return new Map();
+  const locations = knownLocations ?? await WarehouseLocation.find({ _id: { $in: wanted } })
+    .select('_id code maxLoadKg').session(session ?? null).lean();
+  const points = await StockHoldingPoint.find({ type: 'LOCATION', locationId: { $in: wanted } })
+    .select('_id locationId').session(session ?? null).lean();
+  const reservations = await activeDestinationReservations(wanted, session, { excludeTaskId, now });
   const balances = await InventoryBalance.find({ holdingPointId: { $in: points.map((row) => row._id) }, quantityBase: { $gt: 0 } })
     .select('holdingPointId batchId quantityBase').session(session ?? null).lean();
   const { byId, byBatch } = await productsFor(balances.map((row) => row.batchId), reservations.map((row) => row.productId), session);
@@ -69,7 +70,7 @@ export async function locationContents(locationIds, session, { excludeTaskId, no
   const result = new Map(locations.map((location) => [String(location._id), { location, occupied: [], reserved: [] }]));
   for (const balance of balances) {
     result.get(pointLocation.get(String(balance.holdingPointId)))?.occupied
-      .push({ product: byBatch.get(String(balance.batchId)), quantityBase: String(balance.quantityBase) });
+      .push({ product: byBatch.get(String(balance.batchId)), batchId: balance.batchId, quantityBase: String(balance.quantityBase) });
   }
   for (const row of reservations) {
     result.get(String(row.locationId))?.reserved

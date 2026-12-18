@@ -75,8 +75,15 @@ async function auditRejection(user, code, targetId, input, error) {
   const subjectType = REJECTION_AUDITED.get(code);
   if (!subjectType || !targetId || !user?._id) return;
   try {
-    const expected = Number.isInteger(error?.statusCode) && error.statusCode < 500;
-    const attempted = ["destinations", "reservationId", "reasonCode", "note", "expectedVersion"]
+    const expected =
+      Number.isInteger(error?.statusCode) && error.statusCode < 500;
+    const attempted = [
+      "destinations",
+      "reservationId",
+      "reasonCode",
+      "note",
+      "expectedVersion",
+    ]
       .filter((field) => input?.[field] !== undefined)
       .map((field) => ({ field, after: serialize(input[field]) }));
     await appendAudit({
@@ -85,7 +92,12 @@ async function auditRejection(user, code, targetId, input, error) {
       entityType: subjectType,
       entityId: targetId,
       result: expected ? "REJECTED" : "FAILED",
-      details: { reason: (expected ? String(error.message || "Lệnh bị từ chối") : "Lỗi hệ thống khi xử lý lệnh").slice(0, 2000) },
+      details: {
+        reason: (expected
+          ? String(error.message || "Lệnh bị từ chối")
+          : "Lỗi hệ thống khi xử lý lệnh"
+        ).slice(0, 2000),
+      },
       changes: attempted,
     });
   } catch (auditError) {
@@ -124,7 +136,7 @@ export async function command(
     try {
       return await transaction(async (session) => {
         const actor = await User.findById(user._id)
-          .populate('roleId')
+          .populate("roleId")
           .session(session);
         requirePermission(actor, permission);
         return withAuditActor(actor, async () => {
@@ -202,7 +214,7 @@ export async function command(
         error.code === 11000 ||
         error.hasErrorLabel?.("UnknownTransactionCommitResult")
       ) {
-        const actor = await User.findById(user._id).populate('roleId');
+        const actor = await User.findById(user._id).populate("roleId");
         requirePermission(actor, permission);
         const prior = await OperationRecord.findOne({ operationKey });
         if (prior) return replay(prior, actor);

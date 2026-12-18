@@ -13,6 +13,7 @@ const IMPORT_PATHS = new Set([
   "/api/products/import/preview",
   "/api/products/import",
   "/api/opening-stocks/preview",
+  "/api/opening-stocks/location-suggestions",
   "/api/opening-stocks",
 ]);
 

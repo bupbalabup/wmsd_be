@@ -12,9 +12,10 @@ export const CLOCK_SKEW_MS = 2 * 60 * 1000;
 
 // One opening row references catalogue codes only: 5 columns since 10/12/2026 (C1). The service parses each row itself.
 // load*Mm stay optional for compatibility only (C3).
+export const locationCode = text(60);
 export const openingRow = z.object({
   rowNo: z.union([z.number().int().min(0).max(1_000_000), z.string().trim().max(20)]).optional(),
-  sku: text(60), manufacturerLot: text(100).transform(lotKey), locationCode: text(60),
+  sku: text(60), manufacturerLot: text(100).transform(lotKey), locationCode,
   loadLengthMm: optional(24), loadWidthMm: optional(24), loadHeightMm: optional(24),
   enteredQty: quantity, enteredUnit: text(60),
 }).strict();
@@ -26,6 +27,9 @@ export const previewBody = z.object({
 export const createBody = previewBody.safeExtend({
   sourceDescription: text(2000), openingImportSource: z.enum(['FILE', 'MANUAL']), idempotencyKey: text(64),
 });
+export const locationSuggestionsBody = previewBody.omit({ openingAt: true }).safeExtend({
+  targetIndex: z.number().int().min(0).max(999),
+}).refine(input => input.targetIndex < input.rows.length, 'Dòng chọn vị trí không có trong bảng.');
 export const actionBody = z.object({ idempotencyKey: text(64), expectedVersion: z.number().int().min(1), reason: text(2000) }).strict();
 export const closeBody = z.object({ reason: text(2000) }).strict();
 export const getOpeningStockSchema = z.object({
