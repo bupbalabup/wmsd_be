@@ -270,7 +270,7 @@ export async function relocationItems(
   return { items: result, planned };
 }
 // An execution reference lets availability count the task and its hold only once.
-// Existing movable holds (e.g. a sales order) keep their own demand and follow the stock.
+// Existing movable holds (e.g. a customer request) keep their own demand and follow the stock.
 async function reserveSources(document, actor, session, moved = () => exact(0)) {
   const freeByBalance = new Map();
   for (const item of document.items) {

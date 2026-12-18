@@ -13,7 +13,7 @@ const sourceId = issue => issue.header.supplierReturnId ??
   issue.sources?.find(link => link.subjectCollection === supplierCollection)?.documentId;
 
 export async function supplierIssueQueries(user, query, common, session) {
-  if (!hasPermission(user, 'supplier_return:read') || query.deliveryOrderId || query.salesOrderId || query.issueRequestId) return [];
+  if (!hasPermission(user, 'supplier_return:read') || query.deliveryOrderId || query.customerRequestId || query.issueRequestId) return [];
   if (query.warehouseId && !canAccessWarehouse(user, query.warehouseId)) return [];
   const scope = !isOwner(user) && !query.warehouseId ? { 'header.warehouseId': { $in: user.warehouseIds || [] } } : {};
   const sources = query.sourceRequest
