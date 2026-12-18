@@ -61,7 +61,7 @@ export async function list(user,resource,query){
  const compact=resource==='customer-returns'&&query.compact==='true';
  const load=async()=>{
   const queryRows=Model.find(filter).sort({createdAt:-1,_id:-1}).skip((page-1)*limit).limit(limit);
-  if(compact)queryRows.select('_id documentNo workflowStatus createdAt note').lean();
+  if(compact)queryRows.select('_id documentNo workflowStatus createdAt note header.customerName').lean();
   if(resource!=='customer-returns'||page!==1)return Promise.all([queryRows,Model.countDocuments(filter)]);
   const rows=await queryRows;
   const total=rows.length<limit?rows.length:await Model.countDocuments(filter);
@@ -69,6 +69,11 @@ export async function list(user,resource,query){
  };
  const present=async()=>{
   const [items,total]=await load();
+  if(resource==='supplier-returns'&&items.length){
+   const suppliers=await m.Supplier.find({_id:{$in:items.map(item=>item.header.supplierId).filter(Boolean)}}).select('name').lean();
+   const names=new Map(suppliers.map(row=>[String(row._id),row.name]));
+   return {items:items.map(item=>({...presentReturn(user,resource,serialize(item)),counterpartyName:names.get(String(item.header.supplierId))})),total,page,limit};
+  }
   return {items:items.map(item=>presentReturn(user,resource,serialize(item))),total,page,limit};
  };
  return resource==='customer-returns'

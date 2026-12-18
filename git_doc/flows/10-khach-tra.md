@@ -40,6 +40,6 @@ Nếu các lô của dòng xuất có cùng quy cách, tổng theo nguồn hiể
 
 ## Đối chiếu với ứng dụng
 
-Các đường dẫn chính trên FE gồm `/returns`, `/external-references`, `/receipts`.
+Tại `/returns`, danh sách rút gọn (`GET /api/customer-returns?compact=true`) có thêm `header.customerName`. Tên khách lấy từ đề nghị trong phạm vi tài khoản đang xem. Chọn nguồn bán trước khi nhập số lượng và lý do. Nhân viên kho mở phiếu nhập từ đề nghị đã duyệt. Trong `/receipts`, nút **Cất hàng** mở lệnh tương ứng. Trên điện thoại, mỗi dòng cất có thẻ riêng để chọn ô, nhập hộp và viên lẻ. Chứng từ ngoài vẫn được xác minh tại `/external-references`.
 
 [customer-arrivals.js](../../src/modules/return-workflows/customer-arrivals.js) · [direct-customer-return.js](../../src/modules/return-workflows/direct-customer-return.js) · [native.read.js](../../src/modules/return-workflows/native.read.js) · [return-reversal.js](../../src/modules/return-workflows/return-reversal.js)

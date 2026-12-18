@@ -42,7 +42,7 @@ export const lookupSchema=z.object({query:z.object({
  page:z.coerce.number().int().min(1).max(10000).default(1),limit:z.coerce.number().int().min(1).max(25).default(10),
  search:z.string().trim().max(100).optional(),warehouseId:id.optional(),supplierId:id.optional(),lotId:id.optional(),balanceId:id.optional(),documentId:documentIdentifier.optional(),customerRequestId:documentIdentifier.optional(),
  withoutCustomerRequest:z.literal('true').optional(),
- productId:id.optional(),stockOrderPick:z.literal('true').optional(),
+ productId:id.optional(),stockOrderPick:z.enum(['true','lots']).optional(),
  customerPhone:z.string().trim().max(30).refine(v=>Boolean(phoneKey(v)),'Số điện thoại không hợp lệ').optional(),
  purpose:z.enum(['customer-returns','failed-deliveries','supplier-returns','defects','external-references']).optional(),
  sourceKind:z.enum(['RECEIPT','ISSUE','CUSTOMER_RETURN']).optional(),locationKinds:z.string().regex(/^(STAGING|RECEIVING|STORAGE|QUARANTINE|CUSTODY)(,(STAGING|RECEIVING|STORAGE|QUARANTINE|CUSTODY))*$/).optional(),

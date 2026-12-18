@@ -163,7 +163,7 @@ export async function activeSourceTransactions(doc,session) {
  const active=[];
  for(const root of roots){
   // Packing moves stock to staging under the same issue and line as the final dispatch.
-  if(doc.documentKind==='GI_SUPPLIER_RETURN'&&root.operation==='PACK_SR')continue;
+  if(doc.documentKind==='GI_SUPPLIER_RETURN'&&['PACK_SR','UNPACK_SR'].includes(root.operation))continue;
   let isActive=true,current=root,seen=new Set();while(current){if(seen.has(String(current._id)))throw validationError('Lịch sử đảo có vòng lặp');seen.add(String(current._id));const next=await m.StockTransaction.findOne({reversedTransactionId:current._id}).session(session);if(!next)break;isActive=!isActive;current=next;}if(isActive)active.push(root);}
  return active;
 }

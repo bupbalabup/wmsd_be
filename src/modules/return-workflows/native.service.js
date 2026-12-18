@@ -559,7 +559,7 @@ function reviewReturnRequest(Model,user,id,input) {
 export const reviewCustomerRequest=(user,id,input)=>reviewReturnRequest(m.CustomerReturn,user,id,input);
 export const reviewSupplierRequest=(user,id,input)=>reviewReturnRequest(m.SupplierReturn,user,id,input);
 export const supplierStockAction=(step,user,id,input)=>operation(m.SupplierReturn,user,id,input,
- {issue:'CREATE_SR_ISSUE',pick:'PICK_SR',pack:'PACK_SR',post:'POST_SR'}[step],'supplier_return:dispatch',
+ {issue:'CREATE_SR_ISSUE',pick:'PICK_SR',pack:'PACK_SR',post:'POST_SR',cancel:'CANCEL_SR_ISSUE'}[step],'supplier_return:dispatch',
  (doc,session,actor)=>executeStockOrder(step,doc,actor,session,input));
 
 export function withdrawReturn(Model, user, id, input) {
@@ -797,6 +797,7 @@ export const saveSupplierPostingDraft=(user,id,input)=>operation(m.SupplierRetur
 export function cancelReturnPostingDraft(user,id,input,supplier){
  return operation(supplier?m.SupplierReturn:m.CustomerReturn,user,id,input,supplier?'CANCEL_SR_DISPATCH_DRAFT':'CANCEL_CR_RECEIPT_DRAFT',
   supplier?'supplier_return:dispatch':'customer_return:post',async(doc,session,actor)=>{
+   if(supplier&&doc.header.stockOrder)throw validationError('Hủy phiếu xuất tại màn hình xuất trả để hoàn hàng và bỏ giữ tồn');
    const drafts=(supplier?await supplierPostingDrafts(doc,session):[await customerPostingDraft(doc,session)]).filter(Boolean);
    if(!drafts.length)throw validationError('Không có chứng từ kho nháp');
    if(input.documentId && !drafts.some(draft => same(draft._id, input.documentId)))throw validationError('Phiếu này đã đổi trạng thái. Tải lại chứng từ.');

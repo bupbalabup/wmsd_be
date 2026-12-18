@@ -203,8 +203,50 @@ async function draftIssue(doc, session) {
   return issue;
 }
 
+async function cancelStockIssue(doc, issue, actor, session, input) {
+  const packed = doc.workflowStatus === 'PACKED';
+  const bins = [];
+  for (const item of issue.items) {
+    const { location, balance } = await sourceContext(item.sourceBalanceId, session);
+    if (!same(location?.warehouseId, doc.header.warehouseId) || location.locationType !== 'STORAGE'
+        || !same(balance.batchId, item.lotId) || balance.ownerType !== 'STORE' || balance.qualityStatus !== 'GOOD')
+      throw validationError('Không thể hoàn hàng về vị trí lấy ban đầu');
+    bins.push(location._id);
+  }
+  if (bins.length) await guardLocations(packed ? [...bins, issue.header.stagingLocationId] : bins, session);
+  const posting = packed ? beginStock(issue, actor, 'UNPACK_SR', input) : null;
+  for (const item of issue.items) {
+    const key = reservationKey(issue, item, packed ? 'PACK' : 'PICK');
+    const hold = await m.StockReservation.findOne({ creationKey: key }).session(session);
+    if (!hold || !same(hold.balanceId, packed ? item.stagedBalanceId : item.sourceBalanceId)
+        || !s.remainingReservation(hold).eq(String(item.qtyBase)))
+      throw validationError('Lượng giữ cho phiếu đã thay đổi, vui lòng kiểm tra lại');
+    hold.releasedQty = item.qtyBase;
+    await saveVersion(hold, hold.version, session);
+    if (packed) {
+      await moveStock(item.stagedBalanceId, item.sourceBalanceId, item.qtyBase, item._id, posting, actor, session, { allowOpening: true });
+    }
+  }
+  if (packed) {
+    await verifyCapacity(bins, session, bins);
+    await posting.save({ session });
+  }
+  issue.workflowStatus = 'CANCELLED';
+  issue.cancelledAt = new Date();
+  issue.cancelledBy = actor._id;
+  issue.cancelReason = packed ? 'Hoàn hàng từ khu tập kết về vị trí lấy ban đầu' : 'Hủy phiếu trước khi tập kết';
+  await saveVersion(issue, issue.version, session);
+  doc.workflowStatus = 'READY';
+  return { resultRefs: [ref(issue)], stockTransactionId: posting?._id };
+}
+
 export async function executeStockOrder(step, doc, actor, session, input) {
   if (!doc.header.stockOrder) throw validationError('Thao tác này dành cho đơn trả hàng tồn kho');
+  if (step === 'cancel') {
+    if (!['ISSUE_DRAFT', 'PICKED', 'PACKED'].includes(doc.workflowStatus))
+      throw validationError('Trạng thái không cho phép hủy phiếu xuất trả');
+    return cancelStockIssue(doc, await draftIssue(doc, session), actor, session, input);
+  }
   const expectedState = { issue: 'READY', pick: 'ISSUE_DRAFT', pack: 'PICKED', post: 'PACKED' }[step];
   if (doc.workflowStatus !== expectedState) throw validationError('Trạng thái không cho phép thao tác này');
   const warehouseId = doc.header.warehouseId;

@@ -35,6 +35,12 @@ Accountant đề nghị trả hàng trong hạn mức còn được trả. Sau k
 - **NCC-03 · Bước 4–6.** Chỉ thao tác theo đúng trạng thái. Trước khi đóng gói và ghi sổ, lượng giữ thực tế phải khớp với phiếu. Nếu lượng giữ đã thay đổi, dừng để đối chiếu lại.
 - **NCC-04 · Bước 6.** Luồng hàng tồn kết thúc khi ghi sổ xuất. Không yêu cầu một bước thỏa thuận hoặc xác nhận riêng sau xuất. Hàng giữ hộ nhà cung cấp đi theo [chứng từ giữ hộ](05-nhap-mua.md).
 
+## Hủy phiếu xuất trước khi ghi sổ
+
+Tại phiếu xuất, chọn **Hủy phiếu xuất**. Khi mới lập nháp, hệ thống chỉ hủy phiếu. Nếu đã lấy hàng, hệ thống bỏ giữ tồn ở ô nguồn. Nếu đã tập kết, nhân viên đối chiếu từng lô và vị trí lấy trên bảng sản phẩm, đưa hàng về đúng ô rồi xác nhận. Giao dịch `UNPACK_SR` chuyển lượng đã giữ từ khu tập kết về các ô nguồn. Ô bị khóa, không đủ chỗ hoặc lượng giữ thay đổi sẽ làm giao dịch thất bại. Khi đó giữ hàng ở khu tập kết hoặc đưa lại đó nếu đã chuyển, đối chiếu tồn rồi thử lại.
+
+Phiếu cũ giữ trạng thái `CANCELLED`. Đề nghị đã duyệt trở về `READY` và có thể lập phiếu mới. Không áp dụng thao tác này sau khi ghi sổ.
+
 ## Tác động tồn kho
 
 Hạn mức mua còn 25 hộp nhưng chỉ còn 18 hộp khả dụng thì tối đa trả 18. Đóng gói chuyển vị trí của hàng trong kho. Ghi sổ xuất mới làm tổng tồn giảm.
@@ -43,6 +49,10 @@ Kho có thể lấy ít hơn lượng được duyệt. Phần không xuất hi�
 
 ## Đối chiếu với ứng dụng
 
-Ở `/supplier-returns`, tra cứu lô khi lấy hàng dùng `GET /api/return-workflows/lookup` với `kind=balances`, `stockOrderPick=true`, `warehouseId`, `supplierId` và `productId`. Nguồn nhập giữ hộ và đề nghị gắn trực tiếp với dòng nhập dùng luồng riêng.
+Danh sách `GET /api/supplier-returns` bổ sung `counterpartyName` từ nhà cung cấp của từng đề nghị trong trang hiện tại. Trên điện thoại, chọn kho và nhà cung cấp trước khi thêm mặt hàng. Mở phiếu xuất từ đề nghị để xem trạng thái, thông tin phiếu và số lượng theo dòng. Lịch sử ghi riêng từng bước lập phiếu, lấy hàng, đóng gói, hủy hoặc ghi sổ.
+
+Tra cứu bằng `GET /api/return-workflows/lookup` với `kind=balances`, `warehouseId`, `supplierId` và `productId`. Dùng `stockOrderPick=lots` để nhóm theo lô trước khi phân trang. Dùng `stockOrderPick=true` kèm `lotId` để tra vị trí và lượng khả dụng. Một lô có thể đã nhập từ nhiều nhà cung cấp. Nếu hàng cùng lô đã trộn, lịch sử nhập chỉ xác nhận lô hợp lệ, không chứng minh từng viên thuộc phiếu nào.
+
+`POST /api/supplier-returns/:id/stock/cancel` cần quyền `supplier_return:dispatch`, `expectedVersion` và `idempotencyKey`. Đường hủy nháp chung từ chối đơn trả tồn kho. Nguồn nhập giữ hộ và đề nghị gắn trực tiếp với dòng nhập dùng luồng riêng.
 
 [supplier-stock-return.js](../../src/modules/return-workflows/supplier-stock-return.js) · [native.service.js](../../src/modules/return-workflows/native.service.js) · [workflow.routes.js](../../src/modules/return-workflows/workflow.routes.js)
