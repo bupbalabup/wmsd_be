@@ -19,7 +19,7 @@ import {
   OtherGoodsReceipt,
   CustomerReturn,
   SalesGoodsIssue,
-  SalesOrder,
+  CustomerRequest,
   User,
 } from '../../models/runtime.js';
 import { databaseId } from '../../models/document-identity.js';
@@ -66,7 +66,7 @@ async function scopedDetail(user, receipt) {
     && !await CustomerReturn.exists({ _id: receipt.header.returnId, createdBy: user._id })) throw notFoundError();
   if (receipt.documentKind === 'FAILED_DELIVERY' && receipt.header.goodsIssueId && currentRole(user)?.code === 'SALES') {
     const issue = await SalesGoodsIssue.findById(receipt.header.goodsIssueId);
-    if (!issue || !await SalesOrder.exists({ _id: issue.header.salesOrderId, createdBy: user._id })) throw notFoundError();
+    if (!issue || !await CustomerRequest.exists({ _id: issue.header.customerRequestId, createdBy: user._id })) throw notFoundError();
   }
   const value = response(receipt, user);
   const warehouse = await Warehouse.findById(receipt.header.warehouseId).select('name').lean();
@@ -135,8 +135,8 @@ export async function listReceiptsByKind(user, path, { page, limit, warehouseId,
     filter['header.returnId'] = { $in: sources.map(row => row._id) };
   }
   if (path === 'failed-delivery' && currentRole(user)?.code === 'SALES') {
-    const orders = await SalesOrder.find({ createdBy: user._id }).select('_id').lean();
-    const issues = await SalesGoodsIssue.find({ 'header.salesOrderId': { $in: orders.map(row => row._id) } }).select('_id').lean();
+    const orders = await CustomerRequest.find({ createdBy: user._id }).select('_id').lean();
+    const issues = await SalesGoodsIssue.find({ 'header.customerRequestId': { $in: orders.map(row => row._id) } }).select('_id').lean();
     filter.$or = [{ 'header.goodsIssueId': { $exists: false } }, { 'header.goodsIssueId': { $in: issues.map(row => row._id) } }];
   }
   const [rows, total] = await Promise.all([
@@ -284,8 +284,8 @@ async function receiptReadScope(user, query) {
       scope['header.returnId'] = { $in: await CustomerReturn.find({ createdBy: user._id }).distinct('_id') };
     }
     if (value === 'FAILED_DELIVERY' && role === 'SALES') {
-      const orders = await SalesOrder.find({ createdBy: user._id }).distinct('_id');
-      const issues = await SalesGoodsIssue.find({ 'header.salesOrderId': { $in: orders } }).distinct('_id');
+      const orders = await CustomerRequest.find({ createdBy: user._id }).distinct('_id');
+      const issues = await SalesGoodsIssue.find({ 'header.customerRequestId': { $in: orders } }).distinct('_id');
       scope.$or = [{ 'header.goodsIssueId': { $exists: false } }, { 'header.goodsIssueId': { $in: issues } }];
     }
     if (value === 'PURCHASE') purchaseScope = scope;

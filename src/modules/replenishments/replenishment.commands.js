@@ -6,7 +6,7 @@ import {
   PurchaseOrder,
   ApprovalHistory,
   ProductBatch,
-  SalesOrder,
+  CustomerRequest,
 } from "../../models/runtime.js";
 import { exact } from "../../models/model-utils.js";
 import { CURRENT_SALES_REPLENISHMENT_INDEX, currentSalesReplenishmentFilter } from "../../models/replenishment-request.model.js";
@@ -44,7 +44,7 @@ import {
   hash,
 } from "../../shared/utils/document-command.js";
 import { keepsItemConversion, makeItem } from "../../shared/utils/document-items.js";
-import { authorizeOwnedSalesOrder } from "../sales-orders/sales-order.access.js";
+import { authorizeOwnedCustomerRequest } from "../customer-requests/customer-request.access.js";
 import {
   evaluateLines,
   reviewRequired,
@@ -404,25 +404,25 @@ export async function getReplenishmentLotOptions(user, query) {
   };
 }
 const currentSalesReplenishmentConflict = () =>
-  new ApiError(409, "Đơn bán đã có yêu cầu mua hàng hiện hành", {
-    code: ERROR_CODES.RR_CURRENT_SALES_ORDER_EXISTS,
+  new ApiError(409, "Yêu cầu khách hàng đã có yêu cầu mua hàng hiện hành", {
+    code: ERROR_CODES.RR_CURRENT_CUSTOMER_REQUEST_EXISTS,
   });
 
-async function linkedSalesOrder(id, actor, session) {
-  requirePermission(actor, "sales_order:update");
-  return authorizeOwnedSalesOrder(id, actor, session);
+async function linkedCustomerRequest(id, actor, session) {
+  requirePermission(actor, "customer_request:update");
+  return authorizeOwnedCustomerRequest(id, actor, session);
 }
 
-async function linkDraftSalesOrder(id, actor, session) {
-  const order = await linkedSalesOrder(id, actor, session);
+async function linkDraftCustomerRequest(id, actor, session) {
+  const order = await linkedCustomerRequest(id, actor, session);
   if (order.workflowStatus !== "DRAFT")
-    throw validationError("Chỉ tạo yêu cầu mua hàng từ đơn bán Nháp");
+    throw validationError("Chỉ tạo yêu cầu mua hàng từ yêu cầu khách hàng Nháp");
   if (await ReplenishmentRequest.exists(currentSalesReplenishmentFilter(order._id)).session(session))
     throw currentSalesReplenishmentConflict();
 
-  // Serialize RR creation with SO edits and status changes without advancing its public version.
+  // Serialize RR creation with CRQ edits and status changes without advancing its public version.
   const updatedAt = new Date(Math.max(Date.now(), (order.updatedAt?.getTime() ?? 0) + 1));
-  await SalesOrder.updateOne({ _id: order._id }, { $set: { updatedAt } }, { session, timestamps: false });
+  await CustomerRequest.updateOne({ _id: order._id }, { $set: { updatedAt } }, { session, timestamps: false });
   return order._id;
 }
 
@@ -435,12 +435,12 @@ export function createReplenishment(user, input) {
     input,
     async (id, actor, session) => {
       const request = await readRequest(id, actor, session);
-      if (request.header.salesOrderId)
-        await linkedSalesOrder(request.header.salesOrderId, actor, session);
+      if (request.header.customerRequestId)
+        await linkedCustomerRequest(request.header.customerRequestId, actor, session);
     },
     async (session, actor) => {
       const requestHeader = await header(input, actor, session);
-      const salesOrderId = input.salesOrderId && await linkDraftSalesOrder(input.salesOrderId, actor, session);
+      const customerRequestId = input.customerRequestId && await linkDraftCustomerRequest(input.customerRequestId, actor, session);
       const document = new ReplenishmentRequest({
         ...(await nextDocumentFields(
           ReplenishmentRequest,
@@ -455,7 +455,7 @@ export function createReplenishment(user, input) {
         header: {
           ...requestHeader,
           creationKey: input.creationKey,
-          ...(salesOrderId && { salesOrderId }),
+          ...(customerRequestId && { customerRequestId }),
         },
         items: await items(input, actor, session),
       });
@@ -465,7 +465,7 @@ export function createReplenishment(user, input) {
     },
   ).catch((error) => {
     if (error.code === 11000 && (
-      error.keyPattern?.["header.salesOrderId"] === 1 ||
+      error.keyPattern?.["header.customerRequestId"] === 1 ||
       error.message?.includes(`index: ${CURRENT_SALES_REPLENISHMENT_INDEX} `)
     )) throw currentSalesReplenishmentConflict();
     throw error;

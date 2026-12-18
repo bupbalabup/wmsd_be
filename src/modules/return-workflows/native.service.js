@@ -84,13 +84,13 @@ async function returnSource(input,user,session){
  if(input.historicalExternalLineId){
   const {doc,item}=await s.itemById(m.ExternalReference,input.historicalExternalLineId,user,session);
   if(doc.referenceKind!=='HISTORICAL_DELIVERY'||doc.status!=='VERIFIED'||!doc.verifiedBy||!doc.verifiedAt||!doc.evidenceIds.length||!item.lotId||!item.baseUnitsPerUnit)throw validationError('Nguồn lịch sử chưa xác minh');
-  const competing=await m.SalesOrder.exists({'header.externalReferenceId':doc._id}).session(session);if(competing)throw validationError('Nguồn đã có chuỗi WMS, dùng nguồn giao thực tế');
+  const competing=await m.CustomerRequest.exists({'header.externalReferenceId':doc._id}).session(session);if(competing)throw validationError('Nguồn đã có chuỗi WMS, dùng nguồn giao thực tế');
   await s.lockSource(doc,item,session);return {doc,item:{...item.toObject(),qtyBase:String(item.eligibleQty),enteredQty:exact(item.eligibleQty).div(String(item.baseUnitsPerUnit)).toFixed(),productNameSnapshot:'Historical source'},customerName:doc.customerName,customerPhone:doc.customerPhone,warehouseId:doc.warehouseId,allowance:exact(item.eligibleQty).minus(String(item.previouslyReturnedQty)),sourceKind:'EXTERNAL'};
  }
  const c=await s.issueSource(input.salesIssueLineId,user,session,{allowWarehouseCreatedStandalone:true}),direct=c.doc.header.fulfillmentMode==='DIRECT';
  if(c.standaloneSale)return {...c,customerName:c.doc.header.customerName,warehouseId:c.doc.header.warehouseId,allowance:s.standaloneSaleReturnAllowance(c.issued,await s.undeliveredReturnedQuantity(c.item._id,session),await s.claimTotal(c.item._id,'FD',session)),sourceLots:await s.postedIssueLots(c.doc,c.item._id,session),sourceKind:'GOODS_ISSUE'};
- return {...c,customerName:c.so.header.customerName,customerPhone:c.so.header.customerPhone,
-  customerAddress:c.so.header.deliveryAddressSnapshot,salePrice:s.customerReturnPrice(c.item,c.so),warehouseId:c.doc.header.warehouseId,allowance:c.delivered.lt(c.issued)?c.delivered:c.issued,sourceLots:await s.postedIssueLots(c.doc,c.item._id,session),sourceKind:direct?'GOODS_ISSUE':'DELIVERY_CONFIRMATION'};
+ return {...c,customerName:c.crq.header.customerName,customerPhone:c.crq.header.customerPhone,
+  customerAddress:c.crq.header.deliveryAddressSnapshot,salePrice:s.customerReturnPrice(c.item,c.crq),warehouseId:c.doc.header.warehouseId,allowance:c.delivered.lt(c.issued)?c.delivered:c.issued,sourceLots:await s.postedIssueLots(c.doc,c.item._id,session),sourceKind:direct?'GOODS_ISSUE':'DELIVERY_CONFIRMATION'};
 }
 export function createCustomerReturn(user,input){
  return command(user,input.saveDraft?'DRAFT_CR':'CREATE_CR','customer_return:create',null,input,replay(m.CustomerReturn),
@@ -98,21 +98,21 @@ export function createCustomerReturn(user,input){
 }
 async function buildCustomerReturn(input,session,actor,operationId,existing){
  requireWarehouseAccess(actor,input.warehouseId);
- const doc=existing??await envelope(m.CustomerReturn,actor,{warehouseId:input.warehouseId,openedBy:actor._id,openedAt:new Date(),...(input.salesOrderReference&&{salesOrderReference:input.salesOrderReference})},[],input.saveDraft?'DRAFT':'PENDING_APPROVAL');let sourceGroup;const requestedByLot=new Map(),remainingBySource=new Map();
+ const doc=existing??await envelope(m.CustomerReturn,actor,{warehouseId:input.warehouseId,openedBy:actor._id,openedAt:new Date(),...(input.customerRequestReference&&{customerRequestReference:input.customerRequestReference})},[],input.saveDraft?'DRAFT':'PENDING_APPROVAL');let sourceGroup;const requestedByLot=new Map(),remainingBySource=new Map();
  const prior=existing?.items.map(item=>item.toObject())??[];
  if(existing){
   if(!same(doc.header.warehouseId,input.warehouseId))throw validationError('Không thể đổi kho của phiếu nháp');
   doc.items.splice(0);
-  doc.header.salesOrderReference=input.salesOrderReference;
+  doc.header.customerRequestReference=input.customerRequestReference;
  }
  if(input.note!==undefined)doc.note=input.note;
  applyPlannedDate(doc,input.plannedDate);
  for(const [index,row] of input.lines.entries()){const c=await returnSource(row,actor,session);await s.assertWholeQuantity(c.item.productId,row.qtyBase,session);if(!same(c.warehouseId,input.warehouseId))throw validationError('Nguồn sai kho');
   if(row.salesIssueLineId && c.doc.workflowStatus!=='POSTED')throw validationError('Phiếu xuất chưa ghi sổ');
-  if(c.so && hasPermission(actor,'customer_return:create') && !hasPermission(actor,'customer_return:inspect') && !same(c.so.createdBy,actor._id))throw notFoundError();
-  if(input.salesOrderId && (!c.so || !same(input.salesOrderId,c.so._id)))throw validationError('Phiếu xuất không thuộc yêu cầu mua hàng đã chọn');
-  const parent=c.so ?? c.doc, group=parent.constructor.collection.name+':'+parent._id;
-  if(sourceGroup && sourceGroup!==group)throw validationError('Các dòng phải cùng yêu cầu mua hàng hoặc cùng một chứng từ nguồn độc lập');
+  if(c.crq && hasPermission(actor,'customer_return:create') && !hasPermission(actor,'customer_return:inspect') && !same(c.crq.createdBy,actor._id))throw notFoundError();
+  if(input.customerRequestId && (!c.crq || !same(input.customerRequestId,c.crq._id)))throw validationError('Phiếu xuất không thuộc yêu cầu khách hàng đã chọn');
+  const parent=c.crq ?? c.doc, group=parent.constructor.collection.name+':'+parent._id;
+  if(sourceGroup && sourceGroup!==group)throw validationError('Các dòng phải cùng yêu cầu khách hàng hoặc cùng một chứng từ nguồn độc lập');
   sourceGroup=group;
   const customerName=existing?.header.customerName||c.customerName||input.customerName;if(!customerName)throw validationError('Nhập tên khách hàng cho phiếu xuất chưa có thông tin khách');
   doc.header.customerName=customerName;doc.header.customerPhone=input.customerPhone??existing?.header.customerPhone??c.customerPhone;
@@ -326,8 +326,8 @@ export const receiveFailedDelivery=(user,id,input)=>operation(m.FailedDelivery,u
   const claim=await m.ReturnQuantityClaim.findOne({requestLineId:item._id}).session(session);
   const r=await copyReturnLine(item,row.qtyBase,receipt.items.length+1,{lineKind:'FAILED_DELIVERY_RECEIPT',details:{failedDeliveryLineId:item._id,salesIssueLineId:c.item._id,inspectionLineId:inspectionItem._id,claimId:claim?._id},sources:[source(doc,item,'FD_RECEIPT',row.qtyBase)]},session);receipt.items.push(r);
   await postIn(receipt,receipt.items.at(-1),actor,session,posting,{locationId:row.locationId,qualityCode:row.qualityCode,portions:row.portions});await s.resolveClaim(item._id,row.qtyBase,'RECEIVED',receipt,actor,session);
-  receipt.demandReopenings.push({_id:newId(),receiptLineId:r._id,stockTransactionId:posting._id,salesOrderLineId:c.soItem._id,issueRequestLineId:c.wirItem._id,deliveryOrderLineId:c.odItem._id,goodsIssueLineId:c.item._id,reopenedQtyBase:row.qtyBase,sourceVersion:c.so.version});
-  orders.set(String(c.so._id),c.so);requests.set(String(c.wir._id),c.wir);deliveries.set(String(c.od._id),c.od);
+  receipt.demandReopenings.push({_id:newId(),receiptLineId:r._id,stockTransactionId:posting._id,customerRequestLineId:c.crqItem._id,issueRequestLineId:c.wirItem._id,deliveryOrderLineId:c.odItem._id,goodsIssueLineId:c.item._id,reopenedQtyBase:row.qtyBase,sourceVersion:c.crq.version});
+  orders.set(String(c.crq._id),c.crq);requests.set(String(c.wir._id),c.wir);deliveries.set(String(c.od._id),c.od);
  }
  for(const d of [...orders.values(),...requests.values(),...deliveries.values()]){d.workflowStatus='PARTIAL';await saveVersion(d,d.version,session);}
  receipt.evidenceIds=input.evidenceIds;await savePosted(receipt,posting,actor,session);const claims=await m.ReturnQuantityClaim.find({requestLineId:{$in:doc.items.map(i=>i._id)}}).session(session);doc.workflowStatus=claims.every(c=>s.remainingClaim(c).isZero())?'COMPLETED':'PARTIAL';return {stockTransactionId:posting._id,resultRefs:[ref(receipt)]};

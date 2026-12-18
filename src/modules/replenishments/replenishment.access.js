@@ -49,7 +49,7 @@ export function replenishmentScope(user) {
 export function canReadRelated(document, user) {
   if (!document) return false;
   const permissions = {
-    SALES_ORDER: "sales_order:read",
+    CUSTOMER_REQUEST: "customer_request:read",
     ISSUE_REQUEST: "issue_request:read",
     PO: "purchase_order:read",
     STOCKTAKE: "stocktake:read",
@@ -64,8 +64,8 @@ export function canReadRelated(document, user) {
   const inScope = (warehouseId) => canAccessWarehouse(user, warehouseId);
   const broad = role.code === "OWNER" || role.code === "ACCOUNTANT";
   switch (document.documentKind) {
-    case "SALES_ORDER":
-      // SO has no warehouse header. Only return its metadata to its creator or
+    case "CUSTOMER_REQUEST":
+      // CRQ has no warehouse header. Only return its metadata to its creator or
       // responsibility-scoped Owner/Accountant through the already-scoped RR.
       return broad || sameId(document.createdBy, user._id);
     case "ISSUE_REQUEST":
