@@ -1,3 +1,13 @@
+## 18/12/2026
+
+Đồng bộ biểu mẫu tạo, sửa và duyệt đề nghị trả với đơn bán, đơn mua và phiếu kho. Danh sách rút gọn khách trả có tên khách. Danh sách trả NCC lấy tên theo nhóm nhà cung cấp trong trang. Điều chỉnh thao tác nhận hàng, cất hàng khách trả, lấy hàng, kiểm hàng, xác minh thỏa thuận và ghi biên nhận. Màn hình hẹp dùng thẻ cho các dòng thao tác. Lịch sử lập, hủy và ghi sổ phiếu xuất trả hiển thị tiếng Việt.
+
+Đã đối chiếu bằng Chrome với dữ liệu cục bộ ở 1440 và 390 px. Kiểm tra trực quan gồm tạo, sửa, duyệt, trả lại để sửa, nhận một phần, chốt thiếu, phiếu nhập và cất hàng, phiếu xuất, hủy, lịch sử và luồng theo thỏa thuận. Đã kiểm tra chọn lô rồi chọn ô và xem hộp thoại xác nhận. 150 test giao diện và 51 test máy chủ chọn lọc đạt, build và ESLint tệp thay đổi đạt. Chưa chạy trên điện thoại thật hoặc dữ liệu vận hành. Các hộp thoại chỉ được kiểm tra đến trước bước xác nhận cuối trong trình duyệt.
+
+Đề nghị trả tồn kho có nút tạo hoặc mở phiếu xuất trên thanh thao tác. Kho chọn lô rồi chọn vị trí theo lô, đối chiếu số lượng và hủy phiếu trước khi xuất nếu cần. Sau khi tập kết, hủy phiếu hoàn hàng về ô nguồn và giữ nguyên phê duyệt. Chặn đường hủy nháp chung để tránh bỏ sót giữ tồn. Căn chỉnh nút trên màn hình chi tiết khách trả và trả NCC ở màn hình nhỏ.
+
+Kiểm tra trên MongoDB cục bộ với dữ liệu thử gồm tra lô và ô, lấy lại sau hủy, hoàn hàng, hoàn tác giao dịch khi ô thiếu chỗ và chặn hủy sau xuất. Backend đạt 315 test đơn vị, bỏ qua 5. Frontend đạt 98 test chọn lọc, TypeScript, ESLint các tệp thay đổi và build Vite. Chưa chạy trên Atlas hoặc kiểm tra trực quan trên thiết bị. Khi nhiều NCC nhập cùng lô đã trộn, không xác định được phiếu nhập của từng viên.
+
 ## 17/12/2026
 
 Truy xuất nguồn gốc lô hỗ trợ tìm và lọc trên máy chủ ở cả năm tab. Giao diện hiển thị tên tiếng Việt, không đếm đơn bán ẩn trong danh sách chứng từ và nhận diện giữ chỗ theo dòng phiếu xuất khi đơn bán chưa có lô. Đã kiểm tra trên Atlas demo với hai lô, phạm vi Kế toán, phân trang và lọc theo ngày Việt Nam. Build đạt, 36 test backend và 26 test frontend đạt, 11 test frontend bỏ qua. Mã chưa có bản dịch hiển thị “Khác”.

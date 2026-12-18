@@ -259,6 +259,10 @@ export async function lookup(user, query) {
     stages = [{ $match: scope(user, query) }, ...models.slice(1).map(model => ({ $unionWith: { coll: model.collection.name, pipeline: [{ $match: scope(user, query) }] } })),
       { $project: { documentNo: 1, documentKind: 1, warehouseId: '$header.warehouseId', version: 1, workflowStatus: 1 } }];
   }
+  if (query.stockOrderPick === 'lots') {
+    stages.push({ $group: { _id: '$lotId', code: { $first: '$code' } } });
+    return serialize(await page(Model, stages, query, ['code']));
+  }
   const result = await page(Model, stages, query, query.kind === 'balances' ? ['code', 'name', 'productCode', 'locationCode'] : ['code', 'name', 'documentNo']);
   if (query.kind === 'balances') {
     const frozen = await stocktakeLockedLocations(result.items.map(row => row.locationId));
