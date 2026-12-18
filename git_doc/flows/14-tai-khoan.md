@@ -24,6 +24,7 @@
 | TK-05 | Cùng lúc thu hồi nhiều người | Kiểm tra thay đổi trong giao dịch theo kho để hai yêu cầu không cùng dựa vào một người sắp bị gỡ quyền. Nếu bị từ chối, giữ nguyên tài khoản. |
 | TK-06 | Tiếp tục công việc | Giữ nguyên người lập và lịch sử. Quyền xác nhận và quyền hủy lệnh khác nhau. Xem [UC-68 và UC-69](08-chuyen-vi-tri.md). |
 | TK-07 | Không còn việc | Không bắt buộc giữ một nhân viên chỉ vì kho còn tồn tại. Việc gỡ quyền không xóa tài khoản hay lịch sử chứng từ. |
+| TK-08 | Đăng nhập sai nhiều lần | Sai 5 lần trong 15 phút với cùng tên đăng nhập từ cùng địa chỉ thì tạm chặn cặp này 5 phút. API trả HTTP 429, mã `LOGIN_TEMPORARILY_BLOCKED` và số giây chờ. Đăng nhập đúng xóa bộ đếm. Bộ đếm nằm trong bộ nhớ máy chủ và mất khi khởi động lại. |
 
 ## Tác động tồn kho
 

@@ -173,6 +173,7 @@ for (const [caseId, kind, pending] of [
     mockCommand(t, currentActor);
     mockDocumentNumbers(t, { ...currentWarehouse, code: 'W1' }, [TransferOrder]);
     const saved = captureSaves(t, TransferOrder);
+    captureSaves(t, StockReservation);
     read(t, User, 'updateMany', { matchedCount: 1 });
     read(t, Product, 'findOne', currentProduct);
     read(t, Conversion, 'findOne', null);
@@ -196,6 +197,8 @@ for (const [caseId, kind, pending] of [
       ],
     };
     read(t, InventoryBalance, 'findById', stock);
+    read(t, InventoryBalance, 'find', []);
+    read(t, StockHoldingPoint, 'find', []);
     read(t, StockHoldingPoint, 'findById', point);
     read(t, ProductBatch, 'findById', currentBatch);
     read(t, ProductBatch, 'find', [currentBatch]);
@@ -351,6 +354,7 @@ function mockRelocation(t, user, source, order, { target, destination = to, prev
   for (const Model of [StockReservation, TransferOrder, DefectReport]) read(t, Model, 'find', []);
 
   const balances = [source, target].filter(Boolean);
+  if (!target) read(t, InventoryBalance, 'find', []);
   readById(t, InventoryBalance, balances);
   const writes = t.mock.method(InventoryBalance, 'updateOne', async (filter, update) => {
     const row = balances.find(b => String(b._id) === String(filter._id));
@@ -364,8 +368,9 @@ function mockRelocation(t, user, source, order, { target, destination = to, prev
   t.mock.method(StockTransaction, 'find', ({ sourceId }) =>
     query([...previous, ...postings].filter(row => row.sourceId === sourceId)));
   const creates = captureSaves(t, TransferOrder);
+  const holds = captureSaves(t, StockReservation);
   const edits = captureVersionWrites(t, TransferOrder);
-  return { writes, postings, creates, edits, audits };
+  return { writes, postings, creates, edits, audits, holds };
 }
 
 function savedChange(edits, version = 1) {
@@ -491,6 +496,20 @@ test('UTC-HD-LM-066 | UC-66 | createLocationMovement', async t => {
   assert.equal(created.header.reason, input.reason);
   assert.equal(created.items[0].details.sourceBalanceVersion, 3);
   assertPlan(created, '4');
+  assert.equal(created.destinationReservations.length, 1);
+  const [space] = created.destinationReservations;
+  assert.equal(String(space.receiptLineId), String(created.items[0]._id));
+  assert.equal(String(space.locationId), String(to._id));
+  assert.equal(String(space.reservedQty), '4');
+  assert.equal(space.status, 'ACTIVE');
+  assert.ok(space.expiresAt > new Date());
+  assert.equal(calls.holds.length, 1);
+  const [hold] = calls.holds;
+  assert.equal(String(hold.balanceId), String(source._id));
+  assert.equal(String(hold.reservedQty), '4');
+  assert.equal(hold.demandRef.documentId, orderId);
+  assert.equal(hold.executionRef.documentType, 'transfer_orders');
+  assert.equal(String(hold.executionRef.itemId), String(created.items[0]._id));
   assertNoStockChange(calls);
 });
 
@@ -511,6 +530,7 @@ test('UTC-HD-LM-067 | UC-67 | editLocationMovement', async t => {
   const updated = savedChange(calls.edits);
   assert.equal(updated.header.reason, input.reason);
   assertPlan(updated, '6');
+  assert.equal(String(calls.holds[0].reservedQty), '6');
   assertNoStockChange(calls);
 });
 

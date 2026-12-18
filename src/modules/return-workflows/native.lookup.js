@@ -7,7 +7,7 @@ import { freeQuantity, stocktakeLockedLocations } from '../../shared/utils/stock
 import { parent } from './native.read.js';
 import { phoneMatch } from '../../shared/utils/customer-phone.js';
 import { cartonUnitCode } from '../../shared/utils/conversions.js';
-import { listSupplierProducts } from './supplier-stock-return.js';
+import { listSupplierProducts, purchasedProducts } from './supplier-stock-return.js';
 
 const { m, exact, same, serialize, requirePermission, requireWarehouseAccess, hasPermission } = s;
 const oid = value => databaseId(String(value));
@@ -168,8 +168,9 @@ async function sourceLookup(user, query) {
         const remaining = exact(lot.quantityBase).minus(committed);
         return { ...lot, claimedQty: committed.toFixed(), availableQty: remaining.gt(0) ? remaining.toFixed() : '0' };
       }));
-      row.baseUnitsPerPackage = row.sourceLots.length === 1 ? row.sourceLots[0].baseUnitsPerPackage : undefined;
-      row.packageUnit = row.sourceLots.length === 1 ? row.sourceLots[0].packageUnit : undefined;
+      const packaging = s.commonLotPackaging(row.sourceLots);
+      row.baseUnitsPerPackage = packaging.baseUnitsPerPackage;
+      row.packageUnit = packaging.packageUnit;
     }
     return row;
   }
@@ -220,7 +221,10 @@ export async function lookup(user, query) {
       { $project: { code: '$manufacturerLot', name: '$productName', productId: 1, unit: 1, productCode: 1, manufacturerLot: 1 } }];
   } else if (query.kind === 'balances') {
     Model = m.InventoryBalance;
+    const history = query.stockOrderPick
+      ? await purchasedProducts(query.supplierId, [query.productId], null) : null;
     stages = [{ $match: { quantityBase: { $gt: 0 }, ...(query.stockOrderPick && { ownerType: 'STORE', qualityStatus: 'GOOD' }), ...(query.lotId && { batchId: oid(query.lotId) }), ...(query.purpose === 'supplier-returns' && { $or: [{ ownerType: 'STORE' }, { ownerType: 'SUPPLIER', ...(query.supplierId && { ownerId: oid(query.supplierId) }) }] }) } },
+      ...(history ? [{ $match: { batchId: { $in: Array.from(history.get(query.productId)?.lots ?? [], oid) } } }] : []),
       join(m.StockHoldingPoint, 'holdingPointId', 'point'), { $set: { locationId: first('point.locationId'), lotId: '$batchId' } }, join(m.WarehouseLocation, 'locationId', 'location'),
       { $set: { warehouseId: first('location.warehouseId'), locationCode: first('location.code'), locationActive: first('location.isActive'), locationType: first('location.locationType'), pickable: first('location.isPickable') } },
       { $match: { ...scope(user, query, 'warehouseId'), locationActive: true,

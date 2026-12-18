@@ -71,10 +71,10 @@ Tra [sáu quy trình chính theo sơ đồ](README.md) để theo dõi toàn b�
 | UC-63 | Scan Low-Stock Alerts | FE-04 | [Tồn kho, cam kết và cảnh báo](flows/03-ton-kho.md) |
 | UC-64 | View location movement list | FE-04 | [Chuyển vị trí trong kho](flows/08-chuyen-vi-tri.md) |
 | UC-65 | View location movement details | FE-04 | [Chuyển vị trí trong kho](flows/08-chuyen-vi-tri.md) |
-| UC-66 | Create location movement | FE-04 | [Chuyển vị trí trong kho](flows/08-chuyen-vi-tri.md) |
-| UC-67 | Update Location Movement | FE-04 | [Chuyển vị trí trong kho](flows/08-chuyen-vi-tri.md) |
-| UC-68 | Cancel Location Movement | FE-04 | [Chuyển vị trí trong kho](flows/08-chuyen-vi-tri.md) |
-| UC-69 | Confirm actual location movement | FE-04 | [Chuyển vị trí trong kho](flows/08-chuyen-vi-tri.md) |
+| UC-66 | Create location movement | FE-04 | [Chuyển vị trí trong kho](flows/08-chuyen-vi-tri.md) · Giữ hàng tại nguồn và tự động giữ chỗ ở ô lưu trữ đích. |
+| UC-67 | Update Location Movement | FE-04 | [Chuyển vị trí trong kho](flows/08-chuyen-vi-tri.md) · Cập nhật lượng giữ ở nguồn và chỗ giữ ở đích theo kế hoạch mới. |
+| UC-68 | Cancel Location Movement | FE-04 | [Chuyển vị trí trong kho](flows/08-chuyen-vi-tri.md) · Nhả hàng và chỗ cho phần chưa chuyển. |
+| UC-69 | Confirm actual location movement | FE-04 | [Chuyển vị trí trong kho](flows/08-chuyen-vi-tri.md) · Giảm lượng giữ theo lượt và chuyển chỗ giữ khi đổi ô cho phần dư. |
 | UC-70 | View Put-away Task List | FE-04 | [Sức chứa và cất hàng](flows/07-cat-hang.md) |
 | UC-71 | View Put-away Task Details | FE-04 | [Sức chứa và cất hàng](flows/07-cat-hang.md) |
 | UC-72 | Create Put-away Task from Posted Receipt | FE-04 | [Sức chứa và cất hàng](flows/07-cat-hang.md) |
@@ -106,14 +106,14 @@ Tra [sáu quy trình chính theo sơ đồ](README.md) để theo dõi toàn b�
 | UC-98 | Record approved defective goods disposition | FE-06 | [Phát hiện và xử lý hàng lỗi](flows/12-hang-loi.md) |
 | UC-99 | View customer return list | FE-06 | [Khách trả hàng và xác minh nguồn](flows/10-khach-tra.md) |
 | UC-100 | View customer return details | FE-06 | [Khách trả hàng và xác minh nguồn](flows/10-khach-tra.md) |
-| UC-101 | Create Customer Return Request | FE-06 | [Khách trả hàng và xác minh nguồn](flows/10-khach-tra.md) |
+| UC-101 | Create Customer Return Request | FE-06 | [Nguồn bán và quy cách từng lô khách trả](flows/10-khach-tra.md) |
 | UC-102 | Create Customer Return Receipt | FE-06 | [Khách trả hàng và xác minh nguồn](flows/10-khach-tra.md) |
 | UC-103 | Correct Customer Return Arrival | FE-06 | [Khách trả hàng và xác minh nguồn](flows/10-khach-tra.md) |
 | UC-104 | Post Customer Return Receipt | FE-06 | [Khách trả hàng và xác minh nguồn](flows/10-khach-tra.md) |
 | UC-106 | View supplier return request list | FE-06 | [Trả hàng tồn cho nhà cung cấp](flows/11-tra-nha-cung-cap.md) |
 | UC-107 | View supplier return request details | FE-06 | [Trả hàng tồn cho nhà cung cấp](flows/11-tra-nha-cung-cap.md) |
-| UC-108 | Create Supplier Return Request | FE-06 | [Trả hàng tồn cho nhà cung cấp](flows/11-tra-nha-cung-cap.md) |
-| UC-110 | Pick, Pack and Post Supplier Return Issue | FE-06 | [Trả hàng tồn cho nhà cung cấp](flows/11-tra-nha-cung-cap.md) |
+| UC-108 | Create Supplier Return Request | FE-06 | [Giá nhập tham chiếu, quy cách và hạn mức theo lô của nhà cung cấp](flows/11-tra-nha-cung-cap.md) |
+| UC-110 | Pick, Pack and Post Supplier Return Issue | FE-06 | [Kiểm tra nguồn lô khi lấy hàng trước khi đóng gói và ghi sổ xuất trả](flows/11-tra-nha-cung-cap.md) |
 | UC-113 | View stocktake list | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
 | UC-114 | View stocktake details | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
 | UC-115 | Create Stocktake Session | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |

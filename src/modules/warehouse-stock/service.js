@@ -6,7 +6,7 @@ import { isOwner, requirePermission, requireWarehouseAccess, hasPermission } fro
 import { currentRole } from '../../shared/utils/userRole.js';
 import { dto, serialize, page, transaction } from '../../shared/utils/persistence.js';
 import { command, checkVersion, same, saveVersion } from '../../shared/utils/document-command.js';
-import { rackContents, storageCapacityVolume } from '../../shared/utils/rack-contents.js';
+import { mapCapacity, rackContents } from '../../shared/utils/rack-contents.js';
 import { locationLoads, weightReadiness } from '../../shared/utils/location-space.js';
 import { locationVolume, productVolume } from '../../models/capacity.js';
 import { remainingReservation, verifyCapacity, guardWarehouses } from '../../shared/utils/stock.js';
@@ -97,11 +97,9 @@ export function saveWarehouse(user, id, input) {
   });
 }
 export async function warehouseDetail(user, id) { requirePermission(user, 'warehouse_location:read'); const row = await warehouseReplay(id, user); const locations = await m.WarehouseLocation.find({ warehouseId: row._id }).select('_id warehouseId code name locationType isActive rack usableWidthMm usableLengthMm maxLoadKg').sort({ code: 1 }).lean(); const contents = await rackContents(locations);
-  const loads = await locationLoads(locations.filter(location => location.locationType === 'STORAGE').map(location => location._id), null);
-  // 09/12/2026: capacityVolumeMm3 also for empty STORAGE locations, so the 3D view compares volumes from the server.
-  // Phase 5D/5E: load (weight status) and the volume other putaway tasks have reserved, same rule as the writes.
+  const loads = await locationLoads(locations.filter(location => location.locationType === 'STORAGE').map(location => location._id), null, { includeReservations: true });
   return { ...dto(row), locations: locations.map(location => { const load = loads.get(String(location._id));
-    return { ...dto(location), capacityVolumeMm3: storageCapacityVolume(location, row), contents: contents.get(String(location._id)),
+    return { ...dto(location), ...mapCapacity(location, row, contents.get(String(location._id)), load),
       ...(load && { reservedVolumeMm3: load.reservedVolumeMm3, load: { status: load.status, reason: load.reason, maxLoadKg: load.maxLoadKg,
         occupiedKg: load.occupiedKg, reservedKg: load.reservedKg, remainingKg: load.remainingKg, enforced: row.weightEnforcement === 'ENFORCED' } }) }; }),
     weightEnforcement: row.weightEnforcement ?? 'MONITOR' }; }

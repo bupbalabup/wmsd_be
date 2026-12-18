@@ -45,9 +45,11 @@ test('UT-MTD-OTHER-01 tạo nháp phiếu nhập khác tự chọn vị trí t�
   mockIntakeCatalogue(t);
   mockDocumentNumbers(t, warehouse, [OtherGoodsReceipt]);
   read(t, WarehouseLocation, 'findOne', staging);
+  const work = t.mock.method(User, 'updateMany', async () => ({ matchedCount: 1 }));
   const saved = captureSaves(t, OtherGoodsReceipt);
   const postings = captureSaves(t, StockTransaction);
   const result = await createOtherReceipt(user, { operationKey: 'other-create', warehouseId: String(warehouse._id), reason: 'Hàng mẫu', lines: [line()] });
+  assert.deepEqual(work.mock.calls[0].arguments[0], { _id: { $in: [user._id] } });
   assert.equal(result.workflowStatus, 'DRAFT');
   assert.equal(result.version, 1);
   assert.equal(String(saved[0].items[0].qtyBase), '6');
@@ -61,6 +63,7 @@ test('UT-MTD-OTHER-01b tạo nháp dòng hư hỏng tự chọn vị trí cách 
   mockIntakeCatalogue(t);
   mockDocumentNumbers(t, warehouse, [OtherGoodsReceipt]);
   t.mock.method(WarehouseLocation, 'findOne', (filter) => query(filter.locationType === 'QUARANTINE' ? quarantine : staging));
+  t.mock.method(User, 'updateMany', async () => ({ matchedCount: 1 }));
   const saved = captureSaves(t, OtherGoodsReceipt);
   const result = await createOtherReceipt(user, {
     operationKey: 'other-create-damaged',

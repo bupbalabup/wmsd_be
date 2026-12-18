@@ -1,4 +1,5 @@
 import { currentRole } from '../../shared/utils/userRole.js';
+import { UNIT } from '../../shared/utils/units.js';
 import { forbiddenError } from '../../shared/utils/ApiError.js';
 import { defaultStagingLocation, freeQuantity, freeQuantities, moveStock, stocktakeLockedLocations } from '../../shared/utils/stock.js';
 import { escapeRegex } from '../../shared/utils/domain.js';
@@ -11,19 +12,65 @@ function requireAccounting(user) {
   if (currentRole(user)?.code !== 'ACCOUNTANT') throw forbiddenError('Kế toán lập đơn trả hàng tồn kho');
 }
 
-async function purchasedProducts(supplierId, productIds, session) {
+export async function purchasedProducts(supplierId, productIds, session, referenceWarehouseId) {
   const receipts = await m.PurchaseReceipt.find({
     'header.supplierId': supplierId, workflowStatus: 'POSTED',
     ...(productIds && { 'items.productId': { $in: productIds } }),
   }).session(session);
   const totals = new Map();
-  for (const receipt of receipts) for (const item of receipt.items) {
-    if (productIds && !productIds.some(id => same(id, item.productId))) continue;
-    const quantity = await s.effectivePosted(receipt, item._id, session);
-    const id = String(item.productId);
-    if (quantity.gt(0)) totals.set(id, (totals.get(id) ?? exact(0)).plus(quantity));
+  for (const receipt of receipts) {
+    const transactions = await s.activeSourceTransactions(receipt, session);
+    for (const item of receipt.items) {
+      if (productIds && !productIds.some(id => same(id, item.productId))) continue;
+      const quantity = await s.effectivePosted(receipt, item._id, session, transactions);
+      if (!quantity.gt(0)) continue;
+      const id = String(item.productId);
+      const history = totals.get(id) ?? { quantity: exact(0), lots: new Set() };
+      history.quantity = history.quantity.plus(quantity);
+      if (item.lotId) history.lots.add(String(item.lotId));
+      if (referenceWarehouseId && same(receipt.header?.warehouseId, referenceWarehouseId)) {
+        const receivedAt = receipt.header.receivedAt ?? receipt.postedAt ?? receipt.occurredAt;
+        const time = new Date(receivedAt).getTime();
+        const key = String(receipt.documentNo ?? receipt._id) + '/' + String(item.lineNo ?? 0).padStart(10, '0');
+        const last = history.latest;
+        if (Number.isFinite(time) && (!last || time > last.time || (time === last.time && key > last.key))) {
+          history.latest = { time, key, receipt, item };
+        }
+      }
+      totals.set(id, history);
+    }
   }
   return totals;
+}
+
+async function purchaseReferences(supplierId, products, purchased, session, includePrice = true) {
+  const latest = products.map(product => purchased.get(String(product._id))?.latest).filter(Boolean);
+  const orderIds = latest.map(({ receipt }) => receipt.header.purchaseOrderId).filter(Boolean);
+  const orders = includePrice && orderIds.length ? await m.PurchaseOrder.find({
+    _id: { $in: orderIds }, 'header.supplierId': supplierId,
+  }).select('items').session(session) : [];
+  const byId = new Map(orders.map(order => [String(order._id), order]));
+  const lotIds = latest.filter(({ item }) => !item.packagingSnapshot?.baseUnitsPerPackage)
+    .map(({ item }) => item.lotId).filter(Boolean);
+  const lots = lotIds.length ? await m.ProductBatch.find({ _id: { $in: lotIds }, identificationStatus: 'VERIFIED' })
+    .select('piecesPerCarton').session(session) : [];
+  const sizes = new Map(lots.map(lot => [String(lot._id), lot.piecesPerCarton]));
+  const result = new Map();
+  for (const { receipt, item, time } of latest) {
+    const order = byId.get(String(receipt.header.purchaseOrderId));
+    const line = item.purchaseOrderItemId && order?.items.find(row =>
+      same(row._id, item.purchaseOrderItemId) && same(row.productId, item.productId));
+    const factor = line?.priceUnitsPerBase ?? (line?.priceUnit === item.baseUnitSnapshot ? 1 : undefined);
+    const size = item.packagingSnapshot?.baseUnitsPerPackage ?? sizes.get(String(item.lotId));
+    result.set(String(item.productId), {
+      ...(size != null && exact(size).gt(0) && { baseUnitsPerPackage: exact(size).toFixed(),
+        packageUnit: item.packagingSnapshot?.packageUnit ?? UNIT.CARTON }),
+      purchaseReference: { documentNo: receipt.documentNo ?? String(receipt._id), receivedAt: new Date(time).toISOString(),
+        unitPrice: line?.unitPurchasePrice != null && factor != null
+          ? exact(line.unitPurchasePrice).mul(String(factor)).toDecimalPlaces(6).toFixed() : undefined },
+    });
+  }
+  return result;
 }
 
 async function returnedAndCommitted(supplierId, productIds, session) {
@@ -47,7 +94,7 @@ async function returnedAndCommitted(supplierId, productIds, session) {
   return result;
 }
 
-async function availableStock(warehouseId, productIds, session) {
+async function availableStock(warehouseId, productIds, purchased, session) {
   const slots = await m.WarehouseLocation.find({ warehouseId, locationType: 'STORAGE', isActive: true, isPickable: true })
     .select('_id').session(session).lean();
   const blocked = await stocktakeLockedLocations(slots.map(row => row._id), session);
@@ -55,9 +102,10 @@ async function availableStock(warehouseId, productIds, session) {
     .select('_id').session(session).lean();
   const batches = await m.ProductBatch.find({ productId: { $in: productIds }, identificationStatus: 'VERIFIED' })
     .select('_id productId').session(session).lean();
-  const productByBatch = new Map(batches.map(row => [String(row._id), String(row.productId)]));
+  const eligible = batches.filter(row => purchased.get(String(row.productId))?.lots.has(String(row._id)));
+  const productByBatch = new Map(eligible.map(row => [String(row._id), String(row.productId)]));
   const balances = await m.InventoryBalance.find({ holdingPointId: { $in: points.map(row => row._id) },
-    batchId: { $in: batches.map(row => row._id) }, ownerType: 'STORE', qualityStatus: 'GOOD', quantityBase: { $gt: 0 } })
+    batchId: { $in: eligible.map(row => row._id) }, ownerType: 'STORE', qualityStatus: 'GOOD', quantityBase: { $gt: 0 } })
     .session(session);
   const quantities = await freeQuantities(balances, session);
   const result = new Map();
@@ -71,10 +119,10 @@ async function availableStock(warehouseId, productIds, session) {
 async function limits(supplierId, warehouseId, products, purchased, session) {
   const ids = products.map(row => row._id);
   const committed = await returnedAndCommitted(supplierId, ids, session);
-  const stock = await availableStock(warehouseId, ids, session);
+  const stock = await availableStock(warehouseId, ids, purchased, session);
   return new Map(products.map(row => {
     const id = String(row._id);
-    const origin = exact(purchased.get(id) ?? 0).minus(committed.get(id) ?? 0);
+    const origin = exact(purchased.get(id)?.quantity ?? 0).minus(committed.get(id) ?? 0);
     const free = stock.get(id) ?? exact(0);
     return [id, origin.lt(0) ? exact(0) : origin.lt(free) ? origin : free];
   }));
@@ -85,13 +133,15 @@ export async function listSupplierProducts(user, query) {
   s.requirePermission(user, 'supplier_return:create');
   if (!query.supplierId || !query.warehouseId) throw validationError('Chọn kho và nhà cung cấp trước');
   s.requireWarehouseAccess(user, query.warehouseId);
-  const purchased = await purchasedProducts(query.supplierId, undefined, null);
+  const purchased = await purchasedProducts(query.supplierId, undefined, null, query.warehouseId);
   const search = query.search && new RegExp(escapeRegex(query.search), 'i');
   const filter = { _id: { $in: [...purchased.keys()] }, isActive: true, ...(search && { $or: [{ sku: search }, { name: search }] }) };
   const products = await m.Product.find(filter).select('name sku baseUnit wholeBaseUnits imageUrls')
     .sort({ sku: 1, _id: 1 }).skip((query.page - 1) * query.limit).limit(query.limit).lean();
   const available = await limits(query.supplierId, query.warehouseId, products, purchased, null);
+  const references = await purchaseReferences(query.supplierId, products, purchased, null);
   return { items: products.map(row => ({ _id: row._id, name: row.name, code: row.sku, productCode: row.sku,
+    ...references.get(String(row._id)),
     unit: row.baseUnit, baseUnitSnapshot: row.baseUnit, wholeBaseUnits: row.wholeBaseUnits,
     productImageUrl: row.imageUrls?.[0], availableQty: available.get(String(row._id)).toFixed() })),
     total: await m.Product.countDocuments(filter), page: query.page, limit: query.limit };
@@ -99,9 +149,12 @@ export async function listSupplierProducts(user, query) {
 
 export async function stockDraftReview(doc, session) {
   const ids = doc.items.map(item => item.productId);
-  const bought = await purchasedProducts(doc.header.supplierId, ids, session);
-  const available = await limits(doc.header.supplierId, doc.header.warehouseId, ids.map(_id => ({ _id })), bought, session);
-  return doc.items.map(item => ({ lineId: String(item._id), available: available.get(String(item.productId)).toFixed() }));
+  const bought = await purchasedProducts(doc.header.supplierId, ids, session, doc.header.warehouseId);
+  const products = ids.map(_id => ({ _id }));
+  const available = await limits(doc.header.supplierId, doc.header.warehouseId, products, bought, session);
+  const references = await purchaseReferences(doc.header.supplierId, products, bought, session);
+  return doc.items.map(item => ({ lineId: String(item._id), available: available.get(String(item.productId)).toFixed(),
+    ...references.get(String(item.productId)) }));
 }
 
 export async function buildSupplierStockOrder(input, doc, actor, session) {
@@ -118,8 +171,9 @@ export async function buildSupplierStockOrder(input, doc, actor, session) {
       $inc: { version: 1 },
     }, { session, upsert: true });
   }
-  const purchased = await purchasedProducts(supplierId, productIds, session);
+  const purchased = await purchasedProducts(supplierId, productIds, session, warehouseId);
   const products = await m.Product.find({ _id: { $in: productIds }, isActive: true }).session(session);
+  const references = await purchaseReferences(supplierId, products, purchased, session, false);
   const available = await limits(supplierId, warehouseId, products, purchased, session);
   const order = doc ?? await envelope(m.SupplierReturn, actor, { warehouseId, supplierId, stockOrder: true },
     [], input.saveDraft ? 'DRAFT' : 'PENDING_APPROVAL', input.note);
@@ -132,7 +186,9 @@ export async function buildSupplierStockOrder(input, doc, actor, session) {
     if (!product || !purchased.has(row.productId)) throw validationError('Sản phẩm chưa có phiếu nhập hiệu lực của nhà cung cấp');
     await s.assertWholeQuantity(product._id, row.qtyBase, session);
     if (exact(row.qtyBase).gt(available.get(row.productId))) throw validationError('Số lượng trả vượt hạn mức mua hoặc tồn khả dụng của ' + product.name);
+    const { packageUnit, baseUnitsPerPackage } = references.get(row.productId) ?? {};
     order.items.push({ _id: newId(), lineNo: order.items.length + 1, lineKind: 'SUPPLIER_RETURN',
+      ...(baseUnitsPerPackage && { packagingSnapshot: { packageUnit, baseUnitsPerPackage } }),
       productId: product._id, productNameSnapshot: product.name, enteredUnit: product.baseUnit,
       baseUnitSnapshot: product.baseUnit, baseUnitsPerUnit: '1', enteredQty: row.qtyBase, qtyBase: row.qtyBase,
       details: { phase: 'STOCK_ORDER', ownerType: 'STORE', unitReturnPrice: row.unitReturnPrice } });
@@ -164,6 +220,7 @@ export async function executeStockOrder(step, doc, actor, session, input) {
 
   const issue = await draftIssue(doc, session);
   if (step === 'pick') {
+    const purchased = await purchasedProducts(doc.header.supplierId, doc.items.map(item => item.productId), session);
     const allocations = new Set();
     const totals = new Map();
     const contexts = [];
@@ -181,6 +238,8 @@ export async function executeStockOrder(step, doc, actor, session, input) {
           || !same(ctx.location?.warehouseId, warehouseId) || ctx.location.locationType !== 'STORAGE'
           || !ctx.location.isPickable || !ctx.location.isActive || ctx.balance.ownerType !== 'STORE' || ctx.balance.qualityStatus !== 'GOOD')
         throw validationError('Chọn đúng lô hàng tốt tại ô lưu trữ của kho xuất');
+      if (!purchased.get(String(item.productId))?.lots.has(String(ctx.batch._id)))
+        throw validationError('Lô hàng không có phiếu nhập mua còn hiệu lực từ nhà cung cấp của đơn trả.');
       s.validateCartonQuantity(row.cartonQtyBase, row.qtyBase, ctx.batch.piecesPerCarton);
       contexts.push({ ...ctx, item, qtyBase: row.qtyBase, cartonQtyBase: row.cartonQtyBase });
     }

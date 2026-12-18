@@ -21,6 +21,8 @@
 - **KHO-04.** Chỉ Store Owner lập, ghi sổ và đóng tồn đầu kỳ. Phiếu nháp còn mở chặn đóng kỳ. Sau khi đóng, xử lý sai lệch qua kiểm kê.
 - **KHO-05.** Khi bật bắt buộc tải trọng, kiểm tra dữ liệu cân nặng và giới hạn của ô. Xem [cách tính sức chứa](07-cat-hang.md).
 - **KHO-06.** Mỗi dòng tồn đầu ghi nhận một ô lưu trữ đúng với số đếm tại mốc tồn đầu. Nếu hàng thực tế nằm ở nhiều ô, dùng một dòng cho mỗi ô. Khi mở gợi ý, sức chứa tính cả tồn đang có, phần giữ chỗ còn hiệu lực và lượng của các dòng khác trong bảng. Kiểm tra một đơn vị hàng có vừa ô khi xoay và tổng lượng có vừa sức chứa. Chế độ theo dõi tải trọng hiển thị cảnh báo.
+- **KHO-07.** Sơ đồ 3D tô vàng ô có chỗ giữ còn hiệu lực. Chi tiết ô tách số lệnh và thể tích đang giữ cho cất hàng và chuyển vị trí. Nhiều dòng của cùng lệnh tại một ô chỉ tính là một lệnh. Chỉ tính phần chưa sử dụng, bỏ qua chỗ đã nhả hoặc hết hạn.
+- **KHO-08.** Thể tích còn trống bằng dung tích ô trừ thể tích hàng thực có và thể tích đang giữ, tối thiểu bằng 0. Nếu ô có một mã hàng, chia thể tích còn trống cho thể tích một đơn vị của mã đó và làm tròn xuống. Ô chưa có hàng dùng mã đang giữ chỗ nếu chỉ có một mã. Khi có nhiều mã thực tế, chỉ hiển thị thể tích. Tải trọng được hiển thị riêng.
 
 ## Tác động tồn kho
 

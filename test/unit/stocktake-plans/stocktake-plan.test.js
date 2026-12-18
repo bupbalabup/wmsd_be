@@ -29,7 +29,6 @@ function mockDetail(t, slips) {
   read(t, models.Stocktake, 'find', slips);
   read(t, models.Warehouse, 'find', [warehouse]);
   read(t, models.WarehouseLocation, 'find', [location]);
-  read(t, models.User, 'find', [counter]);
 }
 
 function mockCreate(t, locations = [location]) {
@@ -73,12 +72,15 @@ test('UTC-BH-014 mốc đến hạn, ngưỡng nhắc và kế hoạch tạm d�
   }
 });
 
-test('UTC-BH-015 chi tiết có hai phiếu theo kỳ và thông tin người đếm', async (t) => {
+// Plans no longer assign counters (15/12/2026): any Warehouse Staff of the warehouse counts.
+test('UTC-BH-015 chi tiết có hai phiếu theo kỳ, danh mục vị trí và không còn người đếm được giao', async (t) => {
   const rows = [1, 0].map(period => ({ _id: id(), workflowStatus: 'PLANNED', header: { planPeriodNo: period } }));
   mockDetail(t, rows);
   const result = await getStocktakePlan(owner, plan._id);
   assert.deepEqual(result.slips.map(row => [row.id, row.periodNo]), rows.map(row => [String(row._id), row.header.planPeriodNo]));
-  assert.equal(result.lookups.counters[0].id, String(counter._id));
+  assert.equal(result.lookups.locations[0].id, String(location._id));
+  assert.equal('counters' in result.lookups, false);
+  assert.equal('assignedCounterIds' in result, false);
 });
 
 test('UTC-BH-016 báo 404 khi kế hoạch không tồn tại và chặn người chưa gán kho', async (t) => {

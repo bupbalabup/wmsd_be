@@ -4,6 +4,8 @@ import jwt from 'jsonwebtoken';
 import { User } from '../src/models/runtime.js';
 import { authenticate } from '../src/middlewares/auth.js';
 
+process.env.JWT_SECRET ||= 'test-only-access-secret';
+
 test('concurrent return reads batch accounts, isolate callers and recheck disabled users', async t => {
   const ids = [1, 2, 3].map(n => String(n).padStart(24, '0'));
   let reads = 0;
@@ -11,7 +13,7 @@ test('concurrent return reads batch accounts, isolate callers and recheck disabl
   const query = data => ({ populate: async () => { reads++; return data.map(a => ({ ...a, $clone: () => structuredClone(a) })); } });
   t.mock.method(User, 'find', filter => query(accounts.filter(a => filter._id.$in.includes(a._id))));
   const request = async userId => {
-    const token = jwt.sign({ userId }, process.env.JWT_SECRET || 'wmsd_default_super_secret_jwt_key_2026');
+    const token = jwt.sign({ userId }, process.env.JWT_SECRET);
     const req = { method: 'GET', originalUrl: '/api/customer-returns?page=1', headers: { authorization: 'Bearer ' + token } };
     await authenticate(req, null, () => {});
     return req.user;

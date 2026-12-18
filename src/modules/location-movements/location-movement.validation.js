@@ -42,7 +42,7 @@ export const listSchema = z.object({ query: z.object({
 }).strict().refine(validDateRange, { message: 'Ngày bắt đầu phải trước ngày kết thúc' }) });
 export const optionsSchema = z.object({ query: z.object({ warehouseId: objectId.optional() }).strict() });
 /** 11/12/2026: ?warehouseId=&balanceIds=a,b (1–100 source balances of the relocation form). */
-export const suggestionsSchema = z.object({ query: z.object({ warehouseId: objectId,
+export const suggestionsSchema = z.object({ query: z.object({ warehouseId: objectId, taskId: documentIdentifier.optional(),
   balanceIds: z.string().transform(s => s.split(',').map(id => id.trim()).filter(Boolean)).pipe(z.array(objectId).min(1).max(100)) }).strict() });
 export const editSchema = z.object({ params: z.object({ id: documentIdentifier }).strict(),
   body: z.object({ idempotencyKey: createBody.shape.idempotencyKey,

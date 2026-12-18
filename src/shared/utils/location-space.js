@@ -34,10 +34,11 @@ export async function activeDestinationReservations(locationIds, session, { excl
   const tasks = await TransferOrder.find({
     ...(excludeTaskId && { _id: { $ne: excludeTaskId } }),
     destinationReservations: { $elemMatch: { locationId: { $in: wanted }, status: 'ACTIVE', expiresAt: { $gt: now } } },
-  }).select('_id destinationReservations').session(session ?? null).lean();
+  }).select('_id header.taskKind destinationReservations').session(session ?? null).lean();
   return tasks.flatMap((task) => (task.destinationReservations ?? [])
     .filter((row) => row.status === 'ACTIVE' && row.expiresAt > now && wanted.includes(String(row.locationId)))
-    .map((row) => ({ ...row, taskId: String(task._id), openQty: exact(String(row.reservedQty)).minus(String(row.consumedQty ?? 0)) }))
+    .map((row) => ({ ...row, taskId: String(task._id), taskKind: task.header?.taskKind,
+      openQty: exact(String(row.reservedQty)).minus(String(row.consumedQty ?? 0)) }))
     .filter((row) => row.openQty.gt(0)));
 }
 
@@ -74,7 +75,8 @@ export async function locationContents(locationIds, session, { excludeTaskId, no
   }
   for (const row of reservations) {
     result.get(String(row.locationId))?.reserved
-      .push({ product: byId.get(String(row.productId)), quantityBase: row.openQty.toFixed(), taskId: row.taskId });
+      .push({ product: byId.get(String(row.productId)), quantityBase: row.openQty.toFixed(), taskId: row.taskId,
+        taskKind: row.taskKind, expiresAt: row.expiresAt });
   }
   return result;
 }
@@ -91,6 +93,7 @@ export async function locationLoads(locationIds, session, options = {}) {
   return new Map([...contents].map(([id, { location, occupied, reserved }]) => [id, {
     ...locationLoadCheck({ maxLoadKg: location.maxLoadKg, occupied, reserved }),
     reservedVolumeMm3: rowsVolume(reserved)?.toFixed() ?? null,
+    ...(options.includeReservations && { reserved }),
   }]));
 }
 

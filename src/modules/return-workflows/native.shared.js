@@ -158,7 +158,7 @@ export async function resolveClaim(itemId,quantity,kind,document,user,session) {
  const before=claim.version;claim.events.push({kind,quantityBase:String(quantity),sourceRef:ref(document),performedBy:user._id,performedAt:new Date()});claim.version++;
  await claim.validate();const result=await m.ReturnQuantityClaim.updateOne({_id:claim._id,version:before},{$set:{events:claim.events},$inc:{version:1}},{session});if(result.matchedCount!==1)throw versionConflict();
 }
-async function activeSourceTransactions(doc,session) {
+export async function activeSourceTransactions(doc,session) {
  const roots=await m.StockTransaction.find({sourceId:doc._id,reversedTransactionId:{$exists:false}}).session(session);
  const active=[];
  for(const root of roots){
@@ -188,6 +188,13 @@ export async function effectivePosted(doc,itemId,session,transactions) {
  for(const root of roots)total=total.plus(sum(root.movements.filter(x=>same(x.sourceLineId,itemId)&&(['GI_SALE','GI_SUPPLIER_RETURN'].includes(doc.documentKind)?x.fromBalanceId:x.toBalanceId)),'quantityBase'));
  return total;
 }
+export function commonLotPackaging(lots) {
+ const first=lots?.[0];
+ if(!first?.baseUnitsPerPackage || !lots.every(lot=>lot.baseUnitsPerPackage!=null &&
+  exact(lot.baseUnitsPerPackage).eq(first.baseUnitsPerPackage) && lot.packageUnit===first.packageUnit)) return {};
+ return {baseUnitsPerPackage:first.baseUnitsPerPackage,packageUnit:first.packageUnit};
+}
+
 export async function postedIssueLots(doc,itemId,session,transactions) {
  if(doc.workflowStatus!=='POSTED')return [];
  const item=doc.items.id(itemId);
