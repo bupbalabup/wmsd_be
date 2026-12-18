@@ -13,7 +13,7 @@ const attachment = { storageKey: 'fixture/failed', checksum: 'c'.repeat(64), med
 
 test('UTC-FD-001 nguồn giao thất bại lịch sử chỉ nhận trong hạn mức còn lại', async (t) => {
   const salesItem = baseLine('5');
-  const requestItem = baseLine('5', { details: { salesOrderLineId: salesItem._id } });
+  const requestItem = baseLine('5', { details: { customerRequestLineId: salesItem._id } });
   const deliveryItem = baseLine('5', { details: { issueRequestLineId: requestItem._id } });
   const issueItem = baseLine('5', { lotId: lot._id, lineKind: 'SALES_GOODS_ISSUE', details: { outboundDeliveryLineId: deliveryItem._id } });
   const issue = new models.SalesGoodsIssue({
@@ -27,8 +27,8 @@ test('UTC-FD-001 nguồn giao thất bại lịch sử chỉ nhận trong hạn 
   mockDocumentNumbers(t, warehouse, [models.FailedDelivery]);
   read(t, models.SalesGoodsIssue, 'findOne', issue);
   read(t, models.DeliveryOrder, 'findOne', { header: { issueRequestId: requestId }, items: itemList(deliveryItem) });
-  read(t, models.WarehouseIssueRequest, 'findOne', { _id: requestId, header: { salesOrderId: id() }, items: itemList(requestItem) });
-  read(t, models.SalesOrder, 'findById', { items: itemList(salesItem), deliveryConfirmations: [
+  read(t, models.WarehouseIssueRequest, 'findOne', { _id: requestId, header: { customerRequestId: id() }, items: itemList(requestItem) });
+  read(t, models.CustomerRequest, 'findById', { items: itemList(salesItem), deliveryConfirmations: [
     { workflowStatus: 'CONFIRMED', items: [{ qtyBase: '2', details: { salesIssueLineId: issueItem._id } }] },
   ] });
   read(t, models.ReturnSourceLock, 'updateOne', { matchedCount: 1 });
