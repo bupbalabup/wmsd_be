@@ -12,13 +12,17 @@ Accountant đề nghị trả hàng trong hạn mức còn được trả. Sau k
 
 | Bước | Người thực hiện | Thao tác và kết quả |
 |---|---|---|
-| 1. Create Supplier Return Request | Accountant | Chọn nhà cung cấp, kho, sản phẩm, lượng và đơn giá trả. WMSD kiểm tra lịch sử mua và tồn tốt khả dụng. Chưa chọn lô, ô hoặc dòng phiếu nhập. |
+| 1. Create Supplier Return Request | Accountant | Chọn nhà cung cấp, kho và sản phẩm. Nhập số hộp và viên lẻ, kiểm tra giá gợi ý rồi sửa đơn giá trả nếu cần. WMSD kiểm tra lịch sử mua và tồn tốt khả dụng. Kế toán chưa cần chọn lô hoặc ô. |
 | 2. Review Supplier Return Request | Store Owner | Duyệt thì đề nghị ở `READY`, chuyển sang bước 4. Nếu trả về, ghi lý do để Accountant quyết định sửa hay hủy. |
 | Sửa đề nghị? | Accountant | Sửa thì sang bước 3. Nếu hủy, giải phóng phần đã giữ và kết thúc. Người lập cũng có thể rút yêu cầu còn chờ duyệt. |
 | 3. Edit Supplier Return Request | Accountant | Chỉnh đề nghị và gửi lại bước 2. Kho chỉ chuẩn bị hàng sau khi được duyệt. |
 | 4. Create Goods Issue | Warehouse Staff | Lập phiếu xuất nháp liên kết đề nghị đã duyệt. Đề nghị chuyển sang `ISSUE_DRAFT`. |
 | 5. Pick and Pack Goods | Warehouse Staff | Lấy theo lô, ô và lượng thực tế. Hệ thống giữ hàng khi lấy (`PICKED`). Xác nhận đóng gói chuyển hàng tới khu tập kết đang hoạt động (`PACKED`). Thiếu khu tập kết thì dừng ở bước này. |
 | 6. Post Goods Issue | Warehouse Staff | Xác nhận xuất kho một lần. WMSD trừ lượng đã đóng gói khỏi khu tập kết, ghi sổ phiếu và hoàn tất yêu cầu trong cùng giao dịch. Accountant xem chứng từ đã hoàn tất. |
+
+**Giá tham chiếu.** WMSD hiện số phiếu và ngày nhập gần nhất còn hiệu lực của sản phẩm từ nhà cung cấp tại kho đã chọn. Giá lấy từ đúng dòng đơn mua của phiếu đó, quy về một viên. Nếu thiếu liên kết hoặc giá, kế toán nhập tay. Mở lại nháp vẫn giữ giá đã nhập. Phiếu tham chiếu không giới hạn các lô đủ điều kiện xuất trả.
+
+**Quy cách.** Đơn lưu quy cách tại lúc lập để hiển thị nhất quán khi duyệt. Nếu một hộp có 4 viên, 1 hộp và 2 viên với giá trả 42.000 đồng/viên có thành tiền 252.000 đồng. Khi lấy hàng, kho dùng quy cách thực tế của lô đã chọn. Nếu thiếu quy cách thì dùng đơn vị gốc.
 
 **Điểm kết thúc.** Nhánh hủy kết thúc trước khi lập phiếu xuất. Nhánh được duyệt kết thúc tại bước 6. Lấy và đóng gói là hai thao tác cùng thuộc bước 5.
 

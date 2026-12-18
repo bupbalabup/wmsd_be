@@ -168,8 +168,9 @@ async function sourceLookup(user, query) {
         const remaining = exact(lot.quantityBase).minus(committed);
         return { ...lot, claimedQty: committed.toFixed(), availableQty: remaining.gt(0) ? remaining.toFixed() : '0' };
       }));
-      row.baseUnitsPerPackage = row.sourceLots.length === 1 ? row.sourceLots[0].baseUnitsPerPackage : undefined;
-      row.packageUnit = row.sourceLots.length === 1 ? row.sourceLots[0].packageUnit : undefined;
+      const packaging = s.commonLotPackaging(row.sourceLots);
+      row.baseUnitsPerPackage = packaging.baseUnitsPerPackage;
+      row.packageUnit = packaging.packageUnit;
     }
     return row;
   }

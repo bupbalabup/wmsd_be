@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as models from '../../../src/models/runtime.js';
-import { issueQuantities } from '../../../src/modules/return-workflows/native.shared.js';
+import { commonLotPackaging, issueQuantities } from '../../../src/modules/return-workflows/native.shared.js';
 import { createSupplierReturn } from '../../../src/modules/return-workflows/native.service.js';
 import { lookupSchema } from '../../../src/modules/return-workflows/native.validation.js';
-import { executeStockOrder } from '../../../src/modules/return-workflows/supplier-stock-return.js';
+import { executeStockOrder, listSupplierProducts, stockDraftReview } from '../../../src/modules/return-workflows/supplier-stock-return.js';
 import { captureSaves, mockCommand, mockDocumentNumbers, query, read } from '../../helpers/unit-persistence.js';
 import { actor, id, product, supplier, warehouse } from '../../helpers/unit-purchasing.js';
 import { lot } from '../../helpers/unit-stock.js';
@@ -18,13 +18,17 @@ const input = {
 
 function mockPurchaseHistory(t, receivedQty, receivedLot = lot._id) {
   const receiptLine = id();
-  const receipt = { _id: 'PNM-KTEST-261211-000001', workflowStatus: 'POSTED', items: [{ _id: receiptLine, productId: product._id, lotId: receivedLot }] };
+  const receipt = { _id: 'PNM-KTEST-261211-000001', workflowStatus: 'POSTED',
+    header: { warehouseId: warehouse._id, receivedAt: new Date('2026-12-11'), purchaseOrderId: id() },
+    items: [{ _id: receiptLine, productId: product._id, lotId: receivedLot, purchaseOrderItemId: id(),
+      packagingSnapshot: { packageUnit: 'Hộp', baseUnitsPerPackage: '4' } }] };
+  const receipts = [receipt];
   const balance = { _id: id(), batchId: lot._id, quantityBase: '3' };
   mockCommand(t, accountant);
   mockDocumentNumbers(t, warehouse, [models.SupplierReturn]);
   read(t, models.Supplier, 'exists', supplier);
   read(t, models.ReturnSourceLock, 'updateOne', { matchedCount: 1 });
-  read(t, models.PurchaseReceipt, 'find', [receipt]);
+  read(t, models.PurchaseReceipt, 'find', receipts);
   read(t, models.StockTransaction, 'find', [{ _id: id(), movements: [{ sourceLineId: receiptLine, toBalanceId: balance._id, quantityBase: receivedQty }] }]);
   read(t, models.StockTransaction, 'findOne', null);
   read(t, models.Product, 'find', [product]);
@@ -41,16 +45,46 @@ function mockPurchaseHistory(t, receivedQty, receivedLot = lot._id) {
   read(t, models.TransferOrder, 'find', []);
   read(t, models.DefectReport, 'find', []);
   return {
-    requests: captureSaves(t, models.SupplierReturn),
+    receipts, requests: captureSaves(t, models.SupplierReturn),
     issues: captureSaves(t, models.SupplierReturnIssue), movements: captureSaves(t, models.StockTransaction),
   };
 }
+
+test('Chỉ quy đổi tổng nguồn khách trả khi các lô cùng quy cách', () => {
+  const lot = { packageUnit: 'Hộp', baseUnitsPerPackage: '4' };
+  assert.deepEqual(commonLotPackaging([lot, { ...lot, baseUnitsPerPackage: '4.0' }]), lot);
+  assert.deepEqual(commonLotPackaging([lot, { ...lot, baseUnitsPerPackage: '6' }]), {});
+  assert.deepEqual(commonLotPackaging([lot, {}]), {});
+});
+
+test('Giá theo đúng dòng mua của lần nhập hiệu lực gần nhất tại kho, quy về Viên', async t => {
+  const { receipts } = mockPurchaseHistory(t, '8');
+  const [receipt] = receipts;
+  receipts.push({ ...receipt, header: { ...receipt.header, receivedAt: new Date('2026-12-10'), purchaseOrderId: id() } },
+    { ...receipt, header: { ...receipt.header, receivedAt: new Date('2026-12-12'), warehouseId: id() } },
+    { ...receipt, header: { ...receipt.header, receivedAt: new Date('2026-12-13') },
+      items: [{ ...receipt.items[0], _id: id() }] });
+  read(t, models.Product, 'countDocuments', 1);
+  read(t, models.PurchaseOrder, 'find', [{ _id: receipt.header.purchaseOrderId, items: [
+    { _id: id(), productId: product._id, unitPurchasePrice: '1' },
+    { _id: receipt.items[0].purchaseOrderItemId, productId: product._id, unitPurchasePrice: '172000', priceUnitsPerBase: '0.25' },
+  ] }]);
+  const { items: [row] } = await listSupplierProducts(accountant, { ...input, page: 1, limit: 10 });
+  assert.equal(row.baseUnitsPerPackage, '4');
+  assert.deepEqual(row.purchaseReference, { documentNo: receipt._id, receivedAt: '2026-12-11T00:00:00.000Z', unitPrice: '43000' });
+  delete receipt.items[0].purchaseOrderItemId;
+  const [review] = await stockDraftReview({ header: input, items: receipt.items }, null);
+  assert.equal(review.purchaseReference.unitPrice, undefined);
+  assert.equal(review.baseUnitsPerPackage, '4');
+});
 
 test('UTC-SR-001 gửi yêu cầu trả NCC trong hạn mức và chờ duyệt', async (t) => {
   const { requests, issues, movements } = mockPurchaseHistory(t, '3');
   const result = await createSupplierReturn(accountant, input);
   assert.equal(result.workflowStatus, 'PENDING_APPROVAL');
   assert.equal(String(requests[0].items[0].qtyBase), '3');
+  assert.equal(String(requests[0].items[0].packagingSnapshot.baseUnitsPerPackage), '4');
+  assert.equal(String(requests[0].items[0].details.unitReturnPrice), '1000');
   assert.deepEqual([issues.length, movements.length], [0, 0]);
 });
 

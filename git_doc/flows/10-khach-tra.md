@@ -10,6 +10,8 @@
 
 Khách muốn trả lại một phần hoặc toàn bộ hàng đã mua. Sales Staff xác định nguồn bán. Store Owner duyệt trước khi kho nhận hàng. Mỗi đợt nhận có phiếu và lệnh cất riêng.
 
+Nếu các lô của dòng xuất có cùng quy cách, tổng theo nguồn hiển thị bằng hộp và viên lẻ. Nếu quy cách khác nhau hoặc chưa đủ thông tin, tổng theo nguồn dùng đơn vị gốc. Chọn lô để xem lượng theo quy cách riêng của lô đó.
+
 | Bước | Người thực hiện | Thao tác và kết quả |
 |---|---|---|
 | 1. Create Customer Return Request | Sales Staff | Tìm khách theo số điện thoại, chọn đơn bán hoàn tất và các dòng đã xuất. Kiểm tra lô và lượng còn được trả. Màn hình lập, sửa và xem đơn khách trả không hiển thị giá bán, thành tiền hoặc tổng tiền hoàn dự kiến. Nhập lượng, lý do rồi gửi duyệt. |

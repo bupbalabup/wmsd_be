@@ -188,6 +188,13 @@ export async function effectivePosted(doc,itemId,session,transactions) {
  for(const root of roots)total=total.plus(sum(root.movements.filter(x=>same(x.sourceLineId,itemId)&&(['GI_SALE','GI_SUPPLIER_RETURN'].includes(doc.documentKind)?x.fromBalanceId:x.toBalanceId)),'quantityBase'));
  return total;
 }
+export function commonLotPackaging(lots) {
+ const first=lots?.[0];
+ if(!first?.baseUnitsPerPackage || !lots.every(lot=>lot.baseUnitsPerPackage!=null &&
+  exact(lot.baseUnitsPerPackage).eq(first.baseUnitsPerPackage) && lot.packageUnit===first.packageUnit)) return {};
+ return {baseUnitsPerPackage:first.baseUnitsPerPackage,packageUnit:first.packageUnit};
+}
+
 export async function postedIssueLots(doc,itemId,session,transactions) {
  if(doc.workflowStatus!=='POSTED')return [];
  const item=doc.items.id(itemId);

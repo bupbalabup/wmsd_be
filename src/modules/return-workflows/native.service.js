@@ -630,6 +630,9 @@ export function reviewReturnDraft(Model, user, id) {
     if (lotRemaining && lotRemaining.lt(available)) available = lotRemaining;
     const returned = await s.customerReceivedQuantity(source.item._id, session);
     rows.push({ lineId: String(item._id), received: String(source.allowance), claimed: claimed.toFixed(),
+     ...(source.sourceLots ? s.commonLotPackaging(source.sourceLots) : {
+      baseUnitsPerPackage: source.item.packagingSnapshot?.baseUnitsPerPackage?.toString(),
+      packageUnit: source.item.packagingSnapshot?.packageUnit }),
      returned: returned.plus(String(source.item.previouslyReturnedQty ?? '0')).toFixed(),
      available: available.gt(0) ? available.toFixed() : '0', sourceAvailable: sourceAvailable.gt(0) ? sourceAvailable.toFixed() : '0' });
    }
