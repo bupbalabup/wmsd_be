@@ -1,6 +1,9 @@
 import { registerWarehouseWork } from '../../shared/utils/warehouse-work.js';
 import { rackContents } from '../../shared/utils/rack-contents.js';
-import { assertStorageDimensions } from '../../shared/utils/location-space.js';
+import { assertLocationLoad, assertStorageDimensions } from '../../shared/utils/location-space.js';
+import {
+  addDestinationHold, consumeDestinationReservations, releaseDestinationHolds, replaceDestinationPlan, reservationDto,
+} from '../putaway/destination-reservations.js';
 import { databaseId } from "../../models/document-identity.js";
 import { escapeRegex } from "../../shared/utils/domain.js";
 import mongoose from "mongoose";
@@ -54,6 +57,8 @@ import {
   sourceContext,
   locationAt,
   guardLocations,
+  freeQuantity,
+  heldQuantity,
   pendingTaskQuantity,
   pinnedDirectIssueHolds,
   remainingReservation,
@@ -164,7 +169,7 @@ export async function relocationItems(
   previous = [],
 ) {
   const warehouse = await relocationWarehouse(warehouseId, session);
-  const result = [],
+  const result = [], planned = [],
     totals = new Map(),
     packaging = new Map();
   for (const [index, line] of input.lines.entries()) {
@@ -178,7 +183,7 @@ export async function relocationItems(
       throw validationError("Tồn nguồn không hợp lệ");
     if (ctx.balance.version !== line.sourceBalanceVersion)
       throw versionConflict("Tồn nguồn đã thay đổi", ctx.balance.version);
-    await relocationTarget(ctx, line.toLocationId, warehouse, session);
+    const target = await relocationTarget(ctx, line.toLocationId, warehouse, session);
     if (typeof line.enteredQty !== "string" || !/^\d+$/.test(line.enteredQty))
       throw validationError("Số hộp hoặc viên phải là số nguyên");
     const old = previous.find(
@@ -233,8 +238,14 @@ export async function relocationItems(
     }).session(session);
     const pinned = await pinnedDirectIssueHolds(holds, session);
     const fixed = pinned.reduce((sum, row) => sum.plus(remainingReservation(row)), exact(0));
+    const blocked = await heldQuantity(ctx.balance._id, session);
     if (total.plus(pending).plus(fixed).gt(String(ctx.balance.quantityBase)))
       throw validationError("Tồn nguồn đã được lập lệnh khác");
+    if (total.plus(pending).plus(fixed).plus(blocked).gt(String(ctx.balance.quantityBase)))
+      throw validationError("Lượng chuyển thuộc phần hàng đang bị chặn");
+    if (target.locationType === "STORAGE") {
+      planned.push({ row: item, product: ctx.product, qty: exact(item.qtyBase), locationId: String(target._id) });
+    }
     result.push({
       ...item,
       details: {
@@ -256,8 +267,59 @@ export async function relocationItems(
     ]),
     session,
   );
-  return result;
+  return { items: result, planned };
 }
+// An execution reference lets availability count the task and its hold only once.
+// Existing movable holds (e.g. a sales order) keep their own demand and follow the stock.
+async function reserveSources(document, actor, session, moved = () => exact(0)) {
+  const freeByBalance = new Map();
+  for (const item of document.items) {
+    const balanceId = item.details.sourceBalanceId;
+    const key = String(balanceId);
+    const left = exact(item.qtyBase).minus(moved(item));
+    if (!left.gt(0)) continue;
+    if (!freeByBalance.has(key)) {
+      const balance = await InventoryBalance.findById(balanceId).session(session);
+      freeByBalance.set(key, await freeQuantity(balance, session, document._id));
+    }
+    const free = freeByBalance.get(key);
+    const qty = free.lt(left) ? free : left;
+    if (!qty.gt(0)) continue;
+    const ref = { documentType: "transfer_orders", documentId: document._id, itemId: item._id };
+    await new StockReservation({
+      demandRef: ref, executionRef: ref, balanceId, reservedQty: qty.toFixed(),
+      creationKey: `RELOCATE:${document._id}:${document.version}:${item._id}`,
+      createdBy: actor._id,
+    }).save({ session });
+    freeByBalance.set(key, free.minus(qty));
+  }
+}
+
+async function settleSources(document, actor, session, allocations) {
+  const holds = await StockReservation.find({
+    "demandRef.documentType": "transfer_orders",
+    "demandRef.documentId": document._id,
+  }).session(session);
+  const field = allocations ? "consumedQty" : "releasedQty";
+  for (const hold of holds) {
+    const left = remainingReservation(hold);
+    if (!left.gt(0)) continue;
+    const requested = allocations
+      ? allocations.filter(({ item }) => same(item._id, hold.demandRef.itemId))
+          .reduce((sum, row) => sum.plus(row.quantity), exact(0))
+      : left;
+    const qty = requested.lt(left) ? requested : left;
+    if (!qty.gt(0)) continue;
+    const result = await StockReservation.updateOne(
+      { _id: hold._id, version: hold.version },
+      { $set: { [field]: exact(hold[field]).plus(qty).toFixed(), updatedBy: actor._id }, $inc: { version: 1 } },
+      { session },
+    );
+    if (result.matchedCount !== 1) throw versionConflict("Giữ hàng đã thay đổi");
+  }
+  return holds.length;
+}
+
 export function createLocationMovement(user, input) {
   return command(
     user,
@@ -269,7 +331,8 @@ export function createLocationMovement(user, input) {
     async (session, actor) => {
       requireWarehouseAccess(actor, input.warehouseId);
       await registerWarehouseWork([actor._id], session);
-      const document = await new TransferOrder({
+      const { items, planned } = await relocationItems(actor, input.warehouseId, input, session);
+      const document = new TransferOrder({
         ...(await nextDocumentFields(
           TransferOrder,
           "TO",
@@ -285,9 +348,11 @@ export function createLocationMovement(user, input) {
           assignedTo: actor._id,
           reason: input.reason,
         },
-        items: await relocationItems(actor, input.warehouseId, input, session),
-      }).save({ session });
-      // 11/12/2026: every command keeps the order before and after in its audit (history shows the change).
+        items,
+      });
+      await replaceDestinationPlan(document, planned, actor, session);
+      await document.save({ session });
+      await reserveSources(document, actor, session);
       return { document, auditChanges: snapshotChange(null, await relocationSnapshot(document, session)) };
     },
   );
@@ -325,7 +390,7 @@ async function canCancelMovement(actor, document, session = null) {
 export async function getLocationMovement(user, id) {
   requirePermission(user, "stock_relocation:read");
   const document = await TransferOrder.findById(id)
-    .select(movementDetailFields)
+    .select(movementDetailFields + " destinationReservations")
     .lean();
   if (!document) throw notFoundError();
   requireWarehouseAccess(user, document.header.warehouseId);
@@ -347,6 +412,7 @@ export async function getLocationMovement(user, id) {
   return {
     ...display,
     canCancel,
+    destinationReservations: reservationDto(document).map(({ receiptLineId, ...hold }) => ({ ...hold, lineId: receiptLineId })),
     transactions: transactions.map((t) => ({
       ...dto(t),
       movements: t.movements.map(m => ({
@@ -493,7 +559,7 @@ export function editLocationMovement(user, id, input) {
       if (document.workflowStatus !== "OPEN")
         throw validationError("Lệnh không còn mở");
       const snapshotBefore = await relocationSnapshot(document, session);
-      document.items = await relocationItems(
+      const { items, planned } = await relocationItems(
         actor,
         document.header.warehouseId,
         input,
@@ -501,8 +567,12 @@ export function editLocationMovement(user, id, input) {
         id,
         document.items,
       );
+      document.items = items;
       document.header.reason = input.reason;
+      await replaceDestinationPlan(document, planned, actor, session);
+      await settleSources(document, actor, session);
       const saved = await saveVersion(document, input.expectedVersion, session);
+      await reserveSources(saved, actor, session);
       return {
         document: saved,
         versionBefore: input.expectedVersion,
@@ -531,6 +601,8 @@ export function cancelLocationMovement(user, id, input) {
         document.items.map((item) => item.details.fromLocationId),
         session,
       );
+      await settleSources(document, actor, session);
+      releaseDestinationHolds(document, "CANCELLED");
       document.workflowStatus = "CANCELLED";
       document.cancelReason = input.reason;
       document.cancelledBy = actor._id;
@@ -573,6 +645,30 @@ function tripAllocations(document, lines, moved) {
   return selected;
 }
 
+// Keep the original expiry when a trip simply uses part of its planned bin.
+// A split or reroute may leave a different quantity at the line's new default.
+function settleDestinations(document, selected, storageIds, moved, actor, complete) {
+  const now = new Date();
+  consumeDestinationReservations(document, selected.map(({ item, toLocationId, quantity }) => ({
+    receiptLineId: item._id, locationId: toLocationId, qtyBase: quantity,
+  })), { complete, now });
+  const changed = new Set();
+  if (complete) return changed;
+  for (const item of new Set(selected.map(part => part.item))) {
+    const locationId = String(item.details.toLocationId);
+    const left = exact(item.qtyBase).minus(moved(item));
+    const hold = document.destinationReservations?.find(row => row.status === "ACTIVE" && same(row.receiptLineId, item._id));
+    if (hold && hold.expiresAt > now && same(hold.locationId, locationId) &&
+        exact(hold.reservedQty).minus(String(hold.consumedQty)).eq(left)) continue;
+    releaseDestinationHolds(document, "REPLANNED", now, item._id);
+    if (left.gt(0) && storageIds.has(locationId)) {
+      addDestinationHold(document, item, locationId, left, actor, now);
+      changed.add(locationId);
+    }
+  }
+  return changed;
+}
+
 export function confirmLocationMovement(user, id, input) {
   return command(
     user,
@@ -608,6 +704,7 @@ export function confirmLocationMovement(user, id, input) {
         .select("_id version")
         .session(session);
       const confirmedMoves = [];
+      const storageIds = new Set();
       const sources = new Map();
       for (const { item, toLocationId, quantity } of selected) {
         const sourceId = String(item.details.sourceBalanceId);
@@ -628,11 +725,13 @@ export function confirmLocationMovement(user, id, input) {
         )
           throw validationError("Tồn không khớp lệnh");
         const target = await relocationTarget(ctx, toLocationId, warehouse, session);
+        if (target.locationType === "STORAGE") storageIds.add(String(toLocationId));
         confirmedMoves.push({ lineId: String(item._id), qtyBase: quantity, toLocationCode: target.code });
       }
       const locations = selected.flatMap(({ item, toLocationId }) => [item.details.fromLocationId, toLocationId]);
       await guardLocations(locations, session);
       const posting = beginStock(document, actor, "RELOCATE", input);
+      const holdCount = await settleSources(document, actor, session, selected);
       for (const { item, toLocationId, quantity, measuredLoad } of selected) {
         // Only the lot/owner/quality identity is reused. moveStock reads the live quantities for each allocation.
         const ctx = sources.get(String(item.details.sourceBalanceId));
@@ -658,8 +757,6 @@ export function confirmLocationMovement(user, id, input) {
           },
         );
       }
-      // Every destination must fit. An overfull legacy source can still be emptied in several trips.
-      await verifyCapacity(selected.map(part => part.toLocationId), session);
       await posting.save({ session });
       const after = await InventoryBalance.find({
         _id: { $in: before.map((b) => b._id) },
@@ -675,15 +772,11 @@ export function confirmLocationMovement(user, id, input) {
             same(b._id, old._id),
           ).version;
       }
-      const complete = document.items.every((item) =>
-        moved(item)
-          .plus(
-            posting.movements
-              .filter((m) => same(m.sourceLineId, item._id))
-              .reduce((n, m) => n.plus(String(m.quantityBase)), exact("0")),
-          )
-          .eq(String(item.qtyBase)),
-      );
+      const movedAfterTrip = item => posting.movements
+        .filter(row => same(row.sourceLineId, item._id))
+        .reduce((sum, row) => sum.plus(String(row.quantityBase)), moved(item));
+      const complete = document.items.every(item => movedAfterTrip(item).eq(String(item.qtyBase)));
+      const replanned = settleDestinations(document, selected, storageIds, movedAfterTrip, actor, complete);
       document.workflowStatus = complete ? "CONFIRMED" : "PARTIAL";
       if (complete) {
         document.header.confirmedBy = actor._id;
@@ -691,6 +784,14 @@ export function confirmLocationMovement(user, id, input) {
       }
       document.stockTransactionId = posting._id;
       const saved = await saveVersion(document, input.expectedVersion, session);
+      // Read the updated holds in this transaction. Stock already moved must count only once.
+      const targets = selected.map(part => part.toLocationId);
+      await verifyCapacity(targets, session, targets);
+      for (const locationId of replanned) await assertLocationLoad(locationId, [], session);
+      // Older orders only had a pending task. Protect the remainder on their first partial trip.
+      if (!complete && !holdCount) {
+        await reserveSources(saved, actor, session, movedAfterTrip);
+      }
       return {
         document: saved,
         versionBefore: input.expectedVersion,

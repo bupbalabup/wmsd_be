@@ -8,7 +8,7 @@ import {
 } from "../../shared/utils/ApiError.js";
 import { currentRole, rolePermissions, userRoleDto } from "../../shared/utils/userRole.js";
 import { displayRoleName } from "../../shared/utils/roleNames.js";
-import { generateRefreshToken } from "../../config/jwt.js";
+import { accessTokenSecret, generateRefreshToken } from "../../config/jwt.js";
 import { escapeRegex } from "../../shared/utils/domain.js";
 import { appendAudit, changedFields } from "../../shared/utils/audit.js";
 import {
@@ -33,8 +33,6 @@ import {
   verifyChallenge,
 } from "../../shared/utils/otpChallenge.js";
 
-const JWT_SECRET =
-  process.env.JWT_SECRET || "wmsd_default_super_secret_jwt_key_2026";
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || "7d";
 const rolePopulation = 'roleId';
 
@@ -63,7 +61,7 @@ function sessionResult(user) {
       roles: dto.roles,
       permissions: dto.permissions,
     },
-    JWT_SECRET,
+    accessTokenSecret(),
     { expiresIn: JWT_EXPIRES_IN },
   );
   return { accessToken, user: dto };

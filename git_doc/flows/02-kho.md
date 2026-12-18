@@ -20,6 +20,8 @@
 - **KHO-03.** Kéo, xoay hoặc sửa sơ đồ không xác nhận một giao dịch chuyển hàng. Trước khi ngừng dùng hoặc xóa vị trí, kiểm tra tồn, khóa và các tham chiếu đang sử dụng vị trí.
 - **KHO-04.** Chỉ Store Owner lập, ghi sổ và đóng tồn đầu kỳ. Phiếu nháp còn mở chặn đóng kỳ. Sau khi đóng, xử lý sai lệch qua kiểm kê.
 - **KHO-05.** Khi bật bắt buộc tải trọng, kiểm tra dữ liệu cân nặng và giới hạn của ô. Xem [cách tính sức chứa](07-cat-hang.md).
+- **KHO-06.** Sơ đồ 3D tô vàng ô có chỗ giữ còn hiệu lực. Chi tiết ô tách số lệnh và thể tích đang giữ cho cất hàng và chuyển vị trí. Nhiều dòng của cùng lệnh tại một ô chỉ tính là một lệnh. Chỉ tính phần chưa sử dụng, bỏ qua chỗ đã nhả hoặc hết hạn.
+- **KHO-07.** Thể tích còn trống bằng dung tích ô trừ thể tích hàng thực có và thể tích đang giữ, tối thiểu bằng 0. Nếu ô có một mã hàng, chia thể tích còn trống cho thể tích một đơn vị của mã đó và làm tròn xuống. Ô chưa có hàng dùng mã đang giữ chỗ nếu chỉ có một mã. Khi có nhiều mã thực tế, chỉ hiển thị thể tích. Tải trọng được hiển thị riêng.
 
 ## Tác động tồn kho
 

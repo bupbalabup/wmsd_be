@@ -9,7 +9,7 @@ import { assertLocationLoad, assertStorageDimensions, locationContents, rowsVolu
 import { putawayProgress, putawayRows, taskPostings } from './putaway-progress.js';
 
 /**
- * 09/12/2026 (Phase 5E): destination capacity reservation for a PUTAWAY TO.
+ * Destination capacity reservations shared by PUTAWAY and RELOCATE orders.
  * The receiver confirms a plan (receipt line -> location -> quantity); the server checks it against what the
  * location holds and what other tasks reserved, then stores it on the TO (transfer_orders.destinationReservations).
  * Other tasks' suggestions, reservations and stock increases treat that room as taken until the reservation is
@@ -76,27 +76,46 @@ export function reserveDestinations(user, id, input) {
 
     const now = new Date(), active = (task.destinationReservations ?? []).filter(row => row.status === 'ACTIVE');
     await guardLocations([...active.map(row => row.locationId), ...planned.map(row => row.locationId)], session);
-    for (const row of active) close(row, 'RELEASED', input.destinations.length ? 'REPLANNED' : 'CANCELLED', now);
-
-    const warehouse = await Warehouse.findById(task.header.warehouseId).session(session).lean();
-    const targets = [...new Set(planned.map(row => row.locationId))];
-    const contents = await locationContents(targets, session, { excludeTaskId: task._id, now });
-    for (const locationId of targets) {
-      const location = await locationAt(locationId, task.header.warehouseId, ['STORAGE'], session);
-      const requested = planned.filter(row => row.locationId === locationId).map(row => ({ product: row.product, quantityBase: row.qty.toFixed() }));
-      assertVolume(location, warehouse, contents.get(locationId), requested);
-      await assertLocationLoad(locationId, requested, session, { excludeTaskId: task._id });
-    }
-    const expiresAt = new Date(now.getTime() + RESERVATION_TTL_MS);
-    task.destinationReservations = [...(task.destinationReservations ?? []), ...planned.map(row => ({
-      locationId: row.locationId, receiptLineId: row.row._id, productId: row.row.productId, batchId: row.row.lotId,
-      reservedQty: row.qty.toFixed(), consumedQty: '0', status: 'ACTIVE', expiresAt, createdBy: actor._id, createdAt: now }))];
+    await replaceDestinationPlan(task, planned, actor, session, now);
     return { document: await saveVersion(task, input.expectedVersion, session), versionBefore: input.expectedVersion };
   });
 }
 
+/** The caller locks the planned locations and saves the order in the same transaction. */
+export async function replaceDestinationPlan(task, planned, actor, session, now = new Date()) {
+  releaseDestinationHolds(task, planned.length ? 'REPLANNED' : 'CANCELLED', now);
+  if (!planned.length) return;
+  const warehouse = await Warehouse.findById(task.header.warehouseId).session(session).lean();
+  const targets = [...new Set(planned.map(row => row.locationId))];
+  const contents = await locationContents(targets, session, { excludeTaskId: task._id, now });
+  for (const locationId of targets) {
+    const location = await locationAt(locationId, task.header.warehouseId, ['STORAGE'], session);
+    const requested = planned.filter(row => row.locationId === locationId).map(row => ({ product: row.product, quantityBase: row.qty.toFixed() }));
+    assertVolume(location, warehouse, contents.get(locationId), requested);
+    await assertLocationLoad(locationId, requested, session, { excludeTaskId: task._id });
+  }
+  for (const { row, locationId, qty } of planned) addDestinationHold(task, row, locationId, qty, actor, now);
+}
+
+export function addDestinationHold(task, row, locationId, qty, actor, now) {
+  task.destinationReservations ??= [];
+  task.destinationReservations.push({
+    locationId, receiptLineId: row._id, productId: row.productId, batchId: row.lotId,
+    reservedQty: qty.toFixed(), consumedQty: '0', status: 'ACTIVE',
+    expiresAt: new Date(now.getTime() + RESERVATION_TTL_MS), createdBy: actor._id, createdAt: now,
+  });
+}
+
+export function releaseDestinationHolds(task, reason, now = new Date(), lineId) {
+  for (const row of task.destinationReservations ?? []) {
+    if (row.status !== 'ACTIVE' || (lineId && !same(row.receiptLineId, lineId))) continue;
+    if (row.expiresAt <= now) close(row, 'EXPIRED', 'TTL', now);
+    else close(row, 'RELEASED', reason, now);
+  }
+}
+
 /**
- * Inside the putaway confirmation: each moved line consumes the matching active reservation (same receipt line
+ * Inside a confirmation: each moved line consumes the matching active reservation (same source line
  * and location), whatever its expiresAt says, so a confirmation never loses its reservation to the clock. When the
  * TO is finished the rest is released. Mutates `task`; the caller saves it.
  */

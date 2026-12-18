@@ -1,5 +1,6 @@
 import { httpServerHandler } from 'cloudflare:node';
 import { DurableObject } from 'cloudflare:workers';
+import { isAllowedOrigin } from './config/cors.js';
 
 // Keep module top-level work minimal: Workers reject a deploy when startup exceeds the CPU limit (error 10021).
 // Mongoose, the Express app and every route/model are loaded lazily on the first request instead.
@@ -7,7 +8,7 @@ const port = 3000;
 let expressHandler;
 function getExpress() {
   expressHandler ??= import('./app.js').then(({ createApp }) => {
-    createApp({ logRequests: false, secureCookies: true }).listen(port);
+    createApp({ logRequests: false, secureCookies: true, trustCloudflareIp: true }).listen(port);
     return httpServerHandler({ port });
   });
   return expressHandler;
@@ -51,7 +52,7 @@ export class Backend extends DurableObject {
         console.error('Worker database unavailable', error.name);
         const headers = new Headers();
         const origin = request.headers.get('origin');
-        if (origin) {
+        if (origin && isAllowedOrigin(origin, this.env)) {
           headers.set('Access-Control-Allow-Origin', origin);
           headers.set('Access-Control-Allow-Credentials', 'true');
           headers.set('Vary', 'Origin');

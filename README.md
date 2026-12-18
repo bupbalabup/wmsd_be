@@ -12,7 +12,7 @@ Hệ thống quản lý kho gạch Tân Thương Tile. Backend dùng Node.js, Ex
 ## Chạy tại máy cá nhân
 
 1. Cài các phụ thuộc theo [package.json](package.json) và lockfile của dự án. Nếu dùng npm, chạy `npm ci` khi thiết lập mới.
-2. Tạo cấu hình cục bộ từ [.env.example](.env.example) nếu chưa có. Đặt PORT, MONGODB_URI và khóa xác thực cho môi trường riêng. Dùng MongoDB replica set cho các nghiệp vụ có giao dịch. Không dùng dữ liệu thật cho test.
+2. Tạo cấu hình cục bộ từ [.env.example](.env.example) nếu chưa có. Đặt PORT, MONGODB_URI, JWT_SECRET và REFRESH_TOKEN_SECRET cho môi trường riêng. API không khởi động khi thiếu hai khóa này. Trình duyệt chỉ được gọi API từ APP_URL và các địa chỉ trong CORS_ORIGINS. Ngoài môi trường production, localhost luôn được chấp nhận. Dùng MongoDB replica set cho các nghiệp vụ có giao dịch. Không dùng dữ liệu thật cho test.
 3. Chạy `npm run dev`. API đi qua [/api](src/app.js). Từ [danh sách route](src/routes.js), tìm module, controller và service. Cấu hình VITE_API_URL của FE trỏ tới đường dẫn API này.
 4. Kiểm tra tài liệu bằng `npm run docs:check`. Ví dụ kiểm tra chuyển vị trí bằng `node --test test/unit/location-movements/location-movement.test.js`. Xem [hướng dẫn agent](AGENTS.md) để phân biệt cấp kiểm thử.
 

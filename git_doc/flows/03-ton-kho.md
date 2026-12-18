@@ -18,6 +18,7 @@
 - **TON-02.** Một cam kết cấp sản phẩm và phần đã giữ theo lô cho chính cam kết đó phải được đối chiếu để tránh trừ hai lần. Kiểm tra lại lúc xác nhận đơn và trước khi ghi sổ xuất.
 - **TON-03.** Tồn tối thiểu không âm. Mức mục tiêu không thấp hơn mức tối thiểu. Thay ngưỡng không tự tạo đơn mua.
 - **TON-04.** Hàng đang mua về là nguồn dự kiến. Hàng đã nhận nhưng còn ở staging cần được cất vào ô lưu trữ trước khi dùng cho đơn bán mới.
+- **TON-05.** Lệnh chuyển vị trí giữ hàng ở ô nguồn. Chi tiết tồn kho ghi nhận lượng giữ còn lại ở mục “Đã giữ”. Mục “Nhiệm vụ chưa xong” chỉ tính phần chưa có bản ghi giữ tương ứng. Khi chuyển từng phần, số dư nguồn và lượng giữ cùng giảm theo số thực chuyển.
 
 ## Tác động tồn kho
 

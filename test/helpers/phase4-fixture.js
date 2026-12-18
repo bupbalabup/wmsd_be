@@ -12,7 +12,10 @@ import { createApp } from '../../src/app.js';
 export const enabled = process.env.RUN_NATIVE_API_TESTS === '1';
 export const key = () => new mongoose.Types.ObjectId().toString();
 export const DB_PREFIX = 'wmsd_api_test_phase4_';
-const JWT_SECRET = process.env.JWT_SECRET || 'wmsd_default_super_secret_jwt_key_2026';
+// The API has no built-in secret; tests supply their own when the environment does not.
+process.env.JWT_SECRET ||= 'test-only-access-secret';
+process.env.REFRESH_TOKEN_SECRET ||= 'test-only-refresh-secret';
+const JWT_SECRET = process.env.JWT_SECRET;
 
 export function testDatabaseUri(name) {
   const port = process.env.MONGODB_TEST_PORT || '27017';
