@@ -2,7 +2,7 @@ import { z } from "zod";
 import * as m from "../../models/runtime.js";
 import { hasPermission, isOwner } from "../../shared/utils/access.js";
 import { escapeRegex } from "../../shared/utils/domain.js";
-import { salesOrderScopeFilter } from "../sales-orders/sales-order.access.js";
+import { customerRequestScopeFilter } from "../customer-requests/customer-request.access.js";
 
 // UC-146. Global quick search. Each group is searched only when the caller holds its read
 // permission; documents are limited to the caller's assigned warehouses unless they are the store owner.
@@ -64,9 +64,9 @@ export async function quickSearch(user, { q, limit }) {
   add("users", "Tài khoản", "user:read", async () =>
     (await m.User.find({ $or: [{ username: pattern }, { fullName: pattern }, { email: pattern }] }).limit(limit).select("username fullName").lean())
       .map((u) => item(u._id, u.fullName, u.username, `/accounts/${u._id}`)));
-  add("sales_orders", "Yêu cầu mua hàng của khách", "sales_order:read", async () =>
-    (await m.SalesOrder.find({ documentNo: pattern, ...salesOrderScopeFilter(user) }).sort({ createdAt: -1 }).limit(limit).select("documentNo workflowStatus createdAt").lean())
-      .map((d) => item(d._id, d.documentNo, STATUS_LABELS[d.workflowStatus] || d.workflowStatus, `/orders/${encodeURIComponent(String(d._id))}`)));
+  add("customer_requests", "Yêu cầu khách hàng", "customer_request:read", async () =>
+    (await m.CustomerRequest.find({ documentNo: pattern, ...customerRequestScopeFilter(user) }).sort({ createdAt: -1 }).limit(limit).select("documentNo workflowStatus createdAt").lean())
+      .map((d) => item(d._id, d.documentNo, STATUS_LABELS[d.workflowStatus] || d.workflowStatus, `/customer-requests/${encodeURIComponent(String(d._id))}`)));
   for (const group of DOCUMENT_GROUPS) {
     add(group.key, group.label, group.permission, async () =>
       (await m[group.model].find({ documentNo: pattern, ...scope }).sort({ createdAt: -1 }).limit(limit).select("documentNo workflowStatus createdAt").lean())

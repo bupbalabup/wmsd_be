@@ -31,7 +31,7 @@ export async function stockQuantities(balances, session, { salesSupply = false }
   }
   for(const reservation of reservations){
     const balance=String(reservation.balanceId),amount=remainingReservation(reservation);add(reserved,balance,amount);
-    if(salesSupply&&reservation.demandRef?.documentType==='sales_orders'&&amount.gt(0)){
+    if(salesSupply&&reservation.demandRef?.documentType==='customer_requests'&&amount.gt(0)){
       if(!salesHolds.has(balance))salesHolds.set(balance,new Map());
       add(salesHolds.get(balance),String(reservation.demandRef.documentId),amount);
     }

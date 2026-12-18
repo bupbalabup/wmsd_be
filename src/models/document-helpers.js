@@ -1,7 +1,7 @@
 import { rules } from "./model-utils.js";
 import { createItemDiscriminatorSchema } from "./item-discriminator.schema.js";
 import { createReplenishmentDetailsSchema } from "./replenishment-details.schema.js";
-import { createSalesOrderDetailsSchema } from "./sales-order-details.schema.js";
+import { createCustomerRequestDetailsSchema } from "./customer-request-details.schema.js";
 import { createOutboundDeliveryDetailsSchema } from "./outbound-delivery-details.schema.js";
 import { createSalesGoodsIssueDetailsSchema } from "./sales-goods-issue-details.schema.js";
 import { createDeliveryConfirmationDetailsSchema } from "./delivery-confirmation-details.schema.js";
@@ -28,9 +28,9 @@ export function attachDocumentItems(parent, item) {
   parent
     .path("items")
     .discriminator(
-      "DocumentLine_SALES_ORDER",
-      createItemDiscriminatorSchema(createSalesOrderDetailsSchema()),
-      { value: "SALES_ORDER" },
+      "DocumentLine_CUSTOMER_REQUEST",
+      createItemDiscriminatorSchema(createCustomerRequestDetailsSchema()),
+      { value: "CUSTOMER_REQUEST" },
     );
   parent
     .path("items")

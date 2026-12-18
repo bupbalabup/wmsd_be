@@ -7,7 +7,7 @@ import stocktakePlanRouter from "./modules/stocktake-plans/stocktake-plan.routes
 import operationalReportsRouter from "./modules/operational-reports/operational-reports.routes.js";
 import locationMovementRouter from "./modules/location-movements/location-movement.routes.js";
 import putawayRouter from "./modules/putaway/putaway.routes.js";
-import salesOrderRouter from "./modules/sales-orders/sales-order.routes.js";
+import customerRequestRouter from "./modules/customer-requests/customer-request.routes.js";
 import salesPickingRouter from "./modules/goods-issues/sales-picking.routes.js";
 import healthRouter from "./modules/health/health.routes.js";
 import systemRouter from "./modules/system/system.routes.js";
@@ -47,7 +47,7 @@ router.use("/stocktake-plans", stocktakePlanRouter);
 router.use("/reports", operationalReportsRouter);
 router.use("/location-movements", locationMovementRouter);
 router.use("/putaway", putawayRouter);
-router.use("/sales-orders", salesOrderRouter);
+router.use("/customer-requests", customerRequestRouter);
 router.use("/picking-tasks", salesPickingRouter);
 
 router.use("/health", healthRouter);

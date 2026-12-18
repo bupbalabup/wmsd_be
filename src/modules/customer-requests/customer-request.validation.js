@@ -70,12 +70,12 @@ export const createSalesGoodsIssueSchema = orderStatusSchema.extend({
   body: orderCommandBody.extend({
     note: z.string().trim().max(2000).optional(),
     lines: z.array(z.object({
-      salesOrderLineId: objectId,
+      customerRequestLineId: objectId,
       qtyBase: decimalStringSchema({ positive: true }),
     }).strict())
       .min(1)
       .max(100)
-      .refine((lines) => new Set(lines.map((line) => line.salesOrderLineId)).size === lines.length, 'Không được lặp dòng đơn bán'),
+      .refine((lines) => new Set(lines.map((line) => line.customerRequestLineId)).size === lines.length, 'Không được lặp dòng yêu cầu khách hàng'),
   }),
 });
 
@@ -88,6 +88,6 @@ export const salesAvailabilitySchema = z.object({
   }).strict(),
 });
 
-export const salesOrderListQuery = outboundQuery.safeExtend({
+export const customerRequestListQuery = outboundQuery.safeExtend({
   status: z.string().regex(/^[A-Z_]{1,30}(,[A-Z_]{1,30}){0,9}$/).optional(),
 });

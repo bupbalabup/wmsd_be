@@ -639,7 +639,7 @@ export const assertEmptyRackDestination = assertStorageDestinationReady;
 
 export async function pinnedDirectIssueHolds(reservations, session) {
   const candidates = reservations.filter(row => remainingReservation(row).gt(0) &&
-    row.demandRef.documentType === "sales_orders" && row.executionRef?.documentType === "sales_goods_issues");
+    row.demandRef.documentType === "customer_requests" && row.executionRef?.documentType === "sales_goods_issues");
   if (!candidates.length) return [];
   const directIssues = await SalesGoodsIssue.distinct("_id", {
     _id: { $in: candidates.map(row => row.executionRef.documentId) },

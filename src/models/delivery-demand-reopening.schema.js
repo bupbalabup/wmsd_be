@@ -14,7 +14,7 @@ export function createDeliveryDemandReopeningSchema() {
     {
       receiptLineId: id(),
       stockTransactionId: ref("StockTransaction"),
-      salesOrderLineId: id(),
+      customerRequestLineId: id(),
       issueRequestLineId: id(),
       deliveryOrderLineId: id(),
       goodsIssueLineId: id(),

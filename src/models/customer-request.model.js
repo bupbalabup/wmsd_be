@@ -18,9 +18,9 @@ import {
 } from "./schema-helpers.js";
 
 import { createDocumentSourceSchema } from "./document-source.schema.js";
-import { createSalesOrderCancellationSchema } from "./sales-order-cancellation.schema.js";
+import { createCustomerRequestCancellationSchema } from "./customer-request-cancellation.schema.js";
 import { createDocumentItemSchema } from "./document-item.schema.js";
-import { createSalesOrderHeaderSchema } from "./sales-order-header.schema.js";
+import { createCustomerRequestHeaderSchema } from "./customer-request-header.schema.js";
 import { createDeliveryConfirmationSchema } from "./delivery-confirmation.schema.js";
 import { createExternalPaymentConfirmationSchema } from "./external-payment-confirmation.schema.js";
 import {
@@ -28,12 +28,12 @@ import {
   addDocumentIndexesAndRules,
 } from "./document-helpers.js";
 
-// Collection: sales_orders
-export function createSalesOrderSchema() {
+// Collection: customer_requests
+export function createCustomerRequestSchema() {
   const schema = new Schema(
     {
       documentNo: text(160, { unique: true }),
-      documentKind: code(["SALES_ORDER"], { default: "SALES_ORDER" }),
+      documentKind: code(["CUSTOMER_REQUEST"], { default: "CUSTOMER_REQUEST" }),
       workflowStatus: text(40),
       version: integer(1),
       createdBy: ref("User"),
@@ -41,7 +41,7 @@ export function createSalesOrderSchema() {
       note: text(2000, { required: false }),
       externalReferenceIds: [objectId],
       sources: { type: [createDocumentSourceSchema()], default: undefined },
-      header: { type: createSalesOrderHeaderSchema(), required: true },
+      header: { type: createCustomerRequestHeaderSchema(), required: true },
       updatedBy: ref("User", false),
       evidenceIds: refs("Attachment"),
       confirmedAt: date(false),
@@ -53,7 +53,7 @@ export function createSalesOrderSchema() {
       shortClosedBy: ref("User", false),
       shortCloseReason: opt(2000),
     },
-    options("sales_orders"),
+    options("customer_requests"),
   );
   const item = createDocumentItemSchema();
   item.add({ unitSellingPrice: decimal(), lineAmount: decimal() });
@@ -73,9 +73,9 @@ export function createSalesOrderSchema() {
   );
   embedRecordArray(
     schema,
-    "sales_order_cancellations",
+    "customer_request_cancellations",
     "cancellations",
-    createSalesOrderCancellationSchema(),
+    createCustomerRequestCancellationSchema(),
   );
   embedRecordArray(
     schema,

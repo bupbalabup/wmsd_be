@@ -1,7 +1,7 @@
-import { Product, SalesOrder, Warehouse } from '../../models/runtime.js';
+import { Product, CustomerRequest, Warehouse } from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
 import { incomingByProduct } from '../../modules/purchase-orders/purchase-order.service.js';
-import { COMMITTED_SALES_ORDER_STATUSES, committedByProduct } from './sales-commitments.js';
+import { COMMITTED_CUSTOMER_REQUEST_STATUSES, committedByProduct } from './sales-commitments.js';
 import { ApiError } from './ApiError.js';
 import { sellableBalances } from './sellable-stock.js';
 
@@ -25,9 +25,9 @@ export async function productAvailability(productIds, session, { excludeOrderId,
 
   const heldOrderIds = [...new Set(balances.flatMap(row => [...(row.salesHolds?.keys() ?? [])]))];
   const committedOrderIds = heldOrderIds.length
-    ? await SalesOrder.distinct('_id', {
+    ? await CustomerRequest.distinct('_id', {
         _id: { $in: heldOrderIds },
-        workflowStatus: { $in: COMMITTED_SALES_ORDER_STATUSES },
+        workflowStatus: { $in: COMMITTED_CUSTOMER_REQUEST_STATUSES },
       }).session(session)
     : [];
   const committedOrdersSet = new Set(committedOrderIds.map(String));
@@ -92,6 +92,6 @@ export async function assertNetDecrease(decreaseByProduct, session, { excludeOrd
   const shortages = remaining.filter(row => exact(row.afterBase).lt(0));
   if (!shortages.length) return;
   const first = shortages[0];
-  const message = formatLines ? 'Không đủ hàng khả dụng' : `Lấy ${first.decreaseBase} sẽ làm thiếu hàng đã cam kết cho đơn bán (khả dụng còn ${first.afterBase})`;
+  const message = formatLines ? 'Không đủ hàng khả dụng' : `Lấy ${first.decreaseBase} sẽ làm thiếu hàng đã cam kết cho yêu cầu khách hàng (khả dụng còn ${first.afterBase})`;
   throw new ApiError(409, message, { code, details: { lines: formatLines ? formatLines(stock) : shortages } });
 }

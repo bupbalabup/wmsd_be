@@ -5,7 +5,7 @@ import { warehouse } from "./schema-helpers.js";
 export function createDeliveryConfirmationHeaderSchema() {
   const schema = new Schema(
     {
-      salesOrderId: ref("BusinessDocument"),
+      customerRequestId: ref("BusinessDocument"),
       ...warehouse(),
       recipientName: text(160),
       deliveredAt: date(),

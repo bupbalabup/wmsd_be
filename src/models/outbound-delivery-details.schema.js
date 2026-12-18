@@ -7,7 +7,7 @@ export function createOutboundDeliveryDetailsSchema() {
     {
       issueRequestLineId: ref("DocumentLine", false),
       // Schedule-driven flow: one line per pick location of a delivery.
-      soLineId: ref("DocumentLine", false),
+      customerRequestLineId: ref("DocumentLine", false),
       locationId: ref("Location", false),
       balanceId: ref("InventoryBalance", false),
       allocationId: { type: objectId },

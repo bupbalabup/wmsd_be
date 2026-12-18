@@ -2,7 +2,7 @@ import { Schema, embeddedOptions, ref, date } from "./model-utils.js";
 import { opt } from "./schema-helpers.js";
 
 // Embedded schema; no standalone collection.
-export function createSalesOrderHeaderSchema() {
+export function createCustomerRequestHeaderSchema() {
   const schema = new Schema(
     {
       externalReferenceId: ref("ExternalReference"),

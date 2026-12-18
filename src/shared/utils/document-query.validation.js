@@ -13,7 +13,7 @@ export const operation = z.object({
 export const outboundQuery = z.object({
   q: label(100).optional(),
   warehouseId: objectId.optional(),
-  salesOrderId: documentIdentifier.optional(),
+  customerRequestId: documentIdentifier.optional(),
   issueRequestId: documentIdentifier.optional(),
   status: z.string().regex(/^[A-Z_]{1,30}$/).optional(),
   from: z.iso.datetime({ offset: true }).optional(),

@@ -352,8 +352,8 @@
     ]
   },
   {
-    "code": "sales_order:read",
-    "description": "Xem đơn bán theo phạm vi",
+    "code": "customer_request:read",
+    "description": "Xem yêu cầu khách hàng theo phạm vi",
     "uc": [
       "UC-45",
       "UC-46"
@@ -365,8 +365,8 @@
     ]
   },
   {
-    "code": "sales_order:create",
-    "description": "Tạo đơn bán nháp",
+    "code": "customer_request:create",
+    "description": "Tạo yêu cầu khách hàng nháp",
     "uc": [
       "UC-47"
     ],
@@ -375,8 +375,8 @@
     ]
   },
   {
-    "code": "sales_order:update",
-    "description": "Sửa đơn bán nháp hoặc sửa/hủy phần chưa xuất của đơn cũ",
+    "code": "customer_request:update",
+    "description": "Sửa yêu cầu khách hàng nháp hoặc sửa/hủy phần chưa xuất của yêu cầu cũ",
     "uc": [
       "UC-48"
     ],
@@ -385,8 +385,8 @@
     ]
   },
   {
-    "code": "sales_order:cancel",
-    "description": "Hủy SO và lịch giao chưa xuất kho",
+    "code": "customer_request:cancel",
+    "description": "Hủy yêu cầu khách hàng và lịch giao chưa xuất kho",
     "uc": [
       "UC-48"
     ],

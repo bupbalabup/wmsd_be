@@ -12,7 +12,7 @@ import { addProductQuantity, assertNetDecrease, productAvailability } from '../.
 import { lineQuantities, salesGoodsIssues } from '../../shared/utils/sales-commitments.js';
 import { remainingReservation } from '../../shared/utils/stock.js';
 import { releaseReservationTree } from '../../shared/utils/stock-reservation-tree.js';
-import { authorizeOwnedSalesOrder, authorizeSalesFulfillment } from './sales-order.access.js';
+import { authorizeOwnedCustomerRequest, authorizeSalesFulfillment } from './customer-request.access.js';
 
 function draftHeader(input, saved) {
   const unchanged = saved?.neededOn && saigonDateOnly(saved.neededOn) === input.neededOn;
@@ -40,7 +40,7 @@ async function resolveDraftItem(line, lineNo, session, previous, cartonCodes) {
   const item = await makeItem(line, lineNo, session, {
     previous,
     enteredUom,
-    lineKind: 'SALES_ORDER',
+    lineKind: 'CUSTOMER_REQUEST',
     purchasing: true,
   });
   return { item, carton };
@@ -56,7 +56,7 @@ async function buildDraftItems(lines, session, previous = []) {
   for (const [index, line] of lines.entries()) {
     const old = oldById.get(line.id);
     if (line.id && (!old || lineIds.has(line.id))) {
-      throw validationError('Dòng hàng không thuộc đơn hoặc bị trùng');
+      throw validationError('Dòng hàng không thuộc yêu cầu hoặc bị trùng');
     }
     if (line.id) lineIds.add(line.id);
     if (productIds.has(line.productId)) {
@@ -124,10 +124,10 @@ function formatAvailability(lines, stockByProduct) {
 }
 
 export async function checkSalesAvailability(user, input) {
-  requirePermission(user, 'sales_order:create');
+  requirePermission(user, 'customer_request:create');
   return transaction(async (session) => {
     if (input.excludeOrderId) {
-      await authorizeOwnedSalesOrder(input.excludeOrderId, user, session);
+      await authorizeOwnedCustomerRequest(input.excludeOrderId, user, session);
     }
     const grouped = new Map();
     for (const [index, line] of input.lines.entries()) {
@@ -141,18 +141,18 @@ export async function checkSalesAvailability(user, input) {
   });
 }
 
-export function createSalesOrder(user, input) {
-  return command(user, 'CREATE_SALES_ORDER', 'sales_order:create', null, input, authorizeOwnedSalesOrder, async (session, actor) => {
+export function createCustomerRequest(user, input) {
+  return command(user, 'CREATE_CUSTOMER_REQUEST', 'customer_request:create', null, input, authorizeOwnedCustomerRequest, async (session, actor) => {
     const header = draftHeader(input);
-    const numbers = await nextDocumentFields(m.SalesOrder, 'SO', null, session);
+    const numbers = await nextDocumentFields(m.CustomerRequest, 'CRQ', null, session);
     const reference = new m.ExternalReference({
       sourceSystem: 'PAPER',
       referenceNo: numbers.documentNo,
-      referenceKind: 'SALES_ORDER',
-      correlationId: `so:${newId()}`,
+      referenceKind: 'CUSTOMER_REQUEST',
+      correlationId: `crq:${newId()}`,
       items: [],
     });
-    const order = new m.SalesOrder({
+    const order = new m.CustomerRequest({
       ...numbers,
       workflowStatus: 'DRAFT',
       version: 1,
@@ -170,9 +170,9 @@ export function createSalesOrder(user, input) {
   });
 }
 
-export function updateDraftSalesOrder(user, id, input) {
-  return command(user, 'UPDATE_SALES_ORDER', 'sales_order:update', id, input, authorizeOwnedSalesOrder, async (session, actor) => {
-    const order = await authorizeOwnedSalesOrder(id, actor, session);
+export function updateDraftCustomerRequest(user, id, input) {
+  return command(user, 'UPDATE_CUSTOMER_REQUEST', 'customer_request:update', id, input, authorizeOwnedCustomerRequest, async (session, actor) => {
+    const order = await authorizeOwnedCustomerRequest(id, actor, session);
     checkVersion(order, input.expectedVersion);
     const statusBefore = order.workflowStatus;
     if (statusBefore !== 'DRAFT') {
@@ -192,7 +192,7 @@ export function updateDraftSalesOrder(user, id, input) {
   });
 }
 
-function orderCommand(user, id, input, code, permission, work, authorize = authorizeOwnedSalesOrder) {
+function orderCommand(user, id, input, code, permission, work, authorize = authorizeOwnedCustomerRequest) {
   return command(user, code, permission, id, input, authorize, async (session, actor) => {
     const order = await authorize(id, actor, session);
     checkVersion(order, input.expectedVersion);
@@ -204,8 +204,8 @@ function orderCommand(user, id, input, code, permission, work, authorize = autho
   });
 }
 
-export function confirmSalesOrder(user, id, input) {
-  return orderCommand(user, id, input, 'CONFIRM_SALES_ORDER', 'sales_order:update', async (order, session, actor) => {
+export function confirmCustomerRequest(user, id, input) {
+  return orderCommand(user, id, input, 'CONFIRM_CUSTOMER_REQUEST', 'customer_request:update', async (order, session, actor) => {
     if (order.workflowStatus !== 'DRAFT') throw validationError('Đơn không còn ở trạng thái Nháp');
 
     const cartonCodes = await loadCartonCodes(session);
@@ -224,43 +224,43 @@ export function confirmSalesOrder(user, id, input) {
 }
 
 async function releaseOrderReservations(order, actor, session) {
-  const demand = { 'demandRef.documentType': 'sales_orders', 'demandRef.documentId': order._id };
+  const demand = { 'demandRef.documentType': 'customer_requests', 'demandRef.documentId': order._id };
   const roots = await m.StockReservation.find({ ...demand, previousReservationId: null }).select('_id').session(session).lean();
   for (const root of roots) await releaseReservationTree(root._id, null, actor, session);
 
   const reservations = await m.StockReservation.find(demand).session(session).lean();
   if (reservations.some((row) => remainingReservation(row).gt(0))) {
-    throw validationError('Không thể nhả hết lượng hàng đã giữ của đơn');
+    throw validationError('Không thể nhả hết lượng hàng đã giữ của yêu cầu');
   }
 }
 
 async function assertNoActiveIssue(order, session) {
   if (await m.SalesGoodsIssue.exists({
-    'header.salesOrderId': order._id,
+    'header.customerRequestId': order._id,
     workflowStatus: { $ne: 'CANCELLED' },
   }).session(session)) {
-    throw validationError('Đơn bán đang có phiếu xuất kho');
+    throw validationError('Yêu cầu khách hàng đang có phiếu xuất kho');
   }
 }
 
-export function reopenSalesOrder(user, id, input) {
-  return orderCommand(user, id, input, 'REOPEN_SALES_ORDER', 'sales_order:update', async (order, session, actor) => {
+export function reopenCustomerRequest(user, id, input) {
+  return orderCommand(user, id, input, 'REOPEN_CUSTOMER_REQUEST', 'customer_request:update', async (order, session, actor) => {
     if (order.workflowStatus !== 'CONFIRMED') throw validationError('Đơn không còn ở trạng thái Đã xác nhận');
 
     await assertNoActiveIssue(order, session);
     await releaseOrderReservations(order, actor, session);
     // saveVersion sets fields from the document, so clearing stored fields needs an explicit unset.
-    await m.SalesOrder.updateOne({ _id: order._id }, { $unset: { confirmedAt: '', confirmedBy: '' } }, { session });
+    await m.CustomerRequest.updateOne({ _id: order._id }, { $unset: { confirmedAt: '', confirmedBy: '' } }, { session });
     order.confirmedAt = undefined;
     order.confirmedBy = undefined;
     order.workflowStatus = 'DRAFT';
   });
 }
 
-export function cancelSalesOrder(user, id, input) {
-  return orderCommand(user, id, input, 'CANCEL_SALES_ORDER', 'sales_order:cancel', async (order, session, actor) => {
+export function cancelCustomerRequest(user, id, input) {
+  return orderCommand(user, id, input, 'CANCEL_CUSTOMER_REQUEST', 'customer_request:cancel', async (order, session, actor) => {
     if (!['DRAFT', 'CONFIRMED'].includes(order.workflowStatus)) {
-      throw validationError('Chỉ có thể hủy đơn Nháp hoặc Đã xác nhận');
+      throw validationError('Chỉ có thể hủy yêu cầu Nháp hoặc Đã xác nhận');
     }
     if (order.workflowStatus === 'CONFIRMED') {
       await assertNoActiveIssue(order, session);
@@ -274,11 +274,11 @@ export function cancelSalesOrder(user, id, input) {
   });
 }
 
-export function closeShortSalesOrder(user, id, input) {
-  return orderCommand(user, id, input, 'CLOSE_SHORT_SALES_ORDER', 'sales_order:update', async (order, session, actor) => {
-    if (order.workflowStatus !== 'PARTIAL') throw validationError('Chỉ chốt thiếu đơn đã giao một phần');
+export function closeShortCustomerRequest(user, id, input) {
+  return orderCommand(user, id, input, 'CLOSE_SHORT_CUSTOMER_REQUEST', 'customer_request:update', async (order, session, actor) => {
+    if (order.workflowStatus !== 'PARTIAL') throw validationError('Chỉ chốt thiếu yêu cầu đã giao một phần');
     const issues = await salesGoodsIssues(order, session).select('workflowStatus items').lean();
-    if (issues.some((issue) => issue.workflowStatus === 'DRAFT')) throw validationError('Đơn bán vẫn có phiếu xuất kho Nháp');
+    if (issues.some((issue) => issue.workflowStatus === 'DRAFT')) throw validationError('Yêu cầu khách hàng vẫn có phiếu xuất kho Nháp');
     const quantities = await lineQuantities(order, session, { issues });
     for (const item of order.items) {
       const left = quantities.get(String(item._id)).outstandingQtyBase;
