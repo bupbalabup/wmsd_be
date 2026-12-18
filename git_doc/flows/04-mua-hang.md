@@ -18,7 +18,7 @@ Có hai cách bắt đầu mua hàng. Khi kho nhận hàng, cả hai cách đề
 | 1. Create Replenishment Request | Sales Staff | Đối chiếu nhu cầu, hàng hiện có và hàng dự kiến về. Gửi đề nghị bổ sung theo sản phẩm và số lượng. |
 | 2. Review Replenishment Request | Store Owner | Duyệt thì sang bước 5. Cần sửa thì sang bước 3. Từ chối thì sang bước 4. |
 | 3. Edit Replenishment Request | Sales Staff | Chỉnh đề nghị theo ý kiến của chủ cửa hàng và gửi lại bước 2. |
-| 4. View Reject Reason | Sales Staff | Xem lý do từ chối. Kết thúc đề nghị này. Nếu đề nghị gắn với đơn bán, xem lựa chọn tại Hình 1, bước 11 hoặc 12. |
+| 4. View Reject Reason | Sales Staff | Xem lý do từ chối. Kết thúc đề nghị này. Nếu đề nghị gắn với yêu cầu khách hàng, xem lựa chọn tại Hình 1, bước 11 hoặc 12. |
 
 ### Hình 4a và 4b · Từ đơn mua đến cất hàng
 

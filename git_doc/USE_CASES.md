@@ -86,18 +86,18 @@ Tra [sáu quy trình chính theo sơ đồ](README.md) để theo dõi toàn b�
 | UC-78 | Post Opening Stock Document | FE-04 | [Kho, kệ và tồn đầu kỳ](flows/02-kho.md) |
 | UC-79 | Cancel Opening Stock Document | FE-04 | [Kho, kệ và tồn đầu kỳ](flows/02-kho.md) |
 | UC-80 | Close Opening Stock | FE-04 | [Kho, kệ và tồn đầu kỳ](flows/02-kho.md) |
-| UC-81 | View Sales Order List | FE-05 | [Đơn bán và phiếu xuất](flows/09-ban-hang.md) |
-| UC-82 | View Sales Order Details | FE-05 | [Đơn bán và phiếu xuất](flows/09-ban-hang.md) |
-| UC-83 | Create Sales Order | FE-05 | [Đơn bán và phiếu xuất](flows/09-ban-hang.md) |
-| UC-84 | Update Eligible Sales Order Remainder | FE-05 | [Đơn bán và phiếu xuất](flows/09-ban-hang.md) |
-| UC-85 | Cancel Eligible Sales Order Remainder | FE-05 | [Đơn bán và phiếu xuất](flows/09-ban-hang.md) |
-| UC-86 | View goods issue list | FE-05 | [Đơn bán và phiếu xuất](flows/09-ban-hang.md) |
-| UC-87 | View goods issue details | FE-05 | [Đơn bán và phiếu xuất](flows/09-ban-hang.md) |
-| UC-88 | Create goods issue | FE-05 | [Đơn bán và phiếu xuất](flows/09-ban-hang.md) |
-| UC-89 | Update goods issue | FE-05 | [Đơn bán và phiếu xuất](flows/09-ban-hang.md) |
-| UC-90 | Cancel Goods Issue | FE-05 | [Đơn bán và phiếu xuất](flows/09-ban-hang.md) |
-| UC-91 | Post Goods Issue | FE-05 | [Đơn bán và phiếu xuất](flows/09-ban-hang.md) |
-| UC-92 | Approve Goods Issue | FE-05 | [Đơn bán và phiếu xuất](flows/09-ban-hang.md) |
+| UC-81 | View Customer Request List | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-82 | View Customer Request Details | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-83 | Create Customer Request | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-84 | Update Eligible Customer Request Remainder | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-85 | Cancel Eligible Customer Request Remainder | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-86 | View goods issue list | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-87 | View goods issue details | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-88 | Create goods issue | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-89 | Update goods issue | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-90 | Cancel Goods Issue | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-91 | Post Goods Issue | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-92 | Approve Goods Issue | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
 | UC-93 | View defective goods list | FE-06 | [Phát hiện và xử lý hàng lỗi](flows/12-hang-loi.md) |
 | UC-94 | View defective goods details | FE-06 | [Phát hiện và xử lý hàng lỗi](flows/12-hang-loi.md) |
 | UC-95 | Record Defective Goods | FE-06 | [Phát hiện và xử lý hàng lỗi](flows/12-hang-loi.md) |

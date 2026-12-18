@@ -25,7 +25,7 @@ Mở **Lô hàng → Truy xuất nguồn gốc**. Đổi tab hoặc chọn **Xó
 | Chứng cứ | Tên tệp | Loại tệp |
 | Lịch sử thao tác | Tên đăng nhập | Thao tác |
 
-`GET /lots/:id/trace/records` nhận `section`, `q`, `kind`, `status`, `from`, `to`, `page` và `limit`. Máy chủ tìm theo chuỗi con, không phân biệt hoa thường, rồi đếm và phân trang. Dùng ngày dạng `YYYY-MM-DD`. Danh sách `kinds` và `statuses` lấy từ các bản ghi người dùng được xem trong tab của lô. Đơn bán ẩn không tính vào tổng chứng từ. Khi đơn bán chưa chỉ định lô, hệ thống đối chiếu dòng phiếu xuất để xác định phần giữ chỗ.
+`GET /lots/:id/trace/records` nhận `section`, `q`, `kind`, `status`, `from`, `to`, `page` và `limit`. Máy chủ tìm theo chuỗi con, không phân biệt hoa thường, rồi đếm và phân trang. Dùng ngày dạng `YYYY-MM-DD`. Danh sách `kinds` và `statuses` lấy từ các bản ghi người dùng được xem trong tab của lô. Yêu cầu khách hàng ẩn không tính vào tổng chứng từ. Khi yêu cầu khách hàng chưa chỉ định lô, hệ thống đối chiếu dòng phiếu xuất để xác định phần giữ chỗ.
 
 ## Quy tắc nghiệp vụ
 

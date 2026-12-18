@@ -19,7 +19,7 @@ Chọn **số hình** để xem sơ đồ trong [Report 1, phần IV](https://do
 
 Khách đặt 50 hộp. Kệ chỉ còn 30 hộp có thể bán. Tại Hình 1, bước 2, Sales Staff kiểm tra hàng đang chờ cất và các đơn mua còn mở. Nếu chưa có nguồn bổ sung, nhân viên đề nghị mua 20 hộp ở bước 8. Store Owner duyệt ở bước 9. Accountant tiếp tục tại Hình 4a, bước 5.
 
-Kho nhận đủ 20 hộp và ghi sổ ở bước 8 của Hình 4a. Nếu mới cất được 12 hộp ở bước 9, còn 8 hộp tại khu tập kết. Giả sử không có cam kết hoặc thay đổi khác, khi kiểm tra lại đơn bán chỉ có 42 hộp trên kệ đủ điều kiện. Sau khi cất nốt 8 hộp, Sales Staff kiểm tra lại trước khi xác nhận đơn.
+Kho nhận đủ 20 hộp và ghi sổ ở bước 8 của Hình 4a. Nếu mới cất được 12 hộp ở bước 9, còn 8 hộp tại khu tập kết. Giả sử không có cam kết hoặc thay đổi khác, khi kiểm tra lại yêu cầu khách hàng chỉ có 42 hộp trên kệ đủ điều kiện. Sau khi cất nốt 8 hộp, Sales Staff kiểm tra lại trước khi xác nhận đơn.
 
 ## Chi tiết từng bước và nghiệp vụ hỗ trợ
 
