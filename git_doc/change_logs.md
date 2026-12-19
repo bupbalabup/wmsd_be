@@ -1,5 +1,13 @@
 ## 19/12/2026
 
+### Đồng bộ giao diện trả hàng với bán, mua và kho
+
+Hai luồng trả dùng chung bố cục danh sách và biểu mẫu với yêu cầu khách hàng và đơn mua. Khách trả giữ sản phẩm trên màn hình khi xem lịch sử, dùng thanh tiến trình tự cuộn đến bước hiện tại và đặt thao tác ở cột thông tin. Phiếu nhập dùng chung khung nhận hàng, bỏ nút quay lại trùng lặp. Phiếu xuất trả dùng thanh thao tác và hộp thoại xuất bán, giữ riêng bước chọn lô rồi chọn vị trí. Không đổi API, phân quyền hoặc quy tắc ghi sổ.
+
+Đã đối chiếu 67 cặp màn hình, trạng thái và trang tra cứu liên quan trên Chrome ở 1440 và 390 px bằng dữ liệu cục bộ. Đạt 167 kiểm thử giao diện trong 15 tệp, build và ESLint các tệp thay đổi. Đã kiểm tra nút quay lại, thứ tự thao tác và khả năng nhìn thấy bước hiện tại. Chưa thử trên điện thoại thật hoặc ghi sổ lại toàn bộ hai luồng.
+
+### Bố cục danh sách và chứng từ kho
+
 Hai luồng trả hàng dùng chung thẻ danh sách với đơn mua, khung nhập hàng với nhập mua, bảng tổng phiếu nhập, đầu trang và bảng lấy hàng với xuất bán. Phiếu xuất trả hiển thị lượng đã duyệt và vẫn chọn lô trước khi chọn ô. Đổi nhãn nguồn bán sang “Yêu cầu khách hàng”. Không đổi API hoặc quy tắc tồn kho.
 
 Đã kiểm tra 80 màn hình và trạng thái gồm cả màn hình đối chiếu trên Chrome ở 1440 và 390 px với dữ liệu cục bộ. Kiểm tra quay lại danh sách có lọc ở trang 2 dùng phân trang giả lập. Đạt 166 kiểm thử giao diện chọn lọc, build và ESLint tệp thay đổi. Chưa kiểm tra thiết bị thật hoặc ghi sổ lại toàn bộ luồng trong lần rà soát này.
