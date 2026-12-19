@@ -229,13 +229,22 @@ function mockTask(
   );
 }
 
-function mockDetails(t, docs, postings) {
+function mockDetails(t, docs, postings, staged) {
   mockTransaction(t);
   mockTask(t, docs, postings);
   byId(t, Warehouse, warehouse);
   read(t, WarehouseLocation, "find", [staging, bin]);
   read(t, ProductBatch, "find", [lot]);
   read(t, Product, "find", [product]);
+  // Remaining putaway is capped at the free stock left on the receipt line's staging balance.
+  const source = stock({ _id: docs.task.createdBy }, stagePoint, staged);
+  byId(t, InventoryBalance, source);
+  byId(t, StockTransaction, {
+    _id: docs.receipt.stockTransactionId,
+    movements: [{ sourceLineId: docs.receipt.items[0]._id, toBalanceId: source._id }],
+  });
+  for (const Model of [TransferOrder, DefectReport, StockReservation])
+    read(t, Model, "find", []);
 }
 
 function mockCreation(t, user, receipt, existing) {
@@ -476,7 +485,7 @@ test("UTC-HD-PA-071 | UC-71 | getPutawayTask | Normal: placements and active hol
   const docs = openPutaway(user);
   const trip = priorTrip(docs, "4");
   holdSpace(docs, "6", "4");
-  mockDetails(t, docs, [trip]);
+  mockDetails(t, docs, [trip], [2]);
 
   const result = await getPutawayTask(user, taskId);
   assert.equal(result.status, "PARTIAL");
@@ -707,7 +716,7 @@ test("UTC-HD-PA-070-B | UC-70 | listPutaways | Boundary: largest page size and e
 test("UTC-HD-PA-071-B | UC-71 | getPutawayTask | Boundary: no placement yet", async (t) => {
   const user = actor();
   const docs = openPutaway(user);
-  mockDetails(t, docs, []);
+  mockDetails(t, docs, [], [6]);
 
   const result = await getPutawayTask(user, taskId);
   assert.equal(result.status, "OPEN");

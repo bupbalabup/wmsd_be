@@ -311,6 +311,15 @@ async function enriched(user, document) {
         })),
       );
     let hasPutaway = false;
+    // 19/12/2026 (user request): name the default staging location the posting increased, shown on the receipt.
+    const receivedAt = [...new Set(value.items.map((item) => item.destinationLocationId).filter(Boolean).map(String))];
+    if (posted && receivedAt.length) {
+      const bins = await WarehouseLocation.find({ _id: { $in: receivedAt } }).select("_id code name locationType").lean();
+      for (const item of value.items) {
+        const bin = bins.find((row) => same(row._id, item.destinationLocationId));
+        if (bin) Object.assign(item, { destinationLocationCode: bin.code, destinationLocationName: bin.name, destinationLocationType: bin.locationType });
+      }
+    }
     if (posted && !value.reversed) {
       const requirement = await InternalTransferRequirement.findOne({
         'header.sourceDocumentId': document._id, 'header.taskKind': 'PUTAWAY',
