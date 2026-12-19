@@ -22,7 +22,7 @@
 
 ## Tác động tồn kho
 
-Tra cứu và quét cảnh báo không ghi sổ. Ví dụ có 100 viên đủ điều kiện trên kệ và 20 viên ở staging. Một đơn đã cam kết 30 viên, trong đó 10 viên đã được chọn cho phiếu xuất nháp. Nếu không có ràng buộc nào khác, còn 90 viên có thể cam kết trên tổng 120 viên của kho.
+Tra cứu và quét cảnh báo không ghi sổ. Ví dụ có 100 viên đủ điều kiện trên kệ và 20 viên ở staging. Một đơn đã cam kết 30 viên, trong đó 10 viên đã được chọn cho phiếu xuất còn mở (nháp, chờ xuất hoặc đang xuất). Nếu không có ràng buộc nào khác, còn 90 viên có thể cam kết trên tổng 120 viên của kho.
 
 ## Đối chiếu với ứng dụng
 
