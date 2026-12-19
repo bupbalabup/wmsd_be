@@ -32,6 +32,11 @@ export async function list(user,resource,query){
  const [Model,permission]=s.resources[resource];requirePermission(user,permission);const filter={...scope(user)};
  if(resource==='customer-returns'&&hasPermission(user,'customer_return:create')&&!hasPermission(user,'customer_return:inspect'))filter.createdBy=user._id;
  if(query.warehouseId){requireWarehouseAccess(user,query.warehouseId);filter['header.warehouseId']=query.warehouseId;}
+ if((query.plannedFrom||query.plannedTo)&&['customer-returns','supplier-returns'].includes(resource)){
+  filter['header.plannedDate']={
+   ...(query.plannedFrom&&{$gte:query.plannedFrom}),...(query.plannedTo&&{$lte:query.plannedTo}),
+  };
+ }
  if(query.status)filter.workflowStatus={$in:query.status};if(query.supplierId)filter['header.supplierId']=query.supplierId;
  if(query.search){
   const match={$regex:query.search.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),$options:'i'};
@@ -58,10 +63,10 @@ export async function list(user,resource,query){
   filter.workflowStatus = { $in: states };
  }
  const page=query.page??1,limit=query.limit??25;
- const compact=resource==='customer-returns'&&query.compact==='true';
+ const compact=['customer-returns','supplier-returns'].includes(resource)&&query.compact==='true';
  const load=async()=>{
   const queryRows=Model.find(filter).sort({createdAt:-1,_id:-1}).skip((page-1)*limit).limit(limit);
-  if(compact)queryRows.select('_id documentNo workflowStatus createdAt note header.customerName').lean();
+  if(compact)queryRows.select('_id documentNo workflowStatus createdAt note header.customerName header.plannedDate header.supplierId').lean();
   if(resource!=='customer-returns'||page!==1)return Promise.all([queryRows,Model.countDocuments(filter)]);
   const rows=await queryRows;
   const total=rows.length<limit?rows.length:await Model.countDocuments(filter);

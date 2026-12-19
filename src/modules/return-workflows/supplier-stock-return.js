@@ -1,16 +1,10 @@
-import { currentRole } from '../../shared/utils/userRole.js';
 import { UNIT } from '../../shared/utils/units.js';
-import { forbiddenError } from '../../shared/utils/ApiError.js';
 import { defaultStagingLocation, freeQuantity, freeQuantities, moveStock, stocktakeLockedLocations } from '../../shared/utils/stock.js';
 import { escapeRegex } from '../../shared/utils/domain.js';
 import * as s from './native.shared.js';
 
 const { m, exact, same, sum, newId, source, ref, envelope, validationError, guardLocations,
   sourceContext, balanceAt, beginStock, verifyCapacity, takeStock, savePosted, saveVersion } = s;
-
-function requireAccounting(user) {
-  if (currentRole(user)?.code !== 'ACCOUNTANT') throw forbiddenError('Kế toán lập đơn trả hàng tồn kho');
-}
 
 export async function purchasedProducts(supplierId, productIds, session, referenceWarehouseId) {
   const receipts = await m.PurchaseReceipt.find({
@@ -129,7 +123,6 @@ async function limits(supplierId, warehouseId, products, purchased, session) {
 }
 
 export async function listSupplierProducts(user, query) {
-  requireAccounting(user);
   s.requirePermission(user, 'supplier_return:create');
   if (!query.supplierId || !query.warehouseId) throw validationError('Chọn kho và nhà cung cấp trước');
   s.requireWarehouseAccess(user, query.warehouseId);
@@ -158,7 +151,7 @@ export async function stockDraftReview(doc, session) {
 }
 
 export async function buildSupplierStockOrder(input, doc, actor, session) {
-  requireAccounting(actor);
+  s.requirePermission(actor, 'supplier_return:create');
   const { warehouseId, supplierId } = input;
   s.requireWarehouseAccess(actor, warehouseId);
   if (!await m.Supplier.exists({ _id: supplierId, status: 'ACTIVE' }).session(session)) throw validationError('Nhà cung cấp không hoạt động');
@@ -178,6 +171,7 @@ export async function buildSupplierStockOrder(input, doc, actor, session) {
   const order = doc ?? await envelope(m.SupplierReturn, actor, { warehouseId, supplierId, stockOrder: true },
     [], input.saveDraft ? 'DRAFT' : 'PENDING_APPROVAL', input.note);
   if (!same(order.header.warehouseId, warehouseId)) throw validationError('Không thể đổi kho của đơn trả hàng');
+  s.applyPlannedDate(order, input.plannedDate);
   order.header.supplierId = supplierId;
   order.note = input.note;
   order.items = [];

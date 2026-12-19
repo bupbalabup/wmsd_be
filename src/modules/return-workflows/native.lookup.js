@@ -3,7 +3,7 @@ import { databaseId } from '../../models/document-identity.js';
 import mongoose from 'mongoose';
 import * as s from './native.shared.js';
 import { currentRole } from '../../shared/utils/userRole.js';
-import { freeQuantity, stocktakeLockedLocations } from '../../shared/utils/stock.js';
+import { freeQuantities, stocktakeLockedLocations } from '../../shared/utils/stock.js';
 import { parent } from './native.read.js';
 import { phoneMatch } from '../../shared/utils/customer-phone.js';
 import { cartonUnitCode } from '../../shared/utils/conversions.js';
@@ -265,14 +265,17 @@ export async function lookup(user, query) {
   }
   const result = await page(Model, stages, query, query.kind === 'balances' ? ['code', 'name', 'productCode', 'locationCode'] : ['code', 'name', 'documentNo']);
   if (query.kind === 'balances') {
-    const frozen = await stocktakeLockedLocations(result.items.map(row => row.locationId));
+    const [frozen, quantities] = await Promise.all([
+      stocktakeLockedLocations(result.items.map(row => row.locationId)),
+      freeQuantities(result.items.map(row => ({ _id: row._id, quantityBase: row.qtyBase })), null),
+    ]);
     for (const row of result.items) {
       if (row.lotCartonSize != null) row.baseUnitsPerPackage ??= String(row.lotCartonSize);
       if (query.stockOrderPick && !row.packageUnit && row.baseUnitsPerPackage != null)
         row.packageUnit = await cartonUnitCode({ _id: row.productId }, { _id: row.lotId }, null, null, { required: false });
       delete row.lotCartonSize;
       row.lockedByStocktake = frozen.has(String(row.locationId));
-      const balance = await m.InventoryBalance.findById(row._id), free = await freeQuantity(balance);
+      const free = quantities.get(String(row._id));
       row.availableQty = !row.lockedByStocktake && free.gt(0) ? free.toFixed() : '0';
     }
   }

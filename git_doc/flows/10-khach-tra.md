@@ -40,9 +40,13 @@ Nếu các lô của dòng xuất có cùng quy cách, tổng theo nguồn hiể
 
 ## Đối chiếu với ứng dụng
 
+**Lịch nhận lại.** Sales Staff có thể nhập hoặc xóa **Ngày dự kiến nhận lại** trên bản nháp. Ngày mới tính theo giờ Việt Nam và không được trước hôm nay. Danh sách và lịch dùng ngày chung trên đề nghị (`header.plannedDate`). Ngày riêng của dòng hàng vẫn xem trong chi tiết. Khi đã gửi duyệt, đề nghị có ngày hẹn hiện trong **Lịch giao nhận hàng → Nhận hàng khách trả**. Thao tác mở lịch không thay đổi tồn kho hoặc cấp quyền nhận hàng.
+
+Danh sách chưa lọc có nút mở các đề nghị quá hẹn và nhóm từ hôm nay đến hết 7 ngày tới. Chỉ tính đề nghị chờ duyệt hoặc còn đang xử lý. Lọc hai đầu mút bằng `plannedFrom` và `plannedTo` dạng `YYYY-MM-DD` trên `GET /api/customer-returns`, áp dụng trước phân trang. Bản rút gọn trả thêm `header.plannedDate`. Hồ sơ chưa hẹn vẫn có trong danh sách, không lên lịch.
+
 Danh sách và biểu mẫu dùng chung bố cục với **Yêu cầu khách hàng**. Trên điện thoại, chọn mã đề nghị hoặc **Xem** để mở chi tiết. **Về danh sách** giữ bộ lọc và số trang. Khi tạo đề nghị theo chứng từ bán, chọn **Yêu cầu khách hàng** rồi tìm yêu cầu đã hoàn tất.
 
-Khi tạo, sửa hoặc xem đề nghị, thanh tiến trình nằm ngay dưới tiêu đề trang. Bốn bước **Nháp → Chờ duyệt → Đang mở → Hoàn tất** hiển thị trên một hàng khi đủ chỗ và chia thành hai hàng khi màn hình hẹp. Bước hiện tại được tô đậm. Các trạng thái ngoài luồng chính hiển thị bằng nhãn riêng.
+Khi tạo, sửa hoặc xem đề nghị, góc phải đầu trang hiển thị hai bước liền nhau và tô đậm bước hiện tại. Bản nháp hiển thị **Nháp** → Chờ duyệt. Sau khi gửi, màn hình hiển thị bước trước và bước hiện tại, ví dụ Đang mở → **Hoàn tất**. Nếu thiếu chỗ, cả cặp xuống dòng bên dưới nút quay lại. Các trạng thái ngoài luồng chính hiển thị bằng nhãn riêng.
 
 Trên máy tính, sản phẩm và chứng từ liên quan nằm bên trái. Thông tin và các nút theo quyền nằm bên phải. Khi mở **Lịch sử & chứng cứ**, danh sách sản phẩm vẫn hiển thị. Trên điện thoại, cuộn xuống dưới danh sách để xem thông tin và thao tác.
 

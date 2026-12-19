@@ -17,7 +17,10 @@ const base={expectedVersion:z.number().int().min(1),idempotencyKey:key,note};
 const unique=(shape)=>z.array(z.object(shape).strict()).min(1).max(100).refine(rows=>new Set(rows.map(r=>r.lineId??r.returnLineId??r.originLineId??r.salesIssueLineId??r.historicalExternalLineId)).size===rows.length,'Dòng nguồn bị lặp');
 export const portions=z.array(z.object({packagingState:z.enum(['SEALED','OPEN','LOOSE']),quantityBase:qty,sealedPackCount:z.number().int().positive().optional(),measuredVolumeMm3:qty.optional(),packagingSnapshot:z.object({packageUnit: z.enum(CARTON_CODES),baseUnitsPerPackage:qty,outerLengthMm:z.number().int().positive(),outerWidthMm:z.number().int().positive(),outerHeightMm:z.number().int().positive()}).strict().optional()}).strict()).min(1).max(50).optional();
 export const params=z.object({id:documentIdentifier});
-export const listSchema=z.object({query:z.object({compact:z.enum(['true','false']).optional(),page:z.coerce.number().int().min(1).default(1),limit:z.coerce.number().int().min(1).max(100).default(25),search:z.string().trim().max(100).optional(),status:z.string().max(180).regex(/^[A-Z_]+(?:,[A-Z_]+)*$/).transform(value=>value.split(',')).optional(),receivable:z.enum(['true','false']).optional(),supplierId:id.optional(),warehouseId:id.optional(),lotId:id.optional(),locationId:id.optional(),ownerPartyId:id.optional(),hasEvidence:z.enum(['yes','no']).optional(),unresolvedOnly:z.enum(['yes','no']).optional(),disposition:z.enum(['RELEASE','REGRADE','SCRAP','RETURN_SUPPLIER']).optional(),sourceKind:z.string().max(30).optional()}).strict()});
+export const listSchema=z.object({query:z.object({
+ plannedFrom:z.string().date().optional(),plannedTo:z.string().date().optional(),
+ compact:z.enum(['true','false']).optional(),page:z.coerce.number().int().min(1).default(1),limit:z.coerce.number().int().min(1).max(100).default(25),search:z.string().trim().max(100).optional(),status:z.string().max(180).regex(/^[A-Z_]+(?:,[A-Z_]+)*$/).transform(value=>value.split(',')).optional(),receivable:z.enum(['true','false']).optional(),supplierId:id.optional(),warehouseId:id.optional(),lotId:id.optional(),locationId:id.optional(),ownerPartyId:id.optional(),hasEvidence:z.enum(['yes','no']).optional(),unresolvedOnly:z.enum(['yes','no']).optional(),disposition:z.enum(['RELEASE','REGRADE','SCRAP','RETURN_SUPPLIER']).optional(),sourceKind:z.string().max(30).optional()}).strict()
+ .refine(q=>!q.plannedFrom||!q.plannedTo||q.plannedFrom<=q.plannedTo,'Ngày kết thúc phải từ ngày bắt đầu')});
 export const idSchema=z.object({params});
 export const optionsSchema=z.object({query:z.object({compact:z.enum(['true','false']).optional()}).strict()});
 export const returnInspectionListSchema = z.object({ query: z.object({
@@ -50,7 +53,7 @@ export const lookupSchema=z.object({query:z.object({
 const mutation=body=>z.object({params,body:z.object(body).strict()});
 const legacySupplierBody=z.object({idempotencyKey:key,inspectionRequired:z.literal(true).optional(),saveDraft:z.literal(true).optional(),plannedDate,warehouseId:id,supplierId:id,relatedStocktakeId:documentIdentifier.optional(),note,lines:unique({originLineId:id,balanceId:id,defectHoldId:id.optional(),qtyBase:qty})}).strict();
 const stockSupplierBody=z.object({
- stockOrder:z.literal(true),idempotencyKey:key,saveDraft:z.literal(true).optional(),warehouseId:id,supplierId:id,note,
+ stockOrder:z.literal(true),idempotencyKey:key,plannedDate,saveDraft:z.literal(true).optional(),warehouseId:id,supplierId:id,note,
  lines:z.array(z.object({productId:id,qtyBase:qty,unitReturnPrice:zero}).strict()).min(1).max(100),
 }).strict();
 export const supplierCreateSchema=z.object({body:z.union([stockSupplierBody,legacySupplierBody])});

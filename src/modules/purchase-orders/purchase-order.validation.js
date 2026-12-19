@@ -50,6 +50,8 @@ export const listPurchaseOrdersSchema = z.object({
       status: z.string().trim().min(1).max(30).optional(),
       createdFrom: calendarDateString.optional(),
       createdTo: calendarDateString.optional(),
+      expectedFrom: calendarDateString.optional(),
+      expectedTo: calendarDateString.optional(),
       outstanding: z.enum(["YES", "NO", "UNKNOWN"]).optional(),
     })
     .strict()
@@ -64,6 +66,9 @@ export const listPurchaseOrdersSchema = z.object({
           path: ["createdTo"],
           message: "Ngày kết thúc phải từ ngày bắt đầu",
         });
+      }
+      if (query.expectedFrom && query.expectedTo && query.expectedFrom > query.expectedTo) {
+        ctx.addIssue({ code: "custom", path: ["expectedTo"], message: "Ngày kết thúc phải từ ngày bắt đầu" });
       }
       if (!Number.isSafeInteger((query.page - 1) * query.limit)) {
         ctx.addIssue({
