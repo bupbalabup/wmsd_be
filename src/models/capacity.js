@@ -60,6 +60,37 @@ export function locationLoadCheck({maxLoadKg,occupied=[],reserved=[],requested=[
   const max=exact(String(maxLoadKg)),free=max.minus(occupiedKg).minus(reservedKg);
   return {...base,status:projectedKg.gt(max)?'EXCEEDED':'OK',remainingKg:(free.gt(0)?free:exact(0)).toFixed()};
 }
+/**
+ * 19/12/2026 (user request): fill state of one STORAGE location for the 3D map, from the same figures the writes use.
+ * capacity/occupied/reserved: mm³ (null when unknown). units: [{volumeMm3, weightKg}] of every product held in or reserved
+ * for the location (null fields when unknown). load: the locationLoadCheck result, or undefined.
+ * EMPTY no stock; STOCKED stock and room left; FULL no room for one more unit of the smallest product by volume;
+ * LOAD_LIMIT volume left but the remaining load cannot take one more unit (or the load is exceeded); UNKNOWN a size is missing.
+ * volumeRoomBase/loadRoomBase are whole units of the only product when exactly one product is concerned, else null.
+ */
+export function binFillState({ hasStock, capacityVolumeMm3, occupiedVolumeMm3, reservedVolumeMm3, units = [], load }) {
+  const known = value => value != null && exact(String(value)).isFinite();
+  if (!known(capacityVolumeMm3) || (hasStock && !known(occupiedVolumeMm3)) || reservedVolumeMm3 === null) {
+    return { state: 'UNKNOWN', freeVolumeMm3: null, volumeRoomBase: null, loadRoomBase: null };
+  }
+  const free = exact(String(capacityVolumeMm3)).minus(String(occupiedVolumeMm3 ?? 0)).minus(String(reservedVolumeMm3 ?? 0));
+  const freeVolume = free.gt(0) ? free : exact(0);
+  const positive = values => values.filter(known).map(value => exact(String(value))).filter(value => value.gt(0));
+  const smallest = values => values.length ? values.reduce((min, value) => (value.lt(min) ? value : min)) : null;
+  const volumes = positive(units.map(unit => unit.volumeMm3)), weights = positive(units.map(unit => unit.weightKg));
+  const single = units.length === 1;
+  const minVolume = smallest(volumes), minWeight = smallest(weights);
+  const volumeRoomBase = single && minVolume ? freeVolume.div(minVolume).floor().toFixed(0) : null;
+  const limited = load?.maxLoadKg != null && load?.remainingKg != null;
+  const remainingKg = limited ? exact(String(load.remainingKg)) : null;
+  const loadRoomBase = single && limited && minWeight ? remainingKg.div(minWeight).floor().toFixed(0) : null;
+  const base = { freeVolumeMm3: freeVolume.toFixed(), volumeRoomBase, loadRoomBase };
+  if (freeVolume.isZero() || (minVolume && freeVolume.lt(minVolume))) return { ...base, state: 'FULL' };
+  if (limited && (load.status === 'EXCEEDED' || remainingKg.isZero() || (minWeight && remainingKg.lt(minWeight)))) {
+    return { ...base, state: 'LOAD_LIMIT' };
+  }
+  return { ...base, state: hasStock ? 'STOCKED' : 'EMPTY' };
+}
 export function assertBatchPackaging(batch, packaging) {
   const pairs = [
     ["piecesPerCarton", "baseUnitsPerPackage"],
