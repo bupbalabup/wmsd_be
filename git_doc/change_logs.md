@@ -1,5 +1,23 @@
 ## 19/12/2026
 
+### Phân quyền lập đề nghị trả nhà cung cấp
+
+Kế toán và chủ cửa hàng dùng chung màn lập đề nghị trả tồn kho theo sản phẩm. Nhân viên kho không còn quyền lập hoặc sửa đề nghị, vẫn chọn sản phẩm, lô và ô khi xuất trả. Giữ quy tắc người lập không được tự duyệt. Danh sách chọn hiển thị tên dài trên nhiều dòng. Tra cứu tồn khả dụng theo nhóm thay cho truy vấn từng dòng.
+
+Đã kiểm tra Chrome với ba vai trò trên bản sao cục bộ, quyền mở URL trực tiếp, HTTP 403 khi kho lập hoặc sửa, giá tham chiếu và lượng khả dụng tại ba ô của một lô. Đạt 47 kiểm thử máy chủ, 51 kiểm thử giao diện và định tuyến, TypeScript và ESLint các tệp giao diện thay đổi. Chưa triển khai hoặc ghi chứng từ trên hệ thống vận hành. Bản nháp do kho lập trước đây không tự chuyển sang người lập khác.
+
+### Lịch giao nhận và nhắc hẹn trả hàng
+
+Dùng chung lịch tháng cho yêu cầu khách hàng, phiếu xuất bán, đơn mua, khách trả và trả NCC theo quyền. Thêm ngày bàn giao tùy chọn cho đơn trả tồn kho của Kế toán. Cả hai danh sách trả hàng có bộ lọc ngày hẹn và liên kết mở các đề nghị quá hẹn hoặc đến hạn từ hôm nay đến hết 7 ngày tới. Đặt trạng thái ở góc phải đầu trang, dùng hai bước liền nhau cho trình tự chính. Giữ nguyên phê duyệt và quy tắc tồn kho.
+
+Đã kiểm tra Chrome trên dữ liệu thử riêng ở 320, 390, 768, 1280 và 1440 px. Đã lập, lưu sửa, xóa ngày, gửi duyệt, mở từ lịch, duyệt và đối chiếu thao tác kho của hai loại đề nghị. Đã thử quyền truy cập, lọc ngày, chuyển tháng bằng bàn phím và tải lại khi một nguồn lỗi. Đạt 172 kiểm thử giao diện, 91 kiểm thử máy chủ chọn lọc, TypeScript, ESLint tệp giao diện thay đổi, build và kiểm tra tài liệu. Mỗi nhóm trên lịch giới hạn 100 chứng từ với cảnh báo. Nhắc hẹn trong ứng dụng. Chưa thử trên điện thoại thật, dữ liệu vận hành hoặc ghi sổ kho trong đợt này.
+
+### Rút gọn trạng thái đề nghị khách trả
+
+Đặt hai bước liền nhau ở bên phải tiêu đề khi tạo, sửa và xem đề nghị. Giữ nguyên thành phần tiến trình dùng chung của bán hàng và bổ sung hàng. Không đổi nghiệp vụ.
+
+Đã kiểm tra vị trí, bước hiện tại và khả năng nhìn thấy cả hai nhãn trong 25 trường hợp Chrome với dữ liệu giả lập từ 320 đến 1440 px. Đạt 32 kiểm thử giao diện, TypeScript và ESLint các tệp sửa. Chưa thử trên thiết bị thật hoặc dữ liệu trực tiếp.
+
 ### Hiển thị đủ tiến trình đề nghị khách trả
 
 Chuyển thanh trạng thái từ cột thông tin lên dưới tiêu đề khi tạo, sửa và xem đề nghị. Thanh hiển thị đủ bốn bước, xuống hai hàng khi thiếu chỗ và không tự cuộn. Giữ nguyên các màn hình khác và nghiệp vụ kho.

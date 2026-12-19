@@ -101,6 +101,14 @@ test('UT-MTD-PO-02 chỉ cho tối đa 100 dòng PO trên một trang', () => {
   assert.deepEqual(invalid.error.issues[0].path, ['query', 'limit']);
 });
 
+test('Lịch nhập mua lọc độc lập ngày dự kiến và ngày tạo', () => {
+  const query = { expectedFrom: '2026-12-31', expectedTo: '2027-01-01', createdTo: '2026-12-30' };
+  const parsed = listPurchaseOrdersSchema.parse({ params: {}, body: {}, query });
+  assert.equal(parsed.query.expectedFrom, query.expectedFrom);
+  assert.equal(parsed.query.expectedTo, query.expectedTo);
+  assert.equal(listPurchaseOrdersSchema.safeParse({ params: {}, body: {}, query: { ...query, expectedTo: '2026-12-01' } }).success, false);
+});
+
 test('UT-MTD-PO-03 nhận diện PO cũ còn nguồn RR ở dòng', () => {
   assert.equal(isRrPo({ items: [{ requestItemId: id() }] }), true);
   assert.equal(isRrPo({ items: [{ productId: product._id }] }), false);

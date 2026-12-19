@@ -478,6 +478,8 @@ export async function listPurchaseOrders(user, query) {
     filter.documentNo = new RegExp(escapeRegex(query.search), "i");
   const date = calendarDateRange(query.createdFrom, query.createdTo);
   if (date) filter.createdAt = date;
+  const expected = calendarDateRange(query.expectedFrom, query.expectedTo);
+  if (expected) filter["header.expectedOn"] = expected;
   const { page, limit, outstanding } = query;
   if (outstanding === "UNKNOWN") return { items: [], total: 0, page, limit };
   if (query.skuOrName) {

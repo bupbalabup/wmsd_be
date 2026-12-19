@@ -104,15 +104,15 @@ Tra [sáu quy trình chính theo sơ đồ](README.md) để theo dõi toàn b�
 | UC-96 | Submit Defective Goods Disposition Proposal | FE-06 | [Phát hiện và xử lý hàng lỗi](flows/12-hang-loi.md) |
 | UC-97 | Review Defective Goods Disposition | FE-06 | [Phát hiện và xử lý hàng lỗi](flows/12-hang-loi.md) |
 | UC-98 | Record approved defective goods disposition | FE-06 | [Phát hiện và xử lý hàng lỗi](flows/12-hang-loi.md) |
-| UC-99 | View customer return list | FE-06 | [Khách trả hàng và xác minh nguồn](flows/10-khach-tra.md) |
+| UC-99 | View customer return list | FE-06 | [Danh sách, lịch nhận lại và nhắc hẹn khách trả](flows/10-khach-tra.md) |
 | UC-100 | View customer return details | FE-06 | [Khách trả hàng và xác minh nguồn](flows/10-khach-tra.md) |
 | UC-101 | Create Customer Return Request | FE-06 | [Nguồn bán và quy cách từng lô khách trả](flows/10-khach-tra.md) |
 | UC-102 | Create Customer Return Receipt | FE-06 | [Khách trả hàng và xác minh nguồn](flows/10-khach-tra.md) |
 | UC-103 | Correct Customer Return Arrival | FE-06 | [Khách trả hàng và xác minh nguồn](flows/10-khach-tra.md) |
 | UC-104 | Post Customer Return Receipt | FE-06 | [Khách trả hàng và xác minh nguồn](flows/10-khach-tra.md) |
-| UC-106 | View supplier return request list | FE-06 | [Trả hàng tồn cho nhà cung cấp](flows/11-tra-nha-cung-cap.md) |
+| UC-106 | View supplier return request list | FE-06 | [Danh sách, lịch bàn giao và nhắc hẹn trả nhà cung cấp](flows/11-tra-nha-cung-cap.md) |
 | UC-107 | View supplier return request details | FE-06 | [Trả hàng tồn cho nhà cung cấp](flows/11-tra-nha-cung-cap.md) |
-| UC-108 | Create Supplier Return Request | FE-06 | [Giá nhập tham chiếu, quy cách và hạn mức theo lô của nhà cung cấp](flows/11-tra-nha-cung-cap.md) |
+| UC-108 | Create Supplier Return Request | FE-06 | [Kế toán hoặc chủ cửa hàng lập đề nghị theo sản phẩm, chủ cửa hàng khác người lập duyệt](flows/11-tra-nha-cung-cap.md) |
 | UC-110 | Pick, Pack and Post Supplier Return Issue | FE-06 | [Kiểm tra nguồn lô khi lấy hàng trước khi đóng gói và ghi sổ xuất trả](flows/11-tra-nha-cung-cap.md) |
 | UC-113 | View stocktake list | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
 | UC-114 | View stocktake details | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
