@@ -1,5 +1,11 @@
 ## 19/12/2026
 
+### Hiển thị đủ tiến trình đề nghị khách trả
+
+Chuyển thanh trạng thái từ cột thông tin lên dưới tiêu đề khi tạo, sửa và xem đề nghị. Thanh hiển thị đủ bốn bước, xuống hai hàng khi thiếu chỗ và không tự cuộn. Giữ nguyên các màn hình khác và nghiệp vụ kho.
+
+Đã kiểm tra 25 trường hợp trên Chrome với dữ liệu giả lập ở 320, 390, 768, 1280 và 1440 px. Cả 32 kiểm thử giao diện trả hàng, TypeScript và ESLint các tệp sửa đều đạt. Chưa kiểm tra thiết bị thật hoặc giao dịch trực tiếp.
+
 ### Đồng bộ giao diện trả hàng với bán, mua và kho
 
 Hai luồng trả dùng chung bố cục danh sách và biểu mẫu với yêu cầu khách hàng và đơn mua. Khách trả giữ sản phẩm trên màn hình khi xem lịch sử, dùng thanh tiến trình tự cuộn đến bước hiện tại và đặt thao tác ở cột thông tin. Phiếu nhập dùng chung khung nhận hàng, bỏ nút quay lại trùng lặp. Phiếu xuất trả dùng thanh thao tác và hộp thoại xuất bán, giữ riêng bước chọn lô rồi chọn vị trí. Không đổi API, phân quyền hoặc quy tắc ghi sổ.
