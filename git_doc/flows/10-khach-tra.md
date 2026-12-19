@@ -42,7 +42,9 @@ Nếu các lô của dòng xuất có cùng quy cách, tổng theo nguồn hiể
 
 Danh sách và biểu mẫu dùng chung bố cục với **Yêu cầu khách hàng**. Trên điện thoại, chọn mã đề nghị hoặc **Xem** để mở chi tiết. **Về danh sách** giữ bộ lọc và số trang. Khi tạo đề nghị theo chứng từ bán, chọn **Yêu cầu khách hàng** rồi tìm yêu cầu đã hoàn tất.
 
-Trên máy tính, sản phẩm và chứng từ liên quan nằm bên trái. Thông tin, tiến trình và các nút theo quyền nằm bên phải. Khi mở **Lịch sử & chứng cứ**, danh sách sản phẩm vẫn hiển thị. Trên điện thoại, cuộn xuống dưới danh sách để xem thông tin và thao tác.
+Khi tạo, sửa hoặc xem đề nghị, thanh tiến trình nằm ngay dưới tiêu đề trang. Bốn bước **Nháp → Chờ duyệt → Đang mở → Hoàn tất** hiển thị trên một hàng khi đủ chỗ và chia thành hai hàng khi màn hình hẹp. Bước hiện tại được tô đậm. Các trạng thái ngoài luồng chính hiển thị bằng nhãn riêng.
+
+Trên máy tính, sản phẩm và chứng từ liên quan nằm bên trái. Thông tin và các nút theo quyền nằm bên phải. Khi mở **Lịch sử & chứng cứ**, danh sách sản phẩm vẫn hiển thị. Trên điện thoại, cuộn xuống dưới danh sách để xem thông tin và thao tác.
 
 Phiếu nhận hàng khách trả dùng chung khung thông tin, trạng thái, chi tiết hàng hóa và thanh thao tác với nhập mua. Kho vẫn nhập riêng hộp nguyên, viên lẻ và tình trạng bao bì. Số dòng đã nhập là tiến độ kiểm đếm, không phải tổng số viên. Bảng phiếu nhập đã ghi sổ trên máy tính dùng chung phần tổng số lượng với nhập mua. Khi mở từ chứng từ nguồn, màn hình tạo phiếu chỉ có một nút **Quay lại** ở đầu trang. **Lưu nháp** và **Nhập kho** nằm sau chi tiết hàng hóa. Phiếu đã ghi sổ dùng cùng bố cục hai thẻ thông tin với phiếu nhập mua.
 
