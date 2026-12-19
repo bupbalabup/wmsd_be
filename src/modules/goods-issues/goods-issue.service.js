@@ -394,9 +394,9 @@ export async function getIssue(user, id) {
         for (const row of rows) row.sourceOptions = options.get(row.id) ?? [];
       }
       const receipts = await m.FailedDeliveryReceipt.find({ 'items.details.salesIssueLineId': { $in: issue.items.map(i => i._id) }, workflowStatus: 'POSTED' }).session(session);
-      return { ...await present(issue, context, session), items: rows, tasks: [], stagingLocations: [], undeliveredReceipts: receipts.map(dto),
+      return { ...await present(issue, context, session), items: rows, tasks: [], undeliveredReceipts: receipts.map(dto),
         capabilities: { canEdit, canEditDeliveryDate: direct.canEditDraft(user, issue), canRelease: direct.canEditDraft(user, issue),
-          canCancel: direct.canCancel(user, issue), canCreatePicking: false,
+          canCancel: direct.canCancel(user, issue),
           canPost: direct.canWorkIssue(user, issue, 'goods_issue:post') } };
     }
     const operate = isOwner(user) || (user.warehouseIds || []).some(w => same(w, issue.header.warehouseId));
@@ -405,16 +405,13 @@ export async function getIssue(user, id) {
       : operate && issue.workflowStatus === 'DRAFT';
     const canEdit = mayEdit && hasPermission(user, 'goods_issue:update') && !tasks.length;
     const canCancel = mayEdit && hasPermission(user, 'goods_issue:update') && tasks.every(t => ['OPEN', 'CANCELLED'].includes(t.workflowStatus)) && !postings.length;
-    // Warehouse Staff no longer create pickings or manual issues; older drafts are only posted or cancelled.
-    const stagingLocations = [];
-    const stockSources = [];
-    return { ...await present(issue, context, session), items: rows, stockSources, stagingLocations: stagingLocations.map(dto), tasks: tasks.map(t => ({ id: String(t._id), documentNo: t.documentNo, workflowStatus: t.workflowStatus, version: t.version, assignedTo: String(t.header.assignedTo),
+    return { ...await present(issue, context, session), items: rows, tasks: tasks.map(t => ({ id: String(t._id), documentNo: t.documentNo, workflowStatus: t.workflowStatus, version: t.version, assignedTo: String(t.header.assignedTo),
       canConfirm: operate && hasPermission(user, 'picking_task:confirm') && same(t.header.assignedTo, user._id) && ['OPEN', 'PARTIAL'].includes(t.workflowStatus),
       items: t.items.map(i => ({ ...redactPrices(dto(i)), baseUnitName: findUnit(i.baseUnitSnapshot)?.name ?? i.baseUnitSnapshot,
         lotLabel: lots.find(l => same(l._id, i.lotId))?.manufacturerLot ?? '—',
         sourceLocation: locations.find(l => same(l._id, i.details.fromLocationId))?.code ?? '—', stagingLocation: locations.find(l => same(l._id, i.details.toLocationId))?.code ?? '—',
         actualQtyBase: confirmedWithoutLedger.some(c => same(c._id, i._id)) ? String(i.qtyBase) : postings.filter(p => same(p.sourceId, t._id)).flatMap(p => p.movements).filter(v => same(v.sourceLineId, i._id)).reduce((n, v) => n.plus(String(v.quantityBase)), exact('0')).toFixed() })) })),
-      capabilities: { canEdit, canCancel, canApprove: isOwner(user) && hasPermission(user, 'goods_issue:approve') && issue.workflowStatus === 'PENDING_APPROVAL' && !same(issue.createdBy, user._id), canCreatePicking: false,
+      capabilities: { canEdit, canCancel, canApprove: isOwner(user) && hasPermission(user, 'goods_issue:approve') && issue.workflowStatus === 'PENDING_APPROVAL' && !same(issue.createdBy, user._id),
         canPost: operate && hasPermission(user, 'goods_issue:post') && issue.workflowStatus === 'PICKED' && tasks.length > 0 && tasks.every(t => t.workflowStatus === 'CONFIRMED') } };
   });
 }

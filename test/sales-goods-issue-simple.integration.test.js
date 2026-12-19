@@ -465,7 +465,7 @@ describe('Lệnh xuất kho cho yêu cầu khách hàng SIMPLE (PLAN_xuat_kho_ba
     for (const removedCap of ['canSetDelivered', 'canComplete', 'canConfirmCustomer', 'canReceiveUndelivered']) {
       assert.equal(caps[removedCap], undefined, `capabilities không còn ${removedCap}`);
     }
-    assert.equal(caps.canCreatePicking, false);
+    assert.equal(caps.canCreatePicking, undefined, 'không còn quyền tạo lệnh soạn');
     assert.equal(caps.canPost, true);
     assert.equal(caps.canEdit, true);
     assert.equal(caps.canCancel, true);
