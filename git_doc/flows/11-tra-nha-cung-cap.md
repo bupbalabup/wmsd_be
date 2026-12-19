@@ -49,9 +49,9 @@ Kho có thể lấy ít hơn lượng được duyệt. Phần không xuất hi�
 
 ## Đối chiếu với ứng dụng
 
-Trên điện thoại, danh sách dùng chung thẻ chứng từ với đơn mua. Chọn mã đề nghị để mở chi tiết. **Quay lại** giữ bộ lọc và số trang.
+Danh sách, khung mặt hàng, tổng tiền và thông tin đề nghị dùng chung thành phần với đơn mua. Trên máy tính, khi kế toán lập đề nghị trả tồn kho, các nút **Lưu nháp** và **Gửi chủ cửa hàng duyệt** nằm dưới tổng tiền ở cột phải. Chi tiết đề nghị có hai thẻ **Thông tin chung** và **Theo dõi tình trạng** phía trên các thẻ tiến độ, chứng từ và lịch sử. Trên điện thoại, danh sách dùng chung thẻ chứng từ với đơn mua. Chọn mã đề nghị để mở chi tiết. **Quay lại** giữ bộ lọc và số trang.
 
-Phiếu xuất trả tồn kho dùng chung đầu trang, bảng chọn nguồn và thẻ lấy hàng trên điện thoại với xuất bán. Kho đối chiếu **Số lượng theo dòng** trước khi chọn sản phẩm, lô, vị trí và số lượng. Chỉ chọn được vị trí sau khi có lô. Dùng **Thêm lô và vị trí** nếu lấy từ nhiều ô. Xem lại từng dòng trong hộp thoại **Xác nhận lấy hàng**.
+Phiếu xuất trả tồn kho dùng chung đầu trang, bảng chọn nguồn và thẻ lấy hàng trên điện thoại với xuất bán. Kho đối chiếu **Số lượng theo dòng** trước khi chọn sản phẩm, lô, vị trí và số lượng. Chỉ chọn được vị trí sau khi có lô. Dùng **Thêm lô và vị trí** nếu lấy từ nhiều ô. Xem lại từng dòng trong hộp thoại **Xác nhận lấy hàng**. Thanh thao tác và hộp thoại xác nhận dùng chung với xuất bán. Phiếu xuất bán trực tiếp gộp vị trí và lô trong một ô chọn. Phiếu xuất trả tách hai ô để lọc theo lô trước khi chọn vị trí.
 
 Danh sách `GET /api/supplier-returns` bổ sung `counterpartyName` từ nhà cung cấp của từng đề nghị trong trang hiện tại. Trên điện thoại, chọn kho và nhà cung cấp trước khi thêm mặt hàng. Mở phiếu xuất từ đề nghị để xem trạng thái, thông tin phiếu và số lượng theo dòng. Lịch sử ghi riêng từng bước lập phiếu, lấy hàng, đóng gói, hủy hoặc ghi sổ.
 
