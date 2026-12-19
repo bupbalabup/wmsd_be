@@ -37,7 +37,7 @@ Kho nhận đủ 20 hộp và ghi sổ ở bước 8 của Hình 4a. Nếu mới
 
 ## Tra nhanh theo tình huống
 
-- Đã nhận hàng nhưng chưa bán được. Kiểm tra [vị trí tập kết](flows/05-nhap-mua.md), [việc cất còn lại](flows/07-cat-hang.md) và [lượng đã cam kết](flows/03-ton-kho.md).
+- Đã nhận hàng nhưng chưa bán được. Hàng ở ô tập kết bán được ngay, nên kiểm tra [phiếu nhập đã ghi sổ chưa](flows/05-nhap-mua.md), ô có bị khóa kiểm kê không và [lượng đã cam kết](flows/03-ton-kho.md).
 - Nhân viên nghỉ việc khi đang chuyển hàng. Kiểm tra [quyền kho](flows/14-tai-khoan.md) và [lượng đã chuyển](flows/08-chuyen-vi-tri.md).
 - Kiểm kê khớp nhưng vị trí vẫn khóa. Xem [bước chốt của chủ cửa hàng](flows/13-kiem-ke.md).
 - Nhập khác sai số lượng. Nếu còn nháp, [xem lịch sử và khôi phục](flows/06-nhap-khac.md). Nếu đã ghi sổ, kiểm tra điều kiện đảo.

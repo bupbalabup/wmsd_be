@@ -23,6 +23,8 @@
 - **KHO-06.** Sơ đồ 3D tô vàng ô có chỗ giữ còn hiệu lực. Chi tiết ô tách số lệnh và thể tích đang giữ cho cất hàng và chuyển vị trí. Nhiều dòng của cùng lệnh tại một ô chỉ tính là một lệnh. Chỉ tính phần chưa sử dụng, bỏ qua chỗ đã nhả hoặc hết hạn.
 - **KHO-07.** Thể tích còn trống bằng dung tích ô trừ thể tích hàng thực có và thể tích đang giữ, tối thiểu bằng 0. Nếu ô có một mã hàng, chia thể tích còn trống cho thể tích một đơn vị của mã đó và làm tròn xuống. Ô chưa có hàng dùng mã đang giữ chỗ nếu chỉ có một mã. Khi có nhiều mã thực tế, chỉ hiển thị thể tích. Tải trọng được hiển thị riêng.
 
+- **KHO-08.** Sơ đồ 3D phân loại ô STORAGE theo `fill.state`. EMPTY là ô trống. STOCKED là ô còn hàng và còn chỗ. FULL là ô có thể tích trống bằng 0 hoặc nhỏ hơn một đơn vị của mã hàng trong ô. LOAD_LIMIT là ô còn thể tích nhưng tải trọng còn lại bằng 0, nhỏ hơn một đơn vị hoặc đã vượt giới hạn. UNKNOWN là ô thiếu dữ liệu để tính. FULL được xét trước LOAD_LIMIT. LOAD_LIMIT chỉ áp dụng cho ô có giới hạn tải trọng. Ở ENFORCED, ô này không nhận thêm hàng. Ở MONITOR, hệ thống chỉ cảnh báo. Chú thích và chi tiết ô ghi tên trạng thái, không chỉ dựa vào màu. Chi tiết ô có câu giải thích, thước Thể tích và thước Tải trọng.
+
 ## Tác động tồn kho
 
 Chỉ các dòng được ghi sổ mới xác lập số dư. Không cộng lại cùng một lượng khi người dùng gửi lại cùng thao tác. Đóng kỳ không tạo thêm một lần nhập.

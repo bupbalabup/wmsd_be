@@ -13,7 +13,7 @@ Khách đặt hàng. Sales Staff kiểm tra xem có đủ hàng để bán và l
 | Bước | Người thực hiện | Thao tác và kết quả |
 |---|---|---|
 | 1. Create Customer Request | Sales Staff | Nhập tên, số điện thoại khách, ngày giao dự kiến, sản phẩm, đơn vị và số lượng. Lưu yêu cầu nháp chưa giữ hàng. |
-| 2. Check Availability | Sales Staff | So sánh nhu cầu với [lượng có thể bán](03-ton-kho.md) trên kệ. Đủ hàng sang bước 3. Thiếu hàng sang bước 8. |
+| 2. Check Availability | Sales Staff | So sánh nhu cầu với [lượng có thể bán](03-ton-kho.md) trên kệ và ở ô tập kết. Đủ hàng sang bước 3. Thiếu hàng sang bước 8. |
 | 3. Confirm Customer Request | Sales Staff | Xác nhận yêu cầu. WMSD cam kết số lượng theo sản phẩm. Lô và ô được chọn ở bước 4. |
 | 4. Create Goods Issue | Sales Staff | Nhập lượng cần xuất đợt này. WMSD lập phiếu xuất nháp, phân bổ lô và ô rồi giữ hàng cho phiếu. |
 | 5. View Goods Issue | Warehouse Staff | Mở phiếu nháp và đối chiếu sản phẩm, lô, ô, đơn vị và số lượng cần lấy. |
@@ -37,9 +37,10 @@ Khách đặt hàng. Sales Staff kiểm tra xem có đủ hàng để bán và l
 - **BAN-01 · Bước 2–3.** Xác nhận yêu cầu phải kiểm tra [tồn khả dụng](03-ton-kho.md). Lượng từ các dòng cùng sản phẩm không được kiểm tra độc lập để dùng trùng một nguồn.
 - **BAN-02 · Bước 3–4 và 7.** Có thể mở lại yêu cầu CONFIRMED để sửa nếu chưa có phiếu xuất còn hiệu lực. Không hủy toàn bộ một yêu cầu đã xuất một phần. Phải xử lý nháp còn mở trước khi chốt phần thiếu và nhập lý do.
 - **BAN-03 · Bước 4.** Không lập phiếu vượt phần chưa xuất sau khi tính các nháp còn hiệu lực. Phiếu nháp giữ phần hàng cho lần xuất này. Hủy nháp hợp lệ trả lại phần đã giữ.
-- **BAN-04 · Bước 5–7.** Hàng xuất bán phải thuộc cửa hàng, đúng sản phẩm, lô đã xác minh, chất lượng tốt, tại ô được lấy và không bị khóa. Trước ghi sổ kiểm tra lại trạng thái, phiên bản và lượng thực còn ở nguồn.
+- **BAN-04 · Bước 5–7.** Hàng xuất bán phải thuộc cửa hàng, đúng sản phẩm, lô đã xác minh, chất lượng tốt, tại ô lưu trữ được lấy hoặc ô tập kết, và không bị khóa. Phiếu ưu tiên lô vào kho sớm hơn, nên hàng vừa nhận ở ô tập kết cũng được phân bổ. Trước ghi sổ kiểm tra lại trạng thái, phiên bản và lượng thực còn ở nguồn.
 - **BAN-05 · Bước 4–5.** UC-92 chỉ áp dụng cho phiếu cần phê duyệt. Store Owner khác người lập duyệt phiếu chờ duyệt về nháp đủ điều kiện. Không áp bước này mặc định cho mọi yêu cầu khách hàng.
 - **BAN-06 · Bước 1–7.** Hóa đơn nội bộ, trạng thái gửi hóa đơn và thu tiền không phải điều kiện xác nhận của luồng bán hàng này.
+- **BAN-07 · Bước 4–7.** Không có phiếu xuất tự do. Warehouse Staff không lập phiếu xuất bán hay xuất khác. Hàng chỉ rời kho qua phiếu Sales Staff lập từ yêu cầu khách hàng ở bước 4, phiếu [trả nhà cung cấp](11-tra-nha-cung-cap.md) lập từ đề nghị đã được duyệt, hoặc phương án [loại bỏ hàng lỗi](12-hang-loi.md) đã được Store Owner duyệt. Mỗi lượng hàng rời kho đều có chứng từ nguồn và người khác Warehouse Staff đã quyết định.
 
 ## Tác động tồn kho
 
