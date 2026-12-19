@@ -32,7 +32,7 @@ export async function productAvailability(productIds, session, { excludeOrderId,
     : [];
   const committedOrdersSet = new Set(committedOrderIds.map(String));
   const result = new Map(ids.map(id => [id, {
-    onHand: exact(0), staging: exact(0), stagingFree: exact(0), storage: exact(0), otherUse: exact(0), committed: committed.get(id) ?? exact(0),
+    onHand: exact(0), staging: exact(0), storage: exact(0), otherUse: exact(0), committed: committed.get(id) ?? exact(0),
     incomingDocs: [...(incoming.get(id)?.values() ?? [])], lotsByWarehouse: new Map(),
     ...(includePlaces && { places: [] }),
   }]));
@@ -51,12 +51,9 @@ export async function productAvailability(productIds, session, { excludeOrderId,
       locationCode, locationType, quantityBase: quantity.toFixed(),
     });
 
-    if (staging) {
-      row.staging = row.staging.plus(quantity);
-      if (free.gt(0)) row.stagingFree = row.stagingFree.plus(free);
-      continue;
-    }
-    row.storage = row.storage.plus(quantity);
+    // 19/12/2026 (user decision): good stock in staging is sellable as soon as the receipt posts, like shelf stock.
+    if (staging) row.staging = row.staging.plus(quantity);
+    else row.storage = row.storage.plus(quantity);
     row.otherUse = row.otherUse.plus(quantity.minus(free).minus(blocked ? 0 : committedHeld));
     if (!free.gt(0)) continue;
     const lots = row.lotsByWarehouse.get(String(warehouseId)) ?? new Map();
@@ -66,8 +63,8 @@ export async function productAvailability(productIds, session, { excludeOrderId,
 
   for (const row of result.values()) {
     row.incoming = row.incomingDocs.reduce((total, doc) => total.plus(doc.quantityBase), exact(0));
-    row.available = row.storage.minus(row.otherUse).minus(row.committed);
-    row.projected = row.available.plus(row.stagingFree).plus(row.incoming);
+    row.available = row.storage.plus(row.staging).minus(row.otherUse).minus(row.committed);
+    row.projected = row.available.plus(row.incoming);
   }
   return result;
 }

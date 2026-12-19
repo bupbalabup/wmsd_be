@@ -18,6 +18,7 @@ import {
 import { authorizeSalesFulfillment } from '../customer-requests/customer-request.access.js';
 import { issueLineHolds, createIssueLineHold, releaseIssueLineHolds } from './direct-sales-holds.js';
 import { sellableBalances, sortByWarehouseLotAge } from '../../shared/utils/sellable-stock.js';
+import { closeDrainedPutaways } from '../putaway/staging-supply.js';
 
 const { m, exact, same, command, checkVersion, saveVersion, requireWarehouseAccess, requirePermission, validationError, notFoundError, sum } = s;
 const role = (user) => currentRole(user)?.code;
@@ -61,8 +62,8 @@ async function stockSource(user, balanceId, warehouseId, productId, session) {
   if (
     !same(ctx.location?.warehouseId, warehouseId) ||
     !ctx.location.isActive ||
-    ctx.location.locationType !== 'STORAGE' ||
-    !ctx.location.isPickable ||
+    // 19/12/2026 (user decision): received stock in staging is sellable at once, so it is a source too.
+    !(ctx.location.locationType === 'STAGING' || (ctx.location.locationType === 'STORAGE' && ctx.location.isPickable)) ||
     !same(ctx.product._id, productId) ||
     !ctx.product.isActive ||
     ctx.batch.identificationStatus !== 'VERIFIED' ||
@@ -126,7 +127,7 @@ async function assertCartonQuantity(item, quantity, factor) {
 
 async function salesShelfSources(productIds, warehouseId, session, { includeHeld } = {}) {
   const activeProducts = await m.Product.distinct('_id', { _id: { $in: productIds }, isActive: true }).session(session);
-  return sellableBalances({ productIds: activeProducts, warehouseIds: [warehouseId], includeHeld }, session);
+  return sellableBalances({ productIds: activeProducts, warehouseIds: [warehouseId], includeStaging: true, includeHeld }, session);
 }
 
 function pickableQuantity(sources, factor) {
@@ -232,7 +233,7 @@ export function createFromCustomerRequest(user, id, input) {
       }
     }
     if (shortages.length) {
-      throw new s.ApiError(409, 'Không đủ tồn tự do trên kệ để lập lệnh xuất', {
+      throw new s.ApiError(409, 'Không đủ tồn tự do trong kho để lập lệnh xuất', {
         code: ERROR_CODES.SALES_PICKABLE_SHORTAGE,
         details: { lines: shortages },
       });
@@ -253,13 +254,15 @@ export async function post(issue, order, actor, input, session) {
   }
   const quantities = await lineQuantities(order, session, { postingIssue: issue });
   const posting = s.beginStock(issue, actor, 'PGI', input);
+  const stagingSources = [];
   for (const item of issue.items) {
     const crqItem = order.items.id(item.customerRequestItemId);
     if (!crqItem) throw validationError('Dòng yêu cầu khách hàng không tồn tại');
     await s.lockSource(order, crqItem, session);
     const remaining = quantities.get(String(crqItem._id)).orderableQtyBase;
     if (remaining.lt(0)) throw validationError('Số lượng yêu cầu khách hàng đã thay đổi');
-    await stockSource(actor, item.sourceBalanceId, issue.header.warehouseId, item.productId, session);
+    const source = await stockSource(actor, item.sourceBalanceId, issue.header.warehouseId, item.productId, session);
+    if (source.location.locationType === 'STAGING') stagingSources.push(item.sourceBalanceId);
     const holds = await issueLineHolds(issue, item, session);
     for (const hold of holds) {
       hold.consumedQty = exact(hold.consumedQty).plus(remainingReservation(hold)).toFixed();
@@ -271,6 +274,8 @@ export async function post(issue, order, actor, input, session) {
     });
   }
   await posting.save({ session });
+  // Putaway tasks whose staging stock this issue used up have nothing left to move.
+  await closeDrainedPutaways(stagingSources, actor, session);
   issue.workflowStatus = 'POSTED';
   issue.postedAt = new Date();
   issue.occurredAt = issue.postedAt;

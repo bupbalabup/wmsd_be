@@ -156,7 +156,7 @@ describe('Phase 1–3 — Yêu cầu khách hàng SIMPLE (PLAN_ban_hang_2026-12-
     }
   });
 
-  test('T2-09a Nhập vào tập kết → nhân viên khác cùng kho cất lên kệ → xác nhận → đưa về nháp', async () => {
+  test('T2-09a Nhập vào tập kết → xác nhận ngay → nhân viên khác cùng kho cất lên kệ → đưa về nháp', async () => {
     const receiptFx = await createFixture();
     const po = await createPurchaseOrder(receiptFx);
     const inspection = await createDraft(api, receiptFx, po);
@@ -180,8 +180,11 @@ describe('Phase 1–3 — Yêu cầu khách hàng SIMPLE (PLAN_ban_hang_2026-12-
     const order = await createOrder(lines);
 
     assert.equal((await stockAt(receiptFx.locations[0], receiptFx.lot)).quantity, 20);
-    assert.equal(expectStatus(await available(lines))[0].availableBase, '0');
-    expectStatus(await action(order, 'confirm'), 409);
+    // 19/12/2026 (user decision): hàng ở ô tập kết bán được ngay, không chờ cất lên kệ.
+    assert.equal(expectStatus(await available(lines))[0].availableBase, '20');
+    const confirmed = expectStatus(await action(order, 'confirm'));
+    assert.equal(confirmed.workflowStatus, 'CONFIRMED');
+    assert.equal(await reservations(order).countDocuments(), 0);
 
     expectStatus(await post(`${taskPath}/confirm`, commandBody(task, {
       destinations: [{ receiptLineId: String(gr.items[0]._id), locationId: String(bin._id) }],
@@ -189,9 +192,6 @@ describe('Phase 1–3 — Yêu cầu khách hàng SIMPLE (PLAN_ban_hang_2026-12-
     const completed = await m.TransferOrder.findById(task._id).orFail();
     assert.equal(String(completed.header.confirmedBy), String(colleague._id));
     assert.equal((await stockAt(bin, receiptFx.lot)).quantity, 20);
-    const confirmed = expectStatus(await action(order, 'confirm'));
-    assert.equal(confirmed.workflowStatus, 'CONFIRMED');
-    assert.equal(await reservations(order).countDocuments(), 0);
     assert.deepEqual(expectStatus(await available(lines)).map(row => [row.onHandBase, row.incomingBase, row.availableBase]), [['20', '20', '0']]);
 
     const reopened = expectStatus(await action(await load(order._id), 'reopen'));
@@ -647,7 +647,8 @@ describe('Phase 1–3 — Yêu cầu khách hàng SIMPLE (PLAN_ban_hang_2026-12-
     const lines = [lineOf(product, 'Hộp', '1'), lineOf(product, 'Viên', '5')];
     const [row] = expectStatus(await available(lines, salesNoWarehouse));
     assert.deepEqual([row.productId, row.orderedBase, row.onHandBase, row.otherUseBase, row.availableBase, row.shortageBase],
-      [String(product._id), '15', '315', '203', '12', '3']);
+      // 19/12/2026: hàng tự do ở ô tập kết (100) cũng bán được: 8 + 7 + 100 - 3 đang giữ.
+      [String(product._id), '15', '315', '203', '112', '0']);
     expectStatus(await available(lines, fx.worker), 403);
     expectStatus(await available(lines, fx.owner), 403);
     const invalid = await available(Array.from({ length: 101 }, () => lines[0]));
@@ -1823,7 +1824,7 @@ describe('Phase 1–3 — Yêu cầu khách hàng SIMPLE (PLAN_ban_hang_2026-12-
     const { order, balance } = await simpleOrder();
     const before = await untouched(order);
     const res = await directIssue(order, balance);
-    expectStatus(res, 400);
+    expectStatus(res, 404);
     expectStatus(await orderIssue(order, '1'), 400);
     assert.equal(await m.SalesGoodsIssue.countDocuments({ 'header.customerRequestId': order._id }), 0);
     assert.deepEqual(await untouched(order), before);
@@ -1872,7 +1873,6 @@ describe('Phase 1–3 — Yêu cầu khách hàng SIMPLE (PLAN_ban_hang_2026-12-
     assert.equal(openQty(await reservations(order)), 0);
     assert.equal(String((await m.InventoryBalance.findById(balance._id)).quantityBase), '4');
     assert.equal(String((await m.InventoryBalance.findById(alternative._id)).quantityBase), '0');
-    assert.equal((expectStatus(await directOptions()).orders ?? []).some(row => row.id === String(order._id)), false);
   });
 
   test('T3-03 Tìm kiếm GET /search và nguồn thông báo lọc đúng quyền chủ đơn CRQ trước khi giới hạn trang', async () => {
@@ -1931,22 +1931,17 @@ describe('Phase 1–3 — Yêu cầu khách hàng SIMPLE (PLAN_ban_hang_2026-12-
     assert.ok(!hrefs.includes(`/customer-requests/${enc(missingId)}`), JSON.stringify(hrefs));
   });
 
-  test('T3-04 Payload tạo phiếu xuất theo CRQ/DO cũ trả 400; options không trả lựa chọn CRQ hay lệnh giao', async () => {
+  test('T3-04 Kho không còn API lập phiếu xuất thủ công: payload theo CRQ/DO cũ trả 404, options không còn', async () => {
     const { order, balance } = await simpleOrder('CONFIRMED');
-    expectStatus(await directIssue(order, balance, '4'), 400);
+    expectStatus(await directIssue(order, balance, '4'), 404);
     expectStatus(await post('/goods-issues', {
       idempotencyKey: key(), expectedVersion: 1, deliveryOrderId: String(new mongoose.Types.ObjectId()),
       lines: [{ reservationId: String(new mongoose.Types.ObjectId()), qtyBase: '1' }],
-    }, fx.worker), 400);
+    }, fx.worker), 404);
     assert.equal(await m.SalesGoodsIssue.countDocuments({ 'header.customerRequestId': order._id }), 0);
-
-    const directOpts = expectStatus(await directOptions());
-    assert.ok(Array.isArray(directOpts.warehouses) && directOpts.warehouses.length > 0);
-    assert.equal((directOpts.orders ?? []).length, 0);
-
-    const issueOpts = expectStatus(await api('GET', '/goods-issues/options', undefined, fx.worker));
-    assert.ok(Array.isArray(issueOpts.warehouses) && issueOpts.warehouses.length > 0);
-    assert.equal((issueOpts.deliveries ?? []).length, 0);
+    // Route options đã bỏ: đường dẫn rơi vào GET /:id và bị từ chối vì không phải mã phiếu hợp lệ.
+    expectStatus(await directOptions(), 400);
+    expectStatus(await api('GET', '/goods-issues/options', undefined, fx.worker), 400);
   });
 
   test('T3-05 Đánh giá RR với nguồn SALES_SHORTAGE từ CRQ hoặc WIR trả 400; RR liên kết CRQ vẫn hoạt động và không trả flow', async () => {
