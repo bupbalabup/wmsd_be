@@ -15,3 +15,4 @@ export const approve = command(service.approveIssue);
 export const confirmIssuePicking = command(confirmPicking);
 export const cancel = command(service.cancelIssue);
 export const post = command(service.postIssue);
+export const release = command(service.releaseIssue);

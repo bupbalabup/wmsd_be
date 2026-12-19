@@ -14,7 +14,10 @@ import {
   cartonFree,
   COMMITTED_CUSTOMER_REQUEST_STATUSES,
   lineQuantities,
+  OPEN_SALES_ISSUE_STATUSES,
+  WAREHOUSE_SALES_ISSUE_STATUSES,
 } from '../../shared/utils/sales-commitments.js';
+import { saigonDateOnly } from '../../shared/utils/domain.js';
 import { authorizeSalesFulfillment } from '../customer-requests/customer-request.access.js';
 import { issueLineHolds, createIssueLineHold, releaseIssueLineHolds } from './direct-sales-holds.js';
 import { sellableBalances, sortByWarehouseLotAge } from '../../shared/utils/sellable-stock.js';
@@ -24,8 +27,25 @@ const { m, exact, same, command, checkVersion, saveVersion, requireWarehouseAcce
 const role = (user) => currentRole(user)?.code;
 const canIssue = (order) => COMMITTED_CUSTOMER_REQUEST_STATUSES.includes(order.workflowStatus);
 
+export const isCreator = (user, issue) => same(issue.createdBy, user._id);
+
+// 19/12/2026: Sales Staff keep their draft to themselves, edit and release it; the warehouse edits and posts released issues.
+export const canEditDraft = (user, issue) =>
+  role(user) === 'SALES' && issue.workflowStatus === 'DRAFT' && isCreator(user, issue) && hasPermission(user, 'goods_issue:update');
+export const canWorkIssue = (user, issue, permission) =>
+  role(user) !== 'SALES' && WAREHOUSE_SALES_ISSUE_STATUSES.includes(issue.workflowStatus)
+  && canAccessWarehouse(user, issue.header.warehouseId) && hasPermission(user, permission);
+
 export function canCancel(user, issue) {
-  return issue.workflowStatus === 'DRAFT' && canAccessWarehouse(user, issue.header.warehouseId) && hasPermission(user, 'goods_issue:update');
+  return OPEN_SALES_ISSUE_STATUSES.includes(issue.workflowStatus) && (issue.workflowStatus !== 'DRAFT' || isCreator(user, issue))
+    && canAccessWarehouse(user, issue.header.warehouseId) && hasPermission(user, 'goods_issue:update');
+}
+
+// Each issue has its own delivery date: by default the request's date, never a past day.
+function deliveryDate(value, order) {
+  if (!value) return order.header?.neededOn;
+  if (value < saigonDateOnly()) throw validationError('Ngày giao không được trước hôm nay');
+  return new Date(`${value}T00:00:00+07:00`);
 }
 
 export async function access(user, id, session, write = false) {
@@ -33,6 +53,8 @@ export async function access(user, id, session, write = false) {
   if (!issue || issue.header.fulfillmentMode !== 'DIRECT') throw notFoundError();
   const order = await m.CustomerRequest.findById(issue.header.customerRequestId).session(session);
   if (!order || (role(user) === 'SALES' && !same(order.createdBy, user._id))) throw notFoundError();
+  // A draft is private to its creator until it is released.
+  if (issue.workflowStatus === 'DRAFT' && !isCreator(user, issue)) throw notFoundError();
   if (write || role(user) === 'SALES' || !['OWNER', 'ACCOUNTANT', 'SALES'].includes(role(user))) {
     requireWarehouseAccess(user, issue.header.warehouseId);
   }
@@ -75,7 +97,7 @@ async function stockSource(user, balanceId, warehouseId, productId, session) {
   return ctx;
 }
 
-async function draftIssue(order, warehouseId, actor, note, session) {
+async function draftIssue(order, warehouseId, actor, note, plannedDeliveryOn, session) {
   const customerName = order.header?.customerName || order.header?.recipientName;
   const customerPhone = order.header?.customerPhone || order.header?.recipientPhone;
   return new m.SalesGoodsIssue({
@@ -90,6 +112,7 @@ async function draftIssue(order, warehouseId, actor, note, session) {
       customerRequestId: order._id,
       ...(customerName && { customerName }),
       ...(customerPhone && { customerPhone }),
+      ...(plannedDeliveryOn && { plannedDeliveryOn }),
     },
     sources: [sourceLink(order)],
     items: [],
@@ -192,6 +215,7 @@ export function createFromCustomerRequest(user, id, input) {
     const order = await authorizeSalesFulfillment(id, actor, session);
     checkVersion(order, input.expectedVersion);
     if (!canIssue(order)) throw validationError('Chỉ lập lệnh xuất cho yêu cầu đã xác nhận hoặc giao một phần');
+    const plannedDeliveryOn = deliveryDate(input.plannedDeliveryOn, order);
     const { warehouseId, error } = await salesIssueWarehouse(actor, session);
     if (error) throw error;
 
@@ -240,7 +264,7 @@ export function createFromCustomerRequest(user, id, input) {
     }
     if (allocations.length > 100) throw validationError('Một phiếu xuất được tối đa 100 dòng sau khi chia theo ô');
     await guardLocations(allocations.map((row) => row.locationId), session);
-    const issue = await draftIssue(order, warehouseId, actor, input.note, session);
+    const issue = await draftIssue(order, warehouseId, actor, input.note, plannedDeliveryOn, session);
     for (const row of allocations) await appendIssueLine(issue, order, row.item, row, actor, input.idempotencyKey, session);
     await issue.save({ session });
     await saveVersion(order, input.expectedVersion, session);
@@ -249,8 +273,8 @@ export function createFromCustomerRequest(user, id, input) {
 }
 
 export async function post(issue, order, actor, input, session) {
-  if (issue.workflowStatus !== 'DRAFT' || !canIssue(order)) {
-    throw validationError('Phiếu hoặc yêu cầu khách hàng không còn cho phép xuất');
+  if (!WAREHOUSE_SALES_ISSUE_STATUSES.includes(issue.workflowStatus) || !canIssue(order)) {
+    throw validationError('Phiếu chưa phát hành hoặc yêu cầu khách hàng không còn cho phép xuất');
   }
   const quantities = await lineQuantities(order, session, { postingIssue: issue });
   const posting = s.beginStock(issue, actor, 'PGI', input);
@@ -307,7 +331,12 @@ function setIssueLineQuantity(item, order, crqItem, quantity) {
 }
 
 export async function updateDraft(issue, order, actor, input, session) {
-  if (issue.workflowStatus !== 'DRAFT') throw validationError('Chỉ sửa phiếu nháp');
+  // The creator edits the draft; after release only the warehouse edits, which marks the issue as in progress.
+  const owner = canEditDraft(actor, issue);
+  if (!owner && !canWorkIssue(actor, issue, 'goods_issue:update')) {
+    throw validationError(role(actor) === 'SALES' ? 'Chỉ người lập được sửa phiếu nháp' : 'Kho chỉ sửa phiếu đã phát hành và chưa xuất');
+  }
+  if (input.plannedDeliveryOn !== undefined && !owner) throw validationError('Chỉ người lập đổi ngày giao khi phiếu còn nháp');
   requireWarehouseAccess(actor, issue.header.warehouseId);
 
   const quantities = await lineQuantities(order, session);
@@ -378,6 +407,24 @@ export async function updateDraft(issue, order, actor, input, session) {
     for (const removed of group.slice(1)) issue.items.pull(removed.item._id);
   }
   if (input.note !== undefined) issue.note = input.note;
+  if (input.plannedDeliveryOn !== undefined) issue.header.plannedDeliveryOn = deliveryDate(input.plannedDeliveryOn, order);
+  if (!owner) issue.workflowStatus = 'IN_PROGRESS';
+  issue.updatedBy = actor._id;
+}
+
+// 19/12/2026: releasing hands the draft to the warehouse as "Chờ xuất"; stock stays held as before.
+export async function release(issue, order, actor, session) {
+  if (!canEditDraft(actor, issue)) throw validationError('Chỉ người lập phát hành phiếu nháp của mình');
+  if (!canIssue(order)) throw validationError('Yêu cầu khách hàng không còn cho phép xuất');
+  if (!issue.items.length) throw validationError('Phiếu chưa có dòng hàng');
+  if (!issue.header.plannedDeliveryOn) issue.header.plannedDeliveryOn = order.header?.neededOn;
+  if (issue.header.plannedDeliveryOn && saigonDateOnly(issue.header.plannedDeliveryOn) < saigonDateOnly()) {
+    throw validationError('Ngày giao đã qua. Sửa ngày giao trước khi phát hành');
+  }
+  requireWarehouseAccess(actor, issue.header.warehouseId);
+  issue.workflowStatus = 'RELEASED';
+  issue.header.releasedAt = new Date();
+  issue.header.releasedBy = actor._id;
   issue.updatedBy = actor._id;
 }
 

@@ -21,6 +21,10 @@ export function createSalesGoodsIssueHeaderSchema() {
     // 26/11/2026: a direct sales issue is locked once completed after the driver handover.
     completedAt: date(false),
     completedBy: ref("User", false),
+    // 19/12/2026: the delivery date Sales Staff set for this issue, and when they released the draft to the warehouse.
+    plannedDeliveryOn: date(false),
+    releasedAt: date(false),
+    releasedBy: ref("User", false),
   });
   return schema;
 }

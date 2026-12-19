@@ -5,6 +5,10 @@ import { same } from './document-command.js';
 import { isCartonLine } from './conversions.js';
 
 export const COMMITTED_CUSTOMER_REQUEST_STATUSES = ['CONFIRMED', 'PARTIAL'];
+// 19/12/2026: a sales issue holds stock until it is posted or cancelled. DRAFT is seen only by its creator;
+// RELEASED ("Chờ xuất") and IN_PROGRESS ("Đang xuất", saved by the warehouse) are the warehouse's queue.
+export const WAREHOUSE_SALES_ISSUE_STATUSES = ['RELEASED', 'IN_PROGRESS'];
+export const OPEN_SALES_ISSUE_STATUSES = ['DRAFT', ...WAREHOUSE_SALES_ISSUE_STATUSES];
 
 export function committedOrders(productIds, session, excludeOrderId) {
   return CustomerRequest.find({
@@ -60,7 +64,7 @@ export async function lineQuantities(order, session, { postingIssue, issues } = 
   const issued = await netIssuedByLine(otherIssues.filter(issue => issue.workflowStatus === 'POSTED'), session);
   const picking = new Map();
   const lots = new Map();
-  for (const issue of otherIssues.filter(issue => issue.workflowStatus === 'DRAFT')) {
+  for (const issue of otherIssues.filter(issue => OPEN_SALES_ISSUE_STATUSES.includes(issue.workflowStatus))) {
     for (const row of issue.items) {
       if (!row.customerRequestItemId) continue;
       const id = String(row.customerRequestItemId);

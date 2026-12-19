@@ -98,7 +98,6 @@ export function updateIssue(user, id, input) {
     const isDirect = issue.header.fulfillmentMode === 'DIRECT';
     if (!isDirect && input.lines.some(row => row.sourceBalanceId)) throw validationError('Chỉ phiếu xuất từ yêu cầu khách hàng được đổi ô nguồn');
     if (isDirect) {
-      if (sales(actor)) throw forbiddenError('Kho sửa phiếu xuất');
       await direct.updateDraft(issue, order, actor, input, session);
       return { document: await saveVersion(issue, input.expectedVersion, session), versionBefore: input.expectedVersion };
     }
@@ -147,7 +146,8 @@ export function cancelIssue(user, id, input) {
       throw forbiddenError('Sales không hủy phiếu xuất từ lệnh giao');
     }
     const tasks = await tasksFor(id, session);
-    const cancellable = manual(issue) && sales(actor) ? issue.workflowStatus === 'PENDING_APPROVAL' : issue.workflowStatus === 'DRAFT';
+    const cancellable = issue.header.fulfillmentMode === 'DIRECT' ? direct.canCancel(actor, issue)
+      : manual(issue) && sales(actor) ? issue.workflowStatus === 'PENDING_APPROVAL' : issue.workflowStatus === 'DRAFT';
     if (!cancellable || tasks.some(t => !['OPEN', 'CANCELLED'].includes(t.workflowStatus))
       || await m.StockTransaction.exists({ sourceId: { $in: tasks.map(t => t._id) } }).session(session)) throw validationError('Không thể hủy sau khi đã bắt đầu soạn');
     const reservations = await m.StockReservation.find({ 'executionRef.documentId': { $in: [issue._id, ...tasks.map(t => t._id)] } }).session(session);
@@ -179,6 +179,15 @@ export function cancelIssue(user, id, input) {
     issue.workflowStatus = 'CANCELLED'; issue.cancelledBy = actor._id; issue.cancelledAt = new Date(); issue.cancelReason = input.reason;
     if (delivery) await saveVersion(delivery, delivery.version, session);
     return { document: await saveVersion(issue, input.expectedVersion, session), versionBefore: input.expectedVersion, reason: input.reason };
+  });
+}
+export function releaseIssue(user, id, input) {
+  return command(user, 'RELEASE_GOODS_ISSUE', 'goods_issue:update', id, input, replay, async (session, actor) => {
+    const { issue, order } = await issueSource(actor, id, session, true);
+    if (issue.header.fulfillmentMode !== 'DIRECT') throw validationError('Chỉ phát hành phiếu xuất bán lập từ yêu cầu khách hàng');
+    checkVersion(issue, input.expectedVersion);
+    await direct.release(issue, order, actor, session);
+    return { document: await saveVersion(issue, input.expectedVersion, session), versionBefore: input.expectedVersion };
   });
 }
 export function postIssue(user, id, input) {
@@ -268,11 +277,19 @@ export async function listIssues(user, query) {
       ...((query.deliveryOrderId || query.customerRequestId || query.issueRequestId) && { _id: { $in: [] } }) };
     const directOrders = await m.CustomerRequest.find({ ...(sales(user) && { createdBy: user._id }), ...(query.customerRequestId && { _id: query.customerRequestId }), ...(query.sourceRequest && { documentNo: new RegExp(escapeRegex(query.sourceRequest), 'i') }) }).select('_id').session(session).lean();
     const directFilter = { 'header.fulfillmentMode': 'DIRECT', 'header.customerRequestId': { $in: directOrders.map(order => order._id) },
+      // 19/12/2026: drafts stay private to their creator until released.
+      $or: [{ workflowStatus: { $ne: 'DRAFT' } }, { createdBy: user._id }],
       ...(!['OWNER', 'ACCOUNTANT'].includes(currentRole(user)?.code) && { 'header.warehouseId': { $in: user.warehouseIds || [] } }),
       ...((query.deliveryOrderId || query.issueRequestId) && { _id: { $in: [] } }) };
     const common = {
       ...(query.warehouseId && { 'header.warehouseId': query.warehouseId }) };
-    if (query.status) common.workflowStatus = query.status;
+    if (query.status) common.workflowStatus = query.status.includes(',') ? { $in: query.status.split(',') } : query.status;
+    if (query.deliveryFrom || query.deliveryTo) {
+      common['header.plannedDeliveryOn'] = {
+        ...(query.deliveryFrom && { $gte: new Date(query.deliveryFrom + 'T00:00:00+07:00') }),
+        ...(query.deliveryTo && { $lte: new Date(query.deliveryTo + 'T23:59:59.999+07:00') }),
+      };
+    }
     if (query.q) common.documentNo = new RegExp(escapeRegex(query.q), 'i');
     const dateRange = query.from || query.to ? { ...(query.from && { $gte: new Date(query.from) }), ...(query.to && { $lte: new Date(query.to) }) } : null;
     if (dateRange) common.occurredAt = dateRange;
@@ -371,17 +388,16 @@ export async function getIssue(user, id) {
         row.undeliveredReturnedQtyBase = (await direct.returnedQuantity(row.id || row._id, session)).toFixed();
         row.unconfirmedQtyBase = exact(row.issuedQtyBase).minus(row.customerReceivedQtyBase).minus(row.undeliveredReturnedQtyBase).toFixed();
       }
-      const operate = isOwner(user) || (user.warehouseIds || []).some(w => same(w, issue.header.warehouseId));
-      const canEdit = operate && !sales(user) && issue.workflowStatus === 'DRAFT' && hasPermission(user, 'goods_issue:update');
+      const canEdit = direct.canEditDraft(user, issue) || direct.canWorkIssue(user, issue, 'goods_issue:update');
       if (canEdit) {
         const options = await direct.draftSourceOptions(issue, context.order, reservations, session);
         for (const row of rows) row.sourceOptions = options.get(row.id) ?? [];
       }
       const receipts = await m.FailedDeliveryReceipt.find({ 'items.details.salesIssueLineId': { $in: issue.items.map(i => i._id) }, workflowStatus: 'POSTED' }).session(session);
       return { ...await present(issue, context, session), items: rows, tasks: [], stagingLocations: [], undeliveredReceipts: receipts.map(dto),
-        capabilities: { canEdit,
+        capabilities: { canEdit, canEditDeliveryDate: direct.canEditDraft(user, issue), canRelease: direct.canEditDraft(user, issue),
           canCancel: direct.canCancel(user, issue), canCreatePicking: false,
-          canPost: operate && !sales(user) && issue.workflowStatus === 'DRAFT' && hasPermission(user, 'goods_issue:post') } };
+          canPost: direct.canWorkIssue(user, issue, 'goods_issue:post') } };
     }
     const operate = isOwner(user) || (user.warehouseIds || []).some(w => same(w, issue.header.warehouseId));
     const mayEdit = sales(user)

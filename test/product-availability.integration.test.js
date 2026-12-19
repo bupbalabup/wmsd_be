@@ -87,8 +87,18 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
   const openPo = (product, qty, status = 'OPEN') => createPurchaseOrder({ ...fx, product }, { pieces: [qty], status });
 
   // Sales lập lệnh từ CRQ, Kho ghi sổ.
-  const directIssue = (order, qtyBase, actor = fx.sales) =>
-    action(order, 'goods-issues', { lines: [{ customerRequestLineId: String(order.items[0]._id), qtyBase: String(qtyBase) }] }, actor);
+  // 19/12/2026: Sales Staff release their draft so the warehouse can work on it; `draft: true` keeps it private.
+  const releaseDraft = async (id, actor = fx.sales) => {
+    const doc = await m.SalesGoodsIssue.findById(id).orFail();
+    if (doc.workflowStatus !== 'DRAFT') return;
+    const res = await post(`/goods-issues/${encodeURIComponent(String(id))}/release`, { idempotencyKey: key(), expectedVersion: doc.version }, actor);
+    assert.ok(res.status >= 200 && res.status < 300, `${res.status} ${JSON.stringify(res.body)}`);
+  };
+  const directIssue = async (order, qtyBase, actor = fx.sales, { draft = false } = {}) => {
+    const res = await action(order, 'goods-issues', { lines: [{ customerRequestLineId: String(order.items[0]._id), qtyBase: String(qtyBase) }] }, actor);
+    if (!draft && ok(res)) await releaseDraft(data(res).id, actor);
+    return res;
+  };
   const issueDoc = (id) => m.SalesGoodsIssue.findById(id).orFail();
   const issueAction = async (id, name, fields = {}) => post(`/goods-issues/${enc(id)}/${name}`, commandBody(await issueDoc(id), fields), fx.worker);
   const updateIssue = async (id, qtyBase) => {
@@ -450,7 +460,7 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
     const { product, balance } = await shelfStock(10);
     const order = await createOrder([lineOf(product, 10)]);
     await confirmOrder(order);
-    const issue = await issueDoc(expectStatus(await directIssue(order, 6), 201).id);
+    const issue = await issueDoc(expectStatus(await directIssue(order, 6, fx.sales, { draft: true }), 201).id);
     await m.StockReservation.deleteMany({ 'executionRef.documentId': issue._id });
     await m.StockReservation.create({
       demandRef: { documentType: 'customer_requests', documentId: order._id, itemId: order.items[0]._id },
@@ -468,6 +478,8 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
     assert.equal(String(holds[0].executionRef.itemId), String(issue.items[0]._id));
     assert.equal((await releaseLegacyCustomerRequestHolds()).processedOrders, 0);
     assert.equal((await availability(product, 1)).availableBase, '0');
+    // The old draft goes to the warehouse once Sales releases it.
+    await releaseDraft(issue._id);
     expectOk(await issueAction(issue._id, 'post', { recipientName: 'Người nhận' }));
   });
 });

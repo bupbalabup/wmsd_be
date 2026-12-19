@@ -9,7 +9,7 @@ import { saigonDateOnly } from '../../shared/utils/domain.js';
 import { nextDocumentFields } from '../../shared/utils/document-number.js';
 import { transaction } from '../../shared/utils/persistence.js';
 import { addProductQuantity, assertNetDecrease, productAvailability } from '../../shared/utils/product-availability.js';
-import { lineQuantities, salesGoodsIssues } from '../../shared/utils/sales-commitments.js';
+import { lineQuantities, OPEN_SALES_ISSUE_STATUSES, salesGoodsIssues } from '../../shared/utils/sales-commitments.js';
 import { remainingReservation } from '../../shared/utils/stock.js';
 import { releaseReservationTree } from '../../shared/utils/stock-reservation-tree.js';
 import { authorizeOwnedCustomerRequest, authorizeSalesFulfillment } from './customer-request.access.js';
@@ -278,7 +278,7 @@ export function closeShortCustomerRequest(user, id, input) {
   return orderCommand(user, id, input, 'CLOSE_SHORT_CUSTOMER_REQUEST', 'customer_request:update', async (order, session, actor) => {
     if (order.workflowStatus !== 'PARTIAL') throw validationError('Chỉ chốt thiếu yêu cầu đã giao một phần');
     const issues = await salesGoodsIssues(order, session).select('workflowStatus items').lean();
-    if (issues.some((issue) => issue.workflowStatus === 'DRAFT')) throw validationError('Yêu cầu khách hàng vẫn có phiếu xuất kho Nháp');
+    if (issues.some((issue) => OPEN_SALES_ISSUE_STATUSES.includes(issue.workflowStatus))) throw validationError('Yêu cầu khách hàng vẫn có phiếu xuất kho chưa xuất');
     const quantities = await lineQuantities(order, session, { issues });
     for (const item of order.items) {
       const left = quantities.get(String(item._id)).outstandingQtyBase;

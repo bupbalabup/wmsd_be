@@ -26,6 +26,8 @@ router.put('/:id', checkPermission('goods_issue:update'), validateIssue({ params
 for (const [path, permission, schema, handler] of [
   ['approve', 'goods_issue:approve', schemas.cancelBody.pick({ idempotencyKey: true, expectedVersion: true }).strict(), controller.approve],
   ['cancel', 'goods_issue:update', schemas.cancelBody, controller.cancel],
+  // 19/12/2026: Sales Staff release their draft to the warehouse queue.
+  ['release', 'goods_issue:update', schemas.releaseBody, controller.release],
   ['post', 'goods_issue:post', schemas.postBody, controller.post],
 ]) {
   router.post(`/:id/${path}`, checkPermission(permission), validateIssue({ params: detailParams, body: schema }), handler);

@@ -1006,9 +1006,20 @@ describe('Phase 1–3 — Yêu cầu khách hàng SIMPLE (PLAN_ban_hang_2026-12-
     assert.equal(expectStatus(await available([lineOf(product)]))[0].availableBase, '-10');
   });
 
-  const orderIssue = (order, qtyBase, actor = fx.sales) => action(order, 'goods-issues', commandBody(order, {
-    lines: [{ customerRequestLineId: String(order.items[0]._id), qtyBase }],
-  }), actor);
+  // 19/12/2026: Sales Staff release their draft so the warehouse can work on it; `draft: true` keeps it private.
+  const releaseDraft = async (id, actor = fx.sales) => {
+    const doc = await m.SalesGoodsIssue.findById(id).orFail();
+    if (doc.workflowStatus !== 'DRAFT') return;
+    const res = await post(`/goods-issues/${encodeURIComponent(String(id))}/release`, { idempotencyKey: key(), expectedVersion: doc.version }, actor);
+    assert.ok(res.status >= 200 && res.status < 300, `${res.status} ${JSON.stringify(res.body)}`);
+  };
+  const orderIssue = async (order, qtyBase, actor = fx.sales, { draft = false } = {}) => {
+    const res = await action(order, 'goods-issues', commandBody(order, {
+      lines: [{ customerRequestLineId: String(order.items[0]._id), qtyBase }],
+    }), actor);
+    if (!draft && res.status >= 200 && res.status < 300) await releaseDraft(data(res).id, actor);
+    return res;
+  };
 
   async function firstIssuedBalance(order, actor = fx.sales) {
     const confirmed = await load(order._id);
@@ -1848,7 +1859,7 @@ describe('Phase 1–3 — Yêu cầu khách hàng SIMPLE (PLAN_ban_hang_2026-12-
     };
     const first = expectStatus(await orderIssue(order, '4'), 201);
     const saved = await m.SalesGoodsIssue.findById(first.id).orFail();
-    assert.equal(saved.workflowStatus, 'DRAFT');
+    assert.equal(saved.workflowStatus, 'RELEASED');
     assert.equal(saved.header.customerRequestId.toString(), String(order._id));
     assert.equal(saved.items[0].salePriceSnapshot, undefined);
     const detail = expectStatus(await api('GET', `/goods-issues/${enc(saved._id)}`, undefined, fx.worker));
@@ -2009,6 +2020,14 @@ describe('Phase 1–3 — Yêu cầu khách hàng SIMPLE (PLAN_ban_hang_2026-12-
     const ownerProfile = expectStatus(await api('GET', '/auth/me', undefined, fx.owner));
     assert.ok(!ownerProfile.permissions.includes('replenishment_request:create'));
 
+    // 19/12/2026: a draft never sent for approval stays with the Sales Staff who wrote it.
+    const draft = expectStatus(await post('/replenishments', { ...form, action: 'SAVE_DRAFT', creationKey: key() }), 201);
+    assert.equal(draft.workflowStatus, 'DRAFT');
+    expectStatus(await api('GET', `/replenishments/${enc(draft.id)}`, undefined, fx.sales));
+    expectStatus(await api('GET', `/replenishments/${enc(draft.id)}`, undefined, fx.owner), 404);
+    const ownerList = expectStatus(await api('GET', '/replenishments?limit=100', undefined, fx.owner)).items.map((row) => String(row.id ?? row._id));
+    assert.ok(ownerList.includes(String(submitted.id)) && !ownerList.includes(String(draft.id)));
+
     const url = `/replenishments/${enc(submitted.id)}`;
     expectStatus(await api('GET', url, undefined, fx.owner));
     const request = await m.ReplenishmentRequest.findById(submitted.id).orFail();
@@ -2017,7 +2036,8 @@ describe('Phase 1–3 — Yêu cầu khách hàng SIMPLE (PLAN_ban_hang_2026-12-
       lines: [{ lineId: String(request.items[0]._id), approvedQtyBase: '5' }],
     }, fx.owner));
     assert.equal(approved.workflowStatus, 'APPROVED');
-    assert.equal(await m.ReplenishmentRequest.countDocuments({ 'items.productId': product._id }), 1);
+    // The submitted request and the Sales draft; Store Owner attempts created nothing.
+    assert.equal(await m.ReplenishmentRequest.countDocuments({ 'items.productId': product._id }), 2);
   });
 
   test('Chủ cửa hàng thiếu quyền sửa RR kể cả phiếu nháp do mình lập', async () => {
