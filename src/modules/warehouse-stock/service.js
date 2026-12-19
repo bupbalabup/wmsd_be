@@ -678,10 +678,12 @@ export async function inventory(user,query) {
   requirePermission(user,'inventory:read');
   return transaction(async session=>{
     const ctx=await scopeContext(user,query,session);
+    // availableOnly: availability is computed per row below, so filter before paging to keep total and pages right.
+    const availableOnly=query.availableOnly==='true';
     const fields={...inventoryFields};
     if(query.view==='summary')delete fields.version;
     const pipeline=[{$match:{holdingPointId:{$in:ctx.points.map(p=>p._id)},...(query.balanceId&&{_id:databaseId(query.balanceId)}),
-      ...(query.inStockOnly==='true' && {quantityBase:{$gt:0}}),
+      ...((query.inStockOnly==='true'||availableOnly) && {quantityBase:{$gt:0}}),
       ...(query.batchId&&{batchId:databaseId(query.batchId)}),...(query.quality&&{qualityStatus:query.quality}),...(query.ownerType&&{ownerType:query.ownerType})}},
       {$project:fields},...inventoryJoins()];
     if(query.productId)pipeline.push({$match:{'product._id':databaseId(query.productId)}});
@@ -691,16 +693,23 @@ export async function inventory(user,query) {
       const points=ctx.points.filter(p=>matchingLocations.has(String(p.locationId))).map(p=>p._id);
       pipeline.push({$match:{$or:[...['product.name','product.sku','batch.manufacturerLot'].map(k=>({[k]:regex})),{holdingPointId:{$in:points}}]}});
     }
-    pipeline.push(...salesInventoryFilter(user),{$sort:{'product.name':1,_id:1}},{$facet:{items:[{$skip:(query.page-1)*query.limit},{$limit:query.limit}],total:[{$count:'value'}]}});
-    const [result]=await m.InventoryBalance.aggregate(pipeline).session(session);
+    pipeline.push(...salesInventoryFilter(user),{$sort:{'product.name':1,_id:1}});
+    if(!availableOnly)pipeline.push({$facet:{items:[{$skip:(query.page-1)*query.limit},{$limit:query.limit}],total:[{$count:'value'}]}});
+    const aggregated=await m.InventoryBalance.aggregate(pipeline).session(session);
+    const result=availableOnly?{items:aggregated,total:[]}:aggregated[0];
     const byId=rows=>new Map(rows.map(row=>[String(row._id),row]));
     const points=byId(ctx.points),locations=byId(ctx.locations),warehouses=byId(ctx.warehouses);
     const rows=result.items.map(row=>{
       const point=points.get(String(row.holdingPointId)),location=locations.get(String(point?.locationId));
       return {...row,point,location,warehouse:warehouses.get(String(location?.warehouseId))};
     });
-    const items=await inventoryRows(user,rows,query.view,session);
-    return {items,total:result.total[0]?.value??0,page:query.page,limit:query.limit,
+    let items=await inventoryRows(user,rows,query.view,session),total=result.total[0]?.value??0;
+    if(availableOnly){
+      items=items.filter(row=>exact(row.availableQtyBase).gt(0));
+      total=items.length;
+      items=items.slice((query.page-1)*query.limit,query.page*query.limit);
+    }
+    return {items,total,page:query.page,limit:query.limit,
       ...(query.view!=='summary'&&{warehouses:ctx.warehouses.map(dto)}),capturedAt:new Date().toISOString()};
   });
 }
