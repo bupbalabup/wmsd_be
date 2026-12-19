@@ -40,9 +40,11 @@ Nếu các lô của dòng xuất có cùng quy cách, tổng theo nguồn hiể
 
 ## Đối chiếu với ứng dụng
 
-Trên điện thoại, chọn mã đề nghị trên thẻ để mở chi tiết. **Quay lại** giữ bộ lọc và số trang. Khi tạo đề nghị theo chứng từ bán, chọn **Yêu cầu khách hàng** rồi tìm yêu cầu đã hoàn tất.
+Danh sách và biểu mẫu dùng chung bố cục với **Yêu cầu khách hàng**. Trên điện thoại, chọn mã đề nghị hoặc **Xem** để mở chi tiết. **Về danh sách** giữ bộ lọc và số trang. Khi tạo đề nghị theo chứng từ bán, chọn **Yêu cầu khách hàng** rồi tìm yêu cầu đã hoàn tất.
 
-Phiếu nhận hàng khách trả dùng chung khung thông tin, trạng thái, chi tiết hàng hóa và thanh thao tác với nhập mua. Kho vẫn nhập riêng hộp nguyên, viên lẻ và tình trạng bao bì. Số dòng đã nhập là tiến độ kiểm đếm, không phải tổng số viên. Bảng phiếu nhập đã ghi sổ trên máy tính dùng chung phần tổng số lượng với nhập mua.
+Trên máy tính, sản phẩm và chứng từ liên quan nằm bên trái. Thông tin, tiến trình và các nút theo quyền nằm bên phải. Khi mở **Lịch sử & chứng cứ**, danh sách sản phẩm vẫn hiển thị. Trên điện thoại, cuộn xuống dưới danh sách để xem thông tin và thao tác.
+
+Phiếu nhận hàng khách trả dùng chung khung thông tin, trạng thái, chi tiết hàng hóa và thanh thao tác với nhập mua. Kho vẫn nhập riêng hộp nguyên, viên lẻ và tình trạng bao bì. Số dòng đã nhập là tiến độ kiểm đếm, không phải tổng số viên. Bảng phiếu nhập đã ghi sổ trên máy tính dùng chung phần tổng số lượng với nhập mua. Khi mở từ chứng từ nguồn, màn hình tạo phiếu chỉ có một nút **Quay lại** ở đầu trang. **Lưu nháp** và **Nhập kho** nằm sau chi tiết hàng hóa. Phiếu đã ghi sổ dùng cùng bố cục hai thẻ thông tin với phiếu nhập mua.
 
 Tại `/returns`, danh sách rút gọn (`GET /api/customer-returns?compact=true`) có thêm `header.customerName`. Tên khách lấy từ đề nghị trong phạm vi tài khoản đang xem. Chọn nguồn bán trước khi nhập số lượng và lý do. Nhân viên kho mở phiếu nhập từ đề nghị đã duyệt. Trong `/receipts`, nút **Cất hàng** mở lệnh tương ứng. Trên điện thoại, mỗi dòng cất có thẻ riêng để chọn ô, nhập hộp và viên lẻ. Chứng từ ngoài vẫn được xác minh tại `/external-references`.
 
