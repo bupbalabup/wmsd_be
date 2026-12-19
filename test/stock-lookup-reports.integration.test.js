@@ -140,7 +140,8 @@ describe('Báo cáo và tra cứu tồn', {
         { id: String(po._id), quantityBase: incomingBase },
       ]);
       assert.equal(row.onHandBase, receivedBase);
-      assert.equal(row.availableBase, '0');
+      // 19/12/2026 (user decision): hàng vừa nhập ở ô tập kết đã bán được.
+      assert.equal(row.availableBase, receivedBase);
       assert.equal(row.stagingBase, receivedBase);
       assert.equal(row.projectedBase, String(Number(receivedBase) + Number(incomingBase)));
     });
@@ -151,7 +152,7 @@ describe('Báo cáo và tra cứu tồn', {
       assert.equal(rows.length, 1);
       assert.deepEqual(
         [rows[0].onHandBase, rows[0].heldBase, rows[0].incomingBase, rows[0].availableBase],
-        [receivedBase, '0', incomingBase, '0'],
+        [receivedBase, '0', incomingBase, receivedBase],
       );
     });
   }
@@ -212,7 +213,8 @@ describe('Báo cáo và tra cứu tồn', {
     const rows = expectStatus(await lookup(id(a.product), a.sales), 200);
     assert.equal(rows.length, 1);
     const [row] = rows;
-    assert.deepEqual([row.onHandBase, row.heldBase, row.incomingBase, row.availableBase], ['30', '15', '0', '5']);
+    // Ô của kho B là ô tập kết: 10 viên ở đó cũng bán được (20 + 10 - 15 đã cam kết).
+    assert.deepEqual([row.onHandBase, row.heldBase, row.incomingBase, row.availableBase], ['30', '15', '0', '15']);
     assert.deepEqual(row.places.map(({ warehouseCode, locationCode, batch, quantityBase }) => [warehouseCode, locationCode, batch, quantityBase]).sort(),
       [[a.warehouse.code, a.locations[0].code, a.lot.manufacturerLot, '20'],
        [b.warehouse.code, b.locations[0].code, a.lot.manufacturerLot, '10']].sort());
