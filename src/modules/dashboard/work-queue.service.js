@@ -11,6 +11,7 @@ import { listGoodsReceipts } from "../goods-receipts/goods-receipt.service.js";
 import { listUnifiedReceiptsSchema } from "../goods-receipts/goods-receipt.validation.js";
 import { list as listReturnWorkflows } from "../return-workflows/native.read.js";
 import { listSchema as returnListSchema } from "../return-workflows/native.validation.js";
+import { resources as returnResources } from "../return-workflows/native.shared.js";
 import { listStocktakes } from "../stocktake-closure/stocktake-closure.service.js";
 import { stocktakeListQuery } from "../stocktake-closure/stocktake-list.query.js";
 import { listPutaways } from "../putaway/putaway.service.js";
@@ -30,16 +31,18 @@ const ids = (rows) => rows.map((row) => ({ id: String(row.id ?? row._id), docume
 // Query strings arrive as text; the list schemas parse them the same way here.
 const paging = (limit) => ({ page: "1", limit: String(limit) });
 
+// Each source keeps the read permission its list checks (receipt queues are all kind OTHER), so a queue is offered only when that list would answer.
+const needs = (permission, read) => Object.assign(read, { permission });
 const sources = {
-  issues: (query) => (user, limit) => listIssues(user, issueListQuery.parse({ ...query, ...paging(limit) })),
-  replenishments: (query) => (user, limit) => listReplenishments(user, replenishmentListQuery.parse({ ...query, ...paging(limit) })),
-  purchaseOrders: (query) => (user, limit) => listPurchaseOrders(user, listPurchaseOrdersSchema.parse({ params: {}, body: {}, query: { ...query, ...paging(limit) } }).query),
-  receipts: (query) => (user, limit) => listGoodsReceipts(user, listUnifiedReceiptsSchema.parse({ params: {}, body: {}, query: { ...query, ...paging(limit) } }).query),
-  returns: (resource, query) => (user, limit) => listReturnWorkflows(user, resource, returnListSchema.parse({ query: { ...query, ...paging(limit) } }).query),
-  stocktakes: (query) => (user, limit) => listStocktakes(user, stocktakeListQuery.parse({ ...query, ...paging(limit) })),
-  putaways: (query) => (user, limit) => listPutaways(user, putawayListQuery.parse({ ...query, ...paging(limit) })),
-  relocations: (query) => (user, limit) => listLocationMovements(user, relocationListSchema.parse({ query: { ...query, ...paging(limit) } }).query),
-  customerRequests: (query) => (user, limit) => listCustomerRequests(user, customerRequestListQuery.parse({ ...query, ...paging(limit) })),
+  issues: (query) => needs("goods_issue:read", (user, limit) => listIssues(user, issueListQuery.parse({ ...query, ...paging(limit) }))),
+  replenishments: (query) => needs("replenishment_request:read", (user, limit) => listReplenishments(user, replenishmentListQuery.parse({ ...query, ...paging(limit) }))),
+  purchaseOrders: (query) => needs("purchase_order:read", (user, limit) => listPurchaseOrders(user, listPurchaseOrdersSchema.parse({ params: {}, body: {}, query: { ...query, ...paging(limit) } }).query)),
+  receipts: (query) => needs("goods_receipt_other:read", (user, limit) => listGoodsReceipts(user, listUnifiedReceiptsSchema.parse({ params: {}, body: {}, query: { ...query, ...paging(limit) } }).query)),
+  returns: (resource, query) => needs(returnResources[resource][1], (user, limit) => listReturnWorkflows(user, resource, returnListSchema.parse({ query: { ...query, ...paging(limit) } }).query)),
+  stocktakes: (query) => needs("stocktake:read", (user, limit) => listStocktakes(user, stocktakeListQuery.parse({ ...query, ...paging(limit) }))),
+  putaways: (query) => needs("stock_transfer:receive", (user, limit) => listPutaways(user, putawayListQuery.parse({ ...query, ...paging(limit) }))),
+  relocations: (query) => needs("stock_relocation:read", (user, limit) => listLocationMovements(user, relocationListSchema.parse({ query: { ...query, ...paging(limit) } }).query)),
+  customerRequests: (query) => needs("customer_request:read", (user, limit) => listCustomerRequests(user, customerRequestListQuery.parse({ ...query, ...paging(limit) }))),
 };
 
 /** Today in the store's timezone as YYYY-MM-DD; delivery dates are calendar days in Vietnam. */
@@ -59,12 +62,13 @@ async function submittedDefectPlans(user, limit) {
 }
 
 /**
- * Queue definitions per overview. `permission` is the action the queue leads to; `href` opens the list with the
- * same filter; `detail` builds a document link for the sample chips (owner approvals only).
+ * Queue definitions per overview. `access` lists the permissions, any of which opens the overview (the roles of its
+ * FE route). `permission` is the action the queue leads to; the source adds the read permission of its list.
+ * `href` opens the list with the same filter; `detail` builds a document link for the sample chips (owner approvals).
  */
 const VIEWS = {
   owner: {
-    permission: "dashboard:read",
+    access: ["dashboard:read"],
     queues: (today) => [
       { key: "replenishments", label: "Đề nghị nhập hàng chờ duyệt", hint: "Sales Staff đã gửi, cần bạn duyệt, trả lại hoặc từ chối", permission: "replenishment_request:approve",
         href: "/replenishments?status=submitted", detail: (id) => `/replenishments/${id}`, read: sources.replenishments({ status: "SUBMITTED" }) },
@@ -81,7 +85,7 @@ const VIEWS = {
     ],
   },
   warehouse: {
-    permission: "inventory:read",
+    access: ["stock_transfer:receive"],
     queues: (today) => [
       { key: "issues-today", label: "Phiếu cần giao hôm nay", hint: "Chờ xuất hoặc đang xuất, ngày giao là hôm nay", permission: "goods_issue:read",
         href: "/delivery-calendar", read: sources.issues({ status: "RELEASED,IN_PROGRESS", deliveryFrom: today, deliveryTo: today }) },
@@ -116,7 +120,7 @@ const VIEWS = {
     ],
   },
   sales: {
-    permission: "customer_request:read",
+    access: ["customer_request:create"],
     queues: (today) => [
       { key: "requests-today", label: "Yêu cầu cần giao hôm nay", hint: "Ngày giao dự kiến là hôm nay, chưa giao xong", permission: "customer_request:read",
         href: "/delivery-calendar", read: sources.customerRequests({ status: "DRAFT,CONFIRMED,PARTIAL", neededFrom: today, neededTo: today }) },
@@ -135,10 +139,10 @@ const VIEWS = {
     ],
   },
   accountant: {
-    permission: "purchase_order:read",
+    access: ["purchase_order:create", "dashboard:read"],
     queues: (today) => [
-      { key: "replenishments-approved", label: "Đề nghị đã duyệt, chờ lập đơn mua", hint: "Lập đơn mua gửi nhà cung cấp", permission: "purchase_order:read",
-        href: "/replenishments?status=approved", read: sources.replenishments({ status: "APPROVED" }) },
+      { key: "replenishments-approved", label: "Đề nghị đã duyệt, chờ lập đơn mua", hint: "Còn lượng chưa lên đơn mua gửi nhà cung cấp", permission: "purchase_order:read",
+        href: "/replenishments?status=approved", read: sources.replenishments({ status: "APPROVED", hasRemainingForPo: "true" }) },
       { key: "purchase-draft", label: "Đơn mua nháp", hint: "Hoàn thiện và phát hành đơn mua", permission: "purchase_order:read",
         href: "/purchase-orders?status=draft", read: sources.purchaseOrders({ status: "DRAFT" }) },
       { key: "purchase-open", label: "Đơn mua chờ nhận hàng", hint: "Theo dõi ngày giao với nhà cung cấp", permission: "purchase_order:read",
@@ -159,9 +163,9 @@ export const WORK_QUEUE_VIEWS = Object.keys(VIEWS);
 export async function workQueue(user, view, { samples = 0, now = new Date() } = {}) {
   const definition = VIEWS[view];
   if (!definition) throw forbiddenError("Không có màn tổng quan này");
-  if (!hasPermission(user, definition.permission)) throw forbiddenError("Bạn không có quyền xem màn tổng quan này");
+  if (!definition.access.some((permission) => hasPermission(user, permission))) throw forbiddenError("Bạn không có quyền xem màn tổng quan này");
   const today = storeToday(now);
-  const queues = definition.queues(today).filter((queue) => hasPermission(user, queue.permission));
+  const queues = definition.queues(today).filter((queue) => [queue.permission, queue.read.permission].filter(Boolean).every((permission) => hasPermission(user, permission)));
   const items = await Promise.all(queues.map(async (queue) => {
     const result = await queue.read(user, Math.max(1, samples));
     return {
