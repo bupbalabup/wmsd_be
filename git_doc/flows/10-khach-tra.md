@@ -40,6 +40,10 @@ Nếu các lô của dòng xuất có cùng quy cách, tổng theo nguồn hiể
 
 ## Đối chiếu với ứng dụng
 
+Trên điện thoại, chọn mã đề nghị trên thẻ để mở chi tiết. **Quay lại** giữ bộ lọc và số trang. Khi tạo đề nghị theo chứng từ bán, chọn **Yêu cầu khách hàng** rồi tìm yêu cầu đã hoàn tất.
+
+Phiếu nhận hàng khách trả dùng chung khung thông tin, trạng thái, chi tiết hàng hóa và thanh thao tác với nhập mua. Kho vẫn nhập riêng hộp nguyên, viên lẻ và tình trạng bao bì. Số dòng đã nhập là tiến độ kiểm đếm, không phải tổng số viên. Bảng phiếu nhập đã ghi sổ trên máy tính dùng chung phần tổng số lượng với nhập mua.
+
 Tại `/returns`, danh sách rút gọn (`GET /api/customer-returns?compact=true`) có thêm `header.customerName`. Tên khách lấy từ đề nghị trong phạm vi tài khoản đang xem. Chọn nguồn bán trước khi nhập số lượng và lý do. Nhân viên kho mở phiếu nhập từ đề nghị đã duyệt. Trong `/receipts`, nút **Cất hàng** mở lệnh tương ứng. Trên điện thoại, mỗi dòng cất có thẻ riêng để chọn ô, nhập hộp và viên lẻ. Chứng từ ngoài vẫn được xác minh tại `/external-references`.
 
 [customer-arrivals.js](../../src/modules/return-workflows/customer-arrivals.js) · [direct-customer-return.js](../../src/modules/return-workflows/direct-customer-return.js) · [native.read.js](../../src/modules/return-workflows/native.read.js) · [return-reversal.js](../../src/modules/return-workflows/return-reversal.js)

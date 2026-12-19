@@ -49,6 +49,10 @@ Kho có thể lấy ít hơn lượng được duyệt. Phần không xuất hi�
 
 ## Đối chiếu với ứng dụng
 
+Trên điện thoại, danh sách dùng chung thẻ chứng từ với đơn mua. Chọn mã đề nghị để mở chi tiết. **Quay lại** giữ bộ lọc và số trang.
+
+Phiếu xuất trả tồn kho dùng chung đầu trang, bảng chọn nguồn và thẻ lấy hàng trên điện thoại với xuất bán. Kho đối chiếu **Số lượng theo dòng** trước khi chọn sản phẩm, lô, vị trí và số lượng. Chỉ chọn được vị trí sau khi có lô. Dùng **Thêm lô và vị trí** nếu lấy từ nhiều ô. Xem lại từng dòng trong hộp thoại **Xác nhận lấy hàng**.
+
 Danh sách `GET /api/supplier-returns` bổ sung `counterpartyName` từ nhà cung cấp của từng đề nghị trong trang hiện tại. Trên điện thoại, chọn kho và nhà cung cấp trước khi thêm mặt hàng. Mở phiếu xuất từ đề nghị để xem trạng thái, thông tin phiếu và số lượng theo dòng. Lịch sử ghi riêng từng bước lập phiếu, lấy hàng, đóng gói, hủy hoặc ghi sổ.
 
 Tra cứu bằng `GET /api/return-workflows/lookup` với `kind=balances`, `warehouseId`, `supplierId` và `productId`. Dùng `stockOrderPick=lots` để nhóm theo lô trước khi phân trang. Dùng `stockOrderPick=true` kèm `lotId` để tra vị trí và lượng khả dụng. Một lô có thể đã nhập từ nhiều nhà cung cấp. Nếu hàng cùng lô đã trộn, lịch sử nhập chỉ xác nhận lô hợp lệ, không chứng minh từng viên thuộc phiếu nào.
