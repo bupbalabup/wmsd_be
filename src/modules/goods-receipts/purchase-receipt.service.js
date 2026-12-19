@@ -59,9 +59,7 @@ export function postReceipt(user, id, input) {
 
 export async function postReceiptInSession(actor, receipt, po, input, session) {
   const quantities = await purchaseOrderQuantities(po, session);
-  if (
-    quantities.some((row) => exact(row.acceptanceHeadroomQtyBase).lt(0))
-  ) {
+  if (quantities.some((row) => exact(row.acceptanceHeadroomQtyBase).lt(0))) {
     throw validationError("Các phiếu nhập vượt hạn mức PO");
   }
   checkPackagingLines(receipt, input.packaging);
@@ -92,7 +90,9 @@ export async function postReceiptInSession(actor, receipt, po, input, session) {
     await locationAt(
       item.destinationLocationId,
       po.header.warehouseId,
-      source.details.qualityCode === "GOOD" ? INBOUND_LOCATION_TYPES : ["QUARANTINE"],
+      source.details.qualityCode === "GOOD"
+        ? INBOUND_LOCATION_TYPES
+        : ["QUARANTINE"],
       session,
     );
     const target = await balanceAt(
@@ -143,6 +143,14 @@ export async function postReceiptInSession(actor, receipt, po, input, session) {
     document: saved,
     versionBefore: input.expectedVersion,
     stockTransactionId: posting._id,
-    resultRefs: putaway?.task ? [{ documentType: 'transfer_orders', documentId: putaway.task._id, revision: putaway.task.version }] : [],
+    resultRefs: putaway?.task
+      ? [
+          {
+            documentType: "transfer_orders",
+            documentId: putaway.task._id,
+            revision: putaway.task.version,
+          },
+        ]
+      : [],
   };
 }

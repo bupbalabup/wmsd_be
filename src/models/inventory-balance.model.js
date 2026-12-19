@@ -26,7 +26,7 @@ export function createInventoryBalanceSchema() {
       quantityBase: decimal(),
       version: integer(0),
     },
-    options("inventory_balances"),
+    options("inventory_balances"),  
   );
   balances.index(
     {

@@ -10,8 +10,8 @@
 
 1. Chọn kho hoạt động, khai báo mặt bằng và chiều cao sử dụng. Lưu bản thiết kế rồi áp dụng khi bố trí hợp lệ.
 2. Tạo khu vực, kệ, tầng và ô. Cấu hình kích thước, trạng thái, khả năng lấy hàng và giới hạn tải trọng.
-3. Lập phiếu tồn đầu kỳ theo cùng một mốc kiểm đếm của kho. Nhập hoặc tải dữ liệu, kiểm tra sản phẩm, lô, vị trí, quy cách và số lượng.
-4. Đối chiếu thực tế rồi ghi sổ phiếu hợp lệ. Hủy nháp không dùng. Khi mọi nháp đã xử lý, chủ cửa hàng đóng kỳ khởi tạo.
+3. Chủ cửa hàng lập phiếu theo cùng một mốc kiểm đếm của kho. Nhập tay hoặc tải Excel, rồi chọn ô thực đếm cho từng dòng từ danh sách hoặc bản đồ 3D. Kiểm tra lại cả bảng sau khi sửa. Nếu trùng lô và ô, đối chiếu cảnh báo trước khi lưu nháp.
+4. Đối chiếu thực tế rồi xác nhận ghi tồn. Hệ thống kiểm tra lại các ô tại thời điểm ghi. Nếu một dòng không đạt, phiếu vẫn ở trạng thái nháp và hiện lý do. Chủ cửa hàng có thể hủy nháp và lập lại nếu cần sửa. Khi mọi nháp đã xử lý, chủ cửa hàng đóng kỳ khởi tạo.
 
 ## Quy tắc nghiệp vụ
 
@@ -20,14 +20,14 @@
 - **KHO-03.** Kéo, xoay hoặc sửa sơ đồ không xác nhận một giao dịch chuyển hàng. Trước khi ngừng dùng hoặc xóa vị trí, kiểm tra tồn, khóa và các tham chiếu đang sử dụng vị trí.
 - **KHO-04.** Chỉ Store Owner lập, ghi sổ và đóng tồn đầu kỳ. Phiếu nháp còn mở chặn đóng kỳ. Sau khi đóng, xử lý sai lệch qua kiểm kê.
 - **KHO-05.** Khi bật bắt buộc tải trọng, kiểm tra dữ liệu cân nặng và giới hạn của ô. Xem [cách tính sức chứa](07-cat-hang.md).
-- **KHO-06.** Sơ đồ 3D tô vàng ô có chỗ giữ còn hiệu lực. Chi tiết ô tách số lệnh và thể tích đang giữ cho cất hàng và chuyển vị trí. Nhiều dòng của cùng lệnh tại một ô chỉ tính là một lệnh. Chỉ tính phần chưa sử dụng, bỏ qua chỗ đã nhả hoặc hết hạn.
-- **KHO-07.** Thể tích còn trống bằng dung tích ô trừ thể tích hàng thực có và thể tích đang giữ, tối thiểu bằng 0. Nếu ô có một mã hàng, chia thể tích còn trống cho thể tích một đơn vị của mã đó và làm tròn xuống. Ô chưa có hàng dùng mã đang giữ chỗ nếu chỉ có một mã. Khi có nhiều mã thực tế, chỉ hiển thị thể tích. Tải trọng được hiển thị riêng.
-
-- **KHO-08.** Sơ đồ 3D phân loại ô STORAGE theo `fill.state`. EMPTY là ô trống. STOCKED là ô còn hàng và còn chỗ. FULL là ô có thể tích trống bằng 0 hoặc nhỏ hơn một đơn vị của mã hàng trong ô. LOAD_LIMIT là ô còn thể tích nhưng tải trọng còn lại bằng 0, nhỏ hơn một đơn vị hoặc đã vượt giới hạn. UNKNOWN là ô thiếu dữ liệu để tính. FULL được xét trước LOAD_LIMIT. LOAD_LIMIT chỉ áp dụng cho ô có giới hạn tải trọng. Ở ENFORCED, ô này không nhận thêm hàng. Ở MONITOR, hệ thống chỉ cảnh báo. Chú thích và chi tiết ô ghi tên trạng thái, không chỉ dựa vào màu. Chi tiết ô có câu giải thích, thước Thể tích và thước Tải trọng.
+- **KHO-06.** Mỗi dòng tồn đầu ghi nhận một ô lưu trữ đúng với số đếm tại mốc tồn đầu. Nếu hàng thực tế nằm ở nhiều ô, dùng một dòng cho mỗi ô. Khi mở gợi ý, sức chứa tính cả tồn đang có, phần giữ chỗ còn hiệu lực và lượng của các dòng khác trong bảng. Kiểm tra một đơn vị hàng có vừa ô khi xoay và tổng lượng có vừa sức chứa. Chế độ theo dõi tải trọng hiển thị cảnh báo.
+- **KHO-07.** Sơ đồ 3D tô vàng ô có chỗ giữ còn hiệu lực. Chi tiết ô tách số lệnh và thể tích đang giữ cho cất hàng và chuyển vị trí. Nhiều dòng của cùng lệnh tại một ô chỉ tính là một lệnh. Chỉ tính phần chưa sử dụng, bỏ qua chỗ đã nhả hoặc hết hạn.
+- **KHO-08.** Thể tích còn trống bằng dung tích ô trừ thể tích hàng thực có và thể tích đang giữ, tối thiểu bằng 0. Nếu ô có một mã hàng, chia thể tích còn trống cho thể tích một đơn vị của mã đó và làm tròn xuống. Ô chưa có hàng dùng mã đang giữ chỗ nếu chỉ có một mã. Khi có nhiều mã thực tế, chỉ hiển thị thể tích. Tải trọng được hiển thị riêng.
+- **KHO-09.** Sơ đồ 3D phân loại ô STORAGE theo `fill.state`. EMPTY là ô trống. STOCKED là ô còn hàng và còn chỗ. FULL là ô có thể tích trống bằng 0 hoặc nhỏ hơn một đơn vị của mã hàng trong ô. LOAD_LIMIT là ô còn thể tích nhưng tải trọng còn lại bằng 0, nhỏ hơn một đơn vị hoặc đã vượt giới hạn. UNKNOWN là ô thiếu dữ liệu để tính. FULL được xét trước LOAD_LIMIT. LOAD_LIMIT chỉ áp dụng cho ô có giới hạn tải trọng. Ở ENFORCED, ô này không nhận thêm hàng. Ở MONITOR, hệ thống chỉ cảnh báo. Chú thích và chi tiết ô ghi tên trạng thái, không chỉ dựa vào màu. Chi tiết ô có câu giải thích, thước Thể tích và thước Tải trọng.
 
 ## Tác động tồn kho
 
-Chỉ các dòng được ghi sổ mới xác lập số dư. Không cộng lại cùng một lượng khi người dùng gửi lại cùng thao tác. Đóng kỳ không tạo thêm một lần nhập.
+Khi ghi tồn thành công, hệ thống cộng toàn bộ phiếu trực tiếp theo lô và ô lưu trữ trong một giao dịch. Lưu nháp và xem gợi ý chỉ phục vụ chuẩn bị phiếu. Khi thử lại cùng thao tác ghi, hệ thống trả kết quả cũ. Đóng kỳ xác nhận kết thúc khởi tạo.
 
 ## Đối chiếu với ứng dụng
 

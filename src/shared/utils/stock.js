@@ -17,7 +17,13 @@ import { checkBinCapacity } from "../../models/capacity.js";
 import { ApiError, validationError, versionConflict } from "./ApiError.js";
 import { newId, same, hash } from "./document-command.js";
 import { cartonUnitCode } from "./conversions.js";
-import { activeDestinationReservations, assertLocationLoad, increasedLocations, noteIncrease, rowsVolume } from "./location-space.js";
+import {
+  activeDestinationReservations,
+  assertLocationLoad,
+  increasedLocations,
+  noteIncrease,
+  rowsVolume,
+} from "./location-space.js";
 
 export const remainingReservation = (row) =>
   exact(row.reservedQty)
@@ -97,7 +103,10 @@ export async function defaultStagingLocation(warehouseId, session) {
     warehouseId,
     locationType: "STAGING",
     isActive: true,
-  }).sort({ code: 1, _id: 1 }).select("_id").session(session);
+  })
+    .sort({ code: 1, _id: 1 })
+    .select("_id")
+    .session(session);
   if (!staging) throw validationError("Kho chưa có khu tập kết đang hoạt động");
   return staging;
 }
@@ -112,6 +121,7 @@ export async function locationAt(id, warehouseId, kinds, session) {
     throw validationError("Vị trí không thuộc kho hoặc sai loại");
   return location;
 }
+
 export async function sourceContext(id, session) {
   const balance = await InventoryBalance.findById(id).session(session);
   if (!balance) throw validationError("Không tìm thấy tồn nguồn");
@@ -128,6 +138,7 @@ export async function sourceContext(id, session) {
     : null;
   return { balance, point, batch, product, location };
 }
+
 export async function balanceAt(pointFields, source, qualityStatus, session) {
   let point = await StockHoldingPoint.findOne(pointFields).session(session);
   if (!point)
@@ -393,16 +404,33 @@ export function splitPortions(
   portions,
   quantity,
   actorId,
-  { allowOpening = false, allowLooseSplit = false, preferExactPortion = false, cartonQtyBase } = {},
+  {
+    allowOpening = false,
+    allowLooseSplit = false,
+    preferExactPortion = false,
+    cartonQtyBase,
+  } = {},
 ) {
   if (cartonQtyBase != null) {
     const boxed = exact(String(cartonQtyBase));
     const loose = exact(quantity).minus(boxed);
-    if (boxed.lt(0) || loose.lt(0)) throw validationError("Số lượng hộp nguyên không hợp lệ");
-    const sealed = splitPortions(portions.filter(p => p.packagingState === "SEALED"), boxed.toFixed(), actorId);
-    const pieces = splitPortions(portions.filter(p => p.packagingState !== "SEALED"), loose.toFixed(), actorId,
-      { allowLooseSplit: true, preferExactPortion: true });
-    return { kept: [...sealed.kept, ...pieces.kept], taken: [...sealed.taken, ...pieces.taken] };
+    if (boxed.lt(0) || loose.lt(0))
+      throw validationError("Số lượng hộp nguyên không hợp lệ");
+    const sealed = splitPortions(
+      portions.filter((portion) => portion.packagingState === "SEALED"),
+      boxed.toFixed(),
+      actorId,
+    );
+    const pieces = splitPortions(
+      portions.filter((portion) => portion.packagingState !== "SEALED"),
+      loose.toFixed(),
+      actorId,
+      { allowLooseSplit: true, preferExactPortion: true },
+    );
+    return {
+      kept: [...sealed.kept, ...pieces.kept],
+      taken: [...sealed.taken, ...pieces.taken],
+    };
   }
   let remaining = exact(quantity);
   const kept = [],
@@ -415,9 +443,13 @@ export function splitPortions(
       )
     : portions;
   if (preferExactPortion) {
-    const index = ordered.findIndex(p => exact(p.quantityBase).eq(remaining));
+    const index = ordered.findIndex((p) => exact(p.quantityBase).eq(remaining));
     if (index > 0)
-      ordered = [ordered[index], ...ordered.slice(0, index), ...ordered.slice(index + 1)];
+      ordered = [
+        ordered[index],
+        ...ordered.slice(0, index),
+        ...ordered.slice(index + 1),
+      ];
   }
   for (const original of ordered) {
     const portion = original.toObject ? original.toObject() : { ...original };
@@ -587,7 +619,9 @@ async function saveBalance(balance, beforeVersion, session) {
     { _id: balance._id, version: beforeVersion },
     {
       $set: {
-        measuredLoad: exact(balance.quantityBase).gt(0) ? balance.measuredLoad ?? null : null,
+        measuredLoad: exact(balance.quantityBase).gt(0)
+          ? (balance.measuredLoad ?? null)
+          : null,
         quantityBase: balance.quantityBase,
         packagingPortions: balance.packagingPortions,
       },
@@ -598,7 +632,12 @@ async function saveBalance(balance, beforeVersion, session) {
   if (result.matchedCount !== 1) throw versionConflict("Tồn đã thay đổi");
 }
 export async function restorableDispatchBalances(dispatch, session) {
-  const lastMoveByBalance = new Map((dispatch?.movements ?? []).map(move => [String(move.fromBalanceId), move]));
+  const lastMoveByBalance = new Map(
+    (dispatch?.movements ?? []).map((move) => [
+      String(move.fromBalanceId),
+      move,
+    ]),
+  );
   const balances = new Set();
   for (const move of lastMoveByBalance.values()) {
     if (!move.fromBalanceId || !exact(move.fromAfter ?? 0).gt(0)) continue;
@@ -606,7 +645,9 @@ export async function restorableDispatchBalances(dispatch, session) {
     const emptied = await StockTransaction.exists({
       _id: { $ne: dispatch._id },
       recordedAt: { $gte: dispatch.recordedAt },
-      movements: { $elemMatch: { fromBalanceId: move.fromBalanceId, fromAfter: 0 } },
+      movements: {
+        $elemMatch: { fromBalanceId: move.fromBalanceId, fromAfter: 0 },
+      },
     }).session(session);
     if (!emptied) balances.add(String(move.fromBalanceId));
   }
@@ -618,35 +659,79 @@ export async function restorableDispatchBalances(dispatch, session) {
 // balance at the location. Lots, quality and owners stay separate balances (unique balance key).
 // 09/12/2026 (Phase 5D): with `quantity` (every caller that adds stock) the location load is checked before the
 // write and the location is noted as increased, so verifyCapacity counts any unconsumed holds there.
-export async function assertStorageDestinationReady(balance, session, posting, sourceId, { quantity, excludeTaskId } = {}) {
-  const point = await StockHoldingPoint.findById(balance.holdingPointId).session(session);
+export async function assertStorageDestinationReady(
+  balance,
+  session,
+  posting,
+  sourceId,
+  { quantity, excludeTaskId } = {},
+) {
+  const point = await StockHoldingPoint.findById(
+    balance.holdingPointId,
+  ).session(session);
   if (point?.type !== "LOCATION") return;
   if (quantity != null) {
-    const ownTask = excludeTaskId ?? (posting?.sourceType === "transfer_orders" ? posting.sourceId : undefined);
+    const ownTask =
+      excludeTaskId ??
+      (posting?.sourceType === "transfer_orders"
+        ? posting.sourceId
+        : undefined);
     noteIncrease(session, point.locationId);
-    const batch = await ProductBatch.findById(balance.batchId).select("productId").session(session);
-    const product = batch && await Product.findById(batch.productId).select("_id unitWeightKg").session(session).lean();
-    await assertLocationLoad(point.locationId, [{ product, quantityBase: String(quantity) }], session, { excludeTaskId: ownTask });
+    const batch = await ProductBatch.findById(balance.batchId)
+      .select("productId")
+      .session(session);
+    const product =
+      batch &&
+      (await Product.findById(batch.productId)
+        .select("_id unitWeightKg")
+        .session(session)
+        .lean());
+    await assertLocationLoad(
+      point.locationId,
+      [{ product, quantityBase: String(quantity) }],
+      session,
+      { excludeTaskId: ownTask },
+    );
   }
   // A document may split one physical load from the same source into sealed and loose lines.
-  if (posting?.movements?.some(row => same(row.toBalanceId, balance._id) &&
-      String(row.fromBalanceId ?? '') === String(sourceId ?? ''))) return;
-  const rack = await WarehouseLocation.findOne({ _id: point.locationId, locationType: "STORAGE" }).select("rackSetupPending").session(session);
-  if (rack?.rackSetupPending) throw validationError("Hãy cấu hình kệ, tầng và kích thước ô trước khi cất hàng");
+  if (
+    posting?.movements?.some(
+      (row) =>
+        same(row.toBalanceId, balance._id) &&
+        String(row.fromBalanceId ?? "") === String(sourceId ?? ""),
+    )
+  )
+    return;
+  const rack = await WarehouseLocation.findOne({
+    _id: point.locationId,
+    locationType: "STORAGE",
+  })
+    .select("rackSetupPending")
+    .session(session);
+  if (rack?.rackSetupPending)
+    throw validationError(
+      "Hãy cấu hình kệ, tầng và kích thước ô trước khi cất hàng",
+    );
 }
 /** @deprecated name kept for existing callers; the location no longer has to be empty or single-lot. */
 export const assertEmptyRackDestination = assertStorageDestinationReady;
 
 export async function pinnedDirectIssueHolds(reservations, session) {
-  const candidates = reservations.filter(row => remainingReservation(row).gt(0) &&
-    row.demandRef.documentType === "customer_requests" && row.executionRef?.documentType === "sales_goods_issues");
+  const candidates = reservations.filter(
+    (row) =>
+      remainingReservation(row).gt(0) &&
+      row.demandRef.documentType === "customer_requests" &&
+      row.executionRef?.documentType === "sales_goods_issues",
+  );
   if (!candidates.length) return [];
   const directIssues = await SalesGoodsIssue.distinct("_id", {
-    _id: { $in: candidates.map(row => row.executionRef.documentId) },
+    _id: { $in: candidates.map((row) => row.executionRef.documentId) },
     "header.fulfillmentMode": "DIRECT",
   }).session(session);
   const directIds = new Set(directIssues.map(String));
-  return candidates.filter(row => directIds.has(String(row.executionRef.documentId)));
+  return candidates.filter((row) =>
+    directIds.has(String(row.executionRef.documentId)),
+  );
 }
 
 export async function moveStock(
@@ -680,7 +765,14 @@ export async function moveStock(
     String(source.ownerId) !== String(destination.ownerId)
   )
     throw validationError("Không đổi lô hoặc chủ hàng khi chuyển tồn");
-  if (!same(source.holdingPointId, destination.holdingPointId)) await assertStorageDestinationReady(destination, session, stockTransaction, sourceId, { quantity, excludeTaskId });
+  if (!same(source.holdingPointId, destination.holdingPointId))
+    await assertStorageDestinationReady(
+      destination,
+      session,
+      stockTransaction,
+      sourceId,
+      { quantity, excludeTaskId },
+    );
   const amount = exact(quantity),
     from = exact(source.quantityBase),
     to = exact(destination.quantityBase);
@@ -699,11 +791,15 @@ export async function moveStock(
     exact("0"),
   );
   // Relocation holds belong to their source bin. Only the confirming line can consume them.
-  const pinned = preserveReservations ? [
-    ...await pinnedDirectIssueHolds(reservations, session),
-    ...reservations.filter(row => row.demandRef.documentType === "transfer_orders"),
-  ] : [];
-  const pinnedIds = new Set(pinned.map(row => String(row._id)));
+  const pinned = preserveReservations
+    ? [
+        ...(await pinnedDirectIssueHolds(reservations, session)),
+        ...reservations.filter(
+          (row) => row.demandRef.documentType === "transfer_orders",
+        ),
+      ]
+    : [];
+  const pinnedIds = new Set(pinned.map((row) => String(row._id)));
   const reservedAtSource = preserveReservations
     ? pinned.reduce((sum, row) => sum.plus(remainingReservation(row)), exact(0))
     : reserved;
@@ -720,12 +816,7 @@ export async function moveStock(
       .gt(from)
   )
     throw validationError("Lượng chuyển thuộc phần hàng đang bị chặn");
-  if (
-    amount
-      .plus(pending)
-      .plus(reservedAtSource)
-      .gt(from)
-  )
+  if (amount.plus(pending).plus(reservedAtSource).gt(from))
     throw validationError("Tồn đã được giữ hoặc lập lệnh khác");
   // portionIds limits the split to the portions of one source line (e.g. one receipt line in a shared receiving balance).
   const inPool = (row) =>
@@ -735,7 +826,11 @@ export async function moveStock(
     source.packagingPortions.filter(inPool),
     amount,
     user._id,
-    { allowOpening, allowLooseSplit: packagingState === "LOOSE", cartonQtyBase },
+    {
+      allowOpening,
+      allowLooseSplit: packagingState === "LOOSE",
+      cartonQtyBase,
+    },
   );
   const kept = [
       ...source.packagingPortions
@@ -746,7 +841,9 @@ export async function moveStock(
     taken = split.taken;
   // Retain existing subdocuments rather than recasting their immutable creation
   // timestamps when an earlier portion is removed from the array.
-  if (to.isZero()) destination.measuredLoad = measuredLoad ?? (from.eq(amount) ? source.measuredLoad : null);
+  if (to.isZero())
+    destination.measuredLoad =
+      measuredLoad ?? (from.eq(amount) ? source.measuredLoad : null);
   retainPortions(source, kept);
   destination.packagingPortions.push(...taken);
   source.quantityBase = from.minus(amount).toFixed();
@@ -833,28 +930,56 @@ export async function verifyCapacity(locationIds, session, destinations = []) {
   })
     .session(session)
     .lean();
-  const products = await Product.find({_id:{$in:batches.map(row=>row.productId)}}).session(session).lean();
+  const products = await Product.find({
+    _id: { $in: batches.map((row) => row.productId) },
+  })
+    .session(session)
+    .lean();
   // Put-away has already consumed its matching holds in this transaction.
   // Other lines on the same task still reserve space, as do other tasks.
-  const noted = new Set([...increasedLocations(session), ...destinations.map(String)]);
+  const noted = new Set([
+    ...increasedLocations(session),
+    ...destinations.map(String),
+  ]);
   const reserved_volumes = new Map();
-  for(const id of new Set(locationIds.filter(Boolean).map(String))){
-    if(!noted.has(id))continue;
-    const held=await activeDestinationReservations([id],session);
-    if(!held.length)continue;
-    const owned=await Product.find({_id:{$in:held.map(row=>row.productId)}}).select("lengthMm widthMm heightMm").session(session).lean();
-    const volume=rowsVolume(held.map(row=>({product:owned.find(item=>same(item._id,row.productId)),quantityBase:row.openQty.toFixed()})));
-    if (volume == null) throw validationError("Thiếu kích thước sản phẩm đang giữ chỗ trong ô đích");
+  for (const id of new Set(locationIds.filter(Boolean).map(String))) {
+    if (!noted.has(id)) continue;
+    const held = await activeDestinationReservations([id], session);
+    if (!held.length) continue;
+    const owned = await Product.find({
+      _id: { $in: held.map((row) => row.productId) },
+    })
+      .select("lengthMm widthMm heightMm")
+      .session(session)
+      .lean();
+    const volume = rowsVolume(
+      held.map((row) => ({
+        product: owned.find((item) => same(item._id, row.productId)),
+        quantityBase: row.openQty.toFixed(),
+      })),
+    );
+    if (volume == null)
+      throw validationError(
+        "Thiếu kích thước sản phẩm đang giữ chỗ trong ô đích",
+      );
     if (volume.gt(0)) reserved_volumes.set(id, volume);
   }
   try {
     checkBinCapacity({
-      stock_holding_points: points, inventory_balances: balances, warehouse_locations: locations,
-      warehouses, product_batches: batches, products, reserved_volumes,
+      stock_holding_points: points,
+      inventory_balances: balances,
+      warehouse_locations: locations,
+      warehouses,
+      product_batches: batches,
+      products,
+      reserved_volumes,
     });
   } catch (error) {
     if (error.code === "DESTINATION_SPACE_INSUFFICIENT") {
-      throw new ApiError(400, error.message, { code: error.code, details: error.details });
+      throw new ApiError(400, error.message, {
+        code: error.code,
+        details: error.details,
+      });
     }
     throw validationError(error.message);
   }
@@ -899,10 +1024,14 @@ export async function receiveStock(
   condition,
   { allowInactiveProduct = false, restorePartialDispatch = false } = {},
 ) {
-  await assertStorageDestinationReady(balance, session, posting, undefined, { quantity: item.qtyBase });
+  await assertStorageDestinationReady(balance, session, posting, undefined, {
+    quantity: item.qtyBase,
+  });
   if (restorePartialDispatch || exact(balance.quantityBase).isZero()) {
     // Preserve legacy measurements without using them for capacity.
-    balance.measuredLoad = restorePartialDispatch ? null : item.measuredLoad ?? null;
+    balance.measuredLoad = restorePartialDispatch
+      ? null
+      : (item.measuredLoad ?? null);
   }
   const batch = await ProductBatch.findById(balance.batchId).session(session);
   const product =

@@ -43,10 +43,11 @@ export async function cartonUnitCode(
   batch,
   enteredUom,
   session = null,
-  { required = true } = {},
+  { required = true, cartonConversions } = {},
 ) {
   if (enteredUom?.isCarton) return enteredUom.code;
   const fromConversion = async (productBatchId) => {
+    if (cartonConversions) return cartonConversions(product._id, productBatchId)?.uomId;
     const conversion = await Conversion.findOne({
       productId: product._id,
       productBatchId,
@@ -66,6 +67,26 @@ export async function cartonUnitCode(
 }
 
 export const loadCartonCodes = async () => new Set(CARTON_CODES);
+
+// Load the latest active carton conversions for an import in one read.
+export async function preloadCartonConversions(productIds, batchIds, session) {
+  const rows = productIds.length ? await Conversion.find({
+    productId: { $in: productIds },
+    productBatchId: { $in: [null, ...batchIds] },
+    uomId: { $in: CARTON_CODES },
+    validFrom: { $lte: new Date() },
+  }).select('productId productBatchId uomId basePerUnit').sort({ validFrom: -1, _id: -1 })
+    .session(session ?? null).lean() : [];
+  const latest = new Map();
+  const key = (productId, batchId, unit) => `${productId}|${batchId ?? ''}|${unit ?? ''}`;
+  for (const row of rows) {
+    for (const unit of [row.uomId, undefined]) {
+      const scope = key(row.productId, row.productBatchId, unit);
+      if (!latest.has(scope)) latest.set(scope, row);
+    }
+  }
+  return (productId, batchId, unit) => latest.get(key(productId, batchId, unit));
+}
 
 export async function productCartonFactors(productIds, session = null) {
   const factors = new Map();
@@ -188,7 +209,7 @@ async function findConversion(
   batch,
   enteredUnit,
   session,
-  { lotFirstCarton = false, enteredUom } = {},
+  { lotFirstCarton = false, enteredUom, cartonConversions } = {},
 ) {
   const uom = enteredUom ?? await findUom(enteredUnit, session);
   if (uom.code !== enteredUnit) throw validationError("Đơn vị quy đổi không khớp");
@@ -200,8 +221,9 @@ async function findConversion(
     uomId: uom.code,
     validFrom: { $lte: new Date() },
   };
-  const latest = (productBatchId) => Conversion.findOne({ ...scope, productBatchId })
-    .sort({ validFrom: -1, _id: -1 }).session(session);
+  const latest = (productBatchId) => cartonConversions && uom.isCarton
+    ? cartonConversions(product._id, productBatchId, uom.code)
+    : Conversion.findOne({ ...scope, productBatchId }).sort({ validFrom: -1, _id: -1 }).session(session);
   const latestVerified = async () => {
     const [row] = await Conversion.aggregate([
       { $match: { ...scope, productId: Conversion.schema.path("productId").cast(product._id), productBatchId: { $ne: null } } },

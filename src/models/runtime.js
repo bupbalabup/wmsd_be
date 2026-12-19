@@ -2,7 +2,7 @@ import mongoose from "mongoose";
 import { registerModels } from "./registry.js";
 export const models = registerModels(mongoose.connection);
 // 12/12/2026: units of measure are a fixed list, not a collection (see shared/utils/units.js).
-export const Conversion = models.get('conversions');
+export const Conversion = models.get("conversions");
 export const Category = models.get("categories");
 export const User = models.get("users");
 export const Role = models.get("roles");
@@ -32,10 +32,12 @@ export const ReplenishmentRequest = models.get("replenishment_requests");
 export const PurchaseOrder = models.get("purchase_orders");
 export const GoodsArrival = models.get("goods_arrivals");
 export const GoodsInspection = models.get("goods_inspections");
-export const GoodsReceipt = models.get('goods_receipts');
-export const PurchaseReceipt = mongoose.connection.model('PurchaseReceipt');
+export const GoodsReceipt = models.get("goods_receipts");
+export const PurchaseReceipt = mongoose.connection.model("PurchaseReceipt");
 export const TransferOrder = models.get("transfer_orders");
-export const InternalTransferRequirement = models.get("internal_transfer_requirements");
+export const InternalTransferRequirement = models.get(
+  "internal_transfer_requirements",
+);
 export const CustomerRequest = models.get("customer_requests");
 export const WarehouseIssueRequest = models.get("warehouse_issue_requests");
 export const DeliveryOrder = models.get("delivery_orders");
@@ -47,11 +49,15 @@ export const Stocktake = models.get("stocktakes");
 export const StocktakePlan = models.get("stocktake_plans");
 export const StockAdjustment = models.get("stock_adjustments");
 export const FailedDelivery = models.get("failed_deliveries");
-export const FailedDeliveryReceipt = mongoose.connection.model('FailedDeliveryReceipt');
+export const FailedDeliveryReceipt = mongoose.connection.model(
+  "FailedDeliveryReceipt",
+);
 export const StockQualityChange = models.get("stock_quality_changes");
 export const CustomerReturn = models.get("customer_returns");
-export const CustomerReturnReceipt = mongoose.connection.model('CustomerReturnReceipt');
-export const OtherGoodsReceipt = mongoose.connection.model('OtherGoodsReceipt');
+export const CustomerReturnReceipt = mongoose.connection.model(
+  "CustomerReturnReceipt",
+);
+export const OtherGoodsReceipt = mongoose.connection.model("OtherGoodsReceipt");
 export const SupplierReturn = models.get("supplier_returns");
 export const SupplierReturnIssue = models.get("supplier_return_issues");
 export const CustodyReceipt = models.get("custody_receipts");
