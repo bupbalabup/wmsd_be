@@ -34,6 +34,12 @@ test('UT-MTD-RR-03 canReadReplenishment từ chối RR do mình lập sau khi m�
   assert.equal(canReadReplenishment({ ...requester, warehouseIds: [] }, request), false);
 });
 
+test('UT-MTD-RR-03B canReadReplenishment ẩn RR nháp chưa gửi với Store Owner, hiện sau khi gửi duyệt', () => {
+  const owner = { _id: '64b000000000000000000009', isActive: true, roleId: { code: 'OWNER' }, warehouseIds: [] };
+  assert.equal(canReadReplenishment(owner, request), false);
+  assert.equal(canReadReplenishment(owner, { ...request, header: { ...request.header, submittedAt: new Date('2026-12-19T02:00:00Z') } }), true);
+});
+
 const review = {
   params: { id: 'RR-KHOTEST-261211-000001' },
   query: {},

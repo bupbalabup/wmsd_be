@@ -26,8 +26,14 @@ export function canAccessWarehouse(user, warehouseId) {
 export function canReadReplenishment(user, document) {
   return hasPermission(user, READ_PERMISSION) &&
     canAccessWarehouse(user, document.header?.warehouseId) &&
-    (!["SALES", "WAREHOUSE"].includes(currentRole(user)?.code) || sameId(document.createdBy, user._id));
+    (!["SALES", "WAREHOUSE"].includes(currentRole(user)?.code) || sameId(document.createdBy, user._id)) &&
+    visibleDraft(user, document);
 }
+
+// 19/12/2026: a request never sent for approval is private to its creator. Once sent, the Store Owner keeps
+// seeing it, also after returning it for changes.
+export const visibleDraft = (user, document) =>
+  sameId(document.createdBy, user._id) || !!document.header?.submittedAt;
 
 // authenticate/checkPermission authorize the request before this record filter.
 export function replenishmentScope(user) {
@@ -41,6 +47,7 @@ export function replenishmentScope(user) {
     };
   if (role.code === "SALES" || role.code === "WAREHOUSE")
     scope.createdBy = objectId(user._id);
+  else scope.$or = [{ createdBy: objectId(user._id) }, { "header.submittedAt": { $exists: true } }];
   return scope;
 }
 

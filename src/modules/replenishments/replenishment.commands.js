@@ -51,7 +51,7 @@ import {
   suggestLines,
 } from "./replenishment.evaluation.js";
 import { transaction } from "../../shared/utils/persistence.js";
-import { CANCEL_PERMISSIONS, idString } from "./replenishment.access.js";
+import { CANCEL_PERMISSIONS, idString, visibleDraft } from "./replenishment.access.js";
 
 export async function readRequest(id, user, session) {
   const document = await scopedDocument(
@@ -62,8 +62,8 @@ export async function readRequest(id, user, session) {
   );
   const role = currentRole(user)?.code;
   if (
-    ["SALES", "WAREHOUSE"].includes(role) &&
-    !same(document.createdBy, user._id)
+    (["SALES", "WAREHOUSE"].includes(role) &&
+    !same(document.createdBy, user._id)) || !visibleDraft(user, document)
   )
     throw notFoundError();
   return document;
