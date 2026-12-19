@@ -121,6 +121,7 @@ export async function locationAt(id, warehouseId, kinds, session) {
     throw validationError("Vị trí không thuộc kho hoặc sai loại");
   return location;
 }
+
 export async function sourceContext(id, session) {
   const balance = await InventoryBalance.findById(id).session(session);
   if (!balance) throw validationError("Không tìm thấy tồn nguồn");
@@ -137,6 +138,7 @@ export async function sourceContext(id, session) {
     : null;
   return { balance, point, batch, product, location };
 }
+
 export async function balanceAt(pointFields, source, qualityStatus, session) {
   let point = await StockHoldingPoint.findOne(pointFields).session(session);
   if (!point)
@@ -824,7 +826,11 @@ export async function moveStock(
     source.packagingPortions.filter(inPool),
     amount,
     user._id,
-    { allowOpening, allowLooseSplit: packagingState === "LOOSE", cartonQtyBase },
+    {
+      allowOpening,
+      allowLooseSplit: packagingState === "LOOSE",
+      cartonQtyBase,
+    },
   );
   const kept = [
       ...source.packagingPortions
