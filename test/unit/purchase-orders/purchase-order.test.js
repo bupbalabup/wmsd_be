@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   ApprovalHistory, Conversion, GoodsArrival, GoodsInspection, Product, PurchaseOrder, PurchaseReceipt,
-  ReplenishmentRequest, SalesOrder, Supplier, Warehouse,
+  ReplenishmentRequest, CustomerRequest, Supplier, Warehouse,
 } from '../../../src/models/runtime.js';
 import {
   cancelPurchaseOrder, closeRemainder, confirmPurchaseOrder, createPurchaseOrder,
@@ -86,7 +86,7 @@ function mockReceiving(t, po, receivedQty = '6', { draft = false, arrival = fals
   read(t, PurchaseReceipt, 'exists', null);
   read(t, Product, 'findOne', product);
   t.mock.method(Product, 'updateOne', async () => ({ matchedCount: 1 }));
-  read(t, SalesOrder, 'find', []);
+  read(t, CustomerRequest, 'find', []);
 }
 
 const commandInput = (po, overrides = {}) => ({

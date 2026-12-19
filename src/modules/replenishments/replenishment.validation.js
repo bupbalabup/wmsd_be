@@ -170,7 +170,7 @@ export const createReplenishmentSchema = z.object({
     .object({
       action: z.enum(["SAVE_DRAFT", "SUBMIT"]),
       creationKey,
-      salesOrderId: documentIdentifier.optional(),
+      customerRequestId: documentIdentifier.optional(),
       ...headerShape,
       lines: z.array(createLineSchema).min(1).max(100),
     })

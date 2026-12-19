@@ -1,6 +1,6 @@
 import { StockHoldingPoint, InventoryBalance, ProductBatch, Product, Warehouse, Supplier } from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
-import { productVolume, volumeCapacity, locationVolume } from '../../models/capacity.js';
+import { productVolume, volumeCapacity, locationVolume, binFillState } from '../../models/capacity.js';
 import { rowsVolume } from './location-space.js';
 const dimensionsOf = product => product && ({
  baseUnit: product.baseUnit,
@@ -107,6 +107,25 @@ export function mapCapacity(location, warehouse, contents, load) {
      remainingQuantityBase: remaining.div(productVolume(product)).floor().toFixed(0) } };
  }
  return info;
+}
+
+/**
+ * 19/12/2026 (user request): fill state of a STORAGE location on the 3D map (binFillState). `load` is the locationLoads
+ * entry read with includeReservations, so occupied and reserved rows carry their products (volume and unit weight).
+ */
+export function binFill(location, warehouse, contents, load) {
+ if(location.locationType!=='STORAGE')return undefined;
+ const rows=[...(load?.occupied??[]),...(load?.reserved??[])].filter(row=>row.product);
+ const products=new Map(rows.map(row=>[String(row.product._id),row.product]));
+ const units=[...products.values()].map(product=>{
+  let volumeMm3=null;try{volumeMm3=productVolume(product).toFixed();}catch{/* missing size: unknown unit volume */}
+  return {volumeMm3,weightKg:product.unitWeightKg==null?null:String(product.unitWeightKg)};
+ });
+ const fill=binFillState({hasStock:Boolean(contents),capacityVolumeMm3:storageCapacityVolume(location,warehouse),
+  occupiedVolumeMm3:contents?(contents.capacityUnknown?null:contents.occupiedVolumeMm3):'0',reservedVolumeMm3:load?load.reservedVolumeMm3:'0',
+  units,load});
+ const [only]=products.values();
+ return {...fill,baseUnit:products.size===1?only.baseUnit:null};
 }
 
 /** Capacity of a STORAGE location in mm³, or undefined when its size is not set up (phase 5A, empty locations too). */

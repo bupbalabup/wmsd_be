@@ -4,7 +4,7 @@ import { Schema, embeddedOptions, text, ref } from "./model-utils.js";
 export function createIssueRequestDetailsSchema() {
   const schema = new Schema(
     {
-      salesOrderLineId: ref("DocumentLine"),
+      customerRequestLineId: ref("DocumentLine"),
       releaseKey: text(60),
       requiredTone: text(60, { required: false }),
       requiredCalibre: text(60, { required: false }),

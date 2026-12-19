@@ -13,7 +13,7 @@ export function createReplenishmentRequestHeaderSchema() {
   const schema = new Schema(
     {
       ...warehouse(),
-      salesOrderId: { ...documentId(false), ref: "SalesOrder", immutable: true },
+      customerRequestId: { ...documentId(false), ref: "CustomerRequest", immutable: true },
       neededOn: date(),
       triggerReason: text(200),
       creationKey: text(160),

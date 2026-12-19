@@ -3,7 +3,7 @@ import { createDeliveryScheduleLineSchema } from "./delivery-schedule-line.schem
 
 export const DELIVERY_STATUSES = ["PLANNED", "DO_CREATED", "ON_HOLD", "ISSUED", "HANDED_OVER", "CANCELLED"];
 
-// Embedded schema; no standalone collection. One delivery (lần giao) of a sales order.
+// Embedded schema; no standalone collection. One delivery (lần giao) of a customer request.
 export function createDeliveryScheduleDeliverySchema() {
   return new Schema(
     {

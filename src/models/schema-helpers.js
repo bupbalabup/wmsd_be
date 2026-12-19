@@ -58,7 +58,7 @@ export function embedRecordArray(parent, old, field, child) {
     return_inspections: "ReturnInspection",
     external_payment_confirmations: "ExternalPaymentConfirmation",
     supplier_acknowledgements: "SupplierAcknowledgement",
-    sales_order_cancellations: "SalesOrderCancellation",
+    customer_request_cancellations: "CustomerRequestCancellation",
     delivery_demand_reopenings: "DeliveryDemandReopening",
     delivery_commitment_transfers: "DeliveryCommitmentTransfer",
     stock_movements: "StockMovement",
@@ -101,9 +101,9 @@ export function embedRecordArray(parent, old, field, child) {
         this.invalidate(field, "Plan belongs to another stocktake");
       if (
         old === "delivery_confirmations" &&
-        !same(row.header.salesOrderId, this._id)
+        !same(row.header.customerRequestId, this._id)
       )
-        this.invalidate(field, "Confirmation belongs to another sales order");
+        this.invalidate(field, "Confirmation belongs to another customer request");
       if (
         old === "defect_resolution_plans" &&
         (row.items.some((item) => !ownsItem(item.details?.defectLineId)) ||

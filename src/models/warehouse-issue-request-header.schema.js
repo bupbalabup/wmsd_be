@@ -5,7 +5,7 @@ import { revision, opt } from "./schema-helpers.js";
 export function createWarehouseIssueRequestHeaderSchema() {
   const schema = new Schema(
     {
-      salesOrderId: ref("BusinessDocument"),
+      customerRequestId: ref("BusinessDocument"),
       requestedWarehouseId: ref("Warehouse"),
       neededOn: date(),
       deliveryAddressSnapshot: opt(500),
@@ -13,7 +13,7 @@ export function createWarehouseIssueRequestHeaderSchema() {
     embeddedOptions,
   );
   schema.add({
-    salesOrderVersion: revision(),
+    customerRequestVersion: revision(),
     requestedBy: ref("User", false),
     requestedAt: date(false),
   });

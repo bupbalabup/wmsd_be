@@ -10,7 +10,7 @@
 
 1. Mở PO đang nhận được hàng. Xem số đã đặt, đã ghi sổ, phần đã đóng và nháp liên quan. Chọn đúng dòng sản phẩm.
 2. Nhập lượng thực nhận, đơn vị, lô và kết quả kiểm tra. Lưu nháp để đối chiếu hoặc sửa trước khi ghi sổ.
-3. Ghi sổ phần được chấp nhận. Hệ thống ghi giao dịch, tăng tồn tại staging, cập nhật tiến độ PO và tạo việc cất hàng đủ điều kiện.
+3. Ghi sổ phần được chấp nhận. Hệ thống ghi giao dịch nhập, tăng tồn tại ô STAGING mặc định đúng lượng thực nhận, cập nhật tiến độ PO và tạo việc cất hàng đủ điều kiện. Từ lúc này hàng đã thuộc tồn kho của kho nhận, được tính vào lượng bán được và có thể xuất ngay. Chi tiết phiếu hiển thị ô tập kết đã được ghi tăng.
 4. Mở [lệnh cất hàng](07-cat-hang.md) để đưa hàng lên kệ. Nếu còn thiếu, tiếp tục nhận bằng phiếu mới hoặc xử lý đóng thiếu trên PO.
 
 ## Quy tắc nghiệp vụ
@@ -21,6 +21,7 @@
 - **NM-04.** Nhận một phần để PO ở PARTIAL. Nhận đủ kết thúc bằng COMPLETED. Có phần đã đóng thiếu thì khi xử lý hết đơn sẽ là CLOSED.
 - **NM-05.** Kiểm tra giao dịch gốc và mọi phụ thuộc trước khi đảo. Nếu hàng đã được dùng, kiểm kê hoặc giữ cho việc khác, xử lý phụ thuộc trước. Đảo thành công lưu liên kết gốc, cập nhật tiến độ và hủy việc cất chưa dùng nếu đủ điều kiện.
 - **NM-06.** Hàng nhận giữ hộ nhà cung cấp có chủ sở hữu riêng. Việc kiểm tra lại, quyết định và xuất trả hoặc tiếp nhận phải dùng đúng chứng từ giữ hộ. Không cộng vào lượng bán được của cửa hàng.
+- **NM-07.** Giao dịch nhập chỉ có ô đích, không có ô nguồn, nên tổng tồn kho tăng đúng lượng thực nhận. Chi tiết phiếu đã ghi sổ trả `destinationLocationCode`, `destinationLocationName` và `destinationLocationType` cho từng dòng. Cất hàng sau đó chỉ chuyển ô, không tăng thêm tồn. Lượng bán được tính theo [TON-01](03-ton-kho.md).
 
 ## Tác động tồn kho
 

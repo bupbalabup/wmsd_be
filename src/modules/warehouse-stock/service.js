@@ -6,7 +6,7 @@ import { isOwner, requirePermission, requireWarehouseAccess, hasPermission } fro
 import { currentRole } from '../../shared/utils/userRole.js';
 import { dto, serialize, page, transaction } from '../../shared/utils/persistence.js';
 import { command, checkVersion, same, saveVersion } from '../../shared/utils/document-command.js';
-import { mapCapacity, rackContents } from '../../shared/utils/rack-contents.js';
+import { binFill, mapCapacity, rackContents } from '../../shared/utils/rack-contents.js';
 import { locationLoads, weightReadiness } from '../../shared/utils/location-space.js';
 import { locationVolume, productVolume } from '../../models/capacity.js';
 import { remainingReservation, verifyCapacity, guardWarehouses } from '../../shared/utils/stock.js';
@@ -99,7 +99,8 @@ export function saveWarehouse(user, id, input) {
 export async function warehouseDetail(user, id) { requirePermission(user, 'warehouse_location:read'); const row = await warehouseReplay(id, user); const locations = await m.WarehouseLocation.find({ warehouseId: row._id }).select('_id warehouseId code name locationType isActive rack usableWidthMm usableLengthMm maxLoadKg').sort({ code: 1 }).lean(); const contents = await rackContents(locations);
   const loads = await locationLoads(locations.filter(location => location.locationType === 'STORAGE').map(location => location._id), null, { includeReservations: true });
   return { ...dto(row), locations: locations.map(location => { const load = loads.get(String(location._id));
-    return { ...dto(location), ...mapCapacity(location, row, contents.get(String(location._id)), load),
+    const held = contents.get(String(location._id));
+    return { ...dto(location), ...mapCapacity(location, row, held, load), ...(location.locationType === 'STORAGE' && { fill: binFill(location, row, held, load) }),
       ...(load && { reservedVolumeMm3: load.reservedVolumeMm3, load: { status: load.status, reason: load.reason, maxLoadKg: load.maxLoadKg,
         occupiedKg: load.occupiedKg, reservedKg: load.reservedKg, remainingKg: load.remainingKg, enforced: row.weightEnforcement === 'ENFORCED' } }) }; }),
     weightEnforcement: row.weightEnforcement ?? 'MONITOR' }; }
@@ -677,10 +678,12 @@ export async function inventory(user,query) {
   requirePermission(user,'inventory:read');
   return transaction(async session=>{
     const ctx=await scopeContext(user,query,session);
+    // availableOnly: availability is computed per row below, so filter before paging to keep total and pages right.
+    const availableOnly=query.availableOnly==='true';
     const fields={...inventoryFields};
     if(query.view==='summary')delete fields.version;
     const pipeline=[{$match:{holdingPointId:{$in:ctx.points.map(p=>p._id)},...(query.balanceId&&{_id:databaseId(query.balanceId)}),
-      ...(query.inStockOnly==='true' && {quantityBase:{$gt:0}}),
+      ...((query.inStockOnly==='true'||availableOnly) && {quantityBase:{$gt:0}}),
       ...(query.batchId&&{batchId:databaseId(query.batchId)}),...(query.quality&&{qualityStatus:query.quality}),...(query.ownerType&&{ownerType:query.ownerType})}},
       {$project:fields},...inventoryJoins()];
     if(query.productId)pipeline.push({$match:{'product._id':databaseId(query.productId)}});
@@ -690,16 +693,23 @@ export async function inventory(user,query) {
       const points=ctx.points.filter(p=>matchingLocations.has(String(p.locationId))).map(p=>p._id);
       pipeline.push({$match:{$or:[...['product.name','product.sku','batch.manufacturerLot'].map(k=>({[k]:regex})),{holdingPointId:{$in:points}}]}});
     }
-    pipeline.push(...salesInventoryFilter(user),{$sort:{'product.name':1,_id:1}},{$facet:{items:[{$skip:(query.page-1)*query.limit},{$limit:query.limit}],total:[{$count:'value'}]}});
-    const [result]=await m.InventoryBalance.aggregate(pipeline).session(session);
+    pipeline.push(...salesInventoryFilter(user),{$sort:{'product.name':1,_id:1}});
+    if(!availableOnly)pipeline.push({$facet:{items:[{$skip:(query.page-1)*query.limit},{$limit:query.limit}],total:[{$count:'value'}]}});
+    const aggregated=await m.InventoryBalance.aggregate(pipeline).session(session);
+    const result=availableOnly?{items:aggregated,total:[]}:aggregated[0];
     const byId=rows=>new Map(rows.map(row=>[String(row._id),row]));
     const points=byId(ctx.points),locations=byId(ctx.locations),warehouses=byId(ctx.warehouses);
     const rows=result.items.map(row=>{
       const point=points.get(String(row.holdingPointId)),location=locations.get(String(point?.locationId));
       return {...row,point,location,warehouse:warehouses.get(String(location?.warehouseId))};
     });
-    const items=await inventoryRows(user,rows,query.view,session);
-    return {items,total:result.total[0]?.value??0,page:query.page,limit:query.limit,
+    let items=await inventoryRows(user,rows,query.view,session),total=result.total[0]?.value??0;
+    if(availableOnly){
+      items=items.filter(row=>exact(row.availableQtyBase).gt(0));
+      total=items.length;
+      items=items.slice((query.page-1)*query.limit,query.page*query.limit);
+    }
+    return {items,total,page:query.page,limit:query.limit,
       ...(query.view!=='summary'&&{warehouses:ctx.warehouses.map(dto)}),capturedAt:new Date().toISOString()};
   });
 }
@@ -751,9 +761,31 @@ export async function movements(user,query,id) {
   return {items:serialize(rows),total:result.total[0]?.value??0,page:query.page,limit:query.limit,warehouses:ctx.warehouses.map(dto)};
 }
 
-export async function overview(user){requirePermission(user,'inventory:read');const ctx=await scopeContext(user);const ids=ctx.warehouses.map(w=>w._id);const openTasks=(taskKind)=>m.TransferOrder.countDocuments({'header.warehouseId':{$in:ids},'header.taskKind':taskKind,workflowStatus:{$in:['OPEN','PARTIAL']}});
-  // To-do counts for the warehouse overview (25/11/2026): open putaway/pick tasks and goods issues still in draft.
-  const [balanceCount,openRelocations,openPutaways,openPicks,draftIssues]=await Promise.all([m.InventoryBalance.countDocuments({holdingPointId:{$in:ctx.points.map(p=>p._id)},quantityBase:{$gt:0}}),m.TransferOrder.countDocuments({'header.warehouseId':{$in:ctx.warehouses.map(w=>w._id)},'header.taskKind':'RELOCATE',workflowStatus:{$in:['OPEN','PARTIAL']}}),openTasks('PUTAWAY'),openTasks('PICK'),m.SalesGoodsIssue.countDocuments({'header.warehouseId':{$in:ids},workflowStatus:'DRAFT'})]);return {warehouseCount:ctx.warehouses.length,locationCount:ctx.locations.length,balanceCount,openRelocations,openPutaways,openPicks,draftIssues};}
+/**
+ * Scope figures of the warehouse overview (19/12/2026). The to-do counts moved to GET /dashboard/work-queue?view=warehouse,
+ * where each number is the total of the list it links to. Bins and products are counted from positive balances in
+ * the warehouses the user may read; staging and quarantine are not storage locations.
+ */
+export async function overview(user) {
+  requirePermission(user, 'inventory:read');
+  const ctx = await scopeContext(user);
+  const storage = ctx.locations.filter(location => location.locationType === 'STORAGE' && location.isActive !== false);
+  const storageIds = new Set(storage.map(location => String(location._id)));
+  const balances = await m.InventoryBalance.find({ holdingPointId: { $in: ctx.points.map(point => point._id) }, quantityBase: { $gt: 0 } })
+    .select('holdingPointId batchId').lean();
+  const locationOfPoint = new Map(ctx.points.map(point => [String(point._id), String(point.locationId)]));
+  const occupied = new Set(balances.map(balance => locationOfPoint.get(String(balance.holdingPointId))).filter(id => storageIds.has(id)));
+  const productIds = await m.ProductBatch.distinct('productId', { _id: { $in: [...new Set(balances.map(balance => String(balance.batchId)))] } });
+  return {
+    warehouses: ctx.warehouses.map(warehouse => ({ id: String(warehouse._id), code: warehouse.code, name: warehouse.name })),
+    warehouseCount: ctx.warehouses.length,
+    locationCount: ctx.locations.length,
+    storageLocationCount: storage.length,
+    occupiedLocationCount: occupied.size,
+    productCount: productIds.length,
+    balanceCount: balances.length,
+  };
+}
 
 /**
  * Products on hand in one warehouse (bins only, not stock in transit), one row per product with its lots.

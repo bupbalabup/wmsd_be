@@ -54,7 +54,7 @@ export function createSalesGoodsIssueSchema() {
   const item = createDocumentItemSchema();
   item.add({ note: opt(2000), evidenceIds: refs("Attachment") });
   item.add({
-    salesOrderItemId: id(false),
+    customerRequestItemId: id(false),
     sourceBalanceId: ref('InventoryBalance', false),
     salePriceSnapshot: createSalesGoodsIssueSalePriceSnapshotSchema(),
     // 26/11/2026: quantity the customer actually takes, editable after handover until the issue is completed.
@@ -70,7 +70,7 @@ export function createSalesGoodsIssueSchema() {
   });
 
   rules(schema, function () {
-    if (this.header?.fulfillmentMode === 'DIRECT' && (!this.header.salesOrderId || this.header.deliveryOrderId || this.header.referenceNo || this.items.some(item => !item.salesOrderItemId || !item.sourceBalanceId || !item.lotId))) this.invalidate('header', 'Direct issue requires its sales order and actual stock sources');
+    if (this.header?.fulfillmentMode === 'DIRECT' && (!this.header.customerRequestId || this.header.deliveryOrderId || this.header.referenceNo || this.items.some(item => !item.customerRequestItemId || !item.sourceBalanceId || !item.lotId))) this.invalidate('header', 'Direct issue requires its customer request and actual stock sources');
   });
   return schema;
 }

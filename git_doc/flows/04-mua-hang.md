@@ -15,10 +15,10 @@ Có hai cách bắt đầu mua hàng. Khi kho nhận hàng, cả hai cách đề
 
 | Bước | Người thực hiện | Thao tác và kết quả |
 |---|---|---|
-| 1. Create Replenishment Request | Sales Staff | Đối chiếu nhu cầu, hàng hiện có và hàng dự kiến về. Gửi đề nghị bổ sung theo sản phẩm và số lượng. |
+| 1. Create Replenishment Request | Sales Staff | Đối chiếu nhu cầu, hàng hiện có và hàng dự kiến về. Lưu nháp đề nghị bổ sung theo sản phẩm và số lượng, sau đó gửi duyệt. Bản nháp chưa gửi chỉ người lập thấy. Store Owner chỉ nhận đề nghị sau khi gửi. |
 | 2. Review Replenishment Request | Store Owner | Duyệt thì sang bước 5. Cần sửa thì sang bước 3. Từ chối thì sang bước 4. |
 | 3. Edit Replenishment Request | Sales Staff | Chỉnh đề nghị theo ý kiến của chủ cửa hàng và gửi lại bước 2. |
-| 4. View Reject Reason | Sales Staff | Xem lý do từ chối. Kết thúc đề nghị này. Nếu đề nghị gắn với đơn bán, xem lựa chọn tại Hình 1, bước 11 hoặc 12. |
+| 4. View Reject Reason | Sales Staff | Xem lý do từ chối. Kết thúc đề nghị này. Nếu đề nghị gắn với yêu cầu khách hàng, xem lựa chọn tại Hình 1, bước 11 hoặc 12. |
 
 ### Hình 4a và 4b · Từ đơn mua đến cất hàng
 
@@ -39,7 +39,7 @@ Có hai cách bắt đầu mua hàng. Khi kho nhận hàng, cả hai cách đề
 
 ## Quy tắc nghiệp vụ
 
-- **MUA-01 · Bước 1–4.** Đề nghị đi từ DRAFT sang SUBMITTED. Quyết định APPROVE cho kết quả APPROVED, REVISE trả về DRAFT và REJECT cho kết quả REJECTED. Người duyệt phải khác người lập. Bản đã sửa cần được duyệt theo nội dung mới trước khi mua.
+- **MUA-01 · Bước 1–4.** Đề nghị đi từ DRAFT sang SUBMITTED. Quyết định APPROVE cho kết quả APPROVED, REVISE trả về DRAFT và REJECT cho kết quả REJECTED. Người duyệt phải khác người lập. Bản đã sửa cần được duyệt theo nội dung mới trước khi mua. Đề nghị chưa từng gửi (chưa có `header.submittedAt`) chỉ người lập xem, sửa và thấy trong danh sách hoặc tìm kiếm. Đề nghị đã gửi rồi bị trả về sửa vẫn hiện với Store Owner.
 - **MUA-02 · Bước 5.** Tổng lượng đặt trên các đơn còn hiệu lực không được vượt phần đã duyệt của dòng nguồn. Ví dụ duyệt 100 hộp, đã đặt 60 hộp thì chỉ còn tối đa 40 hộp cho lần đặt tiếp.
 - **MUA-03 · Bước 6–10.** Không hủy hoặc sửa tùy ý khi đã có chứng từ nhận liên quan. Kiểm tra nháp nhận và lượng đã ghi sổ trước khi đóng thiếu. Đóng phần còn lại cần lý do.
 - **MUA-04 · Bước 6 và 10.** Mở lại đơn đã đóng thiếu phải còn lượng có thể nhận. Tính lại trạng thái theo lượng đã ghi sổ. Gửi email không thay thế xác nhận đơn hay ghi sổ nhận.

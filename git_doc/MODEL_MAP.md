@@ -46,7 +46,7 @@ Bảng liệt kê từng collection trong ứng dụng. Nhấn tên model để 
 | `goods_receipts` | [GoodsReceipt](../src/models/goods-receipt.model.js) | Phiếu nhập dùng chung, phân biệt nguồn bằng documentKind. |
 | `transfer_orders` | [TransferOrder](../src/models/transfer-order.model.js) | Lệnh kho phân loại theo taskKind. `destinationReservations` lưu chỗ giữ tại ô đích. `receiptLineId` trỏ đến dòng lệnh với RELOCATE và dòng phiếu nhận với PUTAWAY. |
 | `internal_transfer_requirements` | [InternalTransferRequirement](../src/models/internal-transfer-requirement.model.js) | Yêu cầu nội bộ nối phiếu nhập với lệnh cất. |
-| `sales_orders` | [SalesOrder](../src/models/sales-order.model.js) | Đơn bán và phần nhu cầu theo sản phẩm. |
+| `customer_requests` | [CustomerRequest](../src/models/customer-request.model.js) | Yêu cầu khách hàng và phần nhu cầu theo sản phẩm. |
 | `warehouse_issue_requests` | [WarehouseIssueRequest](../src/models/warehouse-issue-request.model.js) | Yêu cầu xuất kho liên kết ở các luồng có dùng chứng từ này. |
 | `delivery_orders` | [DeliveryOrder](../src/models/delivery-order.model.js) | Chứng từ giao hàng liên quan khi có. |
 | `delivery_schedules` | [DeliverySchedule](../src/models/delivery-schedule.model.js) | Lịch giao hàng liên kết khi có. |

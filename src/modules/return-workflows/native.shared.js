@@ -79,8 +79,8 @@ export async function scoped(Model,id,user,session,permission) {
   const locations=await m.WarehouseLocation.find({_id:{$in:points.map(p=>p.locationId).filter(Boolean)}}).session(session);
   const ids=[...new Set(locations.map(l=>String(l.warehouseId)))];if(ids.length===1)warehouse=ids[0];
  }
- if(!warehouse&&Model===m.SalesOrder){const requests=await m.WarehouseIssueRequest.find({'header.salesOrderId':doc._id}).session(session);const accessible=requests.find(r=>canAccessWarehouse(user,r.header.requestedWarehouseId));warehouse=accessible?.header.requestedWarehouseId;}
- if(!warehouse&&Model===m.SalesOrder){const requests=await m.WarehouseIssueRequest.find({'header.salesOrderId':doc._id}).session(session);warehouse=requests.find(r=>canAccessWarehouse(user,r.header.requestedWarehouseId))?.header.requestedWarehouseId;}
+ if(!warehouse&&Model===m.CustomerRequest){const requests=await m.WarehouseIssueRequest.find({'header.customerRequestId':doc._id}).session(session);const accessible=requests.find(r=>canAccessWarehouse(user,r.header.requestedWarehouseId));warehouse=accessible?.header.requestedWarehouseId;}
+ if(!warehouse&&Model===m.CustomerRequest){const requests=await m.WarehouseIssueRequest.find({'header.customerRequestId':doc._id}).session(session);warehouse=requests.find(r=>canAccessWarehouse(user,r.header.requestedWarehouseId))?.header.requestedWarehouseId;}
  // Owner's list scope is {} so legacy defects without a resolvable warehouse are listed; keep detail consistent.
  if(!warehouse&&Model===m.DefectReport&&isOwner(user))return doc;
  if(!warehouse)throw notFoundError('Không xác định được kho của hồ sơ');
@@ -163,7 +163,7 @@ export async function activeSourceTransactions(doc,session) {
  const active=[];
  for(const root of roots){
   // Packing moves stock to staging under the same issue and line as the final dispatch.
-  if(doc.documentKind==='GI_SUPPLIER_RETURN'&&root.operation==='PACK_SR')continue;
+  if(doc.documentKind==='GI_SUPPLIER_RETURN'&&['PACK_SR','UNPACK_SR'].includes(root.operation))continue;
   let isActive=true,current=root,seen=new Set();while(current){if(seen.has(String(current._id)))throw validationError('Lịch sử đảo có vòng lặp');seen.add(String(current._id));const next=await m.StockTransaction.findOne({reversedTransactionId:current._id}).session(session);if(!next)break;isActive=!isActive;current=next;}if(isActive)active.push(root);}
  return active;
 }
@@ -236,13 +236,13 @@ export function standaloneSaleReturnAllowance(issued,undelivered,openFailedDeliv
 export async function issueSource(itemId,user,session,{allowWarehouseCreatedStandalone=false}={}) {
  const {doc,item}=await itemById(m.SalesGoodsIssue,itemId,user,session);
  if(doc.header.fulfillmentMode==='DIRECT'){
-  const so=await m.SalesOrder.findById(doc.header.salesOrderId).session(session),soItem=so?.items.id(item.salesOrderItemId);
-  if(!soItem||!same(soItem.productId,item.productId))throw validationError('Dòng phiếu xuất không khớp yêu cầu mua hàng của khách');
-  if(user.roleId?.code==='SALES'&&!same(so.createdBy,user._id))throw notFoundError();
+  const crq=await m.CustomerRequest.findById(doc.header.customerRequestId).session(session),crqItem=crq?.items.id(item.customerRequestItemId);
+  if(!crqItem||!same(crqItem.productId,item.productId))throw validationError('Dòng phiếu xuất không khớp yêu cầu khách hàng');
+  if(user.roleId?.code==='SALES'&&!same(crq.createdBy,user._id))throw notFoundError();
   await lockSource(doc,item,session);
-  return {doc,item,so,soItem,issued:await effectivePosted(doc,itemId,session),delivered:sum((doc.customerReceipts||[]).filter(r=>same(r.issueLineId,itemId)),'quantityBase')};
+  return {doc,item,crq,crqItem,issued:await effectivePosted(doc,itemId,session),delivered:sum((doc.customerReceipts||[]).filter(r=>same(r.issueLineId,itemId)),'quantityBase')};
  }
- if(doc.documentKind==='GI_SALE'&&doc.header.issueKind==='SALE'&&doc.header.referenceNo&&!doc.header.salesOrderId){
+ if(doc.documentKind==='GI_SALE'&&doc.header.issueKind==='SALE'&&doc.header.referenceNo&&!doc.header.customerRequestId){
   if(user.roleId?.code==='SALES'&&!same(doc.createdBy,user._id)&&!(allowWarehouseCreatedStandalone&&hasPermission(user,'customer_return:create')))throw notFoundError();
   await lockSource(doc,item,session);
   return {doc,item,issued:await effectivePosted(doc,itemId,session),customerName:doc.header.customerName,customerPhone:doc.header.customerPhone,standaloneSale:true};
@@ -251,13 +251,13 @@ export async function issueSource(itemId,user,session,{allowWarehouseCreatedStan
  const odItem=od?.items.id(item.details.outboundDeliveryLineId);
  const wir=odItem&&await m.WarehouseIssueRequest.findOne({'items._id':odItem.details.issueRequestLineId}).session(session);
  const wirItem=wir?.items.id(odItem.details.issueRequestLineId);
- const so=wirItem&&await m.SalesOrder.findById(wir.header.salesOrderId).session(session);
- const soItem=so?.items.id(wirItem.details.salesOrderLineId);
- if(!soItem||!same(od.header.issueRequestId,wir._id)||![odItem,wirItem,soItem].every(i=>same(i.productId,item.productId)))throw validationError('Chuỗi SO/WIR/OD/GI không hợp lệ');
+ const crq=wirItem&&await m.CustomerRequest.findById(wir.header.customerRequestId).session(session);
+ const crqItem=crq?.items.id(wirItem.details.customerRequestLineId);
+ if(!crqItem||!same(od.header.issueRequestId,wir._id)||![odItem,wirItem,crqItem].every(i=>same(i.productId,item.productId)))throw validationError('Chuỗi CRQ/WIR/OD/GI không hợp lệ');
  await lockSource(doc,item,session);
  const issued=await effectivePosted(doc,itemId,session);
- const delivered=sum(so.deliveryConfirmations.filter(c=>c.workflowStatus==='CONFIRMED').flatMap(c=>c.items).filter(i=>same(i.details.salesIssueLineId,itemId)));
- return {doc,item,od,odItem,wir,wirItem,so,soItem,issued,delivered};
+ const delivered=sum(crq.deliveryConfirmations.filter(c=>c.workflowStatus==='CONFIRMED').flatMap(c=>c.items).filter(i=>same(i.details.salesIssueLineId,itemId)));
+ return {doc,item,od,odItem,wir,wirItem,crq,crqItem,issued,delivered};
 }
 export async function takeStock(balanceId,quantity,itemId,posting,user,session,{holdId,reservationDocumentId,allowOpening=false,captureReversal=false}={}) {
  const ctx=await sourceContext(balanceId,session),{balance,location,product}=ctx;

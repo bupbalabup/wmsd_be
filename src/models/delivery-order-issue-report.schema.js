@@ -15,7 +15,7 @@ export function createDeliveryOrderIssueReportSchema() {
   return new Schema(
     {
       lineId: id(),
-      soLineId: id(false),
+      customerRequestLineId: id(false),
       lotId: ref("Lot", false),
       locationId: ref("Location", false),
       balanceId: ref("InventoryBalance", false),

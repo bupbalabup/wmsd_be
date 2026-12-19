@@ -20,15 +20,15 @@ try {
     const source = line.details?.source;
     if (!source) { unresolved.push({ ...ref, reason: 'MISSING_NATIVE_SOURCE' }); continue; }
     if (source.triggerType === 'SALES_SHORTAGE') {
-      const order = source.salesOrderId && await models.get('sales_orders').findById(source.salesOrderId).lean();
-      const item = order?.items.find(i => String(i._id) === String(source.salesOrderItemId));
-      if (!item || String(item.productId) !== String(line.productId) || key !== 'SO:' + order._id + ':' + item._id) {
+      const order = source.customerRequestId && await models.get('customer_requests').findById(source.customerRequestId).lean();
+      const item = order?.items.find(i => String(i._id) === String(source.customerRequestItemId));
+      if (!item || String(item.productId) !== String(line.productId) || key !== 'CRQ:' + order._id + ':' + item._id) {
         unresolved.push({ ...ref, reason: 'INVALID_SALES_DEMAND_CHAIN' }); continue;
       }
       if (source.documentType === 'warehouse_issue_requests') {
         const wir = await models.get('warehouse_issue_requests').findById(source.documentId).lean();
         const release = wir?.items.find(i => String(i._id) === String(source.itemId));
-        if (String(wir?.header.salesOrderId) !== String(order._id) || String(release?.details.salesOrderLineId) !== String(item._id)) {
+        if (String(wir?.header.customerRequestId) !== String(order._id) || String(release?.details.customerRequestLineId) !== String(item._id)) {
           unresolved.push({ ...ref, reason: 'INVALID_WIR_CHAIN' }); continue;
         }
       }

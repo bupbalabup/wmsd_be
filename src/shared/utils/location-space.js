@@ -93,7 +93,8 @@ export async function locationLoads(locationIds, session, options = {}) {
   return new Map([...contents].map(([id, { location, occupied, reserved }]) => [id, {
     ...locationLoadCheck({ maxLoadKg: location.maxLoadKg, occupied, reserved }),
     reservedVolumeMm3: rowsVolume(reserved)?.toFixed() ?? null,
-    ...(options.includeReservations && { reserved }),
+    // The 3D map also needs the products held there (unit volume and weight) for its fill state.
+    ...(options.includeReservations && { reserved, occupied }),
   }]));
 }
 

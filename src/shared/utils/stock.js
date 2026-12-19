@@ -718,7 +718,7 @@ export async function pinnedDirectIssueHolds(reservations, session) {
   const candidates = reservations.filter(
     (row) =>
       remainingReservation(row).gt(0) &&
-      row.demandRef.documentType === "sales_orders" &&
+      row.demandRef.documentType === "customer_requests" &&
       row.executionRef?.documentType === "sales_goods_issues",
   );
   if (!candidates.length) return [];

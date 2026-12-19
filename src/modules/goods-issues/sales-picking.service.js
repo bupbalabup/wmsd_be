@@ -38,7 +38,7 @@ export function confirmPicking(user, id, input) {
       const { task, issue } = await taskSource(actor, id, session);
       checkVersion(task, input.expectedVersion);
       if (issue.header.fulfillmentMode === 'DIRECT') {
-        throw validationError('Phiếu xuất từ đơn bán ghi sổ trực tiếp, không xác nhận soạn hàng');
+        throw validationError('Phiếu xuất từ yêu cầu khách hàng ghi sổ trực tiếp, không xác nhận soạn hàng');
       }
       if (!['OPEN', 'PARTIAL'].includes(task.workflowStatus)) {
         throw validationError('Tác vụ đã kết thúc');

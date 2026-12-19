@@ -87,7 +87,7 @@ test('UTC-RT-002 giới hạn truy vết theo kho hiện hành và quyền đọ
 test('UTC-RT-003 xác minh nguồn lịch sử lưu liên kết lô và tệp chứng cứ', async (t) => {
   mockCommand(t, accountant);
   read(t, models.ExternalReference, 'find', []);
-  read(t, models.SalesOrder, 'exists', null);
+  read(t, models.CustomerRequest, 'exists', null);
   read(t, models.ProductBatch, 'findOne', lot);
   read(t, models.Product, 'findById', product);
   const references = captureSaves(t, models.ExternalReference);

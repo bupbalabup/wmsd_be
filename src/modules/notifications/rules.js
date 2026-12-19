@@ -25,7 +25,7 @@ const submitted = ({ op }) => op.resultCode === 'SUBMITTED'
 const po = title => () => [send(title, 'goods_receipt_inspection:create')];
 const direct = title => async ({ doc }) => {
   if (doc.header.fulfillmentMode !== 'DIRECT') return [];
-  const order = await m.SalesOrder.findById(doc.header.salesOrderId).select('createdBy');
+  const order = await m.CustomerRequest.findById(doc.header.customerRequestId).select('createdBy');
   return order ? [send(title, null, order.createdBy, doc.header.warehouseId)] : [];
 };
 

@@ -19,7 +19,7 @@ Chọn **số hình** để xem sơ đồ trong [Report 1, phần IV](https://do
 
 Khách đặt 50 hộp. Kệ chỉ còn 30 hộp có thể bán. Tại Hình 1, bước 2, Sales Staff kiểm tra hàng đang chờ cất và các đơn mua còn mở. Nếu chưa có nguồn bổ sung, nhân viên đề nghị mua 20 hộp ở bước 8. Store Owner duyệt ở bước 9. Accountant tiếp tục tại Hình 4a, bước 5.
 
-Kho nhận đủ 20 hộp và ghi sổ ở bước 8 của Hình 4a. Nếu mới cất được 12 hộp ở bước 9, còn 8 hộp tại khu tập kết. Giả sử không có cam kết hoặc thay đổi khác, khi kiểm tra lại đơn bán chỉ có 42 hộp trên kệ đủ điều kiện. Sau khi cất nốt 8 hộp, Sales Staff kiểm tra lại trước khi xác nhận đơn.
+Kho nhận đủ 20 hộp và ghi sổ ở bước 8 của Hình 4a. Nếu mới cất được 12 hộp ở bước 9, còn 8 hộp tại khu tập kết. Giả sử không có cam kết hoặc thay đổi khác, khi kiểm tra lại yêu cầu khách hàng chỉ có 42 hộp trên kệ đủ điều kiện. Sau khi cất nốt 8 hộp, Sales Staff kiểm tra lại trước khi xác nhận đơn.
 
 ## Chi tiết từng bước và nghiệp vụ hỗ trợ
 
@@ -37,7 +37,7 @@ Kho nhận đủ 20 hộp và ghi sổ ở bước 8 của Hình 4a. Nếu mới
 
 ## Tra nhanh theo tình huống
 
-- Đã nhận hàng nhưng chưa bán được. Kiểm tra [vị trí tập kết](flows/05-nhap-mua.md), [việc cất còn lại](flows/07-cat-hang.md) và [lượng đã cam kết](flows/03-ton-kho.md).
+- Đã nhận hàng nhưng chưa bán được. Hàng ở ô tập kết bán được ngay, nên kiểm tra [phiếu nhập đã ghi sổ chưa](flows/05-nhap-mua.md), ô có bị khóa kiểm kê không và [lượng đã cam kết](flows/03-ton-kho.md).
 - Nhân viên nghỉ việc khi đang chuyển hàng. Kiểm tra [quyền kho](flows/14-tai-khoan.md) và [lượng đã chuyển](flows/08-chuyen-vi-tri.md).
 - Kiểm kê khớp nhưng vị trí vẫn khóa. Xem [bước chốt của chủ cửa hàng](flows/13-kiem-ke.md).
 - Nhập khác sai số lượng. Nếu còn nháp, [xem lịch sử và khôi phục](flows/06-nhap-khac.md). Nếu đã ghi sổ, kiểm tra điều kiện đảo.

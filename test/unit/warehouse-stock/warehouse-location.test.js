@@ -102,6 +102,34 @@ test("UC-46 | warehouseDetail | 3D groups open holds and uses only free volume f
   assert.equal(free.reservedVolumeMm3, '0');
   assert.equal(unknown.reservedVolumeMm3, null);
   assert.equal(unknown.reservedProduct, undefined);
+  assert.deepEqual([mixed, held, free, unknown].map(row => row.fill.state), ['STOCKED', 'FULL', 'EMPTY', 'UNKNOWN']);
+  assert.deepEqual([mixed.fill.volumeRoomBase, mixed.fill.loadRoomBase, mixed.fill.baseUnit], ['25', '75', 'Viên']);
+});
+
+test("UC-46 | warehouseDetail | 3D fill state tells a full bin from one with volume left at its load limit", async () => {
+  const warehouse = { _id: id(1), isActive: true, clearHeightMm: '1000' };
+  const bin = (n, maxLoadKg) => ({ _id: id(n), warehouseId: id(1), locationType: 'STORAGE', code: 'B' + n,
+    usableLengthMm: '1000', usableWidthMm: '1000', maxLoadKg });
+  const bins = [bin(2, '80'), bin(3, '300'), bin(4, '79'), bin(5, null)];
+  const product = { _id: id(6), sku: 'T1', baseUnit: 'Viên', lengthMm: '500', widthMm: '500', heightMm: '40', unitWeightKg: '2' };
+  const stock = { 2: '40', 3: '100', 4: '39', 5: '10' };
+  read(m.Warehouse, 'findById', warehouse);
+  read(m.Warehouse, 'find', [warehouse]);
+  read(m.WarehouseLocation, 'find', bins);
+  read(m.Supplier, 'find', []);
+  read(m.StockHoldingPoint, 'find', bins.map(row => ({ _id: id(Number(row.code.slice(1)) + 10), locationId: row._id })));
+  read(m.InventoryBalance, 'find', Object.entries(stock).map(([n, quantityBase]) => ({ _id: id(Number(n) + 20),
+    holdingPointId: id(Number(n) + 10), batchId: id(9), quantityBase, ownerType: 'STORE' })));
+  read(m.ProductBatch, 'find', [{ _id: id(9), productId: product._id }]);
+  read(m.Product, 'find', [product]);
+  read(m.TransferOrder, 'find', []);
+  const [atLimit, full, lastKg, noLimit] = (await warehouseDetail(user(), warehouse._id)).locations;
+  // 40 tiles × 2 kg fill the 80 kg limit while 60 tiles of volume remain.
+  assert.deepEqual([atLimit.fill.state, atLimit.fill.volumeRoomBase, atLimit.fill.loadRoomBase], ['LOAD_LIMIT', '60', '0']);
+  assert.deepEqual([full.fill.state, full.fill.volumeRoomBase, full.fill.freeVolumeMm3], ['FULL', '0', '0']);
+  // 1 kg left is less than one 2 kg tile.
+  assert.deepEqual([lastKg.fill.state, lastKg.load.remainingKg, lastKg.fill.loadRoomBase], ['LOAD_LIMIT', '1', '0']);
+  assert.deepEqual([noLimit.fill.state, noLimit.fill.volumeRoomBase, noLimit.fill.loadRoomBase], ['STOCKED', '90', null]);
 });
 
 test("UTC-HD-003 | UC-47 Abnormal | Unknown storage location ID | Detail rejects lookup with 404", async () => {

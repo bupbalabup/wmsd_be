@@ -32,7 +32,7 @@ import { createGoodsInspectionSchema } from "./goods-inspection.model.js";
 import { createGoodsReceiptSchema } from './goods-receipt.model.js';
 import { createTransferOrderSchema } from "./transfer-order.model.js";
 import { createInternalTransferRequirementSchema } from "./internal-transfer-requirement.model.js";
-import { createSalesOrderSchema } from "./sales-order.model.js";
+import { createCustomerRequestSchema } from "./customer-request.model.js";
 import { createWarehouseIssueRequestSchema } from "./warehouse-issue-request.model.js";
 import { createDeliveryOrderSchema } from "./delivery-order.model.js";
 import { createSalesGoodsIssueSchema } from "./sales-goods-issue.model.js";
@@ -201,9 +201,9 @@ export function modelSchemaEntries() {
       schema: createInternalTransferRequirementSchema(),
     },
     {
-      name: "SalesOrder",
-      collection: "sales_orders",
-      schema: createSalesOrderSchema(),
+      name: "CustomerRequest",
+      collection: "customer_requests",
+      schema: createCustomerRequestSchema(),
     },
     {
       name: "WarehouseIssueRequest",

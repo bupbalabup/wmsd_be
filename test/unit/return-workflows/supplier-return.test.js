@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as models from '../../../src/models/runtime.js';
 import { commonLotPackaging, issueQuantities } from '../../../src/modules/return-workflows/native.shared.js';
-import { createSupplierReturn } from '../../../src/modules/return-workflows/native.service.js';
+import { cancelReturnPostingDraft, createSupplierReturn } from '../../../src/modules/return-workflows/native.service.js';
 import { lookupSchema } from '../../../src/modules/return-workflows/native.validation.js';
 import { executeStockOrder, listSupplierProducts, stockDraftReview } from '../../../src/modules/return-workflows/supplier-stock-return.js';
 import { captureSaves, mockCommand, mockDocumentNumbers, query, read } from '../../helpers/unit-persistence.js';
@@ -98,6 +98,7 @@ test('Tra lô xuất trả yêu cầu đúng bộ lọc, tra tồn thông thư�
   const filters = { kind: 'balances', stockOrderPick: 'true', warehouseId: input.warehouseId,
     supplierId: input.supplierId, productId: input.lines[0].productId };
   assert.ok(lookupSchema.safeParse({ query: filters }).success);
+  assert.ok(lookupSchema.safeParse({ query: { ...filters, stockOrderPick: 'lots' } }).success);
   for (const key of ['warehouseId', 'productId', 'supplierId']) {
     assert.equal(lookupSchema.safeParse({ query: { ...filters, [key]: undefined } }).success, false);
   }
@@ -121,6 +122,30 @@ test('executeStockOrder kiểm tra lại lô theo NCC trên đơn trước khi g
   }), /Lô hàng không có phiếu nhập mua/);
   assert.equal(doc.workflowStatus, 'ISSUE_DRAFT');
   assert.equal(reservations.length, 0);
+});
+
+test('Hủy phiếu nháp giữ đơn đã duyệt và không cho hủy sau xuất', async t => {
+  const doc = { _id: id(), workflowStatus: 'ISSUE_DRAFT', header: { stockOrder: true, warehouseId: warehouse._id } };
+  const issue = new models.SupplierReturnIssue({ _id: 'PXNCC-KTEST-261217-000001', documentNo: 'PXNCC-KTEST-261217-000001',
+    version: 1, workflowStatus: 'DRAFT', createdBy: actor()._id, occurredAt: new Date(),
+    header: { warehouseId: warehouse._id, supplierReturnId: 'DTNCC-KTEST-261217-000001' }, items: [] });
+  read(t, models.SupplierReturnIssue, 'findOne', issue);
+  t.mock.method(models.SupplierReturnIssue, 'findOneAndUpdate', async () => issue);
+  await executeStockOrder('cancel', doc, actor(), null, {});
+  assert.equal(doc.workflowStatus, 'READY');
+  assert.equal(issue.workflowStatus, 'CANCELLED');
+  doc.workflowStatus = 'COMPLETED';
+  await assert.rejects(executeStockOrder('cancel', doc, actor(), null, {}), /Trạng thái/);
+});
+
+test('Không cho hủy phiếu đã tập kết bằng đường hủy nháp thông thường', async t => {
+  const worker = actor();
+  mockCommand(t, worker);
+  const doc = new models.SupplierReturn({ _id: 'DTNCC-KTEST-261217-000001', version: 2,
+    workflowStatus: 'PACKED', header: { stockOrder: true, warehouseId: warehouse._id } });
+  read(t, models.SupplierReturn, 'findById', doc);
+  await assert.rejects(cancelReturnPostingDraft(worker, doc._id,
+    { expectedVersion: 2, idempotencyKey: 'cancel-legacy-stock' }, true), /Hủy phiếu xuất tại/);
 });
 
 test('UTC-SR-003 lượng trả vượt hạn mức mua dù tồn khả dụng đủ', async (t) => {

@@ -20,11 +20,11 @@ import {
 } from "./document-helpers.js";
 
 const currentSalesReplenishmentStatus = { $in: ["DRAFT", "SUBMITTED", "APPROVED", "CLOSED"] };
-const salesOrderIdTypes = ["string", "objectId"];
-export const CURRENT_SALES_REPLENISHMENT_INDEX = "rr_current_sales_order_unique";
-export const currentSalesReplenishmentFilter = (salesOrderId) => ({
+const customerRequestIdTypes = ["string", "objectId"];
+export const CURRENT_SALES_REPLENISHMENT_INDEX = "rr_current_customer_request_unique";
+export const currentSalesReplenishmentFilter = (customerRequestId) => ({
   // Include the BSON type condition so MongoDB can select the partial index.
-  "header.salesOrderId": { $eq: salesOrderId, $type: salesOrderIdTypes },
+  "header.customerRequestId": { $eq: customerRequestId, $type: customerRequestIdTypes },
   workflowStatus: currentSalesReplenishmentStatus,
 });
 
@@ -73,11 +73,11 @@ export function createReplenishmentRequestSchema() {
   });
   // List scope always filters by kind and warehouse, newest first.
   schema.index({ documentKind: 1, "header.warehouseId": 1, createdAt: -1, _id: -1 });
-  schema.index({ "header.salesOrderId": 1 }, {
+  schema.index({ "header.customerRequestId": 1 }, {
     name: CURRENT_SALES_REPLENISHMENT_INDEX,
     unique: true,
     partialFilterExpression: {
-      "header.salesOrderId": { $type: salesOrderIdTypes },
+      "header.customerRequestId": { $type: customerRequestIdTypes },
       workflowStatus: currentSalesReplenishmentStatus,
     },
   });

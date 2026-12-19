@@ -3,7 +3,7 @@ import {
   Product,
   ProductBatch,
   ReplenishmentRequest,
-  SalesOrder,
+  CustomerRequest,
   StockHoldingPoint,
   StockReservation,
   Warehouse,
@@ -16,21 +16,21 @@ import { escapeRegex } from '../../shared/utils/domain.js';
 import { dto, page, transaction } from '../../shared/utils/persistence.js';
 import { productAvailability } from '../../shared/utils/product-availability.js';
 import { redactPrices } from '../../shared/utils/redact-prices.js';
-import { COMMITTED_SALES_ORDER_STATUSES, lineQuantities, salesGoodsIssues } from '../../shared/utils/sales-commitments.js';
+import { COMMITTED_CUSTOMER_REQUEST_STATUSES, lineQuantities, salesGoodsIssues } from '../../shared/utils/sales-commitments.js';
 import { remainingReservation } from '../../shared/utils/stock.js';
 import { currentRole } from '../../shared/utils/userRole.js';
-import { canCancel, salesIssueAvailability } from '../goods-issues/direct-sales.service.js';
+import { canCancel, canEditDraft, isCreator, salesIssueAvailability } from '../goods-issues/direct-sales.service.js';
 import { canReadReplenishment } from '../replenishments/replenishment.access.js';
 import {
-  authorizeSalesOrderRead,
+  authorizeCustomerRequestRead,
   hasCustomSalesScope,
   hideInternalReferences,
-  salesOrderScopeFilter,
-} from './sales-order.access.js';
+  customerRequestScopeFilter,
+} from './customer-request.access.js';
 
-export async function listSalesOrders(user, query) {
-  requirePermission(user, 'sales_order:read');
-  const filter = salesOrderScopeFilter(user);
+export async function listCustomerRequests(user, query) {
+  requirePermission(user, 'customer_request:read');
+  const filter = customerRequestScopeFilter(user);
   if (query.q) {
     const pattern = new RegExp(escapeRegex(query.q), 'i');
     filter.$or = [
@@ -42,8 +42,14 @@ export async function listSalesOrders(user, query) {
   if (query.status) {
     filter.workflowStatus = { $in: query.status.split(',') };
   }
+  if (query.neededFrom || query.neededTo) {
+    filter['header.neededOn'] = {
+      ...(query.neededFrom && { $gte: new Date(query.neededFrom + 'T00:00:00+07:00') }),
+      ...(query.neededTo && { $lte: new Date(query.neededTo + 'T23:59:59.999+07:00') }),
+    };
+  }
   const result = await page(
-    SalesOrder,
+    CustomerRequest,
     filter,
     query,
     'documentNo documentKind workflowStatus version createdAt header.customerName header.customerPhone header.neededOn',
@@ -54,16 +60,16 @@ export async function listSalesOrders(user, query) {
   return result;
 }
 
-export async function getSalesOrder(user, id) {
-  requirePermission(user, 'sales_order:read');
+export async function getCustomerRequest(user, id) {
+  requirePermission(user, 'customer_request:read');
   return transaction(async (session) => {
-    const order = await authorizeSalesOrderRead(user, id, session);
+    const order = await authorizeCustomerRequestRead(user, id, session);
     const { currencyCode: _currency, ...result } = redactPrices(dto(order));
     if (result.header) delete result.header.flow;
 
     const holds = new Map(result.items.map((item) => [item._id, []]));
     const reservations = await StockReservation.find({
-      'demandRef.documentType': 'sales_orders',
+      'demandRef.documentType': 'customer_requests',
       'demandRef.documentId': order._id,
     }).session(session).lean();
 
@@ -108,21 +114,25 @@ export async function getSalesOrder(user, id) {
     }));
 
     const issues = await salesGoodsIssues(order, session)
-      .select('documentNo workflowStatus postedAt version header.warehouseId items')
+      .select('documentNo workflowStatus postedAt version createdBy header.warehouseId header.plannedDeliveryOn items')
       .sort({ createdAt: -1, _id: -1 })
       .lean();
     result.goodsIssues = issues
       .filter((issue) => ['OWNER', 'ACCOUNTANT'].includes(currentRole(user)?.code) || canAccessWarehouse(user, issue.header.warehouseId))
+      // 19/12/2026: a draft is listed only for its creator.
+      .filter((issue) => issue.workflowStatus !== 'DRAFT' || isCreator(user, issue))
       .map((issue) => ({
         id: String(issue._id),
         documentNo: issue.documentNo,
         workflowStatus: issue.workflowStatus,
         postedAt: issue.postedAt ?? null,
+        plannedDeliveryOn: issue.header.plannedDeliveryOn ?? null,
         version: issue.version,
         canCancel: canCancel(user, issue),
+        canRelease: canEditDraft(user, issue),
       }));
 
-    const committed = COMMITTED_SALES_ORDER_STATUSES.includes(order.workflowStatus);
+    const committed = COMMITTED_CUSTOMER_REQUEST_STATUSES.includes(order.workflowStatus);
     if (committed || order.workflowStatus === 'COMPLETED') {
       const quantities = await lineQuantities(order, session, { issues });
       const stock = committed
