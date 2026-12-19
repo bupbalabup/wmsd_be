@@ -752,9 +752,31 @@ export async function movements(user,query,id) {
   return {items:serialize(rows),total:result.total[0]?.value??0,page:query.page,limit:query.limit,warehouses:ctx.warehouses.map(dto)};
 }
 
-export async function overview(user){requirePermission(user,'inventory:read');const ctx=await scopeContext(user);const ids=ctx.warehouses.map(w=>w._id);const openTasks=(taskKind)=>m.TransferOrder.countDocuments({'header.warehouseId':{$in:ids},'header.taskKind':taskKind,workflowStatus:{$in:['OPEN','PARTIAL']}});
-  // To-do counts for the warehouse overview (25/11/2026): open putaway/pick tasks and goods issues still in draft.
-  const [balanceCount,openRelocations,openPutaways,openPicks,draftIssues]=await Promise.all([m.InventoryBalance.countDocuments({holdingPointId:{$in:ctx.points.map(p=>p._id)},quantityBase:{$gt:0}}),m.TransferOrder.countDocuments({'header.warehouseId':{$in:ctx.warehouses.map(w=>w._id)},'header.taskKind':'RELOCATE',workflowStatus:{$in:['OPEN','PARTIAL']}}),openTasks('PUTAWAY'),openTasks('PICK'),m.SalesGoodsIssue.countDocuments({'header.warehouseId':{$in:ids},workflowStatus:'DRAFT'})]);return {warehouseCount:ctx.warehouses.length,locationCount:ctx.locations.length,balanceCount,openRelocations,openPutaways,openPicks,draftIssues};}
+/**
+ * Scope figures of the warehouse overview (19/12/2026). The to-do counts moved to GET /dashboard/work-queue?view=warehouse,
+ * where each number is the total of the list it links to. Bins and products are counted from positive balances in
+ * the warehouses the user may read; staging and quarantine are not storage locations.
+ */
+export async function overview(user) {
+  requirePermission(user, 'inventory:read');
+  const ctx = await scopeContext(user);
+  const storage = ctx.locations.filter(location => location.locationType === 'STORAGE' && location.isActive !== false);
+  const storageIds = new Set(storage.map(location => String(location._id)));
+  const balances = await m.InventoryBalance.find({ holdingPointId: { $in: ctx.points.map(point => point._id) }, quantityBase: { $gt: 0 } })
+    .select('holdingPointId batchId').lean();
+  const locationOfPoint = new Map(ctx.points.map(point => [String(point._id), String(point.locationId)]));
+  const occupied = new Set(balances.map(balance => locationOfPoint.get(String(balance.holdingPointId))).filter(id => storageIds.has(id)));
+  const productIds = await m.ProductBatch.distinct('productId', { _id: { $in: [...new Set(balances.map(balance => String(balance.batchId)))] } });
+  return {
+    warehouses: ctx.warehouses.map(warehouse => ({ id: String(warehouse._id), code: warehouse.code, name: warehouse.name })),
+    warehouseCount: ctx.warehouses.length,
+    locationCount: ctx.locations.length,
+    storageLocationCount: storage.length,
+    occupiedLocationCount: occupied.size,
+    productCount: productIds.length,
+    balanceCount: balances.length,
+  };
+}
 
 /**
  * Products on hand in one warehouse (bins only, not stock in transit), one row per product with its lots.

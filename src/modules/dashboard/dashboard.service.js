@@ -1,8 +1,9 @@
 import * as m from "../../models/runtime.js";
-import { requirePermission, isOwner, canAccessWarehouse } from "../../shared/utils/access.js";
+import { requirePermission, canAccessWarehouse } from "../../shared/utils/access.js";
 import { evaluateThresholds } from "../stock-alerts/stock-alert.service.js";
 import { ACTION_LABELS, SUBJECT_LABELS } from "../system/audit-log.service.js";
 import { currentSystemSettings } from "../settings/system-settings.service.js";
+import { workQueue } from "./work-queue.service.js";
 
 // Fixed since the editable sales policy was removed (25/11/2026, scope LI-10). Same value as its former default.
 export const AGING_INVENTORY_THRESHOLD_DAYS = 180;
@@ -11,32 +12,8 @@ export const AGING_INVENTORY_THRESHOLD_DAYS = 180;
 // system: no revenue, profit, receivables or payables are shown. Quantities in different base units are never
 // summed; monthly activity counts posted stock transactions instead.
 
-const APPROVAL_QUEUES = [
-  { key: "replenishments", label: "Đề nghị nhập hàng chờ duyệt", model: "ReplenishmentRequest", filter: { workflowStatus: "SUBMITTED" }, path: "/replenishments" },
-  { key: "stocktakes", label: "Phiếu kiểm kê chờ xử lý chênh lệch", model: "Stocktake", filter: { workflowStatus: "RECONCILING" }, path: "/stocktakes" },
-  { key: "defects", label: "Phương án xử lý hàng lỗi chờ duyệt", model: "DefectReport", filter: { "resolutionPlans.workflowStatus": "SUBMITTED" }, path: "/defective-goods" },
-];
-
-const scopeFilter = (user) => (isOwner(user) ? {} : { "header.warehouseId": { $in: user.warehouseIds ?? [] } });
-const label = (doc) => doc.documentNo || doc.soChungTu || String(doc._id);
-
-async function approvals(user, itemsPerQueue) {
-  return Promise.all(APPROVAL_QUEUES.map(async (queue) => {
-    const Model = m[queue.model];
-    const filter = { ...queue.filter, ...scopeFilter(user) };
-    const [count, rows] = await Promise.all([
-      Model.countDocuments(filter),
-      Model.find(filter).sort({ updatedAt: -1 }).limit(itemsPerQueue).select("documentNo header.warehouseId updatedAt createdAt").lean(),
-    ]);
-    return {
-      key: queue.key, label: queue.label, count, href: queue.path,
-      items: rows.map((row) => ({
-        id: String(row._id), documentNo: label(row), updatedAt: row.updatedAt ?? row.createdAt,
-        href: queue.listOnly ? queue.path : `${queue.path}/${encodeURIComponent(String(row._id))}`,
-      })),
-    };
-  }));
-}
+// Approval queues come from the shared work-queue definitions (19/12/2026), so each count equals the filtered list
+// the owner opens. They now also cover other receipts, customer returns and supplier returns waiting for review.
 
 async function qualityHolds(user) {
   // Non-GOOD store-owned stock that still has quantity (quarantine, damaged, ...), counted per balance line.
@@ -100,16 +77,34 @@ async function monthlyActivity() {
   });
 }
 
+// Approval-type decisions shown on the dashboard (19/12/2026). Routine postings by the warehouse (goods issues,
+// receipts, picking) are not decisions and stay in the audit log. Each entry links to the decided document.
+export const DECISION_ACTIONS = {
+  REVIEW_REPLENISHMENT: { label: "Xét duyệt đề nghị nhập hàng", path: "/replenishments" },
+  APPROVE_OTHER_RECEIPT: { label: "Xét duyệt phiếu nhập khác", path: "/receipts" },
+  REVIEW_CR_REQUEST: { label: "Xét duyệt đề nghị khách trả", path: "/returns" },
+  REVIEW_SR_REQUEST: { label: "Xét duyệt đề nghị trả nhà cung cấp", path: "/supplier-returns" },
+  RECOUNT_STOCKTAKE_LINES: { label: "Yêu cầu đếm lại kiểm kê", path: "/stocktakes" },
+  CLOSE_STOCKTAKE: { label: "Chốt chênh lệch kiểm kê", path: "/stocktakes" },
+  DECIDE_DEFECT: { label: "Quyết định phương án hàng lỗi", path: "/defective-goods" },
+  APPROVE_GOODS_ISSUE: { label: "Duyệt phiếu xuất kho", path: "/goods-issues" },
+  OPENING_STOCK_POST: { label: "Ghi sổ tồn đầu kỳ", path: "/settings/opening-stocks" },
+};
+
 async function recentDecisions(limit) {
-  const decisionActions = /APPROVE|REJECT|DECIDE|REVIEW|RESOLVE|POST|CLOSE|LOCK_USER|UNLOCK_USER/;
-  const events = await m.AuditLog.find({ action: { $regex: decisionActions } }).sort({ occurredAt: -1 }).limit(limit).lean();
+  const events = await m.AuditLog.find({ action: { $in: Object.keys(DECISION_ACTIONS) }, result: { $ne: "REJECTED" } })
+    .sort({ occurredAt: -1 }).limit(limit).lean();
   const actors = await m.User.find({ _id: { $in: events.map((e) => e.actorId).filter(Boolean) } }).select("fullName").lean();
-  return events.map((event) => ({
-    id: String(event._id), action: event.action, actionLabel: ACTION_LABELS[event.action] ?? event.action,
-    subjectType: event.subjectType, subjectLabel: SUBJECT_LABELS[event.subjectType] ?? event.subjectType, subjectId: String(event.subjectId),
-    actor: actors.find((a) => String(a._id) === String(event.actorId))?.fullName ?? "Hệ thống",
-    occurredAt: event.occurredAt, reason: event.reason ?? null,
-  }));
+  return events.map((event) => {
+    const decision = DECISION_ACTIONS[event.action];
+    return {
+      id: String(event._id), action: event.action, actionLabel: decision.label ?? ACTION_LABELS[event.action] ?? event.action,
+      subjectType: event.subjectType, subjectLabel: SUBJECT_LABELS[event.subjectType] ?? event.subjectType, subjectId: String(event.subjectId),
+      href: event.subjectId ? `${decision.path}/${encodeURIComponent(String(event.subjectId))}` : null,
+      actor: actors.find((a) => String(a._id) === String(event.actorId))?.fullName ?? event.actorSnapshot?.username ?? "Hệ thống",
+      occurredAt: event.occurredAt, reason: event.reason ?? null,
+    };
+  });
 }
 
 export async function ownerDashboard(user) {
@@ -117,7 +112,7 @@ export async function ownerDashboard(user) {
   // Row counts come from the Administrator's system settings (25/11/2026); defaults are the former fixed numbers.
   const { settings } = await currentSystemSettings();
   const [queues, thresholds, holds, aging, activity, decisions, productCount, warehouseCount] = await Promise.all([
-    approvals(user, settings.dashboardApprovalItems),
+    workQueue(user, "owner", { samples: settings.dashboardApprovalItems }).then((result) => result.items),
     evaluateThresholds({ warehouseFilter: (id) => canAccessWarehouse(user, id), settings }),
     qualityHolds(user),
     agingLots(user, AGING_INVENTORY_THRESHOLD_DAYS, settings.dashboardAgingLotRows),
