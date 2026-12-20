@@ -1044,4 +1044,131 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
       assert.deepEqual(await exported(fx.worker, legacyQuery), (await read(fx.worker, legacyQuery, '/goods-receipts')).body.data.items);
     });
   });
+
+  describe('Gộp phiếu nhập trên chi tiết PO (receiving-summary & receiving-trips)', () => {
+    const getSummary = (poId, actor) => api('GET', `/purchase-orders/${enc(poId)}/receiving-summary`, undefined, actor);
+    const getTrips = (poId, actor, query = {}) => {
+      const qs = new URLSearchParams(query).toString();
+      return api('GET', `/purchase-orders/${enc(poId)}/receiving-trips${qs ? `?${qs}` : ''}`, undefined, actor);
+    };
+
+    test('nháp → nhập kho → đảo phiếu: receiving-summary và receiving-trips luôn hiện 1 dòng duy nhất không trùng PKN CONFIRMED', async () => {
+      const fx = await createFixture();
+      const outside = await createFixture();
+      const po = await createPurchaseOrder(fx, { pieces: [60] });
+      const draft1 = await createDraft(api, fx, po, { deliveryReference: 'PO-TRIP-01', deliveredBy: 'Anh Bình - 0912345678' });
+      const draft2 = await createDraft(api, fx, po, { deliveryReference: 'PO-TRIP-02' });
+      const cancelled = await api('POST', `/goods-inspections/${enc(draft2._id)}/cancel`, {
+        operationKey: key(), expectedVersion: draft2.version, reason: 'Hủy chuyến trùng',
+      }, fx.worker);
+      assert.ok(okStatus(cancelled), JSON.stringify(cancelled.body));
+
+      for (const actor of [fx.worker, fx.accountant]) {
+        const summary = await getSummary(po._id, actor);
+        assert.equal(summary.status, 200, JSON.stringify(summary.body));
+        assert.equal(summary.body.data.tripCount, 1, 'tripCount phải loại bỏ chuyến hàng đã hủy');
+        assert.equal(summary.body.data.documents.length, 2);
+        const byId = new Map(summary.body.data.documents.map((doc) => [doc.id, doc]));
+        assert.equal(byId.get(String(draft1._id))?.kind, 'GR_PURCHASE');
+        assert.equal(byId.get(String(draft1._id))?.draftSource, 'INSPECTION');
+        assert.equal(byId.get(String(draft1._id))?.workflowStatus, 'DRAFT');
+        assert.equal(byId.get(String(draft2._id))?.kind, 'GR_PURCHASE');
+        assert.equal(byId.get(String(draft2._id))?.draftSource, 'INSPECTION');
+        assert.equal(byId.get(String(draft2._id))?.workflowStatus, 'CANCELLED');
+
+        const trips = await getTrips(po._id, actor);
+        assert.equal(trips.status, 200, JSON.stringify(trips.body));
+        assert.equal(trips.body.data.total, 2);
+        const tripById = new Map(trips.body.data.items.map((item) => [item._id, item]));
+        assert.equal(tripById.get(String(draft1._id))?.draftSource, 'INSPECTION');
+        assert.equal(tripById.get(String(draft1._id))?.header?.deliveryReference, 'PO-TRIP-01');
+        assert.equal(tripById.get(String(draft1._id))?.header?.delivererName, 'Anh Bình');
+        assert.equal(tripById.get(String(draft2._id))?.workflowStatus, 'CANCELLED');
+      }
+
+      const received = await receive(api, draft1, fx.worker);
+      assert.ok(okStatus(received), JSON.stringify(received.body));
+      const pnmId = String(grOf(received).documentId);
+
+      const summaryAfterPost = await getSummary(po._id, fx.worker);
+      assert.equal(summaryAfterPost.status, 200);
+      assert.equal(summaryAfterPost.body.data.tripCount, 1);
+      assert.equal(summaryAfterPost.body.data.documents.length, 2, 'nhập kho xong không được hiện trùng PKN CONFIRMED và PNM');
+      const postDocs = new Map(summaryAfterPost.body.data.documents.map((doc) => [doc.id, doc]));
+      assert.equal(postDocs.has(String(draft1._id)), false, 'không còn PKN CONFIRMED trong receiving-summary');
+      assert.equal(postDocs.get(pnmId)?.kind, 'GR_PURCHASE');
+      assert.equal(postDocs.get(pnmId)?.workflowStatus, 'POSTED');
+      assert.equal(postDocs.get(pnmId)?.draftSource, undefined);
+      assert.equal(postDocs.get(String(draft2._id))?.draftSource, 'INSPECTION');
+
+      const tripsAfterPost = await getTrips(po._id, fx.worker);
+      assert.equal(tripsAfterPost.status, 200);
+      assert.equal(tripsAfterPost.body.data.total, 2);
+      const postTrips = new Map(tripsAfterPost.body.data.items.map((item) => [item._id, item]));
+      assert.equal(postTrips.has(String(draft1._id)), false, 'không còn PKN CONFIRMED trong receiving-trips');
+      assert.equal(postTrips.get(pnmId)?.workflowStatus, 'POSTED');
+      assert.equal(postTrips.get(pnmId)?.draftSource, undefined);
+      assert.equal(postTrips.get(pnmId)?.header?.deliveryReference, 'PO-TRIP-01');
+      assert.equal(postTrips.get(pnmId)?.header?.delivererName, 'Anh Bình');
+      assert.equal(postTrips.get(pnmId)?.header?.delivererContact, '0912345678');
+
+      const onlyPosted = await getTrips(po._id, fx.worker, { status: 'POSTED' });
+      assert.equal(onlyPosted.status, 200, JSON.stringify(onlyPosted.body));
+      assert.deepEqual(onlyPosted.body.data.items.map((item) => item._id), [pnmId]);
+      const onlyCancelled = await getTrips(po._id, fx.worker, { status: 'CANCELLED' });
+      assert.equal(onlyCancelled.status, 200, JSON.stringify(onlyCancelled.body));
+      assert.deepEqual(onlyCancelled.body.data.items.map((item) => item._id), [String(draft2._id)]);
+      const badStatus = await getTrips(po._id, fx.worker, { status: 'CONFIRMED' });
+      assert.equal(badStatus.status, 400);
+
+      const gr = await m.PurchaseReceipt.findById(pnmId).orFail();
+      const poNow = await m.PurchaseOrder.findById(po._id).orFail();
+      const reversed = await api('POST', `/goods-receipts/purchase/${enc(pnmId)}/reverse`, {
+        expectedVersion: gr.version, expectedPoVersion: poNow.version, operationKey: key(), reason: 'Nhập sai số lượng',
+      }, fx.worker);
+      assert.ok(okStatus(reversed), JSON.stringify(reversed.body));
+
+      const summaryAfterReverse = await getSummary(po._id, fx.worker);
+      assert.equal(summaryAfterReverse.body.data.documents.length, 2);
+      const revDocs = new Map(summaryAfterReverse.body.data.documents.map((doc) => [doc.id, doc]));
+      assert.equal(revDocs.has(String(draft1._id)), false);
+      assert.equal(revDocs.get(pnmId)?.workflowStatus, 'REVERSED');
+
+      const onlyReversed = await getTrips(po._id, fx.worker, { status: 'REVERSED' });
+      assert.equal(onlyReversed.status, 200, JSON.stringify(onlyReversed.body));
+      assert.deepEqual(onlyReversed.body.data.items.map((item) => item._id), [pnmId]);
+
+      assert.ok([403, 404].includes((await getTrips(po._id, outside.worker)).status));
+      assert.equal((await getTrips(po._id, fx.sales)).status, 403);
+      assert.equal((await getTrips(po._id, outside.owner)).status, 200);
+      assert.equal((await getTrips(po._id, outside.accountant)).status, 200);
+    });
+
+    test('đọc đồng thời receiving-trips khi đang ghi sổ chỉ thấy PKN hoặc PNM, không bao giờ cả hai', async () => {
+      const fx = await createFixture();
+      const po = await createPurchaseOrder(fx);
+      const draft = await createDraft(api, fx, po);
+      const [received, read1, read2] = await Promise.all([
+        receive(api, draft, fx.worker),
+        getTrips(po._id, fx.worker),
+        getTrips(po._id, fx.worker),
+      ]);
+      assert.ok(okStatus(received), JSON.stringify(received.body));
+      const pnmId = String(grOf(received).documentId);
+      for (const res of [read1, read2]) {
+        assert.equal(res.status, 200, JSON.stringify(res.body));
+        assert.equal(res.body.data.total, 1);
+        assert.equal(res.body.data.items.length, 1);
+        const [item] = res.body.data.items;
+        if (item._id === String(draft._id)) {
+          assert.equal(item.draftSource, 'INSPECTION');
+          assert.equal(item.workflowStatus, 'DRAFT');
+        } else {
+          assert.equal(item._id, pnmId);
+          assert.equal(item.draftSource, undefined);
+          assert.equal(item.workflowStatus, 'POSTED');
+        }
+      }
+    });
+  });
 });

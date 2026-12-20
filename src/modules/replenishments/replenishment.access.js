@@ -1,11 +1,14 @@
-import { databaseId } from '../../models/document-identity.js';
+import { databaseId } from "../../models/document-identity.js";
 import mongoose from "mongoose";
 import { ApiError } from "../../shared/utils/ApiError.js";
 import { hasPermission } from "../../shared/utils/access.js";
 import { currentRole, rolePermissions } from "../../shared/utils/userRole.js";
 
 export const READ_PERMISSION = "replenishment_request:read";
-export const CANCEL_PERMISSIONS = ["replenishment_request:update", "replenishment_request:approve"];
+export const CANCEL_PERMISSIONS = [
+  "replenishment_request:update",
+  "replenishment_request:approve",
+];
 export const idString = (value) => {
   if (value == null) return null;
   const text = String(value._id ?? value);
@@ -24,10 +27,13 @@ export function canAccessWarehouse(user, warehouseId) {
 }
 
 export function canReadReplenishment(user, document) {
-  return hasPermission(user, READ_PERMISSION) &&
+  return (
+    hasPermission(user, READ_PERMISSION) &&
     canAccessWarehouse(user, document.header?.warehouseId) &&
-    (!["SALES", "WAREHOUSE"].includes(currentRole(user)?.code) || sameId(document.createdBy, user._id)) &&
-    visibleDraft(user, document);
+    (!["SALES", "WAREHOUSE"].includes(currentRole(user)?.code) ||
+      sameId(document.createdBy, user._id)) &&
+    visibleDraft(user, document)
+  );
 }
 
 // 19/12/2026: a request never sent for approval is private to its creator. Once sent, the Store Owner keeps
@@ -47,7 +53,11 @@ export function replenishmentScope(user) {
     };
   if (role.code === "SALES" || role.code === "WAREHOUSE")
     scope.createdBy = objectId(user._id);
-  else scope.$or = [{ createdBy: objectId(user._id) }, { "header.submittedAt": { $exists: true } }];
+  else
+    scope.$or = [
+      { createdBy: objectId(user._id) },
+      { "header.submittedAt": { $exists: true } },
+    ];
   return scope;
 }
 

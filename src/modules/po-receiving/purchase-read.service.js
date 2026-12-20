@@ -616,6 +616,8 @@ function receivingDocument(kind, document, poLineId) {
     lines: document.items.map((item) => ({
       poLineId: poLineId(item) ?? null,
       qtyBase: item.qtyBase,
+      baseUnitSnapshot: item.baseUnitSnapshot,
+      packagingSnapshot: item.packagingSnapshot,
     })),
   });
 }

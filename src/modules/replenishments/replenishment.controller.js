@@ -1,6 +1,9 @@
 import { catchAsync } from "../../shared/utils/catchAsync.js";
 import { formatApiResponse } from "../../shared/utils/ApiResponse.js";
-import { getProductOption, searchProductOptions } from "../../shared/utils/product-options.js";
+import {
+  getProductOption,
+  searchProductOptions,
+} from "../../shared/utils/product-options.js";
 import * as service from "./replenishment.service.js";
 import * as commands from "./replenishment.commands.js";
 
@@ -61,12 +64,20 @@ export const options = catchAsync(async (req, res) => {
 
 const productOptionAccess = { permission: "replenishment_request:create" };
 export const searchProducts = catchAsync(async (req, res) => {
-  const data = await searchProductOptions(req.user, req.validated.query.q, productOptionAccess);
+  const data = await searchProductOptions(
+    req.user,
+    req.validated.query.q,
+    productOptionAccess,
+  );
   formatApiResponse(res, { data });
 });
 
 export const productOptions = catchAsync(async (req, res) => {
-  const data = await getProductOption(req.user, req.validated.params.productId, productOptionAccess);
+  const data = await getProductOption(
+    req.user,
+    req.validated.params.productId,
+    productOptionAccess,
+  );
   formatApiResponse(res, { data });
 });
 

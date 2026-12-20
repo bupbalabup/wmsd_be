@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  GoodsArrival, GoodsInspection, GoodsReceipt, InternalTransferRequirement,
+  CustodyReceipt, GoodsArrival, GoodsInspection, GoodsReceipt, InternalTransferRequirement,
   Product, ProductBatch, PurchaseOrder, PurchaseReceipt, StockReservation, StockReversal,
   StocktakeCount, StockTransaction, Supplier, TransferOrder, User, Warehouse, WarehouseLocation, models,
 } from '../../../src/models/runtime.js';
 import { createInspection, receiveInspection, updateInspection } from '../../../src/modules/goods-inspections/goods-inspection.service.js';
 import { createInspectionSchema } from '../../../src/modules/goods-inspections/goods-inspection.validation.js';
 import { getGoodsReceipt, listGoodsReceipts } from '../../../src/modules/goods-receipts/goods-receipt.service.js';
+import { receivingTripsSchema } from '../../../src/modules/po-receiving/po-receiving.validation.js';
+import { receivingSummary, receivingTrips } from '../../../src/modules/po-receiving/purchase-read.service.js';
 import { purchaseOrderQuantities } from '../../../src/modules/purchase-orders/purchase-order.service.js';
 import { eligible, reverseReceipt } from '../../../src/modules/stock-reversals/stock-reversal.service.js';
 import { cancelDraft } from '../../../src/shared/utils/purchase-core.js';
@@ -362,4 +364,290 @@ test('UT-MTD-GR-21 tái dùng số chứng từ giao khi phiếu cũ đã đảo
   const result = await createInspection(user, po._id, inspectionForm(po, {}, { deliveryReference: 'GIAO-01' }));
   assert.equal(result.workflowStatus, 'DRAFT');
   assert.notEqual(inspections[0].header.arrivalId, old.arrive._id);
+});
+
+function poSummaryArrival(po, user, suffix, workflowStatus, createdAt) {
+  return new GoodsArrival({
+    _id: `HĐK-KTEST-261211-0000${suffix}`,
+    documentNo: `HĐK-KTEST-261211-0000${suffix}`,
+    createdBy: user._id, workflowStatus, version: 1, createdAt, occurredAt: createdAt,
+    header: { warehouseId: warehouse._id, purchaseOrderId: po._id, supplierId: supplier._id, arrivedAt: createdAt },
+    items: [baseLine('2', { lotId: lot._id, packagingSnapshot, packagingCondition: 'LOOSE', purchaseOrderItemId: po.items[0]._id })],
+  });
+}
+
+function poSummaryInspection(arrival, user, suffix, workflowStatus, createdAt, extra = {}) {
+  return new GoodsInspection({
+    _id: `PKN-KTEST-261211-0000${suffix}`,
+    documentNo: `PKN-KTEST-261211-0000${suffix}`,
+    createdBy: user._id, workflowStatus, version: 1, createdAt, occurredAt: createdAt,
+    header: { warehouseId: warehouse._id, arrivalId: arrival._id, participants: [user._id] },
+    items: [baseLine('2', {
+      lineKind: 'INSPECTION', lotId: lot._id, packagingSnapshot,
+      details: { inspectedSourceLineId: arrival.items[0]._id, qualityCode: 'GOOD', ownershipDecision: 'ACCEPT', packagingCondition: 'LOOSE', inspectedBy: user._id, inspectedAt: createdAt },
+    })],
+    ...extra,
+  });
+}
+
+test('UT-MTD-GR-22 receivingSummary gộp PKN nháp/hủy và PNM thành một loại GR_PURCHASE, bỏ PKN CONFIRMED trùng lặp và giữ CUSTODY_RECEIPT', async (t) => {
+  const user = actor('WAREHOUSE');
+  mockTransaction(t);
+  read(t, Product, 'find', [product]);
+  read(t, ProductBatch, 'find', [lot]);
+  const po = purchaseOrder({
+    workflowStatus: 'PARTIAL',
+    items: [baseLine('10', { packagingSnapshot, priceUnit: 'Viên', priceUnitsPerBase: '1', unitPurchasePrice: '1000', lineAmount: '10000' })],
+  });
+
+  const t1 = new Date('2026-12-11T01:00:00.000Z');
+  const t2 = new Date('2026-12-11T02:00:00.000Z');
+  const t3 = new Date('2026-12-11T03:00:00.000Z');
+  const t4 = new Date('2026-12-11T04:00:00.000Z');
+  const t5 = new Date('2026-12-11T05:00:00.000Z');
+  const t6 = new Date('2026-12-11T06:00:00.000Z');
+
+  const arrDraft = poSummaryArrival(po, user, '01', 'DRAFT', t1);
+  const insDraft = poSummaryInspection(arrDraft, user, '01', 'DRAFT', t1);
+
+  const arrPosted = poSummaryArrival(po, user, '02', 'RECORDED', t2);
+  const insPosted = poSummaryInspection(arrPosted, user, '02', 'CONFIRMED', t2);
+  const grPosted = new PurchaseReceipt({
+    _id: 'PNM-KTEST-261211-000001', documentNo: 'PNM-KTEST-261211-000001',
+    createdBy: user._id, workflowStatus: 'POSTED', version: 2, createdAt: t2, occurredAt: t2,
+    header: { warehouseId: warehouse._id, purchaseOrderId: po._id, supplierId: supplier._id, arrivalId: arrPosted._id },
+    items: [baseLine('2', { lotId: lot._id, packagingSnapshot, purchaseOrderItemId: po.items[0]._id, inspectionId: insPosted._id, inspectionResultId: insPosted.items[0]._id })],
+  });
+
+  const arrReversed = poSummaryArrival(po, user, '03', 'RECORDED', t3);
+  const insReversed = poSummaryInspection(arrReversed, user, '03', 'CONFIRMED', t3);
+  const grReversed = new PurchaseReceipt({
+    _id: 'PNM-KTEST-261211-000002', documentNo: 'PNM-KTEST-261211-000002',
+    createdBy: user._id, workflowStatus: 'REVERSED', version: 3, createdAt: t3, occurredAt: t3,
+    header: { warehouseId: warehouse._id, purchaseOrderId: po._id, supplierId: supplier._id, arrivalId: arrReversed._id },
+    items: [baseLine('2', { lotId: lot._id, packagingSnapshot, purchaseOrderItemId: po.items[0]._id, inspectionId: insReversed._id, inspectionResultId: insReversed.items[0]._id })],
+  });
+
+  const arrCancelled = poSummaryArrival(po, user, '04', 'CANCELLED', t4);
+  const insCancelled = poSummaryInspection(arrCancelled, user, '04', 'CANCELLED', t4);
+
+  const custodyDoc = new CustodyReceipt({
+    _id: 'PNGH-KTEST-261211-000001', documentNo: 'PNGH-KTEST-261211-000001',
+    createdBy: user._id, workflowStatus: 'POSTED', version: 2, createdAt: t5, occurredAt: t5,
+    header: { warehouseId: warehouse._id, ownerType: 'SUPPLIER', ownerId: supplier._id },
+    sources: [{ subjectCollection: 'goods_inspections', documentId: insPosted._id }],
+    items: [baseLine('1', {
+      lotId: lot._id, packagingSnapshot,
+      sources: [{ subjectCollection: 'goods_inspections', documentId: insPosted._id, itemId: insPosted.items[0]._id, qtyBase: '1' }],
+    })],
+  });
+
+  const insReinspect = poSummaryInspection(arrPosted, user, '05', 'CONFIRMED', t6, {
+    sources: [{ subjectCollection: 'custody_receipts', documentId: custodyDoc._id }],
+  });
+
+  const allArrivals = [arrDraft, arrPosted, arrReversed, arrCancelled];
+  const allInspections = [insDraft, insPosted, insReversed, insCancelled, insReinspect];
+
+  read(t, PurchaseOrder, 'findOne', po);
+  read(t, Warehouse, 'findById', warehouse);
+  t.mock.method(GoodsArrival, 'find', () => {
+    const chain = query(allArrivals);
+    chain.distinct = () => query(allArrivals.map((a) => a._id));
+    return chain;
+  });
+  read(t, GoodsArrival, 'exists', null);
+  read(t, GoodsInspection, 'find', allInspections);
+  read(t, GoodsInspection, 'exists', null);
+  read(t, PurchaseReceipt, 'find', [grPosted, grReversed]);
+  read(t, PurchaseReceipt, 'exists', null);
+  read(t, CustodyReceipt, 'find', [custodyDoc]);
+
+  const summary = await receivingSummary(user, po._id);
+  assert.equal(summary.tripCount, 3, 'tripCount phải loại bỏ chuyến hàng đã CANCELLED');
+  assert.equal(summary.documents.length, 5, 'phải loại hết 3 phiếu PKN CONFIRMED trùng lặp / kiểm lại');
+
+  const byId = new Map(summary.documents.map((doc) => [doc.id, doc]));
+  for (const excluded of [insPosted._id, insReversed._id, insReinspect._id]) {
+    assert.equal(byId.has(excluded), false, `không được trả phiếu PKN CONFIRMED ${excluded}`);
+  }
+  for (const [docId, expectedStatus, expectedDraftSource] of [
+    [grPosted._id, 'POSTED', undefined],
+    [grReversed._id, 'REVERSED', undefined],
+    [insDraft._id, 'DRAFT', 'INSPECTION'],
+    [insCancelled._id, 'CANCELLED', 'INSPECTION'],
+  ]) {
+    const doc = byId.get(docId);
+    assert.ok(doc, `thiếu chứng từ ${docId}`);
+    assert.equal(doc.kind, 'GR_PURCHASE');
+    assert.equal(doc.workflowStatus, expectedStatus);
+    assert.equal(doc.draftSource, expectedDraftSource);
+  }
+  const custodyRow = byId.get(custodyDoc._id);
+  assert.ok(custodyRow, 'phải giữ CUSTODY_RECEIPT');
+  assert.equal(custodyRow.kind, 'CUSTODY_RECEIPT');
+  assert.equal(custodyRow.draftSource, undefined);
+  assert.equal(custodyRow.lines[0].poLineId, String(po.items[0]._id));
+});
+
+test('UT-MTD-GR-23 receivingTrips gộp PNM và PKN nháp/hủy bằng snapshot aggregate, chuẩn hóa thông tin chuyến giao', async (t) => {
+  const user = actor('WAREHOUSE');
+  mockTransaction(t);
+  const po = purchaseOrder({ workflowStatus: 'PARTIAL' });
+  read(t, PurchaseOrder, 'findOne', po);
+  // Stub legacy listDocuments reads so the test fails on the behavioral assertion before BE is updated.
+  t.mock.method(GoodsArrival, 'find', () => {
+    const chain = query([]);
+    chain.distinct = () => query([]);
+    return chain;
+  });
+  read(t, GoodsInspection, 'find', []);
+  read(t, GoodsInspection, 'countDocuments', 0);
+
+  const grRow = {
+    _id: 'PNM-KTEST-261211-000010', documentNo: 'PNM-KTEST-261211-000010',
+    documentKind: 'PURCHASE', workflowStatus: 'POSTED', version: 2,
+    createdAt: new Date('2026-12-11T04:00:00.000Z'), occurredAt: new Date('2026-12-11T04:00:00.000Z'),
+    header: { warehouseId: warehouse._id, purchaseOrderId: po._id, supplierId: supplier._id },
+    listArrival: {
+      header: { arrivedAt: new Date(arrivedAt), deliveredBy: 'Anh Minh - 0901234567', deliveryReference: 'CHUYEN-01' },
+    },
+  };
+  const insRow = {
+    _id: 'PKN-KTEST-261211-000011', documentNo: 'PKN-KTEST-261211-000011',
+    documentKind: 'PURCHASE', draftSource: 'INSPECTION', workflowStatus: 'DRAFT', version: 1,
+    createdAt: new Date('2026-12-11T05:00:00.000Z'), occurredAt: new Date('2026-12-11T05:00:00.000Z'),
+    header: { warehouseId: warehouse._id, arrivalId: 'HĐK-KTEST-261211-000011' },
+    listArrival: {
+      header: { arrivedAt: new Date(arrivedAt), deliveredBy: 'Chị Lan', deliveryReference: 'CHUYEN-02' },
+    },
+  };
+  const aggregate = t.mock.method(GoodsReceipt, 'aggregate', () => ({
+    readConcern: async (level) => {
+      assert.equal(level, 'snapshot');
+      return [{ rows: [insRow, grRow], count: [{ total: 2 }] }];
+    },
+  }));
+
+  const res = await receivingTrips(user, po._id, { page: 1, limit: 10 });
+  assert.equal(aggregate.mock.callCount(), 1, 'receivingTrips phải dùng GoodsReceipt.aggregate snapshot');
+  const [stages] = aggregate.mock.calls[0].arguments;
+  const match = stages.find((stage) => stage.$match)?.$match;
+  assert.equal(match?.documentKind, 'PURCHASE');
+  assert.equal(match?.['header.purchaseOrderId'], po._id);
+  const union = stages.find((stage) => stage.$unionWith);
+  assert.equal(union?.$unionWith?.coll, GoodsInspection.collection.name);
+  assert.deepEqual(union.$unionWith.pipeline[0].$match.workflowStatus, { $in: ['DRAFT', 'CANCELLED'] });
+  assert.ok(stages.find((stage) => stage.$facet), 'pipeline phải có $facet');
+
+  assert.equal(res.total, 2);
+  assert.equal(res.items.length, 2);
+  const [first, second] = res.items;
+  assert.equal(first.id, insRow._id);
+  assert.equal(first.documentNo, insRow.documentNo);
+  assert.equal(first.workflowStatus, 'DRAFT');
+  assert.equal(first.draftSource, 'INSPECTION');
+  assert.equal(first.header.delivererName, 'Chị Lan');
+  assert.equal(first.header.deliveryReference, 'CHUYEN-02');
+  assert.equal(second.id, grRow._id);
+  assert.equal(second.documentNo, grRow.documentNo);
+  assert.equal(second.workflowStatus, 'POSTED');
+  assert.equal(second.draftSource, undefined);
+  assert.equal(second.header.delivererName, 'Anh Minh');
+  assert.equal(second.header.delivererContact, '0901234567');
+  assert.equal(second.header.deliveryReference, 'CHUYEN-01');
+  assert.equal(second.receiptId, undefined);
+  assert.equal(second.receiptCode, undefined);
+});
+
+test('UT-MTD-GR-24 receivingTrips lọc status=POSTED không union GoodsInspection và schema nhận DRAFT/POSTED/REVERSED/CANCELLED, chặn CONFIRMED', async (t) => {
+  for (const status of ['DRAFT', 'POSTED', 'REVERSED', 'CANCELLED']) {
+    assert.ok(
+      receivingTripsSchema.safeParse({ body: {}, params: { id: 'ĐMH-KTEST-261211-000001' }, query: { status } }).success,
+      `schema phải chấp nhận status=${status}`,
+    );
+  }
+  assert.equal(
+    receivingTripsSchema.safeParse({ body: {}, params: { id: 'ĐMH-KTEST-261211-000001' }, query: { status: 'CONFIRMED' } }).success,
+    false,
+    'schema không còn chấp nhận status=CONFIRMED',
+  );
+
+  const user = actor('WAREHOUSE');
+  mockTransaction(t);
+  const po = purchaseOrder({ workflowStatus: 'PARTIAL' });
+  read(t, PurchaseOrder, 'findOne', po);
+  t.mock.method(GoodsArrival, 'find', () => {
+    const chain = query([]);
+    chain.distinct = () => query([]);
+    return chain;
+  });
+  read(t, GoodsInspection, 'find', []);
+  read(t, GoodsInspection, 'countDocuments', 0);
+
+  const aggregate = t.mock.method(GoodsReceipt, 'aggregate', () => ({
+    readConcern: async () => [{ rows: [], count: [] }],
+  }));
+  await receivingTrips(user, po._id, { page: 1, limit: 10, status: 'POSTED' });
+  assert.equal(aggregate.mock.callCount(), 1, 'status=POSTED phải dùng GoodsReceipt.aggregate');
+  const [stages] = aggregate.mock.calls[0].arguments;
+  assert.equal(stages.some((stage) => stage.$unionWith), false, 'status=POSTED không được $unionWith GoodsInspection');
+  assert.equal(stages[0].$match.workflowStatus, 'POSTED');
+
+  await assert.rejects(
+    receivingTrips(actor('SALES'), po._id, { page: 1, limit: 10 }),
+    { statusCode: 403 },
+  );
+});
+
+test('UT-MTD-GR-25 listGoodsReceipts trả totalsByDisplayUnit theo Hộp + Viên và giữ nguyên totalsByBaseUnit', async (t) => {
+  const user = actor('OWNER');
+  mockTransaction(t);
+  const rows = [
+    {
+      _id: 'PNM-1', documentNo: 'PNM-1', documentKind: 'PURCHASE', workflowStatus: 'POSTED',
+      header: { warehouseId: warehouse._id, supplierId: supplier._id },
+      items: [{ qtyBase: '20', baseUnitSnapshot: 'Viên', packagingSnapshot: { packageUnit: 'Hộp', baseUnitsPerPackage: '10' } }],
+    },
+    {
+      _id: 'PNM-2', documentNo: 'PNM-2', documentKind: 'PURCHASE', workflowStatus: 'POSTED',
+      header: { warehouseId: warehouse._id, supplierId: supplier._id },
+      items: [
+        { qtyBase: '14', baseUnitSnapshot: 'Viên', packagingSnapshot: { packageUnit: 'Hộp', baseUnitsPerPackage: '6' } },
+        { qtyBase: '3', baseUnitSnapshot: 'Mét vuông' },
+      ],
+    },
+    {
+      _id: 'PNKHT-1', documentNo: 'PNKHT-1', documentKind: 'CUSTOMER_RETURN', workflowStatus: 'POSTED',
+      header: { warehouseId: warehouse._id },
+      items: [
+        { qtyBase: '14', cartonQtyBase: '6', baseUnitSnapshot: 'Viên', packagingSnapshot: { packageUnit: 'Hộp', baseUnitsPerPackage: '6' } },
+        { qtyBase: '5', cartonQtyBase: '0', baseUnitSnapshot: 'Viên', packagingSnapshot: { packageUnit: 'Hộp', baseUnitsPerPackage: '6' } },
+      ],
+    },
+    {
+      _id: 'PNK-1', documentNo: 'PNK-1', documentKind: 'OTHER', workflowStatus: 'DRAFT',
+      header: { warehouseId: warehouse._id },
+      items: [{ qtyBase: '5', baseUnitSnapshot: 'Viên' }],
+    },
+  ];
+  t.mock.method(GoodsReceipt, 'aggregate', () => ({ readConcern: async () => [{ rows, count: [{ total: rows.length }] }] }));
+  read(t, Warehouse, 'find', [warehouse]);
+  read(t, Supplier, 'find', [supplier]);
+
+  const result = await listGoodsReceipts(user, { page: 1, limit: 10, includePurchaseDrafts: true });
+  const byId = new Map(result.items.map((row) => [row.id, row]));
+
+  assert.deepEqual(byId.get('PNM-1').totalsByDisplayUnit, [{ unit: 'Hộp', quantity: '2' }]);
+  assert.deepEqual(byId.get('PNM-1').totalsByBaseUnit, [{ unit: 'Viên', quantity: '20' }]);
+  assert.deepEqual(byId.get('PNM-2').totalsByDisplayUnit, [
+    { unit: 'Hộp', quantity: '2' },
+    { unit: 'Viên', quantity: '2' },
+    { unit: 'Mét vuông', quantity: '3' },
+  ]);
+  assert.deepEqual(byId.get('PNKHT-1').totalsByDisplayUnit, [
+    { unit: 'Hộp', quantity: '1' },
+    { unit: 'Viên', quantity: '13' },
+  ]);
+  assert.deepEqual(byId.get('PNK-1').totalsByDisplayUnit, [{ unit: 'Viên', quantity: '5' }]);
 });

@@ -9,7 +9,10 @@ import {
   CustomerRequest,
 } from "../../models/runtime.js";
 import { exact } from "../../models/model-utils.js";
-import { CURRENT_SALES_REPLENISHMENT_INDEX, currentSalesReplenishmentFilter } from "../../models/replenishment-request.model.js";
+import {
+  CURRENT_SALES_REPLENISHMENT_INDEX,
+  currentSalesReplenishmentFilter,
+} from "../../models/replenishment-request.model.js";
 import {
   findUom,
   isCartonLine,
@@ -17,7 +20,10 @@ import {
   normalizedEnteredQty,
 } from "../../shared/utils/conversions.js";
 import { saigonDateOnly } from "../../shared/utils/domain.js";
-import { buildProductOptions, productOptionFields } from "../../shared/utils/product-options.js";
+import {
+  buildProductOptions,
+  productOptionFields,
+} from "../../shared/utils/product-options.js";
 import { UNITS } from "../../shared/utils/units.js";
 import {
   hasPermission,
@@ -43,7 +49,10 @@ import {
   same,
   hash,
 } from "../../shared/utils/document-command.js";
-import { keepsItemConversion, makeItem } from "../../shared/utils/document-items.js";
+import {
+  keepsItemConversion,
+  makeItem,
+} from "../../shared/utils/document-items.js";
 import { authorizeOwnedCustomerRequest } from "../customer-requests/customer-request.access.js";
 import {
   evaluateLines,
@@ -51,7 +60,11 @@ import {
   suggestLines,
 } from "./replenishment.evaluation.js";
 import { transaction } from "../../shared/utils/persistence.js";
-import { CANCEL_PERMISSIONS, idString, visibleDraft } from "./replenishment.access.js";
+import {
+  CANCEL_PERMISSIONS,
+  idString,
+  visibleDraft,
+} from "./replenishment.access.js";
 
 export async function readRequest(id, user, session) {
   const document = await scopedDocument(
@@ -63,7 +76,8 @@ export async function readRequest(id, user, session) {
   const role = currentRole(user)?.code;
   if (
     (["SALES", "WAREHOUSE"].includes(role) &&
-    !same(document.createdBy, user._id)) || !visibleDraft(user, document)
+      !same(document.createdBy, user._id)) ||
+    !visibleDraft(user, document)
   )
     throw notFoundError();
   return document;
@@ -128,7 +142,9 @@ async function items(input, actor, session, previous = [], requestId) {
   const previousById = new Map(
     previous.map((item) => [String(item._id), item]),
   );
-  const cartonCodes = previous.length ? await loadCartonCodes(session) : undefined;
+  const cartonCodes = previous.length
+    ? await loadCartonCodes(session)
+    : undefined;
   for (const [index, line] of input.lines.entries()) {
     const lineId = idString(line.id);
     const old = previousById.get(lineId);
@@ -416,13 +432,25 @@ async function linkedCustomerRequest(id, actor, session) {
 async function linkDraftCustomerRequest(id, actor, session) {
   const order = await linkedCustomerRequest(id, actor, session);
   if (order.workflowStatus !== "DRAFT")
-    throw validationError("Chỉ tạo yêu cầu mua hàng từ yêu cầu khách hàng Nháp");
-  if (await ReplenishmentRequest.exists(currentSalesReplenishmentFilter(order._id)).session(session))
+    throw validationError(
+      "Chỉ tạo yêu cầu mua hàng từ yêu cầu khách hàng Nháp",
+    );
+  if (
+    await ReplenishmentRequest.exists(
+      currentSalesReplenishmentFilter(order._id),
+    ).session(session)
+  )
     throw currentSalesReplenishmentConflict();
 
   // Serialize RR creation with CRQ edits and status changes without advancing its public version.
-  const updatedAt = new Date(Math.max(Date.now(), (order.updatedAt?.getTime() ?? 0) + 1));
-  await CustomerRequest.updateOne({ _id: order._id }, { $set: { updatedAt } }, { session, timestamps: false });
+  const updatedAt = new Date(
+    Math.max(Date.now(), (order.updatedAt?.getTime() ?? 0) + 1),
+  );
+  await CustomerRequest.updateOne(
+    { _id: order._id },
+    { $set: { updatedAt } },
+    { session, timestamps: false },
+  );
   return order._id;
 }
 
@@ -436,11 +464,21 @@ export function createReplenishment(user, input) {
     async (id, actor, session) => {
       const request = await readRequest(id, actor, session);
       if (request.header.customerRequestId)
-        await linkedCustomerRequest(request.header.customerRequestId, actor, session);
+        await linkedCustomerRequest(
+          request.header.customerRequestId,
+          actor,
+          session,
+        );
     },
     async (session, actor) => {
       const requestHeader = await header(input, actor, session);
-      const customerRequestId = input.customerRequestId && await linkDraftCustomerRequest(input.customerRequestId, actor, session);
+      const customerRequestId =
+        input.customerRequestId &&
+        (await linkDraftCustomerRequest(
+          input.customerRequestId,
+          actor,
+          session,
+        ));
       const document = new ReplenishmentRequest({
         ...(await nextDocumentFields(
           ReplenishmentRequest,
@@ -464,10 +502,12 @@ export function createReplenishment(user, input) {
       return { document };
     },
   ).catch((error) => {
-    if (error.code === 11000 && (
-      error.keyPattern?.["header.customerRequestId"] === 1 ||
-      error.message?.includes(`index: ${CURRENT_SALES_REPLENISHMENT_INDEX} `)
-    )) throw currentSalesReplenishmentConflict();
+    if (
+      error.code === 11000 &&
+      (error.keyPattern?.["header.customerRequestId"] === 1 ||
+        error.message?.includes(`index: ${CURRENT_SALES_REPLENISHMENT_INDEX} `))
+    )
+      throw currentSalesReplenishmentConflict();
     throw error;
   });
 }
@@ -583,7 +623,9 @@ export function reviewReplenishment(user, id, input) {
       const products = await Product.find({
         _id: { $in: document.items.map((item) => item.productId) },
       }).session(session);
-      const cartonCodes = new Set(UNITS.filter((row) => row.isCarton).map((row) => row.code));
+      const cartonCodes = new Set(
+        UNITS.filter((row) => row.isCarton).map((row) => row.code),
+      );
       const itemDecisions = (revise ? [] : document.items).map((item) => {
         const decision = input.lines.find((row) => same(row.lineId, item._id));
         const product = products.find((row) => same(row._id, item.productId));
@@ -664,7 +706,10 @@ function authorizeCancellation(actor, document, status) {
     requirePermission(actor, "replenishment_request:approve");
     return;
   }
-  if (!["DRAFT", "SUBMITTED"].includes(status) || !same(document.createdBy, actor._id))
+  if (
+    !["DRAFT", "SUBMITTED"].includes(status) ||
+    !same(document.createdBy, actor._id)
+  )
     throw forbiddenError("Chỉ người lập được rút yêu cầu chưa duyệt");
   requirePermission(actor, "replenishment_request:update");
 }
@@ -679,8 +724,10 @@ export function cancelReplenishment(user, id, input) {
     async (subjectId, actor, session, operation) => {
       const document = await readRequest(subjectId, actor, session);
       // Older cancellation receipts have no statusBefore. An approved RR keeps its approval revision when cancelled.
-      const statusBefore = operation.statusBefore ??
-        (document.header.approvedRevision != null || !same(document.createdBy, actor._id)
+      const statusBefore =
+        operation.statusBefore ??
+        (document.header.approvedRevision != null ||
+        !same(document.createdBy, actor._id)
           ? "APPROVED"
           : "DRAFT");
       authorizeCancellation(actor, document, statusBefore);
