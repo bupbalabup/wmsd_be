@@ -33,7 +33,7 @@ import {
   addFallbackPiecesPerCarton,
   enrichLineItems,
 } from "../../shared/utils/document-items.js";
-import { inCustomerRequestScope } from "../customer-requests/customer-request.access.js";
+import { customerRequestScopeFilter } from "../customer-requests/customer-request.access.js";
 import { AREA_UNITS } from "../../shared/utils/units.js";
 
 function rrLineIdOf(item) {
@@ -459,10 +459,12 @@ export async function getReplenishment(user, id) {
     ),
   ];
   const customerRequestId = document.header?.customerRequestId;
-  const customerRequestSourceIds =
-    customerRequestId && hasPermission(user, "customer_request:read")
-      ? [...sourceDocIds, customerRequestId]
-      : sourceDocIds;
+  const customerRequestSourceIds = hasPermission(user, "customer_request:read")
+    ? [...sourceDocIds, customerRequestId].filter(Boolean)
+    : [];
+  const requestScope = customerRequestSourceIds.length
+    ? await customerRequestScopeFilter(user)
+    : {};
 
   const userIds = [
     document.createdBy,
@@ -484,7 +486,7 @@ export async function getReplenishment(user, id) {
             .lean()
         : [],
       customerRequestSourceIds.length
-        ? CustomerRequest.find({ _id: { $in: customerRequestSourceIds } })
+        ? CustomerRequest.find({ ...requestScope, _id: { $in: customerRequestSourceIds } })
             .select("_id documentNo workflowStatus version createdBy")
             .lean()
         : [],
@@ -556,10 +558,6 @@ export async function getReplenishment(user, id) {
   const customerRequest = customerRequests.find(
     (order) => String(order._id) === String(customerRequestId),
   );
-  const canReadCustomerRequest =
-    Boolean(customerRequest) &&
-    hasPermission(user, "customer_request:read") &&
-    inCustomerRequestScope(user, customerRequest);
   const areaByCode = new Map(AREA_UNITS.map((u) => [u.code, u.areaMm2]));
   if (baseDoc.items) {
     baseDoc.items = baseDoc.items.map((item) => {
@@ -581,6 +579,8 @@ export async function getReplenishment(user, id) {
             }),
           }
         : item.details;
+      if (details?.source?.documentType === "customer_requests" && !sourceDoc)
+        delete details.source;
 
       return {
         ...item,
@@ -602,7 +602,7 @@ export async function getReplenishment(user, id) {
 
   return {
     ...baseDoc,
-    ...(canReadCustomerRequest && {
+    ...(customerRequest && {
       customerRequest: {
         id: String(customerRequest._id),
         documentNo: customerRequest.documentNo,

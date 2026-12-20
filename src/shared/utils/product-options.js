@@ -48,6 +48,11 @@ export async function getProductOption(
   return option;
 }
 
+export async function getProductOptions(user, productIds, { permission }) {
+  requirePermission(user, permission);
+  return getProductOptionsByIds([...new Set(productIds)]);
+}
+
 export async function getProductOptionsByIds(
   productIds,
   { includePriceUnits = false, includeInactiveProducts = false } = {},

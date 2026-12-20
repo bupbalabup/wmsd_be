@@ -63,11 +63,13 @@ router.get('/', checkPermission('notification:read'), catchAsync(async (req, res
 
 router.get('/unread-count', checkPermission('notification:read'), catchAsync(async (req, res) => {
   let count = 0;
+  let latestUnreadId = null;
   for await (const item of visible(req.user, true, undefined, req.query.view)) {
+    latestUnreadId ??= item._id;
     count++;
     if (req.query.cap === '100' && count === 100) break;
   }
-  return send(res, { count });
+  return send(res, { count, latestUnreadId });
 }));
 
 router.post('/read-all', checkPermission('notification:read'), checkPermission('notification:mark_read'), catchAsync(async (req, res) => {

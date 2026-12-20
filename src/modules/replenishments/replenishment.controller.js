@@ -2,6 +2,7 @@ import { catchAsync } from "../../shared/utils/catchAsync.js";
 import { formatApiResponse } from "../../shared/utils/ApiResponse.js";
 import {
   getProductOption,
+  getProductOptions,
   searchProductOptions,
 } from "../../shared/utils/product-options.js";
 import * as service from "./replenishment.service.js";
@@ -69,6 +70,11 @@ export const searchProducts = catchAsync(async (req, res) => {
     req.validated.query.q,
     productOptionAccess,
   );
+  formatApiResponse(res, { data });
+});
+
+export const productBatch = catchAsync(async (req, res) => {
+  const data = await getProductOptions(req.user, req.validated.body.productIds, productOptionAccess);
   formatApiResponse(res, { data });
 });
 

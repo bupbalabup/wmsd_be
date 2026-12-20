@@ -1,13 +1,14 @@
-import { CustomerRequest } from "../../models/runtime.js";
-import { ApiError, notFoundError } from "../../shared/utils/ApiError.js";
+import { ApiError } from "../../shared/utils/ApiError.js";
 import { formatApiResponse } from "../../shared/utils/ApiResponse.js";
 import { catchAsync } from "../../shared/utils/catchAsync.js";
-import { same } from "../../shared/utils/document-command.js";
 import {
   getProductOption,
+  getProductOptions,
   searchProductOptions,
 } from "../../shared/utils/product-options.js";
 import { createFromCustomerRequest } from "../goods-issues/direct-sales.service.js";
+import { authorizeCustomerRequestWrite } from "./customer-request.access.js";
+import { getCustomerRequestActivity } from "./customer-request.activity.js";
 import * as readService from "./customer-request.read.service.js";
 import * as service from "./customer-request.service.js";
 import {
@@ -23,11 +24,10 @@ const parse = (schema, value) => {
   return result.data;
 };
 
-export const requireOwnedCustomerRequest = catchAsync(
+export const requireCustomerRequestWrite = catchAsync(
   async (req, _res, next) => {
     const { id } = parse(detailParams, req.params);
-    const order = await CustomerRequest.findById(id).select("createdBy").lean();
-    if (!order || !same(order.createdBy, req.user._id)) throw notFoundError();
+    await authorizeCustomerRequestWrite(id, req.user);
     next();
   },
 );
@@ -38,6 +38,11 @@ export const searchProducts = catchAsync(async (req, res) => {
     req.validated.query.q,
     PRODUCT_OPTION_ACCESS,
   );
+  formatApiResponse(res, { data });
+});
+
+export const productBatch = catchAsync(async (req, res) => {
+  const data = await getProductOptions(req.user, req.validated.body.productIds, PRODUCT_OPTION_ACCESS);
   formatApiResponse(res, { data });
 });
 
@@ -60,6 +65,14 @@ export const list = catchAsync(async (req, res) => {
 
 export const detail = catchAsync(async (req, res) => {
   const data = await readService.getCustomerRequest(
+    req.user,
+    parse(detailParams, req.params).id,
+  );
+  formatApiResponse(res, { data });
+});
+
+export const activity = catchAsync(async (req, res) => {
+  const data = await getCustomerRequestActivity(
     req.user,
     parse(detailParams, req.params).id,
   );
@@ -89,6 +102,8 @@ const runStatus = (handler) =>
   });
 
 export const confirm = runStatus(service.confirmCustomerRequest);
+export const approve = runStatus(service.approveCustomerRequest);
+export const requestRevision = runStatus(service.requestCustomerRequestRevision);
 export const reopen = runStatus(service.reopenCustomerRequest);
 export const closeShort = runStatus(service.closeShortCustomerRequest);
 export const update = runStatus(service.updateDraftCustomerRequest);

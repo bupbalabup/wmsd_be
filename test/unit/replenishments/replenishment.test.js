@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  ApprovalHistory, AuditLog, OperationRecord, Product, ProductBatch, PurchaseOrder, PurchaseReceipt,
-  ReplenishmentRequest, User, Warehouse, WarehouseLocation,
+  ApprovalHistory, AuditLog, Notification, OperationRecord, Product, ProductBatch, PurchaseOrder, PurchaseReceipt,
+  ReplenishmentRequest, Role, User, Warehouse, WarehouseLocation,
 } from '../../../src/models/runtime.js';
 import { canReadReplenishment } from '../../../src/modules/replenishments/replenishment.access.js';
 import {
@@ -106,8 +106,15 @@ function mockEmptySupply(t, { requests = [], currentProduct = product, activeWar
   read(t, Warehouse, 'exists', { _id: warehouse._id });
 }
 
-function mockCreate(t, user, supply) {
+function mockRequestCommand(t, user) {
   mockCommand(t, user);
+  read(t, Role, 'findOne', { _id: id(), code: 'OWNER', isActive: true });
+  read(t, User, 'find', [actor('OWNER')]);
+  captureSaves(t, Notification);
+}
+
+function mockCreate(t, user, supply) {
+  mockRequestCommand(t, user);
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-11T05:00:00Z') });
   mockEmptySupply(t, supply);
   mockDocumentNumbers(t, warehouse, [ReplenishmentRequest]);
@@ -115,7 +122,7 @@ function mockCreate(t, user, supply) {
 }
 
 function mockExisting(t, user, doc) {
-  mockCommand(t, user);
+  mockRequestCommand(t, user);
   read(t, ReplenishmentRequest, 'findById', doc);
   return captureVersionWrites(t, ReplenishmentRequest);
 }
@@ -134,6 +141,7 @@ test('UTC-RR-001 / UT-MTD-RR-06 tạo RR nháp v1 đúng kho và lượng', asyn
   assert.equal(result.workflowStatus, 'DRAFT');
   assert.equal(result.version, 1);
   assert.equal(saves.length, 1);
+  assert.equal(Notification.prototype.save.mock.callCount(), 0);
   assert.equal(String(saves[0].header.warehouseId), String(warehouse._id));
   assert.equal(String(saves[0].items[0].productId), String(product._id));
   assert.equal(String(saves[0].items[0].qtyBase), '10');
@@ -144,6 +152,12 @@ test('UTC-RR-002 / UT-MTD-RR-07 tạo và gửi RR lưu snapshot duyệt', async
   const saves = mockCreate(t, user);
   const result = await createReplenishment(user, rrInput({ action: 'SUBMIT' }));
   assert.equal(result.workflowStatus, 'SUBMITTED');
+  assert.equal(Notification.prototype.save.mock.callCount(), 1);
+  const notice = Notification.prototype.save.mock.calls[0].this;
+  assert.equal(notice.emailDelivery.status, 'SKIPPED');
+  assert.equal(String(notice.sourceId), result.id);
+  assert.equal(notice.sourceVersion, result.version);
+  assert.match(notice.title, /chờ duyệt/);
   const [submission] = saves[0].submissions;
   assert.equal(submission.documentVersion, 1);
   assert.equal(submission.warehouseCodeSnapshot, warehouse.code);
@@ -213,6 +227,7 @@ test('UTC-RR-014 / UT-MTD-RR-13 người lập gửi nháp, lưu snapshot của 
 function mockReview(t, reviewer, doc) {
   const writes = mockExisting(t, reviewer, doc);
   read(t, Product, 'find', [product]);
+  read(t, User, 'findOne', { ...actor('SALES'), _id: doc.createdBy });
   return { writes, decisions: captureSaves(t, ApprovalHistory) };
 }
 
@@ -223,6 +238,10 @@ test('UTC-RR-017 / UT-MTD-RR-16 duyệt đủ lượng và ghi lịch sử cho �
   const result = await reviewReplenishment(reviewer, doc._id, reviewInput(doc));
   assert.equal(result.workflowStatus, 'APPROVED');
   assert.equal(result.version, 3);
+  const notice = Notification.prototype.save.mock.calls[0].this;
+  assert.equal(String(notice.recipientId), String(doc.header.submittedBy));
+  assert.equal(notice.emailDelivery.status, 'SKIPPED');
+  assert.match(notice.title, /đã được duyệt/);
   assert.equal(decisions[0].subjectRevision, 2);
   assert.equal(String(decisions[0].decidedBy), String(reviewer._id));
   assert.equal(String(decisions[0].itemDecisions[0].approvedQtyBase), '10');
@@ -437,6 +456,28 @@ test('UT-MTD-RR-23 sửa RR đã duyệt chưa có PO sẽ gửi lại và bỏ 
   assert.equal($set.header.latestDecisionId, undefined);
   assert.equal(String($set.items[0]._id), originalLineId);
   assert.equal($set.items[0].approvedQtyBase, undefined);
+  assert.equal($set.submissions.at(-1).documentVersion, 3);
+  assert.equal(String($set.submissions.at(-1).lines[0].qtyBase), '12');
+});
+
+test('UT-MTD-RR-25 updateReplenishment gửi lại bản sửa sau khi Chủ cửa hàng yêu cầu chỉnh sửa', async (t) => {
+  const user = actor('SALES');
+  const doc = replenishment(user, { version: 2 });
+  doc.workflowStatus = 'DRAFT';
+  doc.header.latestDecisionId = id();
+  const writes = mockExisting(t, user, doc);
+  mockEmptySupply(t);
+  read(t, PurchaseOrder, 'findOne', null);
+  read(t, Warehouse, 'findById', warehouse);
+
+  const result = await updateReplenishment(user, doc._id, editInput(doc, '12'));
+  assert.deepEqual([result.workflowStatus, result.version], ['SUBMITTED', 3]);
+  assert.equal(writes.mock.callCount(), 1);
+  const [filter, { $set }] = writes.mock.calls[0].arguments;
+  assert.equal(filter.version, 2);
+  assert.equal($set.workflowStatus, 'SUBMITTED');
+  assert.equal($set.header.approvedRevision, undefined);
+  assert.equal(String($set.header.submittedBy), String(user._id));
   assert.equal($set.submissions.at(-1).documentVersion, 3);
   assert.equal(String($set.submissions.at(-1).lines[0].qtyBase), '12');
 });

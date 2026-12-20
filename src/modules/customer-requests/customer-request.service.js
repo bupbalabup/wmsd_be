@@ -1,7 +1,16 @@
 import * as m from "../../models/runtime.js";
+import { notifyApprovers, notifySubmitter } from "../notifications/request-approval.js";
+import { requiresCustomerRequestApproval } from "../../models/customer-request.model.js";
 import { exact } from "../../models/model-utils.js";
-import { ERROR_CODES, validationError } from "../../shared/utils/ApiError.js";
-import { requirePermission } from "../../shared/utils/access.js";
+import {
+  ERROR_CODES,
+  forbiddenError,
+  validationError,
+} from "../../shared/utils/ApiError.js";
+import {
+  requirePermission,
+  requireWarehouseAccess,
+} from "../../shared/utils/access.js";
 import { appendAudit } from "../../shared/utils/audit.js";
 import {
   findUom,
@@ -12,6 +21,7 @@ import {
   checkVersion,
   command,
   newId,
+  same,
   saveVersion,
 } from "../../shared/utils/document-command.js";
 import {
@@ -34,9 +44,15 @@ import {
 import { remainingReservation } from "../../shared/utils/stock.js";
 import { releaseReservationTree } from "../../shared/utils/stock-reservation-tree.js";
 import {
-  authorizeOwnedCustomerRequest,
+  authorizeCustomerRequestRead,
+  authorizeCustomerRequestWrite,
   authorizeSalesFulfillment,
+  salesIssueWarehouse,
 } from "./customer-request.access.js";
+import {
+  customerRequestSnapshot,
+  snapshotChanges,
+} from "./customer-request.snapshot.js";
 
 function draftHeader(input, saved) {
   const unchanged =
@@ -190,7 +206,7 @@ export async function checkSalesAvailability(user, input) {
   requirePermission(user, "customer_request:create");
   return transaction(async (session) => {
     if (input.excludeOrderId) {
-      await authorizeOwnedCustomerRequest(input.excludeOrderId, user, session);
+      await authorizeCustomerRequestWrite(input.excludeOrderId, user, session);
     }
     const grouped = new Map();
     for (const [index, line] of input.lines.entries()) {
@@ -215,9 +231,11 @@ export function createCustomerRequest(user, input) {
     "customer_request:create",
     null,
     input,
-    authorizeOwnedCustomerRequest,
+    authorizeCustomerRequestWrite,
     async (session, actor) => {
       const header = draftHeader(input);
+      const { warehouseId, error } = await salesIssueWarehouse(actor, session);
+      if (error) throw error;
       const numbers = await nextDocumentFields(
         m.CustomerRequest,
         "CRQ",
@@ -234,10 +252,11 @@ export function createCustomerRequest(user, input) {
       const order = new m.CustomerRequest({
         ...numbers,
         workflowStatus: "DRAFT",
+        requiresApproval: false,
         version: 1,
         createdBy: actor._id,
         externalReferenceIds: [reference._id],
-        header: { ...header, externalReferenceId: reference._id },
+        header: { ...header, warehouseId, externalReferenceId: reference._id },
         note: input.note,
         items: await buildDraftItems(input.lines, session),
         orderAmount: "0",
@@ -245,37 +264,51 @@ export function createCustomerRequest(user, input) {
       });
       await reference.save({ session });
       await order.save({ session });
-      return { document: order };
+      return {
+        document: order,
+        auditChanges: await snapshotChanges(null, order, session),
+      };
     },
   );
 }
 
+async function applyDraft(order, input, session) {
+  if (order.workflowStatus !== "DRAFT")
+    throw validationError("Đơn không còn ở trạng thái Nháp");
+  if (!input) return;
+  const header = draftHeader(input, order.header);
+  order.items = await buildDraftItems(input.lines, session, order.items);
+  order.header.set(header);
+  order.note = input.note ?? null;
+  markEdited(order);
+}
+
+function markEdited(order) {
+  order.requiresApproval = true;
+  if (order.reviewStatus === "REVISION_REQUIRED") return;
+  order.reviewStatus = null;
+  order.reviewPurpose = null;
+  order.reviewReason = null;
+}
+
+function submitChanges(order, purpose) {
+  order.workflowStatus = "PENDING_APPROVAL";
+  order.requiresApproval = true;
+  order.reviewStatus = "PENDING";
+  order.reviewPurpose = purpose;
+  order.reviewReason = null;
+}
+
 export function updateDraftCustomerRequest(user, id, input) {
-  return command(
+  return orderCommand(
     user,
-    "UPDATE_CUSTOMER_REQUEST",
-    "customer_request:update",
     id,
     input,
-    authorizeOwnedCustomerRequest,
-    async (session, actor) => {
-      const order = await authorizeOwnedCustomerRequest(id, actor, session);
-      checkVersion(order, input.expectedVersion);
-      const statusBefore = order.workflowStatus;
-      if (statusBefore !== "DRAFT") {
-        throw validationError("Đơn không còn ở trạng thái Nháp");
-      }
-
-      const header = draftHeader(input, order.header);
-      order.items = await buildDraftItems(input.lines, session, order.items);
-      order.header.set(header);
-      order.note = input.note ?? null;
-      order.updatedBy = actor._id;
-      return {
-        document: await saveVersion(order, input.expectedVersion, session),
-        versionBefore: input.expectedVersion,
-        statusBefore,
-      };
+    "UPDATE_CUSTOMER_REQUEST",
+    "customer_request:update",
+    async (order, session) => {
+      await applyDraft(order, input, session);
+      if (input.submitForPurchase) submitChanges(order, "PURCHASE");
     },
   );
 }
@@ -287,7 +320,7 @@ function orderCommand(
   code,
   permission,
   work,
-  authorize = authorizeOwnedCustomerRequest,
+  authorize = authorizeCustomerRequestWrite,
 ) {
   return command(
     user,
@@ -300,17 +333,42 @@ function orderCommand(
       const order = await authorize(id, actor, session);
       checkVersion(order, input.expectedVersion);
       const statusBefore = order.workflowStatus;
+      const before = customerRequestSnapshot(order);
       const extra = await work(order, session, actor);
       order.updatedBy = actor._id;
       const document = await saveVersion(order, input.expectedVersion, session);
       return {
         document,
+        ...(document.workflowStatus === "PENDING_APPROVAL" && { notify: notifyApprovers }),
+        auditChanges: await snapshotChanges(before, document, session),
         versionBefore: input.expectedVersion,
         statusBefore,
         ...extra,
       };
     },
   );
+}
+
+async function checkConfirmationStock(order, session) {
+  const cartonCodes = await loadCartonCodes(session);
+  const lines = order.items.map((item) =>
+    salesAvailabilityLine(item, isCartonLine(item, cartonCodes)),
+  );
+  const ordered = new Map();
+  for (const line of lines)
+    addProductQuantity(ordered, line.productId, line.orderedBase);
+  await assertNetDecrease(ordered, session, {
+    excludeOrderId: order._id,
+    code: ERROR_CODES.SALES_SHORTAGE,
+    formatLines: (stock) => formatAvailability(lines, stock),
+  });
+}
+
+function confirmOrder(order, actor) {
+  order.workflowStatus = "CONFIRMED";
+  order.requiresApproval = false;
+  order.confirmedAt = new Date();
+  order.confirmedBy = actor._id;
 }
 
 export function confirmCustomerRequest(user, id, input) {
@@ -321,24 +379,78 @@ export function confirmCustomerRequest(user, id, input) {
     "CONFIRM_CUSTOMER_REQUEST",
     "customer_request:update",
     async (order, session, actor) => {
-      if (order.workflowStatus !== "DRAFT")
-        throw validationError("Đơn không còn ở trạng thái Nháp");
+      // Validate availability against the submitted lines before committing either change.
+      await applyDraft(order, input.draft, session);
+      await checkConfirmationStock(order, session);
+      if (requiresCustomerRequestApproval(order))
+        submitChanges(order, "CONFIRM");
+      else confirmOrder(order, actor);
+    },
+  );
+}
 
-      const cartonCodes = await loadCartonCodes(session);
-      const lines = order.items.map((item) =>
-        salesAvailabilityLine(item, isCartonLine(item, cartonCodes)),
-      );
-      const ordered = new Map();
-      for (const line of lines)
-        addProductQuantity(ordered, line.productId, line.orderedBase);
-      await assertNetDecrease(ordered, session, {
-        excludeOrderId: order._id,
-        code: ERROR_CODES.SALES_SHORTAGE,
-        formatLines: (stock) => formatAvailability(lines, stock),
-      });
-      order.workflowStatus = "CONFIRMED";
-      order.confirmedAt = new Date();
-      order.confirmedBy = actor._id;
+function reviewChanges(user, id, input, action, decide) {
+  return orderCommand(
+    user,
+    id,
+    input,
+    action,
+    "customer_request:approve",
+    async (order, session, actor) => {
+      if (
+        order.workflowStatus !== "PENDING_APPROVAL" ||
+        order.reviewStatus !== "PENDING"
+      )
+        throw validationError("Yêu cầu khách hàng không ở trạng thái chờ duyệt");
+      if (same(order.createdBy, actor._id) || same(order.updatedBy, actor._id))
+        throw forbiddenError(
+          "Người duyệt phải khác người lập và người gửi duyệt",
+        );
+      // The submitter may be another Sales user in the creator's warehouse.
+      const submittedBy = order.updatedBy;
+      const result = await decide(order, session, actor);
+      return { ...result, notify: notifySubmitter(submittedBy, result?.reason) };
+    },
+    (orderId, actor, session) =>
+      authorizeCustomerRequestRead(actor, orderId, session),
+  );
+}
+
+export function approveCustomerRequest(user, id, input) {
+  return reviewChanges(
+    user,
+    id,
+    input,
+    "APPROVE_CUSTOMER_REQUEST",
+    async (order, session, actor) => {
+      if (order.reviewPurpose === "CONFIRM") {
+        // A pending request has not committed stock. Other orders may have consumed it.
+        await checkConfirmationStock(order, session);
+        confirmOrder(order, actor);
+      } else if (order.reviewPurpose === "PURCHASE") {
+        order.workflowStatus = "DRAFT";
+        order.requiresApproval = false;
+      } else {
+        throw validationError("Không xác định được mục đích gửi duyệt");
+      }
+      order.reviewStatus = "APPROVED";
+      order.reviewReason = null;
+    },
+  );
+}
+
+export function requestCustomerRequestRevision(user, id, input) {
+  return reviewChanges(
+    user,
+    id,
+    input,
+    "REQUEST_CUSTOMER_REQUEST_REVISION",
+    (order) => {
+      order.workflowStatus = "DRAFT";
+      order.requiresApproval = true;
+      order.reviewStatus = "REVISION_REQUIRED";
+      order.reviewReason = input.reason;
+      return { reason: input.reason };
     },
   );
 }
@@ -376,6 +488,8 @@ async function cancelUntouchedIssues(order, actor, reason, session) {
     "header.customerRequestId": order._id,
     workflowStatus: { $ne: "CANCELLED" },
   }).session(session);
+  for (const issue of issues)
+    requireWarehouseAccess(actor, issue.header.warehouseId);
   const started = issues.find(
     (issue) => !UNTOUCHED_ISSUE_STATUSES.includes(issue.workflowStatus),
   );
@@ -405,6 +519,7 @@ async function cancelUntouchedIssues(order, actor, reason, session) {
     }
 
     const versionBefore = issue.version;
+    const statusBefore = issue.workflowStatus;
     issue.workflowStatus = "CANCELLED";
     issue.cancelledBy = actor._id;
     issue.cancelledAt = cancelledAt;
@@ -419,6 +534,7 @@ async function cancelUntouchedIssues(order, actor, reason, session) {
       entityId: issue._id,
       versionBefore,
       versionAfter: saved.version,
+      changes: [{ field: "workflowStatus", before: statusBefore, after: saved.workflowStatus }],
       details: { reason },
       warehouseIds: issue.header?.warehouseId ? [issue.header.warehouseId] : [],
       session,
@@ -458,6 +574,7 @@ export function reopenCustomerRequest(user, id, input) {
       order.confirmedAt = undefined;
       order.confirmedBy = undefined;
       order.workflowStatus = "DRAFT";
+      markEdited(order);
       return { resultRefs };
     },
   );

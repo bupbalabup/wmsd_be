@@ -4,15 +4,16 @@ import checkPermission from "../../middlewares/permission.js";
 import { validate } from "../../middlewares/validate.js";
 import {
   productOptionParamsSchema,
+  productOptionBatchSchema,
   productSearchSchema,
 } from "../../shared/utils/product-options.validation.js";
 import * as controller from "./customer-request.controller.js";
 import {
-  cancelOrderSchema,
-  closeShortSchema,
+  confirmOrderSchema,
   createOrderSchema,
   createSalesGoodsIssueSchema,
   orderStatusSchema,
+  reasonOrderSchema,
   salesAvailabilitySchema,
   updateOrderSchema,
 } from "./customer-request.validation.js";
@@ -27,6 +28,12 @@ customerRequestRouter.get(
   checkPermission(controller.PRODUCT_OPTION_ACCESS.permission),
   validate(productSearchSchema),
   controller.searchProducts,
+);
+customerRequestRouter.post(
+  "/options/products",
+  checkPermission(controller.PRODUCT_OPTION_ACCESS.permission),
+  validate(productOptionBatchSchema),
+  controller.productBatch,
 );
 customerRequestRouter.get(
   "/options/products/:productId",
@@ -55,8 +62,20 @@ customerRequestRouter.post(
 customerRequestRouter.post(
   "/:id/confirm",
   checkPermission("customer_request:update"),
-  validate(orderStatusSchema),
+  validate(confirmOrderSchema),
   controller.confirm,
+);
+customerRequestRouter.post(
+  "/:id/approve",
+  checkPermission("customer_request:approve"),
+  validate(orderStatusSchema),
+  controller.approve,
+);
+customerRequestRouter.post(
+  "/:id/request-revision",
+  checkPermission("customer_request:approve"),
+  validate(reasonOrderSchema),
+  controller.requestRevision,
 );
 customerRequestRouter.post(
   "/:id/reopen",
@@ -67,7 +86,7 @@ customerRequestRouter.post(
 customerRequestRouter.post(
   "/:id/close-short",
   checkPermission("customer_request:update"),
-  validate(closeShortSchema),
+  validate(reasonOrderSchema),
   controller.closeShort,
 );
 customerRequestRouter.post(
@@ -79,23 +98,28 @@ customerRequestRouter.post(
 customerRequestRouter.put(
   "/:id",
   checkPermission("customer_request:update"),
-  controller.requireOwnedCustomerRequest,
+  controller.requireCustomerRequestWrite,
   validate(updateOrderSchema),
   controller.update,
 );
 customerRequestRouter.post(
   "/:id/update",
   checkPermission("customer_request:update"),
-  controller.requireOwnedCustomerRequest,
+  controller.requireCustomerRequestWrite,
   validate(updateOrderSchema),
   controller.update,
 );
 customerRequestRouter.post(
   "/:id/cancel",
   checkPermission("customer_request:cancel"),
-  controller.requireOwnedCustomerRequest,
-  validate(cancelOrderSchema),
+  controller.requireCustomerRequestWrite,
+  validate(reasonOrderSchema),
   controller.cancel,
+);
+customerRequestRouter.get(
+  "/:id/activity",
+  checkPermission("customer_request:read"),
+  controller.activity,
 );
 customerRequestRouter.get(
   "/:id",

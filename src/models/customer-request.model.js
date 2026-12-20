@@ -28,6 +28,14 @@ import {
   addDocumentIndexesAndRules,
 } from "./document-helpers.js";
 
+// Before review flags existed, only editing or reopening could advance a draft's version.
+export function requiresCustomerRequestApproval(order) {
+  return (
+    order.requiresApproval ??
+    (order.workflowStatus === "DRAFT" && order.version > 1)
+  );
+}
+
 // Collection: customer_requests
 export function createCustomerRequestSchema() {
   const schema = new Schema(
@@ -43,6 +51,12 @@ export function createCustomerRequestSchema() {
       sources: { type: [createDocumentSourceSchema()], default: undefined },
       header: { type: createCustomerRequestHeaderSchema(), required: true },
       updatedBy: ref("User", false),
+      requiresApproval: Boolean,
+      reviewPurpose: code(["CONFIRM", "PURCHASE"], { required: false }),
+      reviewStatus: code(["PENDING", "APPROVED", "REVISION_REQUIRED"], {
+        required: false,
+      }),
+      reviewReason: opt(2000),
       evidenceIds: refs("Attachment"),
       confirmedAt: date(false),
       confirmedBy: ref("User", false),
@@ -64,6 +78,7 @@ export function createCustomerRequestSchema() {
   addDocumentIndexesAndRules(schema);
   schema.add({ orderAmount: decimal(), currencyCode: text(3) });
   schema.index({ "header.externalReferenceId": 1 }, { unique: true });
+  schema.index({ "header.warehouseId": 1, createdAt: -1, _id: -1 });
 
   embedRecordArray(
     schema,

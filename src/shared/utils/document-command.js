@@ -154,6 +154,7 @@ export async function command(
             decisionId,
             auditChanges = [],
             reason,
+            notify,
           } = await work(session, actor, operationId);
           const subjectType = document.constructor.collection.name;
           const operation = await new OperationRecord({
@@ -175,6 +176,8 @@ export async function command(
             stockTransactionId,
             decisionId,
           }).save({ session });
+          // In-app notices commit with the command and are skipped on replay.
+          await notify?.({ document, operation, session });
           await appendAudit({
             actorId: actor._id,
             action: code,

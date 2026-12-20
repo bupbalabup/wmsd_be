@@ -48,15 +48,14 @@ export const createOrderSchema = z.object({
   body: createOrderBody,
 });
 
+const editedLines = z.array(draftLine.extend({ id: objectId.optional() })).min(1).max(100);
 export const updateOrderSchema = z.object({
   params: detailParams,
   query: empty,
   body: createOrderBody.extend({
     expectedVersion: z.number().int().positive(),
-    lines: z
-      .array(draftLine.extend({ id: objectId.optional() }))
-      .min(1)
-      .max(100),
+    lines: editedLines,
+    submitForPurchase: z.boolean().optional(),
   }),
 });
 
@@ -77,11 +76,13 @@ export const orderStatusSchema = z.object({
   body: orderCommandBody,
 });
 
-export const cancelOrderSchema = orderStatusSchema.extend({
-  body: reasonCommandBody,
+export const confirmOrderSchema = orderStatusSchema.extend({
+  body: orderCommandBody.extend({
+    draft: createOrderBody.omit({ idempotencyKey: true }).extend({ lines: editedLines }).optional(),
+  }),
 });
 
-export const closeShortSchema = orderStatusSchema.extend({
+export const reasonOrderSchema = orderStatusSchema.extend({
   body: reasonCommandBody,
 });
 

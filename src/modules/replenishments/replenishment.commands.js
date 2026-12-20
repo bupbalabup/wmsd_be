@@ -1,4 +1,5 @@
 import { nextDocumentFields } from "../../shared/utils/document-number.js";
+import { notifyApprovers, notifySubmitter } from "../notifications/request-approval.js";
 import {
   ReplenishmentRequest,
   Warehouse,
@@ -53,7 +54,7 @@ import {
   keepsItemConversion,
   makeItem,
 } from "../../shared/utils/document-items.js";
-import { authorizeOwnedCustomerRequest } from "../customer-requests/customer-request.access.js";
+import { authorizeCustomerRequestWrite } from "../customer-requests/customer-request.access.js";
 import {
   evaluateLines,
   reviewRequired,
@@ -426,14 +427,16 @@ const currentSalesReplenishmentConflict = () =>
 
 async function linkedCustomerRequest(id, actor, session) {
   requirePermission(actor, "customer_request:update");
-  return authorizeOwnedCustomerRequest(id, actor, session);
+  return authorizeCustomerRequestWrite(id, actor, session);
 }
 
-async function linkDraftCustomerRequest(id, actor, session) {
+async function linkDraftCustomerRequest(id, actor, session, warehouseId) {
   const order = await linkedCustomerRequest(id, actor, session);
-  if (order.workflowStatus !== "DRAFT")
+  if (order.header.warehouseId && !same(order.header.warehouseId, warehouseId))
+    throw forbiddenError("Kho nhận hàng phải trùng với kho của yêu cầu khách hàng");
+  if (!["DRAFT", "PENDING_APPROVAL"].includes(order.workflowStatus))
     throw validationError(
-      "Chỉ tạo yêu cầu mua hàng từ yêu cầu khách hàng Nháp",
+      "Chỉ tạo yêu cầu mua hàng từ yêu cầu khách hàng nháp hoặc chờ duyệt",
     );
   if (
     await ReplenishmentRequest.exists(
@@ -478,6 +481,7 @@ export function createReplenishment(user, input) {
           input.customerRequestId,
           actor,
           session,
+          requestHeader.warehouseId,
         ));
       const document = new ReplenishmentRequest({
         ...(await nextDocumentFields(
@@ -499,7 +503,7 @@ export function createReplenishment(user, input) {
       });
       if (input.action === "SUBMIT") await submission(document, actor, session);
       await document.save({ session });
-      return { document };
+      return { document, notify: document.workflowStatus === "SUBMITTED" ? notifyApprovers : undefined };
     },
   ).catch((error) => {
     if (
@@ -542,16 +546,18 @@ export function updateReplenishment(user, id, input) {
         document.header.latestDecisionId = undefined;
         for (const item of document.items) item.approvedQtyBase = undefined;
       }
-      if (statusBefore === "SUBMITTED" || statusBefore === "APPROVED") {
+      // A draft with a decision was returned for revision. Only an unsent draft stays private.
+      if (statusBefore !== "DRAFT" || document.header.latestDecisionId) {
         await assessSavedRequest(document, actor, session);
         document.version = input.expectedVersion + 1;
         await submission(document, actor, session);
       }
       return {
         document: await saveVersion(document, input.expectedVersion, session),
+        notify: document.workflowStatus === "SUBMITTED" ? notifyApprovers : undefined,
         versionBefore: input.expectedVersion,
         statusBefore,
-        ...(statusBefore === "APPROVED" && {
+        ...(statusBefore !== document.workflowStatus && {
           auditChanges: [
             {
               field: "workflowStatus",
@@ -584,6 +590,7 @@ export function submitReplenishment(user, id, input) {
       await submission(document, actor, session);
       return {
         document: await saveVersion(document, input.expectedVersion, session),
+        notify: notifyApprovers,
         versionBefore: input.expectedVersion,
       };
     },
@@ -696,6 +703,7 @@ export function reviewReplenishment(user, id, input) {
         document: await saveVersion(document, input.expectedVersion, session),
         versionBefore: input.expectedVersion,
         decisionId: approval._id,
+        notify: notifySubmitter(document.header.submittedBy ?? document.createdBy, approval.reason),
       };
     },
   );
