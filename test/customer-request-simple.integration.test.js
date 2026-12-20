@@ -272,14 +272,14 @@ describe('Phase 1–3 — Yêu cầu khách hàng SIMPLE (PLAN_ban_hang_2026-12-
     const task = await m.TransferOrder.findOne({ 'header.requirementId': requirement._id }).orFail();
     const taskPath = '/putaway/tasks/' + enc(task._id);
     const destinations = bin => [{ receiptLineId: String(source.items[0]._id), locationId: String(bin._id), qtyBase: '20' }];
-    return { site, task, taskPath, destinations };
+    return { site, task, taskPath, destinations, check, source };
   }
 
   const activeSpace = doc => doc.destinationReservations.filter(row => row.status === 'ACTIVE')
     .map(row => [row.locationId, Number(row.reservedQtyBase) - Number(row.consumedQtyBase)]);
 
   async function receivedRelocation() {
-    const { site, task, taskPath, destinations } = await purchaseForMove();
+    const { site, task, taskPath, destinations, check, source: receipt } = await purchaseForMove();
     const { worker, warehouse, lot } = site;
     const source = await newLocation(warehouse), first = await newLocation(warehouse), second = await newLocation(warehouse);
     expectStatus(await post(taskPath + '/confirm', commandBody(task, { destinations: destinations(source) }), worker));
@@ -295,7 +295,7 @@ describe('Phase 1–3 — Yêu cầu khách hàng SIMPLE (PLAN_ban_hang_2026-12-
     const lineId = String((await detail()).items[0]._id);
     const move = body => post(path + '/confirm', body, worker);
     const quantities = async () => Promise.all([source, first, second].map(async bin => (await stockAt(bin, lot)).quantity));
-    return { site, order, source, first, second, balance, path, detail, lineId, move, quantities };
+    return { site, order, source, first, second, balance, path, detail, lineId, move, quantities, check, receipt };
   }
 
   test('BF03 Tách một dòng cất từ nhập mua sang hai ô trong một lần xác nhận', async () => {
@@ -330,7 +330,7 @@ describe('Phase 1–3 — Yêu cầu khách hàng SIMPLE (PLAN_ban_hang_2026-12-
   });
 
   test('BF03 Nhập mua, cất hai hộp, chuyển từng hộp sang hai ô và giữ đúng lịch sử', async () => {
-    const { order, first, second, lineId, move, quantities, detail, path, site: { worker, warehouse }, balance } = await receivedRelocation();
+    const { order, first, second, lineId, move, quantities, detail, path, site: { worker, warehouse }, balance, check, receipt } = await receivedRelocation();
     const partial = expectStatus(await move(commandBody(order, { lines: [{ lineId, actualQtyBase: '10' }] })));
     assert.equal(partial.workflowStatus, 'PARTIAL');
     assert.deepEqual(await quantities(), [10, 10, 0]);
@@ -347,6 +347,18 @@ describe('Phase 1–3 — Yêu cầu khách hàng SIMPLE (PLAN_ban_hang_2026-12-
       [[lineId, '10', first.code], [lineId, '10', second.code]]);
     const { events } = expectStatus(await api('GET', path + '/activity', undefined, worker));
     assert.deepEqual(events.filter(e => e.action === 'CONFIRM_RELOCATION').map(e => e.after.lines[0].toLocationCode), [second.code, first.code]);
+    const inspection = expectStatus(await api('GET', '/goods-inspections/' + enc(check._id) + '/activity', undefined, worker));
+    assert.deepEqual(inspection.events.map(e => e.action), ['RECEIVE_GOODS_INSPECTION', 'CREATE_GOODS_INSPECTION']);
+    assert.equal(inspection.events[0].actor.id, String(worker._id));
+    assert.equal(inspection.events[0].statusBefore, 'DRAFT');
+    assert.equal(inspection.events[0].statusAfter, 'CONFIRMED');
+    const receiptPath = '/goods-receipts/' + enc(receipt._id) + '/activity';
+    const history = expectStatus(await api('GET', receiptPath, undefined, worker));
+    assert.equal(history.id, String(receipt._id));
+    assert.ok(history.events.some(e => e.actor?.id === String(worker._id)));
+    assert.ok(history.events.every(e => !('changes' in e) && !('actorSnapshot' in e)));
+    const outsider = await newUser(worker.roleId._id, []);
+    assert.equal((await api('GET', receiptPath, undefined, outsider)).status, 403);
   });
 
   test('UC-152 Tìm biến động theo sản phẩm, lô, vị trí nguồn hoặc đích trước khi phân trang', async () => {

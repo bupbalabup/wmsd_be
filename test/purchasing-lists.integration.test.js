@@ -103,6 +103,14 @@ describe('Mua & nhập hàng — tìm theo sản phẩm và theo dõi RR', {
     const fx = await createFixture();
     const productFilters = [fx.product.sku, fx.product.name].map(skuOrName => ({ ...scope(fx), skuOrName }));
     const rr = await approve(fx);
+    const activity = await api('GET', path(RR, rr, 'activity'), undefined, fx.sales);
+    assert.ok(okStatus(activity), JSON.stringify(activity.body));
+    const [review] = activity.body.data.events;
+    assert.equal(review.actor.id, String(fx.owner._id));
+    assert.equal(review.decision, 'APPROVE');
+    assert.equal(review.reason, 'Duyệt đề nghị nhập hàng');
+    assert.equal(review.statusBefore, 'SUBMITTED');
+    assert.equal(review.statusAfter, 'APPROVED');
     await tabs(fx, rr, true, false);
     for (const filters of productFilters) {
       await expectRows(fx.accountant, RR, { ...filters, ...remaining }, [rr]);

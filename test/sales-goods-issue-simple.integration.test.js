@@ -253,6 +253,8 @@ describe('Lệnh xuất kho cho yêu cầu khách hàng SIMPLE (PLAN_xuat_kho_ba
       expectOk(await api('GET', `/goods-issues?q=${enc(q)}${extra}`, undefined, actor));
     assert.equal((await search(product.sku)).total, 0, 'Tìm theo SKU không được làm lộ phiếu nháp cho kho');
     expectStatus(await api('GET', `/goods-issues/${enc(issue._id)}`, undefined, fx.worker), 404);
+    const activityPath = `/goods-issues/${enc(issue._id)}/activity`;
+    expectStatus(await api('GET', activityPath, undefined, fx.worker), 404);
     assert.ok(!(await queue()).includes(String(issue._id)));
     expectStatus(await issueAction(issue._id, 'post', {}, fx.worker), 404);
     const colleague = await salesUser();
@@ -260,6 +262,9 @@ describe('Lệnh xuất kho cho yêu cầu khách hàng SIMPLE (PLAN_xuat_kho_ba
     assert.equal(peerDraft.canRelease, true);
     const released = expectOk(await issueAction(issue._id, 'release', {}, colleague));
     assert.equal(released.workflowStatus, 'RELEASED');
+    const history = expectOk(await api('GET', activityPath, undefined, fx.worker));
+    assert.equal(history.events[0].action, 'RELEASE_GOODS_ISSUE');
+    assert.equal(history.events[0].actor.id, String(colleague._id));
     assert.ok((await queue()).includes(String(issue._id)));
     for (const term of [issue.documentNo.toLowerCase(), order.documentNo, product.sku.slice(4), 'gach lenh xuat']) {
       const result = await search(term, fx.worker, '&status=RELEASED,IN_PROGRESS&issueKind=SALE');
