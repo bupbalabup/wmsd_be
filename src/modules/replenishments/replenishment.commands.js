@@ -82,6 +82,7 @@ export async function readRequest(id, user, session) {
     throw notFoundError();
   return document;
 }
+
 const replay = (id, user, session) => readRequest(id, user, session);
 
 async function header(input, user, session, saved) {

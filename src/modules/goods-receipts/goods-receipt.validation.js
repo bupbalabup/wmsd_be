@@ -26,7 +26,7 @@ const unifiedFilters = query.omit({ page: true, limit: true }).extend({
   kind: z.enum(GOODS_RECEIPT_KINDS).optional(),
   includePurchaseDrafts: z.enum(['true', 'false']).transform(value => value === 'true').default(false),
   purchaseOrderId: documentIdentifier.optional(),
-  q: z.string().trim().min(1).max(100).optional(),
+  q: z.string().trim().min(1).max(200).optional(),
   from: z.iso.datetime({ offset: true }).optional(),
   to: z.iso.datetime({ offset: true }).optional(),
 });

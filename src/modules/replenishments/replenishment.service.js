@@ -175,8 +175,14 @@ export async function listReplenishments(user, query) {
   if (query.warehouseId) and.push({ "header.warehouseId": query.warehouseId });
   if (query.createdBy) and.push({ createdBy: query.createdBy });
   if (query.status) filter.workflowStatus = query.status;
-  if (query.search)
-    filter.documentNo = new RegExp(escapeRegex(query.search), "i");
+  if (query.search) {
+    const productIds = await findProductIdsBySkuOrName(query.search);
+    const searchClauses = [{ documentNo: new RegExp(escapeRegex(query.search), "i") }];
+    if (productIds.length) {
+      searchClauses.push({ "items.productId": { $in: productIds } });
+    }
+    and.push({ $or: searchClauses });
+  }
   const dateRange = creationDateRange(query);
   if (dateRange) filter.createdAt = dateRange;
   const hasPo = query.hasPurchaseOrder ?? query.poCreated;
