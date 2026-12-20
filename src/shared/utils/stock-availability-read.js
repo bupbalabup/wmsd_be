@@ -3,13 +3,14 @@ import { exact } from '../../models/model-utils.js';
 import { remainingReservation } from './stock.js';
 
 // Read-side selection aid only. Stock commands still recheck in their transaction.
-export async function stockQuantities(balances, session, { salesSupply = false } = {}) {
+export async function stockQuantities(balances, session, { salesSupply = false, excludeTaskId } = {}) {
   if (!balances.length) return new Map();
   const ids=balances.map(row=>row._id);
   // Putaway does not consume projected supply. Shelf selection separately excludes staging.
   const reads=[
     ()=>StockReservation.find({balanceId:{$in:ids}}).select('balanceId reservedQty consumedQty releasedQty movedQty executionRef demandRef').session(session).lean(),
     ()=>TransferOrder.find({workflowStatus:{$in:['OPEN','DRAFT','PARTIAL']},'items.details.sourceBalanceId':{$in:ids},
+      ...(excludeTaskId && { _id: { $ne: excludeTaskId } }),
       ...(salesSupply&&{'header.taskKind':{$in:['PICK',null]}})})
       .select('items._id items.qtyBase items.details.sourceBalanceId').session(session).lean(),
   ];

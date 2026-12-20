@@ -237,7 +237,10 @@ function mockDetails(t, docs, postings, staged) {
   read(t, Product, "find", [product]);
   // Remaining putaway is capped at the free stock left on the receipt line's staging balance.
   const source = stock({ _id: docs.task.createdBy }, stagePoint, staged);
-  byId(t, InventoryBalance, source);
+  t.mock.method(InventoryBalance, "find", filter => {
+    assert.deepEqual(filter._id.$in.map(String), [String(source._id)]);
+    return query([source]);
+  });
   byId(t, StockTransaction, {
     _id: docs.receipt.stockTransactionId,
     movements: [{ sourceLineId: docs.receipt.items[0]._id, toBalanceId: source._id }],
@@ -353,7 +356,7 @@ function mockStorage(
   });
   t.mock.method(InventoryBalance, "find", (f) =>
     query(
-      balances.filter(
+      f._id ? balances.filter(b => matches(f._id.$in, b._id)) : balances.filter(
         (b) =>
           matches(f.holdingPointId.$in, b.holdingPointId) &&
           Number(b.quantityBase) > 0,

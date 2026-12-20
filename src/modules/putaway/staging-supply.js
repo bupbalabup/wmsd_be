@@ -5,7 +5,7 @@
  */
 import { InventoryBalance, StockTransaction, InternalTransferRequirement, TransferOrder, GoodsReceipt } from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
-import { freeQuantity } from '../../shared/utils/stock.js';
+import { stockQuantities } from '../../shared/utils/stock-availability-read.js';
 import { same, saveVersion } from '../../shared/utils/document-command.js';
 import { putawayRows, putawayProgress, taskPostings } from './putaway-progress.js';
 import { consumeDestinationReservations } from './destination-reservations.js';
@@ -20,13 +20,11 @@ export async function stagingBalanceIds(receipt, session) {
 
 async function stagingBalances(receipt, session) {
   const ids = await stagingBalanceIds(receipt, session);
-  const rows = [];
-  // One read per balance: a receipt has few good lines, and a transaction session runs one operation at a time.
-  for (const id of new Set([...ids.values()].filter(Boolean).map(String))) {
-    const row = await InventoryBalance.findById(id).session(session ?? null);
-    if (row) rows.push(row);
-  }
-  return new Map([...ids].map(([line, id]) => [line, rows.find(row => same(row._id, id)) ?? null]));
+  const balanceIds = [...new Set([...ids.values()].filter(Boolean).map(String))];
+  const rows = balanceIds.length ? await InventoryBalance.find({ _id: { $in: balanceIds } })
+    .select('quantityBase').session(session ?? null).lean() : [];
+  const byId = new Map(rows.map(row => [String(row._id), row]));
+  return new Map([...ids].map(([line, id]) => [line, byId.get(String(id)) ?? null]));
 }
 
 /**
@@ -36,10 +34,12 @@ async function stagingBalances(receipt, session) {
 export async function stagingProgress(task, receipt, postings, session) {
   const balances = await stagingBalances(receipt, session);
   const rows = putawayProgress(task, receipt, postings);
+  const quantities = await stockQuantities([...new Set(balances.values())].filter(Boolean), session ?? null,
+    { excludeTaskId: task._id });
   const result = [];
   for (const row of rows) {
     const ledger = exact(row.remainingQtyBase), balance = balances.get(row.receiptLineId);
-    const free = balance ? await freeQuantity(balance, session ?? null, task._id) : exact(0);
+    const free = balance ? quantities.get(String(balance._id)).free : exact(0);
     const capped = !ledger.gt(0) ? ledger : free.gt(0) ? (free.lt(ledger) ? free : ledger) : exact(0);
     result.push({ ...row, remainingQtyBase: capped.toFixed(), leftStagingQtyBase: (ledger.gt(capped) ? ledger.minus(capped) : exact(0)).toFixed() });
   }
