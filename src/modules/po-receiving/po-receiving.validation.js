@@ -11,7 +11,11 @@ const searchText = optionalText(100);
 // Purchase-order receiving read schemas
 export const receivingOperationSchema = schema(empty, z.object({ id: documentIdentifier, key }).strict());
 export const receivingSummarySchema = schema();
-export const receivingTripsSchema = schema(empty, undefined, paged({ status: z.enum(['DRAFT', 'CONFIRMED', 'CANCELLED']).optional() }));
+export const receivingTripsSchema = schema(
+  empty,
+  undefined,
+  paged({ status: z.enum(['DRAFT', 'POSTED', 'REVERSED', 'CANCELLED']).optional() }),
+);
 
 // Queue schemas
 export const receivingQueueSchema = schema(empty, empty, paged({

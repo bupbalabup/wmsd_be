@@ -506,7 +506,7 @@ export async function listPurchaseOrders(user, query) {
   if (expected) filter["header.expectedOn"] = expected;
   const { page, limit, outstanding } = query;
   if (outstanding === "UNKNOWN") return { items: [], total: 0, page, limit };
-  if (query.search) filter.$or = await purchaseOrderSearch(query.search);
+  if (query.search) filter.$and = [...(filter.$and ?? []), { $or: await purchaseOrderSearch(query.search) }];
   if (query.skuOrName) {
     const productIds = await findProductIdsBySkuOrName(query.skuOrName);
     if (!productIds.length) return { items: [], total: 0, page, limit };
