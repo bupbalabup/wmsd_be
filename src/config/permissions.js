@@ -109,7 +109,7 @@ const permissions = [
   { code: 'picking_task:confirm', description: 'Xác nhận soạn hàng', uc: [], roles: [WAREHOUSE] },
 
   { code: 'goods_issue:read', description: 'Xem danh sách, lịch giao và chi tiết phiếu xuất bán (GI-S). Phiếu nháp chỉ người lập xem được', uc: ['UC-86', 'UC-87'], roles: BUSINESS_ROLES },
-  { code: 'goods_issue:create', description: 'Lập phiếu xuất trả nhà cung cấp từ đơn trả đã sẵn sàng. Kho không lập phiếu xuất thủ công', uc: [], roles: [WAREHOUSE] },
+  { code: 'goods_issue:create', description: 'Warehouse Staff lập phiếu xuất khác (kèm lệnh soạn) và phiếu xuất trả nhà cung cấp từ đơn trả đã sẵn sàng. Phiếu xuất theo yêu cầu khách hàng do Sales lập', uc: [], roles: [WAREHOUSE] },
   { code: 'goods_issue:update', description: 'Sales Staff sửa, phát hành phiếu nháp của mình và hủy phiếu chưa xuất. Warehouse Staff sửa ô, lô, số lượng hoặc hủy phiếu đã phát hành chưa xuất', uc: ['UC-89', 'UC-90'], roles: [WAREHOUSE, SALES] },
   { code: 'goods_issue:approve', description: 'Chủ cửa hàng duyệt phiếu xuất bán do nhân viên bán hàng gửi', uc: ['UC-92'], roles: [OWNER] },
   { code: 'goods_issue:post', description: 'Xác nhận xuất kho thực tế khi bàn giao', uc: ['UC-91'], roles: [WAREHOUSE] },
@@ -123,12 +123,7 @@ const permissions = [
   { code: 'payment_confirmation:read', description: 'Xem xác nhận thu tiền (PAY-CFM)', uc: [], roles: BUSINESS_ROLES },
   { code: 'payment_confirmation:confirm', description: 'Xác nhận đã thu đủ tiền ngoài sau DELIVERED', uc: [], roles: [SALES] },
 
-  // ---------- FE-06: Hàng lỗi, trả hàng (BF-02, BF-07, BF-08) ----------
-  { code: 'defect:read', description: 'Xem hàng lỗi', uc: ['UC-93', 'UC-94'], roles: [OWNER, WAREHOUSE] },
-  { code: 'defect:create', description: 'Kiểm tra, cách ly và đề xuất xử lý hàng lỗi', uc: ['UC-95', 'UC-96'], roles: [WAREHOUSE] },
-  { code: 'defect:approve', description: 'Duyệt hủy/đổi phẩm cấp/giải phóng ngoài kiểm kê', uc: ['UC-97'], roles: [OWNER] },
-  { code: 'defect:execute', description: 'Thực hiện xử lý hàng lỗi đã duyệt', uc: ['UC-98'], roles: [WAREHOUSE] },
-
+  // ---------- FE-06: Trả hàng (BF-02, BF-07, BF-08) ----------
   { code: 'customer_return:read', description: 'Xem phiếu khách trả theo phạm vi', uc: ['UC-99', 'UC-100'], roles: BUSINESS_ROLES },
   { code: 'customer_return:create', description: 'Tạo yêu cầu khách trả hàng (CR)', uc: ['UC-101'], roles: [SALES] },
   { code: 'customer_return:accept', description: 'Chốt thiếu đề nghị khách trả hàng', uc: ['UC-102', 'UC-103'], roles: [SALES] },

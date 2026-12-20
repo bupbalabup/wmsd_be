@@ -21,7 +21,6 @@ const DOCUMENT_GROUPS = [
   { key: "stocktakes", label: "Kiểm kê", model: "Stocktake", permission: "stocktake:read", path: "/stocktakes" },
   { key: "customer_returns", label: "Hàng khách trả", model: "CustomerReturn", permission: "customer_return:read", path: "/returns" },
   { key: "supplier_returns", label: "Trả hàng NCC", model: "SupplierReturn", permission: "supplier_return:read", path: "/supplier-returns" },
-  { key: "defect_reports", label: "Hàng lỗi", model: "DefectReport", permission: "defect:read", path: "/defective-goods" },
 ];
 
 // Vietnamese labels are derived on read; documents store only the status code.
