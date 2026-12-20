@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   ApprovalHistory, Conversion, GoodsArrival, GoodsInspection, Product, PurchaseOrder, PurchaseReceipt,
-  ReplenishmentRequest, SalesOrder, Supplier, Warehouse,
+  ReplenishmentRequest, CustomerRequest, Supplier, Warehouse,
 } from '../../../src/models/runtime.js';
 import {
   cancelPurchaseOrder, closeRemainder, confirmPurchaseOrder, createPurchaseOrder,
@@ -86,7 +86,7 @@ function mockReceiving(t, po, receivedQty = '6', { draft = false, arrival = fals
   read(t, PurchaseReceipt, 'exists', null);
   read(t, Product, 'findOne', product);
   t.mock.method(Product, 'updateOne', async () => ({ matchedCount: 1 }));
-  read(t, SalesOrder, 'find', []);
+  read(t, CustomerRequest, 'find', []);
 }
 
 const commandInput = (po, overrides = {}) => ({
@@ -99,6 +99,14 @@ test('UT-MTD-PO-02 chỉ cho tối đa 100 dòng PO trên một trang', () => {
   const invalid = listPurchaseOrdersSchema.safeParse(request('101'));
   assert.equal(invalid.success, false);
   assert.deepEqual(invalid.error.issues[0].path, ['query', 'limit']);
+});
+
+test('Lịch nhập mua lọc độc lập ngày dự kiến và ngày tạo', () => {
+  const query = { expectedFrom: '2026-12-31', expectedTo: '2027-01-01', createdTo: '2026-12-30' };
+  const parsed = listPurchaseOrdersSchema.parse({ params: {}, body: {}, query });
+  assert.equal(parsed.query.expectedFrom, query.expectedFrom);
+  assert.equal(parsed.query.expectedTo, query.expectedTo);
+  assert.equal(listPurchaseOrdersSchema.safeParse({ params: {}, body: {}, query: { ...query, expectedTo: '2026-12-01' } }).success, false);
 });
 
 test('UT-MTD-PO-03 nhận diện PO cũ còn nguồn RR ở dòng', () => {

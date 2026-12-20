@@ -4,7 +4,7 @@ import { currentTransactionSession } from "./transaction-context.js";
 
 export const documentTypes = {
   GI_OTHER: ["PXK", "Phiếu xuất khác"],
-  SO: ["ĐBH", "Yêu cầu mua hàng của khách"],
+  CRQ: ["YCKH", "Yêu cầu khách hàng"],
   DS: ["LG", "Lịch giao hàng"],
   WIR: ["YCX", "Yêu cầu xuất kho"],
   OD: ["LGH", "Lệnh giao hàng"],
@@ -12,7 +12,6 @@ export const documentTypes = {
   PICK: ["LSH", "Lệnh soạn hàng"],
   TO: ["LCV", "Lệnh chuyển vị trí"],
   ITR: ["YCNB", "Yêu cầu chuyển nội bộ"],
-  DEF: ["BCH", "Báo cáo hàng hỏng"],
   ADJ: ["ĐCKK", "Điều chỉnh kiểm kê"],
   HO: ["BBBG", "Biên bản bàn giao"],
   RR: ["YCBS", "Yêu cầu bổ sung"],
@@ -36,22 +35,20 @@ export const documentTypes = {
   ST: ["KK", "Đợt kiểm kê"],
   ST_PLAN: ["PAXLKK", "Phương án kiểm kê"],
   ST_SCHEDULE: ["KHKK", "Kế hoạch kiểm kê"],
-  DEF_PLAN: ["PAXLHL", "Phương án hàng lỗi"],
   OPENING: ["TDK", "Tồn đầu kỳ"],
-  INVOICE: ["HĐBH", "Hóa yêu cầu mua hàng của khách hàng"],
-  CANCEL: ["HỦYĐBH", "Hủy yêu cầu mua hàng của khách"],
+  INVOICE: ["HĐBH", "Hóa đơn bán hàng"],
+  CANCEL: ["HỦYYCKH", "Hủy yêu cầu khách hàng"],
   POD: ["XNGH", "Xác nhận giao hàng"],
   PAY: ["XNTT", "Xác nhận thanh toán"],
 };
 export const modelDocumentTypes = {
-  SalesOrder: "SO",
+  CustomerRequest: "CRQ",
   DeliverySchedule: "DS",
   WarehouseIssueRequest: "WIR",
   DeliveryOrder: "OD",
   SalesGoodsIssue: "GI",
   TransferOrder: "TO",
   InternalTransferRequirement: "ITR",
-  DefectReport: "DEF",
   StockAdjustment: "ADJ",
   ReplenishmentRequest: "RR",
   PurchaseOrder: "PO",
@@ -138,7 +135,7 @@ export async function nextDocumentFields(
     throw validationError("Không tìm thấy kho cấp mã");
   if (
     !warehouse &&
-    !["SO", "DS", "POD", "PAY", "CANCEL", "INVOICE"].includes(type)
+    !["CRQ", "DS", "POD", "PAY", "CANCEL", "INVOICE"].includes(type)
   )
     throw validationError("Chứng từ phải có kho cấp mã");
   const unit = warehouse ? warehouse.code : "KD";
@@ -244,7 +241,7 @@ export async function newBusinessDocument(
   });
 }
 
-// A delivery schedule shares the sequence number of its sales order (same unit and period).
+// A delivery schedule shares the sequence number of its customer request (same unit and period).
 export function pairedDocumentFields(type, order) {
   const config = documentTypes[type];
   if (!config) throw validationError("Loại phiếu chưa hỗ trợ cấp mã");

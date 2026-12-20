@@ -17,7 +17,6 @@ export function createSupplierReturnDetailsSchema() {
       originLineId: ref("DocumentLine", function () { return this.phase !== "STOCK_ORDER"; }),
       unitReturnPrice: decimal({ required: false }),
       sourceBalanceId: ref("InventoryBalance", false),
-      defectHoldId: ref("DefectHold", false),
       ownerPartyId: ref("Party"),
       agreedQty: decimal({ required: false }),
       shortClosedQty: decimal({ required: false }),

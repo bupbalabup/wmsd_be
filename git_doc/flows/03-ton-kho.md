@@ -2,27 +2,27 @@
 
 [Danh sách nghiệp vụ](../README.md) · [Bảng UC](../USE_CASES.md) · UC-59–UC-63
 
-**Mục tiêu.** Giúp nhân viên trả lời hai câu hỏi riêng. Kho đang có bao nhiêu hàng và còn có thể nhận thêm đơn bán bao nhiêu hàng?
+**Mục tiêu.** Giúp nhân viên trả lời hai câu hỏi riêng. Kho đang có bao nhiêu hàng và còn có thể nhận thêm bao nhiêu hàng cho yêu cầu khách hàng?
 
 **Phạm vi.** Dùng tại [bán hàng, bước 2–4 và 7](09-ban-hang.md), [chuyển vị trí, bước 1–2](08-chuyen-vi-tri.md) và [trả nhà cung cấp, bước 1 và 5](11-tra-nha-cung-cap.md).
 
 ## Cách xử lý
 
 1. Chọn kho, tìm sản phẩm, xem tổng tồn rồi mở chi tiết theo lô, ô, chủ sở hữu và chất lượng.
-2. Đối chiếu lượng trên kệ với phần đã cam kết cho đơn bán, phần đã giữ trên phiếu và lượng bị chặn. Xem chứng từ nguồn trước khi quyết định có thể bán tiếp.
+2. Đối chiếu lượng trên kệ và ở ô tập kết với phần đã cam kết cho yêu cầu khách hàng, phần đã giữ trên phiếu và lượng của lệnh kho đang chờ. Xem chứng từ nguồn trước khi quyết định có thể bán tiếp.
 3. Store Owner đặt ngưỡng tồn theo sản phẩm và kho. Hệ thống quét định kỳ hoặc chủ cửa hàng yêu cầu quét lại. Mở danh sách cảnh báo để đánh giá việc mua bổ sung.
 
 ## Quy tắc nghiệp vụ
 
-- **TON-01.** Tồn vật lý bao gồm hàng đang tập kết. Để bán, xét hàng thuộc cửa hàng, chất lượng GOOD, lô đủ điều kiện, nằm trong ô STORAGE hoạt động và cho phép lấy. Loại phần không thể sử dụng do kiểm kê, hàng lỗi hoặc nghiệp vụ đang giữ hàng.
+- **TON-01.** Tồn vật lý bao gồm hàng đang tập kết. Để bán, xét hàng thuộc cửa hàng, chất lượng GOOD, lô đủ điều kiện, nằm trong ô STORAGE hoạt động và cho phép lấy, hoặc trong ô STAGING hoạt động. Hàng nhập vào ô tập kết bán và xuất được ngay sau khi phiếu nhập ghi sổ, không chờ cất lên kệ. Loại phần không thể sử dụng do kiểm kê hoặc nghiệp vụ đang giữ hàng. Hàng chất lượng khác GOOD không được bán; WMSD không có phiếu giữ hàng lỗi riêng.
 - **TON-02.** Một cam kết cấp sản phẩm và phần đã giữ theo lô cho chính cam kết đó phải được đối chiếu để tránh trừ hai lần. Kiểm tra lại lúc xác nhận đơn và trước khi ghi sổ xuất.
 - **TON-03.** Tồn tối thiểu không âm. Mức mục tiêu không thấp hơn mức tối thiểu. Thay ngưỡng không tự tạo đơn mua.
-- **TON-04.** Hàng đang mua về là nguồn dự kiến. Hàng đã nhận nhưng còn ở staging cần được cất vào ô lưu trữ trước khi dùng cho đơn bán mới.
+- **TON-04.** Hàng đang mua về là nguồn dự kiến, chưa bán được. Hàng đã nhận còn ở staging đã thuộc lượng bán được. Phiếu xuất bán được lấy từ ô tập kết, và [cất hàng](07-cat-hang.md) chỉ chuyển phần còn tự do ở đó.
 - **TON-05.** Lệnh chuyển vị trí giữ hàng ở ô nguồn. Chi tiết tồn kho ghi nhận lượng giữ còn lại ở mục “Đã giữ”. Mục “Nhiệm vụ chưa xong” chỉ tính phần chưa có bản ghi giữ tương ứng. Khi chuyển từng phần, số dư nguồn và lượng giữ cùng giảm theo số thực chuyển.
 
 ## Tác động tồn kho
 
-Tra cứu và quét cảnh báo không ghi sổ. Ví dụ có 100 viên đủ điều kiện trên kệ và 20 viên ở staging. Một đơn đã cam kết 30 viên, trong đó 10 viên đã được chọn cho phiếu xuất nháp. Nếu không có ràng buộc nào khác, còn 70 viên có thể cam kết, dù kho có 120 viên.
+Tra cứu và quét cảnh báo không ghi sổ. Ví dụ có 100 viên đủ điều kiện trên kệ và 20 viên ở staging. Một đơn đã cam kết 30 viên, trong đó 10 viên đã được chọn cho phiếu xuất còn mở (nháp, chờ xuất hoặc đang xuất). Nếu không có ràng buộc nào khác, còn 90 viên có thể cam kết trên tổng 120 viên của kho.
 
 ## Đối chiếu với ứng dụng
 

@@ -1,7 +1,7 @@
-import { Product, SalesOrder, Warehouse } from '../../models/runtime.js';
+import { Product, CustomerRequest, Warehouse } from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
 import { incomingByProduct } from '../../modules/purchase-orders/purchase-order.service.js';
-import { COMMITTED_SALES_ORDER_STATUSES, committedByProduct } from './sales-commitments.js';
+import { COMMITTED_CUSTOMER_REQUEST_STATUSES, committedByProduct } from './sales-commitments.js';
 import { ApiError } from './ApiError.js';
 import { sellableBalances } from './sellable-stock.js';
 
@@ -14,10 +14,11 @@ export function addProductQuantity(totals, productId, quantity) {
 export async function productAvailability(productIds, session, { excludeOrderId, includePlaces = false } = {}) {
   const ids = [...new Set(productIds.map(String))];
   if (!ids.length) return new Map();
-  const warehouses = await Warehouse.find({ isActive: true }).select(includePlaces ? '_id code' : '_id').session(session).lean();
+  const warehouses = await Warehouse.find({ isActive: true }).select(includePlaces ? '_id code name' : '_id').session(session).lean();
   if (includePlaces && !warehouses.length) return new Map();
   const warehouseIds = warehouses.map(({ _id }) => _id);
   const warehouseCodes = includePlaces && new Map(warehouses.map(({ _id, code }) => [String(_id), code]));
+  const warehouseNames = includePlaces && new Map(warehouses.map(({ _id, code, name }) => [String(_id), name || code]));
   const activeIds = await Product.distinct('_id', { _id: { $in: ids }, isActive: true }).session(session);
   const balances = await sellableBalances({ productIds: activeIds, warehouseIds, includeInbound: true }, session);
   const incoming = await incomingByProduct(activeIds, warehouseIds, session);
@@ -25,19 +26,19 @@ export async function productAvailability(productIds, session, { excludeOrderId,
 
   const heldOrderIds = [...new Set(balances.flatMap(row => [...(row.salesHolds?.keys() ?? [])]))];
   const committedOrderIds = heldOrderIds.length
-    ? await SalesOrder.distinct('_id', {
+    ? await CustomerRequest.distinct('_id', {
         _id: { $in: heldOrderIds },
-        workflowStatus: { $in: COMMITTED_SALES_ORDER_STATUSES },
+        workflowStatus: { $in: COMMITTED_CUSTOMER_REQUEST_STATUSES },
       }).session(session)
     : [];
   const committedOrdersSet = new Set(committedOrderIds.map(String));
   const result = new Map(ids.map(id => [id, {
-    onHand: exact(0), staging: exact(0), stagingFree: exact(0), storage: exact(0), otherUse: exact(0), committed: committed.get(id) ?? exact(0),
+    onHand: exact(0), staging: exact(0), storage: exact(0), otherUse: exact(0), committed: committed.get(id) ?? exact(0),
     incomingDocs: [...(incoming.get(id)?.values() ?? [])], lotsByWarehouse: new Map(),
     ...(includePlaces && { places: [] }),
   }]));
 
-  for (const { productId, balance, free, salesHolds, warehouseId, batch, locationCode, locationType, staging, blocked } of balances) {
+  for (const { productId, balance, free, salesHolds, warehouseId, batch, locationCode, locationName, locationType, staging, blocked } of balances) {
     const row = result.get(productId);
     let committedHeld = exact(0);
     for (const [orderId, quantity] of salesHolds ?? []) {
@@ -49,14 +50,13 @@ export async function productAvailability(productIds, session, { excludeOrderId,
     if (includePlaces) row.places.push({
       warehouseCode: warehouseCodes.get(String(warehouseId)), batch: batch.manufacturerLot,
       locationCode, locationType, quantityBase: quantity.toFixed(),
+      // 20/12/2026: screens show names only.
+      warehouseName: warehouseNames.get(String(warehouseId)), locationName,
     });
 
-    if (staging) {
-      row.staging = row.staging.plus(quantity);
-      if (free.gt(0)) row.stagingFree = row.stagingFree.plus(free);
-      continue;
-    }
-    row.storage = row.storage.plus(quantity);
+    // 19/12/2026 (user decision): good stock in staging is sellable as soon as the receipt posts, like shelf stock.
+    if (staging) row.staging = row.staging.plus(quantity);
+    else row.storage = row.storage.plus(quantity);
     row.otherUse = row.otherUse.plus(quantity.minus(free).minus(blocked ? 0 : committedHeld));
     if (!free.gt(0)) continue;
     const lots = row.lotsByWarehouse.get(String(warehouseId)) ?? new Map();
@@ -66,8 +66,8 @@ export async function productAvailability(productIds, session, { excludeOrderId,
 
   for (const row of result.values()) {
     row.incoming = row.incomingDocs.reduce((total, doc) => total.plus(doc.quantityBase), exact(0));
-    row.available = row.storage.minus(row.otherUse).minus(row.committed);
-    row.projected = row.available.plus(row.stagingFree).plus(row.incoming);
+    row.available = row.storage.plus(row.staging).minus(row.otherUse).minus(row.committed);
+    row.projected = row.available.plus(row.incoming);
   }
   return result;
 }
@@ -92,6 +92,6 @@ export async function assertNetDecrease(decreaseByProduct, session, { excludeOrd
   const shortages = remaining.filter(row => exact(row.afterBase).lt(0));
   if (!shortages.length) return;
   const first = shortages[0];
-  const message = formatLines ? 'Không đủ hàng khả dụng' : `Lấy ${first.decreaseBase} sẽ làm thiếu hàng đã cam kết cho đơn bán (khả dụng còn ${first.afterBase})`;
+  const message = formatLines ? 'Không đủ hàng khả dụng' : `Lấy ${first.decreaseBase} sẽ làm thiếu hàng đã cam kết cho yêu cầu khách hàng (khả dụng còn ${first.afterBase})`;
   throw new ApiError(409, message, { code, details: { lines: formatLines ? formatLines(stock) : shortages } });
 }

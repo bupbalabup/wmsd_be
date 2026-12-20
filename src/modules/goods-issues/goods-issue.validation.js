@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { documentIdentifier } from '../../shared/utils/document-id.validation.js';
 import { objectId, operation, outboundQuery } from '../../shared/utils/document-query.validation.js';
-import { decimalStringSchema } from '../../shared/utils/domain.js';
+import { calendarDateString, decimalStringSchema } from '../../shared/utils/domain.js';
 
 const qty = decimalStringSchema({ positive: true });
 const note = z.string().trim().max(2000);
@@ -12,18 +12,21 @@ export const listQuery = outboundQuery.safeExtend({
   deliveryOrderId: documentIdentifier.optional(),
   sourceRequest: z.string().trim().min(1).max(100).optional(),
   issueKind: z.enum(['SALE', 'OTHER', 'SUPPLIER_RETURN', 'SUPPLIER_CUSTODY_RELEASE']).optional(),
-});
+  // 19/12/2026: several statuses (the warehouse queue) and a delivery-date range (the calendar).
+  status: z.string().regex(/^[A-Z_]{1,30}(,[A-Z_]{1,30}){0,5}$/).optional(),
+  deliveryFrom: calendarDateString.optional(),
+  deliveryTo: calendarDateString.optional(),
+}).refine((q) => !q.deliveryFrom || !q.deliveryTo || q.deliveryFrom <= q.deliveryTo, { message: 'Invalid delivery range' });
 
-export const optionsQuery = listQuery.safeExtend({ warehouseId: objectId.optional() });
+// 20/12/2026: Warehouse Staff create "other" issues again; sale issues still come from Sales on a customer request.
+export const otherOptionsQuery = z.object({ warehouseId: objectId.optional() }).strict();
 
-export const manualCreateBody = operation.extend({
+export const createBody = operation.extend({
   expectedVersion: z.literal(1),
-  issueKind: z.enum(['SALE', 'OTHER']),
+  issueKind: z.literal('OTHER'),
   warehouseId: objectId,
   referenceNo: z.string().trim().min(1).max(160),
-  reasonText: z.string().trim().min(1).max(500).optional(),
-  customerName: z.string().trim().min(1).max(160).optional(),
-  customerPhone: z.string().trim().max(30).optional(),
+  reasonText: z.string().trim().min(1).max(500),
   note: note.optional(),
   lines: rows(
     z.object({
@@ -35,19 +38,19 @@ export const manualCreateBody = operation.extend({
     }).refine((v) => (!!v.qtyBase !== !!v.quantity) && (!v.conversionId || !!v.quantity), 'Supply a base quantity or entered quantity with its conversion'),
     'productId',
   ),
-}).strict().refine((v) => v.issueKind !== 'OTHER' || !!v.reasonText, 'Specify the other issue reason');
+}).strict();
 
-export const createBody = manualCreateBody;
+export const pickingBody = operation.extend({
+  allocations: z.array(z.object({ lineId: objectId, sourceBalanceId: objectId, locationId: objectId, qtyBase: qty }).strict()).min(1).max(200),
+}).strict();
 
 export const updateBody = operation.extend({
   note: note.optional(),
   lines: rows(z.object({ lineId: objectId, qtyBase: qty, sourceBalanceId: objectId.optional() }), 'lineId'),
+  plannedDeliveryOn: calendarDateString.optional(),
 }).strict();
 
-export const pickingBody = operation.extend({
-  destinations: rows(z.object({ lineId: objectId, locationId: objectId }), 'lineId').optional(),
-  allocations: z.array(z.object({ lineId: objectId, sourceBalanceId: objectId, locationId: objectId, qtyBase: qty }).strict()).min(1).max(200).optional(),
-}).strict().refine((v) => !!v.destinations !== !!v.allocations, 'Choose destinations or explicit allocations');
+export const releaseBody = operation.strict();
 
 export const cancelBody = operation.extend({ reason: note.min(1) }).strict();
 export const postBody = operation.extend({

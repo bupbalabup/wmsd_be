@@ -3,7 +3,7 @@ const groups = [
   'Phê duyệt, nhật ký và hỗ trợ kho',
   'Tồn kho và kiểm soát',
   'Kiểm kê, sản phẩm và quy đổi',
-  'Điều chỉnh, nguồn ngoài và đơn bán',
+  'Điều chỉnh, nguồn ngoài và yêu cầu khách hàng',
   'Bán hàng, trả hàng và giữ hộ',
   'Mua, nhập và hàng giao thất bại',
   'Chuyển vị trí và cất hàng nội bộ',

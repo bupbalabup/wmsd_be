@@ -19,13 +19,10 @@ for(const [resource,[,permission]] of Object.entries(resources)){
  router.get(`/${resource}/:id`,authenticate,checkPermission(permission),validate(v.idSchema),controller.detail(resource));
 }
 for(const [resource,permission,schema,handler,file] of [
- ['defects','defect:create',v.defectCreateSchema,controller.createDefect,true],
  ['customer-returns','customer_return:create',v.customerCreateSchema,controller.createCustomerReturn,false],
  ['supplier-returns','supplier_return:create',v.supplierCreateSchema,controller.createSupplierReturn,false],
 ])router.post(`/${resource}`,authenticate,checkPermission(permission),...(file?[uploadSingleImage,multipart]:[]),validate(schema),handler);
 for(const [path,permission,schema,handler] of [
- ['defects/:id/proposals','defect:create',v.proposalSchema,controller.submitDefectProposal],
- ['defects/:id/decision','defect:approve',v.decisionSchema,controller.decideDefect],['defects/:id/execute','defect:execute',v.executeSchema,controller.executeDefect],
  ['customer-returns/:id/review','customer_return:review',v.requestReviewSchema,controller.reviewCustomerRequest],
  ['customer-returns/:id/inspect','customer_return:inspect',v.inspectionSchema,controller.inspectCustomerReturn],
  ['customer-returns/:id/reassess','customer_return:inspect',v.reassessSchema,controller.reassessCustomerReturn],
@@ -59,7 +56,7 @@ for(const [resource,permission,schema] of [
 
 for (const [step, schema] of [
  ['issue',v.supplierStockIssueSchema], ['pick',v.supplierStockPickSchema],
- ['pack',v.supplierStockPackSchema], ['post',v.supplierStockPostSchema],
+ ['pack',v.supplierStockPackSchema], ['post',v.supplierStockPostSchema], ['cancel',v.supplierStockPostSchema],
 ]) router.post('/supplier-returns/:id/stock/'+step,authenticate,checkPermission('supplier_return:dispatch'),
  validate(schema),controller.supplierStockAction(step));
 

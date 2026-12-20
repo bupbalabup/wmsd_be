@@ -64,6 +64,55 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
     assert.equal((await stockAt(fx.locations[0], fx.lot)).quantity, 40);
   });
 
+  test('4.G-BF03 nhập ghi tăng tồn tại ô tập kết; cất hàng hai lượt chuyển ô, tổng tồn kho không đổi', async () => {
+    const fx = await createFixture();
+    const [staging] = fx.locations;
+    const bin = await m.WarehouseLocation.create({
+      warehouseId: fx.warehouse._id, code: `K-${key().slice(-8)}`, locationType: 'STORAGE', isPickable: true,
+      usableLengthMm: '4000', usableWidthMm: '4000', maxLoadKg: '500',
+    });
+    const total = async () => (await stockAt(staging, fx.lot)).quantity + (await stockAt(bin, fx.lot)).quantity;
+    const po = await createPurchaseOrder(fx, { pieces: [40] });
+    const draft = await createDraft(api, fx, po, { lines: [line(po, fx, { enteredQty: '2' })] });
+    const ref = grOf(await receive(api, draft, fx.worker));
+    assert.ok(ref, 'nhập kho phải sinh phiếu nhập');
+    // Thực nhận 2 hộp × 10 viên ghi tăng ngay tại ô tập kết mặc định.
+    assert.deepEqual([(await stockAt(staging, fx.lot)).quantity, (await stockAt(bin, fx.lot)).quantity, await total()], [20, 0, 20]);
+    const gr = await m.PurchaseReceipt.findById(ref.documentId).orFail();
+    const intake = await m.StockTransaction.findById(gr.stockTransactionId).orFail();
+    assert.deepEqual(intake.movements.map((move) => [Boolean(move.fromBalanceId), String(move.quantityBase)]), [[false, '20']]);
+    const shown = await api('GET', `/goods-receipts/purchase/${enc(gr._id)}`, undefined, fx.worker);
+    assert.equal(shown.status, 200, JSON.stringify(shown.body));
+    assert.deepEqual([shown.body.data.items[0].destinationLocationCode, shown.body.data.items[0].destinationLocationType], [staging.code, 'STAGING']);
+
+    const requirement = await m.InternalTransferRequirement.findOne({ 'header.sourceDocumentId': gr._id, 'header.taskKind': 'PUTAWAY' }).orFail();
+    const taskId = (await m.TransferOrder.findOne({ 'header.requirementId': requirement._id }).orFail())._id;
+    const putaway = async (qtyBase) => {
+      const task = await m.TransferOrder.findById(taskId).orFail();
+      const res = await api('POST', `/putaway/tasks/${enc(taskId)}/confirm`, {
+        idempotencyKey: key(), expectedVersion: task.version,
+        destinations: [{ receiptLineId: String(gr.items[0]._id), locationId: String(bin._id), qtyBase }],
+      }, fx.worker);
+      assert.ok(okStatus(res), JSON.stringify(res.body));
+      return res.body.data;
+    };
+    // Hàng nguyên hộp 10 viên: lượt đầu cất 1 hộp.
+    const first = await putaway('10');
+    assert.equal(first.workflowStatus, 'PARTIAL');
+    // Ô nguồn giảm 10, ô đích tăng 10, tổng tồn giữ 20.
+    assert.deepEqual([(await stockAt(staging, fx.lot)).quantity, (await stockAt(bin, fx.lot)).quantity, await total()], [10, 10, 20]);
+    const firstPosting = (await m.TransferOrder.findById(taskId).orFail()).stockTransactionId;
+    const move = (await m.StockTransaction.findById(firstPosting).orFail()).movements;
+    assert.deepEqual(move.map((row) => [row.fromBefore, row.fromAfter, row.toBefore, row.toAfter].map(String)), [['20', '10', '0', '10']]);
+
+    assert.equal((await putaway('10')).workflowStatus, 'CONFIRMED');
+    assert.deepEqual([(await stockAt(staging, fx.lot)).quantity, (await stockAt(bin, fx.lot)).quantity, await total()], [0, 20, 20]);
+    assert.equal((await m.InternalTransferRequirement.findById(requirement._id)).workflowStatus, 'COMPLETED');
+    const map = await api('GET', `/warehouse-catalogue/${enc(fx.warehouse._id)}`, undefined, fx.worker);
+    assert.equal(map.status, 200, JSON.stringify(map.body));
+    assert.equal(map.body.data.locations.find((row) => row.id === String(bin._id)).fill.state, 'STOCKED');
+  });
+
   test('4.C.1 lưu nháp bỏ qua chất lượng/quyết định/vị trí gửi lên: dòng luôn GOOD/ACCEPT', async () => {
     const fx = await createFixture();
     const po = await createPurchaseOrder(fx);

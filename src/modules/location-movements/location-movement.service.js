@@ -58,7 +58,6 @@ import {
   locationAt,
   guardLocations,
   freeQuantity,
-  heldQuantity,
   pendingTaskQuantity,
   pinnedDirectIssueHolds,
   remainingReservation,
@@ -238,11 +237,8 @@ export async function relocationItems(
     }).session(session);
     const pinned = await pinnedDirectIssueHolds(holds, session);
     const fixed = pinned.reduce((sum, row) => sum.plus(remainingReservation(row)), exact(0));
-    const blocked = await heldQuantity(ctx.balance._id, session);
     if (total.plus(pending).plus(fixed).gt(String(ctx.balance.quantityBase)))
       throw validationError("Tồn nguồn đã được lập lệnh khác");
-    if (total.plus(pending).plus(fixed).plus(blocked).gt(String(ctx.balance.quantityBase)))
-      throw validationError("Lượng chuyển thuộc phần hàng đang bị chặn");
     if (target.locationType === "STORAGE") {
       planned.push({ row: item, product: ctx.product, qty: exact(item.qtyBase), locationId: String(target._id) });
     }
@@ -270,7 +266,7 @@ export async function relocationItems(
   return { items: result, planned };
 }
 // An execution reference lets availability count the task and its hold only once.
-// Existing movable holds (e.g. a sales order) keep their own demand and follow the stock.
+// Existing movable holds (e.g. a customer request) keep their own demand and follow the stock.
 async function reserveSources(document, actor, session, moved = () => exact(0)) {
   const freeByBalance = new Map();
   for (const item of document.items) {
@@ -726,7 +722,7 @@ export function confirmLocationMovement(user, id, input) {
           throw validationError("Tồn không khớp lệnh");
         const target = await relocationTarget(ctx, toLocationId, warehouse, session);
         if (target.locationType === "STORAGE") storageIds.add(String(toLocationId));
-        confirmedMoves.push({ lineId: String(item._id), qtyBase: quantity, toLocationCode: target.code });
+        confirmedMoves.push({ lineId: String(item._id), qtyBase: quantity, toLocationCode: target.code, toLocationName: target.name || target.code });
       }
       const locations = selected.flatMap(({ item, toLocationId }) => [item.details.fromLocationId, toLocationId]);
       await guardLocations(locations, session);

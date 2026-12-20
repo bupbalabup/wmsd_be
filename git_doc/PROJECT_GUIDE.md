@@ -7,8 +7,8 @@
 | Vai trò | Việc chính | Giới hạn cần nhớ |
 |---|---|---|
 | Store Owner | Chính sách, danh mục, tồn đầu kỳ, duyệt chứng từ và chốt kiểm kê | Không đếm thay nhân viên, không tự duyệt dòng mình đếm. Không thay Warehouse Staff ghi sổ OTHER. |
-| Warehouse Staff | Nhập, cất, chuyển, xuất, kiểm đếm và xử lý hàng | Kiểm tra kho, trạng thái và quyền của từng hành động. |
-| Sales Staff | Đề nghị bổ sung, đơn bán, lập phiếu xuất liên kết và đề nghị khách trả | Dùng đúng chứng từ thuộc phạm vi của mình. Không tự ghi sổ xuất. |
+| Warehouse Staff | Nhập, cất, chuyển, xuất, kiểm đếm và xử lý hàng | Kiểm tra kho, trạng thái và quyền của từng hành động. Không lập phiếu xuất bán (Sales Staff lập từ yêu cầu khách hàng); lập phiếu xuất khác và phiếu xuất trả từ đơn trả nhà cung cấp đã duyệt. |
+| Sales Staff | Đề nghị bổ sung, yêu cầu khách hàng, lập phiếu xuất liên kết (chọn ngày giao, lưu nháp rồi phát hành) và đề nghị khách trả | Dùng đúng chứng từ thuộc phạm vi của mình. Bản nháp chỉ người lập thấy. Không tự ghi sổ xuất. |
 | Accountant | Đơn mua, nhà cung cấp, đề nghị trả nhà cung cấp và xác minh tham chiếu | Không trực tiếp điều chỉnh số đếm. |
 | Administrator | Tài khoản, gán vai trò, phạm vi kho và theo dõi kỹ thuật | Quyền quản trị không cấp quyền nghiệp vụ kho. |
 

@@ -6,7 +6,8 @@
  */
 import { consumeDestinationReservations, reservationDto } from './destination-reservations.js';
 import { assertStorageDimensions } from '../../shared/utils/location-space.js';
-import { putawayRows, putawayProgress, taskPostings, postedItemIds, putawayConfirmationSummary } from './putaway-progress.js';
+import { putawayRows, taskPostings, postedItemIds, putawayConfirmationSummary } from './putaway-progress.js';
+import { putawayFinished, stagingProgress } from './staging-supply.js';
 import { exact } from '../../models/model-utils.js';
 import {
   stocktakeLockedLocations, guardLocations, beginStock, balanceAt, moveStock, verifyCapacity, sourceContext, locationAt, INBOUND_LOCATION_TYPES,
@@ -41,8 +42,10 @@ export async function listPutaways(user, { status, page, limit, q }) {
   requirePermission(user, 'stock_transfer:read');
   requirePermission(user, 'stock_transfer:receive');
   const warehouseScope = isOwner(user) ? {} : { 'header.warehouseId': { $in: user.warehouseIds ?? [] } };
+  // 20/12/2026: ALL lists every status, so a code typed into search is found whatever its status.
   const filter = {
-    'header.taskKind': 'PUTAWAY', 'header.requirementId': { $ne: null }, workflowStatus: status,
+    'header.taskKind': 'PUTAWAY', 'header.requirementId': { $ne: null },
+    ...(status !== 'ALL' && { workflowStatus: status }),
     ...warehouseScope,
   };
   if (q) {
@@ -55,10 +58,12 @@ export async function listPutaways(user, { status, page, limit, q }) {
         { items: { $elemMatch: { productId: { $in: productIds }, 'details.qualityCode': { $ne: 'DAMAGED' } } } },
       ],
     });
+    // Search also matches the putaway order (LCV) and its requirement (YCNB) codes (20/12/2026).
     const requirementIds = await InternalTransferRequirement.distinct('_id', {
-      ...warehouseScope, 'header.taskKind': 'PUTAWAY', 'header.sourceDocumentId': { $in: receiptIds },
+      ...warehouseScope, 'header.taskKind': 'PUTAWAY',
+      $or: [{ 'header.sourceDocumentId': { $in: receiptIds } }, { documentNo: code }],
     });
-    filter['header.requirementId'] = { $in: requirementIds };
+    filter.$or = [{ 'header.requirementId': { $in: requirementIds } }, { documentNo: code }];
   }
   const [tasks, total] = await Promise.all([
     TransferOrder.find(filter).select('documentNo workflowStatus header.requirementId header.warehouseId')
@@ -86,14 +91,15 @@ export async function getPutawayTask(user, id) {
   if (!task || task.header.taskKind !== 'PUTAWAY' || !task.header.requirementId) throw notFoundError();
   requireWarehouseAccess(user, task.header.warehouseId);
   const requirement = await InternalTransferRequirement.findById(task.header.requirementId).select('_id header.sourceDocumentId header.taskKind header.warehouseId').lean();
-  const receipt = requirement && await GoodsReceipt.findById(requirement.header.sourceDocumentId).select('_id documentNo documentKind workflowStatus items.destinationLocationId header.warehouseId items._id items.productId items.productNameSnapshot items.lotId items.lotLabelSnapshot items.qtyBase items.baseUnitSnapshot items.qualityCode items.details.qualityCode items.details.receivingLocationId').lean();
+  const receipt = requirement && await GoodsReceipt.findById(requirement.header.sourceDocumentId).select('_id documentNo documentKind workflowStatus stockTransactionId items.details.destinationBalanceId items.destinationLocationId header.warehouseId items._id items.productId items.productNameSnapshot items.lotId items.lotLabelSnapshot items.qtyBase items.baseUnitSnapshot items.qualityCode items.details.qualityCode items.details.receivingLocationId').lean();
   if (!receipt || !putawayKinds.includes(receipt.documentKind) || String(receipt.header.warehouseId) !== String(task.header.warehouseId) || String(requirement.header.warehouseId) !== String(task.header.warehouseId)) throw notFoundError();
   const locationIds = [...task.items.map(item => item.details?.toLocationId), ...receipt.items.map(receivingBin)].filter(Boolean);
   // 30/11/2026: every lot is loaded so the putaway dialog can show cartons (piecesPerCarton).
   const missingLots = receipt.items.filter(item => item.lotId).map(item => item.lotId);
   // 09/12/2026: confirmed and remaining quantities come from the task's own stock transactions.
+  // 19/12/2026: remaining is capped at what is still free in staging (a sale may have taken part of it).
   const postings = await taskPostings(task._id), posted = postedItemIds(postings);
-  const progress = new Map(putawayProgress(task, receipt, postings).map(row => [row.receiptLineId, row]));
+  const progress = new Map((await stagingProgress(task, receipt, postings)).map(row => [row.receiptLineId, row]));
   const [locations, warehouse, batches, products] = await Promise.all([
     locationIds.length ? WarehouseLocation.find({ _id: { $in: locationIds }, warehouseId: task.header.warehouseId }).select('_id code name').lean() : [],
     Warehouse.findById(task.header.warehouseId).select('code name').lean(),
@@ -109,7 +115,7 @@ export async function getPutawayTask(user, id) {
       const source = locations.find(row => String(row._id) === String(receivingBin(item)));
       const batch = batches.find(row => String(row._id) === String(item.lotId));
       return { receiptLineId: String(item._id), productId: String(item.productId), lotId: item.lotId ? String(item.lotId) : null, receivingLocationId: receivingBin(item) ? String(receivingBin(item)) : null, productName: item.productNameSnapshot, lotLabel: item.lotLabelSnapshot || batch?.manufacturerLot || null, fromLocationLabel: source?.name || source?.code || null, qtyBase: String(item.qtyBase), baseUnit: item.baseUnitSnapshot, productDimensions: dto(products.find(row => String(row._id) === String(item.productId)) ?? {}), piecesPerCarton: batch?.piecesPerCarton != null ? String(batch.piecesPerCarton) : null, toLocationId: planned?.details.toLocationId ? String(planned.details.toLocationId) : null, toLocationLabel: target?.name || target?.code || null,
-        requestedQtyBase: state.requestedQtyBase, confirmedQtyBase: state.previouslyConfirmedQtyBase, remainingQtyBase: state.remainingQtyBase,
+        requestedQtyBase: state.requestedQtyBase, confirmedQtyBase: state.previouslyConfirmedQtyBase, remainingQtyBase: state.remainingQtyBase, leftStagingQtyBase: state.leftStagingQtyBase,
         // 30/11/2026: every bin of a split putaway with its quantity. 09/12/2026: only bins really put away (posted).
         placements: placedRows.map(row => { const bin = locations.find(loc => String(loc._id) === String(row.details.toLocationId)); return { locationId: String(row.details.toLocationId), locationLabel: bin?.name || bin?.code || null, qtyBase: String(row.qtyBase), ...(row.details.cartonQtyBase != null && { cartonQtyBase: String(row.details.cartonQtyBase) }) }; }) };
     }) };
@@ -155,7 +161,7 @@ export function putawayParts(rows, destinations, remaining = new Map(rows.map(ro
     const chosen = destinations.filter(value => same(value.receiptLineId, row._id));
     if (!chosen.length) return [];
     const left = remaining.get(String(row._id)) ?? exact('0'), label = row.productNameSnapshot || 'Dòng hàng', unit = row.baseUnitSnapshot || '';
-    if (!left.gt(0)) throw validationError(`${label}: đã cất đủ, không còn lượng chờ cất`);
+    if (!left.gt(0)) throw validationError(`${label}: không còn hàng chờ cất ở ô tập kết`);
     if (chosen.some(part => part.cartonQtyBase != null && !part.qtyBase)) throw validationError('Thiếu tổng số lượng cất');
     if (chosen.length === 1 && !chosen[0].qtyBase) return [{ row, parts: [{ locationId: chosen[0].locationId, qtyBase: left.toFixed() }] }];
     if (chosen.some(value => !value.qtyBase)) throw validationError('Nhập số lượng cho từng vị trí khi chia một dòng ra nhiều ô');
@@ -273,7 +279,8 @@ function confirmTaskCommand(user, id, input) {
     if (source.workflowStatus !== 'POSTED' || requirement.workflowStatus !== 'OPEN') throw validationError('Nguồn không còn hiệu lực');
     // 09/12/2026: lines this request moves; what remains is read from the ledger.
     const postings = await taskPostings(task._id, session), posted = postedItemIds(postings);
-    const remaining = new Map(putawayProgress(task, source, postings).map(row => [row.receiptLineId, exact(row.remainingQtyBase)]));
+    // 19/12/2026: capped at what is still free in staging, since sales goods issues may take staging stock.
+    const remaining = new Map((await stagingProgress(task, source, postings, session)).map(row => [row.receiptLineId, exact(row.remainingQtyBase)]));
     if (!input.destinations?.length) throw validationError('Chọn vị trí đích cho ít nhất một dòng hàng tốt');
     const moving = await planPutaway(task, requirement, source, input.destinations, session, { remaining, posted });
     const locations = moving.flatMap(item => [item.details.fromLocationId, item.details.toLocationId]); await guardLocations(locations, session);
@@ -293,7 +300,8 @@ function confirmTaskCommand(user, id, input) {
     // 09/12/2026: the TO completes only when no receipt line has a quantity left; otherwise PARTIAL (the ITR stays OPEN).
     const moved = new Map();
     for (const item of moving) { const line = String(receiptLineOfItem(item, source)); moved.set(line, (moved.get(line) ?? exact('0')).plus(String(item.qtyBase))); }
-    const complete = [...remaining].every(([line, left]) => left.minus(moved.get(line) ?? exact('0')).lte(0));
+    // 19/12/2026: a line also counts as done when its staging balance is empty (the rest was sold from staging).
+    const complete = await putawayFinished(task, source, postings, session, moved);
     // 09/12/2026 (Phase 5E): what was put away consumes the TO's destination reservations; a finished TO releases the rest.
     consumeDestinationReservations(task, moving.map(item => ({ receiptLineId: receiptLineOfItem(item, source), locationId: item.details.toLocationId, qtyBase: item.qtyBase })), { complete });
     if (complete) requirement.workflowStatus = 'COMPLETED';

@@ -21,6 +21,8 @@ export const dimension = () => integer(1, { required: false });
 export const docType = () =>
   code([
     ...Object.values(documentCollections),
+    // 20/12/2026: the defect workflow was removed; old approvals, attachments and source refs may still name it.
+    "defect_reports",
     "stocktake_plans",
     "external_references",
   ]);
@@ -58,12 +60,10 @@ export function embedRecordArray(parent, old, field, child) {
     return_inspections: "ReturnInspection",
     external_payment_confirmations: "ExternalPaymentConfirmation",
     supplier_acknowledgements: "SupplierAcknowledgement",
-    sales_order_cancellations: "SalesOrderCancellation",
+    customer_request_cancellations: "CustomerRequestCancellation",
     delivery_demand_reopenings: "DeliveryDemandReopening",
     delivery_commitment_transfers: "DeliveryCommitmentTransfer",
     stock_movements: "StockMovement",
-    stock_holds: "StockHold",
-    defect_resolution_plans: "DefectResolutionPlan",
     stocktake_resolution_plans: "StocktakeResolutionPlan",
     delivery_confirmations: "DeliveryConfirmation",
   }[old];
@@ -92,8 +92,6 @@ export function embedRecordArray(parent, old, field, child) {
     for (const row of rows) {
       if (old === "stock_movements" && !same(row.transactionId, this._id))
         this.invalidate(field, "Movement belongs to another transaction");
-      if (old === "stock_holds" && !ownsItem(row.defectReportLineId))
-        this.invalidate(field, "Hold belongs to another defect report");
       if (
         old === "stocktake_resolution_plans" &&
         !same(row.header.stocktakeId, this._id)
@@ -101,21 +99,9 @@ export function embedRecordArray(parent, old, field, child) {
         this.invalidate(field, "Plan belongs to another stocktake");
       if (
         old === "delivery_confirmations" &&
-        !same(row.header.salesOrderId, this._id)
+        !same(row.header.customerRequestId, this._id)
       )
-        this.invalidate(field, "Confirmation belongs to another sales order");
-      if (
-        old === "defect_resolution_plans" &&
-        (row.items.some((item) => !ownsItem(item.details?.defectLineId)) ||
-          (row.header.defectReportId &&
-            !same(row.header.defectReportId, this._id)) ||
-          row.sources.some(
-            (source) =>
-              source.subjectCollection === "defect_reports" &&
-              !same(source.documentId, this._id),
-          ))
-      )
-        this.invalidate(field, "Plan belongs to another defect report");
+        this.invalidate(field, "Confirmation belongs to another customer request");
     }
   });
 }

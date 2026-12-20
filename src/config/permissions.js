@@ -86,10 +86,10 @@ const permissions = [
   { code: 'stock_transfer:receive', description: 'Xác nhận cất hàng từ khu tập kết vào ô lưu trữ', uc: ['UC-70', 'UC-71', 'UC-72', 'UC-73', 'UC-74'], roles: [WAREHOUSE] },
 
   // ---------- FE-05: Bán hàng, xuất kho, giao hàng (BF-06) ----------
-  { code: 'sales_order:read', description: 'Xem đơn bán theo phạm vi', uc: ['UC-81', 'UC-82'], roles: [OWNER, ACCOUNTANT, SALES] },
-  { code: 'sales_order:create', description: 'Tạo đơn bán nháp', uc: ['UC-83'], roles: [SALES] },
-  { code: 'sales_order:update', description: 'Xác nhận, sửa, mở lại hoặc chốt phần còn lại của đơn bán', uc: ['UC-83', 'UC-84', 'UC-85', 'UC-88'], roles: [SALES] },
-  { code: 'sales_order:cancel', description: 'Hủy SO và lịch giao chưa xuất kho', uc: ['UC-85'], roles: [SALES] },
+  { code: 'customer_request:read', description: 'Xem yêu cầu khách hàng theo phạm vi', uc: ['UC-81', 'UC-82'], roles: [OWNER, ACCOUNTANT, SALES] },
+  { code: 'customer_request:create', description: 'Tạo yêu cầu khách hàng nháp', uc: ['UC-83'], roles: [SALES] },
+  { code: 'customer_request:update', description: 'Xác nhận, sửa, mở lại, chốt phần còn lại của yêu cầu khách hàng và lập phiếu xuất bán cho từng lần giao', uc: ['UC-83', 'UC-84', 'UC-85', 'UC-88'], roles: [SALES] },
+  { code: 'customer_request:cancel', description: 'Hủy yêu cầu khách hàng và lịch giao chưa xuất kho', uc: ['UC-85'], roles: [SALES] },
   { code: 'delivery_schedule:read', description: 'Xem lịch giao (kho xem theo kho được giao)', uc: [], roles: BUSINESS_ROLES },
   { code: 'delivery_order:read', description: 'Xem DO và báo cáo vấn đề', uc: [], roles: BUSINESS_ROLES },
   { code: 'delivery_order:create', description: 'Tạo DO từ lần giao', uc: [], roles: [WAREHOUSE] },
@@ -106,12 +106,11 @@ const permissions = [
   { code: 'outbound_delivery:update', description: 'Cập nhật/tái sử dụng cam kết OD', uc: [], roles: [SALES] },
 
   { code: 'picking_task:read', description: 'Xem nhiệm vụ soạn hàng', uc: [], roles: BUSINESS_ROLES },
-  { code: 'picking_task:create', description: 'Tạo nhiệm vụ soạn hàng', uc: [], roles: [WAREHOUSE] },
   { code: 'picking_task:confirm', description: 'Xác nhận soạn hàng', uc: [], roles: [WAREHOUSE] },
 
-  { code: 'goods_issue:read', description: 'Xem danh sách và chi tiết phiếu xuất bán (GI-S)', uc: ['UC-86', 'UC-87'], roles: BUSINESS_ROLES },
-  { code: 'goods_issue:create', description: 'Tạo phiếu xuất (Sales không lập phiếu xuất từ 26/11/2026)', uc: ['UC-88'], roles: [WAREHOUSE] },
-  { code: 'goods_issue:update', description: 'Cập nhật và hủy phiếu chưa thực hiện', uc: ['UC-89', 'UC-90'], roles: [WAREHOUSE, SALES] },
+  { code: 'goods_issue:read', description: 'Xem danh sách, lịch giao và chi tiết phiếu xuất bán (GI-S). Phiếu nháp chỉ người lập xem được', uc: ['UC-86', 'UC-87'], roles: BUSINESS_ROLES },
+  { code: 'goods_issue:create', description: 'Warehouse Staff lập phiếu xuất khác (kèm lệnh soạn) và phiếu xuất trả nhà cung cấp từ đơn trả đã sẵn sàng. Phiếu xuất theo yêu cầu khách hàng do Sales lập', uc: [], roles: [WAREHOUSE] },
+  { code: 'goods_issue:update', description: 'Sales Staff sửa, phát hành phiếu nháp của mình và hủy phiếu chưa xuất. Warehouse Staff sửa ô, lô, số lượng hoặc hủy phiếu đã phát hành chưa xuất', uc: ['UC-89', 'UC-90'], roles: [WAREHOUSE, SALES] },
   { code: 'goods_issue:approve', description: 'Chủ cửa hàng duyệt phiếu xuất bán do nhân viên bán hàng gửi', uc: ['UC-92'], roles: [OWNER] },
   { code: 'goods_issue:post', description: 'Xác nhận xuất kho thực tế khi bàn giao', uc: ['UC-91'], roles: [WAREHOUSE] },
 
@@ -124,12 +123,7 @@ const permissions = [
   { code: 'payment_confirmation:read', description: 'Xem xác nhận thu tiền (PAY-CFM)', uc: [], roles: BUSINESS_ROLES },
   { code: 'payment_confirmation:confirm', description: 'Xác nhận đã thu đủ tiền ngoài sau DELIVERED', uc: [], roles: [SALES] },
 
-  // ---------- FE-06: Hàng lỗi, trả hàng (BF-02, BF-07, BF-08) ----------
-  { code: 'defect:read', description: 'Xem hàng lỗi', uc: ['UC-93', 'UC-94'], roles: [OWNER, WAREHOUSE] },
-  { code: 'defect:create', description: 'Kiểm tra, cách ly và đề xuất xử lý hàng lỗi', uc: ['UC-95', 'UC-96'], roles: [WAREHOUSE] },
-  { code: 'defect:approve', description: 'Duyệt hủy/đổi phẩm cấp/giải phóng ngoài kiểm kê', uc: ['UC-97'], roles: [OWNER] },
-  { code: 'defect:execute', description: 'Thực hiện xử lý hàng lỗi đã duyệt', uc: ['UC-98'], roles: [WAREHOUSE] },
-
+  // ---------- FE-06: Trả hàng (BF-02, BF-07, BF-08) ----------
   { code: 'customer_return:read', description: 'Xem phiếu khách trả theo phạm vi', uc: ['UC-99', 'UC-100'], roles: BUSINESS_ROLES },
   { code: 'customer_return:create', description: 'Tạo yêu cầu khách trả hàng (CR)', uc: ['UC-101'], roles: [SALES] },
   { code: 'customer_return:accept', description: 'Chốt thiếu đề nghị khách trả hàng', uc: ['UC-102', 'UC-103'], roles: [SALES] },
@@ -147,8 +141,8 @@ const permissions = [
 
   { code: 'supplier_return:read', description: 'Xem yêu cầu trả nhà cung cấp (SR)', uc: ['UC-106', 'UC-107'], roles: [OWNER, ACCOUNTANT, WAREHOUSE] },
   { code: 'supplier_return:review', description: 'Duyệt hoặc trả lại đề nghị trả nhà cung cấp', uc: ['UC-108'], roles: [OWNER] },
-  { code: 'supplier_return:create', description: 'Lập và sửa đơn trả nhà cung cấp', uc: ['UC-108'], roles: [ACCOUNTANT, WAREHOUSE] },
-  { code: 'supplier_return:update', description: 'Sửa SR nháp', uc: [], roles: [WAREHOUSE] },
+  { code: 'supplier_return:create', description: 'Lập và sửa đơn trả nhà cung cấp', uc: ['UC-108'], roles: [OWNER, ACCOUNTANT] },
+  { code: 'supplier_return:update', description: 'Sửa SR nháp', uc: [], roles: [OWNER, ACCOUNTANT] },
   { code: 'supplier_return:dispatch', description: 'Ghi sổ xuất trả nhà cung cấp theo thỏa thuận', uc: ['UC-110'], roles: [WAREHOUSE] },
   { code: 'supplier_return:record_agreement', description: 'Ghi thỏa thuận NCC / biên nhận (ACK)', uc: [], roles: [ACCOUNTANT] },
   { code: 'supplier_return:close', description: 'Đối chiếu và đóng phần kho SR (không cần Owner)', uc: [], roles: [ACCOUNTANT] },
@@ -188,9 +182,9 @@ const permissions = [
 const ownerInheritanceExclusions = new Set([
   'stocktake:update',
   'stocktake:reconcile',
-  'sales_order:create',
-  'sales_order:update',
-  'sales_order:cancel',
+  'customer_request:create',
+  'customer_request:update',
+  'customer_request:cancel',
   'replenishment_request:create',
   'replenishment_request:update',
   'purchase_order:create',

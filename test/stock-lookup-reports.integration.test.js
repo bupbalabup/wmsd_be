@@ -66,7 +66,7 @@ describe('Báo cáo và tra cứu tồn', {
   const salesLine = (fx, qty) => ({ productId: id(fx.product), enteredUnit: 'Viên', enteredQty: String(qty) });
 
   async function salesAvailability(fx) {
-    const rows = expectStatus(await api('POST', '/sales-orders/availability', {
+    const rows = expectStatus(await api('POST', '/customer-requests/availability', {
       lines: [salesLine(fx, 1)],
     }, fx.sales), 200);
     assert.equal(rows.length, 1);
@@ -75,11 +75,11 @@ describe('Báo cáo và tra cứu tồn', {
   }
 
   async function confirmSale(fx, qty) {
-    const created = expectStatus(await api('POST', '/sales-orders', {
+    const created = expectStatus(await api('POST', '/customer-requests', {
       idempotencyKey: key(), customerName: 'Khách thử', customerPhone: '0900000000',
       deliveryAddress: '1 Lê Lợi, Quận 1', neededOn: '2099-01-01', lines: [salesLine(fx, qty)],
     }, fx.sales), 201);
-    expectStatus(await api('POST', '/sales-orders/' + encodeURIComponent(created.id) + '/confirm', {
+    expectStatus(await api('POST', '/customer-requests/' + encodeURIComponent(created.id) + '/confirm', {
       expectedVersion: created.version, idempotencyKey: key(),
     }, fx.sales), 200);
   }
@@ -132,7 +132,7 @@ describe('Báo cáo và tra cứu tồn', {
       return { fx, po, receivedBase };
     }
 
-    test(`Phase 1 / Ca 1: ${label} qua Đơn bán`, async () => {
+    test(`Phase 1 / Ca 1: ${label} qua Yêu cầu khách hàng`, async () => {
       const { fx, po, receivedBase } = await receiveAgainstPo();
       const row = await salesAvailability(fx);
       assert.equal(row.incomingBase, incomingBase);
@@ -140,7 +140,8 @@ describe('Báo cáo và tra cứu tồn', {
         { id: String(po._id), quantityBase: incomingBase },
       ]);
       assert.equal(row.onHandBase, receivedBase);
-      assert.equal(row.availableBase, '0');
+      // 19/12/2026 (user decision): hàng vừa nhập ở ô tập kết đã bán được.
+      assert.equal(row.availableBase, receivedBase);
       assert.equal(row.stagingBase, receivedBase);
       assert.equal(row.projectedBase, String(Number(receivedBase) + Number(incomingBase)));
     });
@@ -151,7 +152,7 @@ describe('Báo cáo và tra cứu tồn', {
       assert.equal(rows.length, 1);
       assert.deepEqual(
         [rows[0].onHandBase, rows[0].heldBase, rows[0].incomingBase, rows[0].availableBase],
-        [receivedBase, '0', incomingBase, '0'],
+        [receivedBase, '0', incomingBase, receivedBase],
       );
     });
   }
@@ -178,7 +179,7 @@ describe('Báo cáo và tra cứu tồn', {
     assert.equal((await salesAvailability(fx)).incomingBase, '28');
   });
 
-  test('Phase 5 / Ca 2: tồn 20, đơn bán giữ 15, đặt mua 50 → khả dụng 5, dự kiến 55', async () => {
+  test('Phase 5 / Ca 2: tồn 20, yêu cầu khách hàng giữ 15, đặt mua 50 → khả dụng 5, dự kiến 55', async () => {
     const fx = await createFixture({ locationType: 'STORAGE' });
     await m.WarehouseLocation.updateOne({ _id: fx.locations[0]._id }, { isPickable: true });
     const balance = await seedStock(fx, 20);
@@ -212,7 +213,8 @@ describe('Báo cáo và tra cứu tồn', {
     const rows = expectStatus(await lookup(id(a.product), a.sales), 200);
     assert.equal(rows.length, 1);
     const [row] = rows;
-    assert.deepEqual([row.onHandBase, row.heldBase, row.incomingBase, row.availableBase], ['30', '15', '0', '5']);
+    // Ô của kho B là ô tập kết: 10 viên ở đó cũng bán được (20 + 10 - 15 đã cam kết).
+    assert.deepEqual([row.onHandBase, row.heldBase, row.incomingBase, row.availableBase], ['30', '15', '0', '15']);
     assert.deepEqual(row.places.map(({ warehouseCode, locationCode, batch, quantityBase }) => [warehouseCode, locationCode, batch, quantityBase]).sort(),
       [[a.warehouse.code, a.locations[0].code, a.lot.manufacturerLot, '20'],
        [b.warehouse.code, b.locations[0].code, a.lot.manufacturerLot, '10']].sort());

@@ -8,7 +8,7 @@
 
 ## Cách xử lý
 
-1. Administrator tạo tài khoản bằng tên đăng nhập và email chưa sử dụng. Chọn vai trò và kho nếu cần. Hệ thống tạo mật khẩu ban đầu và gửi email.
+1. Administrator tạo tài khoản bằng tên đăng nhập và email chưa sử dụng. Chọn vai trò. Màn hình tự gán kho đang hoạt động và không cho đổi. Hệ thống tạo mật khẩu ban đầu và gửi email.
 2. Người dùng đăng nhập bằng thông tin hợp lệ, xem hồ sơ, đổi mật khẩu hoặc xác minh địa chỉ email mới bằng OTP. Khi quên mật khẩu, dùng luồng khôi phục qua email. Đăng xuất khi kết thúc.
 3. Khi đổi vai trò, gỡ phân công kho hoặc vô hiệu hóa tài khoản, kiểm tra công việc thuộc phạm vi bị mất trước khi lưu thay đổi.
 4. Nếu còn đồng nghiệp đủ quyền, nhóm tiếp tục trên chứng từ cũ. Nếu bị chặn, Administrator xem mã chứng từ, phân công người phù hợp hoặc chờ hoàn tất rồi thử lại.

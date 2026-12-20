@@ -6,7 +6,8 @@ import { requirePermission, requireWarehouseAccess } from '../../shared/utils/ac
 import { ApiError, notFoundError, validationError } from '../../shared/utils/ApiError.js';
 import { guardLocations, locationAt } from '../../shared/utils/stock.js';
 import { assertLocationLoad, assertStorageDimensions, locationContents, rowsVolume } from '../../shared/utils/location-space.js';
-import { putawayProgress, putawayRows, taskPostings } from './putaway-progress.js';
+import { putawayRows, taskPostings } from './putaway-progress.js';
+import { stagingProgress } from './staging-supply.js';
 
 /**
  * Destination capacity reservations shared by PUTAWAY and RELOCATE orders.
@@ -59,7 +60,7 @@ export function reserveDestinations(user, id, input) {
     const receipt = requirement && await GoodsReceipt.findById(requirement.header.sourceDocumentId).session(session);
     if (!receipt || !same(receipt.header.warehouseId, task.header.warehouseId)) throw notFoundError();
     const rows = putawayRows(receipt);
-    const remaining = new Map(putawayProgress(task, receipt, await taskPostings(task._id, session)).map(row => [row.receiptLineId, exact(row.remainingQtyBase)]));
+    const remaining = new Map((await stagingProgress(task, receipt, await taskPostings(task._id, session), session)).map(row => [row.receiptLineId, exact(row.remainingQtyBase)]));
     const products = await Product.find({ _id: { $in: rows.map(row => row.productId) } })
       .select('_id name sku baseUnit wholeBaseUnits lengthMm widthMm heightMm unitWeightKg').session(session).lean();
 

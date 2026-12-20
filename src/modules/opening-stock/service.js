@@ -1,23 +1,24 @@
 import { registerWarehouseWork } from '../../shared/utils/warehouse-work.js';
 import * as m from '../../models/runtime.js';
 import { exact, ExactDecimal } from '../../models/model-utils.js';
-import { checkBinCapacity, locationLoadCheck } from '../../models/capacity.js';
 import { dto, transaction } from '../../shared/utils/persistence.js';
 import { command, scopedDocument, same, checkVersion, saveVersion, newId } from '../../shared/utils/document-command.js';
 import { nextDocumentFields } from '../../shared/utils/document-number.js';
 import { makeItem } from '../../shared/utils/document-items.js';
 import { requirePermission, requireWarehouseAccess, isOwner } from '../../shared/utils/access.js';
-import { validationError, forbiddenError } from '../../shared/utils/ApiError.js';
-import { guardWarehouses, guardLocations, beginStock, balanceAt, receiveStock, verifyCapacity } from '../../shared/utils/stock.js';
+import { ApiError, validationError, forbiddenError } from '../../shared/utils/ApiError.js';
+import { guardWarehouses, guardLocations, beginStock, balanceAt, receiveStock, stocktakeLockedLocations, verifyCapacity } from '../../shared/utils/stock.js';
 import { appendAudit } from '../../shared/utils/audit.js';
-import { cartonUnitCode, resolveConversion, toBaseQuantity } from '../../shared/utils/conversions.js';
+import { cartonUnitCode, preloadCartonConversions, resolveConversion, toBaseQuantity } from '../../shared/utils/conversions.js';
 import { normalizeCode } from '../../shared/utils/domain.js';
 import { lotKey } from '../../shared/utils/lotIdentity.js';
-import { activeDestinationReservations, rowsVolume } from '../../shared/utils/location-space.js';
 import { fold, preloadProductsBySkus } from '../../shared/utils/product-lookup.js';
-import { openingRow, CLOCK_SKEW_MS } from './validation.js';
+import { openingRow, locationCode, CLOCK_SKEW_MS } from './validation.js';
 import { UNITS } from '../../shared/utils/units.js';
 
+import { checkOpeningCapacity, locationProblem, locationSizeProblem, suggestOpeningLocations } from './location-capacity.js';
+
+const openingGoods = openingRow.omit({ locationCode: true });
 const ACTIVE = ['DRAFT', 'POSTED'];
 const LIMIT = '100000000000000';
 const replay = (id, user, session) => { allowed(user, 'opening_stock:read'); return scopedDocument(m.OpeningStock, id, user, session); };
@@ -36,13 +37,15 @@ const hasActiveDocuments = (warehouseId, session) =>
 export async function options(user) {
   allowed(user, 'opening_stock:read');
   const [warehouses, counts, locations] = await Promise.all([
-    m.Warehouse.find({ isActive: true }).select('_id code name openingCutoffAt openingClosedAt').lean(),
+    m.Warehouse.find({ isActive: true }).select('_id code name openingCutoffAt openingClosedAt clearHeightMm').lean(),
     m.OpeningStock.aggregate([{ $match: { workflowStatus: { $in: ACTIVE } } },
       { $group: { _id: { warehouseId: '$header.warehouseId', status: '$workflowStatus' }, count: { $sum: 1 } } }]),
-    m.WarehouseLocation.find({ isActive: true, locationType: 'STORAGE' }).select('_id warehouseId code name').lean(),
+    m.WarehouseLocation.find({ isActive: true, locationType: 'STORAGE' })
+      .select('_id warehouseId code name isActive locationType rackSetupPending rack usableLengthMm usableWidthMm').lean(),
   ]);
   const count = (warehouseId, status) => counts.find(row => same(row._id.warehouseId, warehouseId) && row._id.status === status)?.count ?? 0;
-  const active = new Set(warehouses.map(w => String(w._id)));
+  const active = new Map(warehouses.map(w => [String(w._id), w]));
+  const locked = await stocktakeLockedLocations(locations.map(l => l._id), null);
   return {
     warehouses: warehouses.map(row => {
       const draftCount = count(row._id, 'DRAFT'), postedCount = count(row._id, 'POSTED'), closed = Boolean(row.openingClosedAt);
@@ -51,7 +54,8 @@ export async function options(user) {
     }),
     units: UNITS.filter(u => u.areaMm2 == null).map(u => ({ code: u.code, name: u.name, isCarton: u.isCarton })),
     locations: locations.filter(l => active.has(String(l.warehouseId)))
-      .map(l => ({ id: String(l._id), warehouseId: String(l.warehouseId), code: l.code, name: l.name ?? null })),
+      .map(l => ({ id: String(l._id), warehouseId: String(l.warehouseId), code: l.code, name: l.name ?? null,
+        reason: locationProblem(l, locked) || locationSizeProblem(l, active.get(String(l.warehouseId))) })),
   };
 }
 export async function list(user) {
@@ -81,8 +85,8 @@ async function openWarehouse(user, warehouseId, session, lock = false) {
   requireWarehouseAccess(user, warehouseId);
   if (lock) await guardWarehouses([warehouseId], session);
   const warehouse = await m.Warehouse.findOne({ _id: warehouseId, isActive: true }).session(session ?? null);
-  if (!warehouse) throw validationError('Kho không tồn tại hoặc đã ngừng hoạt động.');
-  if (warehouse.openingClosedAt) throw validationError('Kho đã chốt tồn đầu; sai lệch sau đó xử lý bằng kiểm kê.');
+  if (!warehouse) throw new ApiError(400, 'Kho không tồn tại hoặc đã ngừng hoạt động.', { code: 'OPENING_WAREHOUSE_INACTIVE' });
+  if (warehouse.openingClosedAt) throw new ApiError(400, 'Kho đã chốt tồn đầu. Sai lệch sau đó xử lý bằng kiểm kê.', { code: 'OPENING_PERIOD_CLOSED' });
   return warehouse;
 }
 
@@ -107,13 +111,6 @@ async function resolveCutoff(warehouse, openingAt, session) {
   if (first) throw validationError(`Kho đã có nghiệp vụ nhập/xuất từ ngày ${vnTime.format(first)}. Chọn mốc sớm hơn ngày đó.`);
   return { cutoffAt: at, fixed: false };
 }
-
-const CAPACITY_MESSAGES = {
-  'Bin capacity exceeded': 'Vượt sức chứa của vị trí (tính cả tồn hiện có)',
-  'Carton dimensions do not fit bin': 'Hộp không vừa vị trí',
-  'Bin capacity dimensions required': 'Vị trí hoặc kho chưa khai báo kích thước',
-  'Carton packaging differs from fixed batch specification': 'Quy cách hộp khác quy cách lô',
-};
 
 function allowedUnit(uoms, product, entered) {
   const isAllowed = uom => uom.code === product.baseUnit || (uom.isCarton && uom.areaMm2 == null);
@@ -145,10 +142,6 @@ function openingItems(product, batch, uom, qty, location, rowErrors, packageUnit
   }
   if (loose.gt(0)) {
     const { lengthMm, widthMm, heightMm } = product;
-    if ([lengthMm, widthMm, heightMm].some(size => size == null || !exact(size).gt(0))) {
-      rowErrors.push({ field: 'enteredQty', message: 'Sản phẩm thiếu kích thước để tính thể tích hàng lẻ.' });
-      return [];
-    }
     const volume = loose.mul(exact(lengthMm)).mul(exact(widthMm)).mul(exact(heightMm)).toDecimalPlaces(3, ExactDecimal.ROUND_CEIL);
     if (volume.gte(LIMIT)) { rowErrors.push({ field: 'enteredQty', message: 'Thể tích hàng lẻ vượt giới hạn lưu tồn.' }); return []; }
     items.push({ ...base, packagingState: 'LOOSE', qtyBase: loose.toFixed(), enteredUnit: product.baseUnit,
@@ -157,59 +150,10 @@ function openingItems(product, batch, uom, qty, location, rowErrors, packageUnit
   return items;
 }
 
-// Capacity per location, including stock already there (same rule as verifyCapacity).
-async function capacityErrors(warehouse, rows, batchesById, session) {
-  const locationIds = [...new Set(rows.flatMap(r => r.items.map(i => String(i.locationId))))];
-  if (!locationIds.length) return new Map();
-  const locations = await m.WarehouseLocation.find({ _id: { $in: locationIds } }).session(session ?? null).lean();
-  const points = await m.StockHoldingPoint.find({ type: 'LOCATION', locationId: { $in: locationIds } }).session(session ?? null).lean();
-  const balances = await m.InventoryBalance.find({ holdingPointId: { $in: points.map(p => p._id) } }).session(session ?? null).lean();
-  const missing = balances.map(b => String(b.batchId)).filter(id => !batchesById.has(id));
-  for (const batch of missing.length ? await m.ProductBatch.find({ _id: { $in: missing } }).session(session ?? null).lean() : []) batchesById.set(String(batch._id), batch);
-  const reservations = await activeDestinationReservations(locationIds, session);
-  const productIds = [...batchesById.values()].map(row => row.productId).concat(reservations.map(row => row.productId));
-  const products=await m.Product.find({_id:{$in:productIds}}).session(session??null).lean();
-  const productOf = id => products.find(p => same(p._id, id));
-  const productOfBatch = id => productOf(batchesById.get(String(id))?.productId);
-  const errors = new Map();
-  for (const locationId of locationIds) {
-    const point = points.find(p => same(p.locationId, locationId)) ?? { _id: locationId, type: 'LOCATION', locationId };
-    const items = rows.flatMap(r => r.items).filter(i => same(i.locationId, locationId));
-    const added = items.map(item => ({ holdingPointId: point._id, batchId: item.lotId, measuredLoad:item.measuredLoad, quantityBase: item.qtyBase, packagingPortions: [portionFor(item)] }));
-    // C-13 (10/12/2026): posting (receiveStock -> verifyCapacity) also counts other tasks' reserved volume here.
-    const held = reservations.filter(r => same(r.locationId, locationId));
-    const reservedVolume = held.length ? rowsVolume(held.map(r => ({ product: productOf(r.productId), quantityBase: r.openQty.toFixed() }))) : null;
-    try {
-      // 09/12/2026: several products/lots may share a STORAGE location; only the combined volume is checked.
-      checkBinCapacity({ products, warehouses: [warehouse], warehouse_locations: locations, product_batches: [...batchesById.values()],
-        stock_holding_points: [point], inventory_balances: [...balances.filter(b => same(b.holdingPointId, point._id)), ...added],
-        reserved_volumes: new Map(reservedVolume?.gt(0) ? [[String(locationId), reservedVolume]] : []) });
-    } catch (error) {
-      errors.set(locationId, CAPACITY_MESSAGES[error.message] ?? error.message);
-      continue;
-    }
-    // C-13: the load rule posting applies (assertLocationLoad), computed in memory from the rows loaded above:
-    // no extra reads per location, and nothing runs in parallel on the transaction session.
-    if (warehouse.weightEnforcement !== 'ENFORCED') continue;
-    const location = locations.find(l => same(l._id, locationId));
-    const check = locationLoadCheck({ maxLoadKg: location.maxLoadKg,
-      occupied: balances.filter(b => same(b.holdingPointId, point._id)).map(b => ({ product: productOfBatch(b.batchId), quantityBase: String(b.quantityBase) })),
-      reserved: held.map(r => ({ product: productOf(r.productId), quantityBase: r.openQty.toFixed() })),
-      requested: items.map(i => ({ product: productOf(i.productId), quantityBase: i.qtyBase })) });
-    if (check.reason === 'LOCATION_MAX_LOAD_MISSING') errors.set(locationId, `Ô ${location.code} chưa khai báo tải trọng tối đa; nhập tải trọng tối đa (kg) ở trang sửa vị trí.`);
-    else if (check.status === 'WEIGHT_NOT_CONFIGURED') errors.set(locationId, `Ô ${location.code} có mã hàng chưa khai báo khối lượng đơn vị; nhập khối lượng trước.`);
-    else if (check.status === 'EXCEEDED') errors.set(locationId, `Ô ${location.code}: vượt tải trọng tối đa ${check.maxLoadKg} kg (đang có ${check.occupiedKg} kg, đã giữ chỗ ${check.reservedKg} kg, thêm ${check.requestedKg} kg).`);
-  }
-  return errors;
-}
-
-// Resolves file/manual rows against existing catalogue codes only. It never writes to the database.
-async function resolveRows(input, warehouse, session, { warnings = false } = {}) {
-  const raws = input.rows;
-  const parsed = raws.map(raw => openingRow.safeParse(raw));
+// Catalogue and conversions are loaded in batches, including when the cell has no location yet.
+async function resolveGoods(raws, session) {
+  const parsed = raws.map(({ locationCode: _location, ...raw }) => openingGoods.safeParse(raw));
   const ok = parsed.filter(p => p.success).map(p => p.data);
-  // Sequential: a transaction session does not support parallel operations.
-  const locations = await m.WarehouseLocation.find({ warehouseId: warehouse._id }).session(session ?? null).lean();
   const cache = await preloadProductsBySkus(ok.map(r => r.sku), session);
   const productIds = [...cache.values()].flat().map(p => p._id);
   // Every lot of these SKUs' products: a stored code with double spaces would be missed by a query on the normalized code.
@@ -218,11 +162,13 @@ async function resolveRows(input, warehouse, session, { warnings = false } = {})
   const lotsByProduct = new Map();
   for (const batch of batches) {
     const lots = lotsByProduct.get(String(batch.productId)) ?? new Map();
-    lots.set(lotKey(batch.manufacturerLot), [...(lots.get(lotKey(batch.manufacturerLot)) ?? []), batch]);
+    const key = lotKey(batch.manufacturerLot);
+    if (!lots.has(key)) lots.set(key, []);
+    lots.get(key).push(batch);
     lotsByProduct.set(String(batch.productId), lots);
   }
-  const locks = await m.StocktakeLocationLock.find({ locationId: { $in: locations.map(l => l._id) }, status: 'LOCKED' }).select('locationId').session(session ?? null).lean();
-  const factors = new Map();
+  const cartonConversions = await preloadCartonConversions(productIds, batches.map(b => b._id), session);
+  const conversions = new Map();
   const rows = [];
   for (const [index, raw] of raws.entries()) {
     const result = { index, rowNo: raw.rowNo ?? index + 1, errors: [], warnings: [], items: [] };
@@ -255,12 +201,6 @@ async function resolveRows(input, warehouse, session, { warnings = false } = {})
       if (batch.identificationStatus !== 'VERIFIED') { error('manufacturerLot', 'Lô chưa xác minh'); batch = null; }
       else if (!Number.isSafeInteger(batch.piecesPerCarton) || batch.piecesPerCarton < 1) { error('manufacturerLot', 'Lô thiếu số viên mỗi hộp hợp lệ'); batch = null; }
     }
-    const location = locations.find(l => fold(l.code) === fold(row.locationCode));
-    if (!location) error('locationCode', `Vị trí chưa có trong kho ${warehouse.code}`);
-    else if (!location.isActive) error('locationCode', 'Vị trí đã ngừng hoạt động');
-    else if (location.rackSetupPending) error('locationCode','Hãy cấu hình kệ và tầng cho vị trí');
-    else if (location.locationType !== 'STORAGE') error('locationCode', 'Vị trí không phải khu lưu trữ');
-    else if (locks.some(lock => same(lock.locationId, location._id))) error('locationCode', 'Vị trí đang khóa kiểm kê');
     let uom;
     if (product) {
       const unit = allowedUnit(UNITS, product, row.enteredUnit);
@@ -269,15 +209,19 @@ async function resolveRows(input, warehouse, session, { warnings = false } = {})
     }
     if (!product || !batch || !uom) continue;
     const factorKey = `${product._id}|${batch._id}|${uom.code}`;
-    let factor = factors.get(factorKey);
-    if (!factor) {
-      try { factor = await resolveConversion(product, batch, uom.code, session ?? null); factors.set(factorKey, factor); }
-      catch (err) {
+    if (!conversions.has(factorKey)) {
+      try {
+        const factor = await resolveConversion(product, batch, uom.code, session ?? null, { cartonConversions, enteredUom: uom });
+        const packageUnit = await cartonUnitCode(product, batch, uom, session ?? null, { cartonConversions });
+        conversions.set(factorKey, { factor, packageUnit });
+      } catch (err) {
         const fallback = `Thiếu quy đổi ${uom.code} cho SKU ${product.sku}, lô ${batch.manufacturerLot}`;
-        error('enteredUnit', err?.message && !err.message.startsWith('Thiếu quy đổi') ? err.message : fallback);
-        continue;
+        conversions.set(factorKey, { error: err.message.startsWith('Thiếu quy đổi') ? fallback : err.message });
       }
     }
+    const conversion = conversions.get(factorKey);
+    if (conversion.error) { error('enteredUnit', conversion.error); continue; }
+    const { factor, packageUnit } = conversion;
     const qty = toBaseQuantity(row.enteredQty, factor, product, uom);
     if (!qty.gt(0) || qty.decimalPlaces() > 6 || qty.gte(LIMIT)) { error('enteredQty', 'Số lượng quy đổi sang đơn vị gốc không hợp lệ'); continue; }
     if (product.wholeBaseUnits && !qty.isInteger()) {
@@ -292,30 +236,57 @@ async function resolveRows(input, warehouse, session, { warnings = false } = {})
     if (measured && Object.values(size).some(v=>!v || !/^\d{1,14}(\.\d{1,3})?$/.test(v) || !exact(v).gt(0))) {
       error('loadHeightMm','Nhập đủ dài, rộng, cao thực đo gồm đế (mm), lớn hơn 0'); continue;
     }
-    let packageUnit;
-    try { packageUnit = await cartonUnitCode(product, batch, uom, session ?? null); }
-    catch (err) { error('enteredUnit', err.message); continue; }
-    result.items = openingItems(product, batch, uom, qty, location, result.errors, packageUnit);
-    if (measured) for (const item of result.items) item.measuredLoad = size;
+    result.demand = { product, batchId: batch._id, quantityBase: qty.toFixed(), piecesPerCarton: batch.piecesPerCarton, packageUnit };
+    result.itemData = { product, batch, uom, qty, packageUnit, measured: measured ? size : null };
     Object.assign(result, { product: product.name, sku: product.sku, batch: batch.manufacturerLot, tone: batch.tone ?? null,
-      location: location.code, quantityBase: qty.toFixed(), unit: product.baseUnit, pair: `${batch._id}|${location._id}` });
+      quantityBase: qty.toFixed(), unit: product.baseUnit });
   }
+  return rows;
+}
 
+async function warehouseLocations(warehouse, session) {
+  const slots = await m.WarehouseLocation.find({ warehouseId: warehouse._id }).session(session ?? null).lean();
+  const locked = await stocktakeLockedLocations(slots.map(slot => slot._id), session ?? null);
+  return { slots, locked, byCode: new Map(slots.map(slot => [fold(slot.code), slot])) };
+}
+
+export async function locationSuggestions(user, input) {
+  allowed(user, 'opening_stock:create');
+  const warehouse = await openWarehouse(user, input.warehouseId);
+  const { slots, locked, byCode } = await warehouseLocations(warehouse);
+  const rows = await resolveGoods(input.rows);
+  for (const row of rows) row.slot = byCode.get(fold(input.rows[row.index].locationCode));
+  return suggestOpeningLocations(warehouse, slots, locked, rows, input.targetIndex);
+}
+
+// Resolves the same goods for preview and create, and requires a valid location on every row.
+async function resolveRows(input, warehouse, session, { warnings = false } = {}) {
+  const { locked, byCode } = await warehouseLocations(warehouse, session);
+  const rows = await resolveGoods(input.rows, session);
+  for (const row of rows) {
+    const code = locationCode.safeParse(input.rows[row.index].locationCode ?? '');
+    const slot = code.success ? byCode.get(fold(code.data)) : undefined;
+    row.slot = slot;
+    if (slot) row.location = slot.code;
+    row.locationError = !code.success ? code.error.issues[0].message : !slot
+      ? `Vị trí ${code.data} chưa có trong kho ${warehouse.code}.` : locationProblem(slot, locked);
+    if (row.locationError) row.errors.unshift({ field: 'locationCode', message: row.locationError });
+  }
+  await checkOpeningCapacity(warehouse, rows, session);
+  for (const row of rows) {
+    if (!row.itemData || row.errors.length) continue;
+    const { product, batch, uom, qty, packageUnit, measured } = row.itemData;
+    const slot = row.slot;
+    row.pair = `${batch._id}|${slot._id}`;
+    row.items = openingItems(product, batch, uom, qty, slot, row.errors, packageUnit);
+    if (measured) for (const item of row.items) item.measuredLoad = measured;
+  }
   const good = rows.filter(r => !r.errors.length && r.items.length);
   const fileErrors = [];
-  if (good.length) {
-    const capacity = await capacityErrors(warehouse, good, new Map(batches.map(b => [String(b._id), b])), session);
-    for (const row of good) {
-      const message = capacity.get(String(row.items[0].locationId));
-      if (message) row.errors.push({ field: 'locationCode', message });
-    }
-  }
-
   if (warnings) {
     // D3: same lot + location is allowed; warn so a re-uploaded file is noticed before saving.
-    const clean = good.filter(r => !r.errors.length);
     const firstRow = new Map();
-    for (const row of clean) {
+    for (const row of good) {
       const first = firstRow.get(row.pair);
       if (first) row.warnings.push({ field: 'locationCode', message: `Trùng lô và vị trí với dòng ${first.rowNo}` });
       else firstRow.set(row.pair, row);
@@ -323,7 +294,7 @@ async function resolveRows(input, warehouse, session, { warnings = false } = {})
     const pairs = [...firstRow.values()].map(r => ({ lotId: r.items[0].lotId, locationId: r.items[0].locationId }));
     const others = pairs.length ? await m.OpeningStock.find({ 'header.warehouseId': warehouse._id, workflowStatus: { $in: ACTIVE },
       $or: pairs.map(pair => ({ items: { $elemMatch: pair } })) }).select('documentNo workflowStatus items.lotId items.locationId items.qtyBase').session(session ?? null).lean() : [];
-    for (const row of clean) {
+    for (const row of good) {
       const [lotId, locationId] = row.pair.split('|');
       for (const other of others) {
         const quantity = other.items.filter(i => same(i.lotId, lotId) && same(i.locationId, locationId)).reduce((sum, i) => sum.plus(String(i.qtyBase)), exact('0'));
@@ -338,7 +309,7 @@ async function resolveRows(input, warehouse, session, { warnings = false } = {})
   return { rows, fileErrors, valid: rows.every(r => !r.errors.length) && !fileErrors.length };
 }
 
-const publicRow = ({ items, pair, ...row }) => row;
+const publicRow = ({ items, pair, itemData, demand, slot, locationError, ...row }) => row;
 const firstError = rows => {
   const row = rows.find(r => r.errors.length);
   return row ? `Dòng ${row.rowNo}${row.errors[0].field ? ` (${row.errors[0].field})` : ''}: ${row.errors[0].message}` : '';
@@ -388,13 +359,31 @@ export function act(user, id, action, input) {
       return { document: saved, versionBefore: before, reason: input.reason };
     }
     if (document.workflowStatus !== 'DRAFT') throw validationError('Phiếu đã ghi tồn hoặc đã hủy; không thể ghi tồn lần nữa.');
-    await openWarehouse(actor, warehouseId, session, true);
+    const warehouse = await openWarehouse(actor, warehouseId, session, true);
     const covered = document.header.coveredLocationIds;
-    await guardLocations(covered, session);
-    const locations = await m.WarehouseLocation.find({ _id: { $in: covered } }).session(session);
-    if (locations.length !== new Set(covered.map(String)).size || locations.some(l => !same(l.warehouseId, warehouseId) || l.locationType !== 'STORAGE')) {
-      throw validationError('Vị trí trong phiếu không còn là khu lưu trữ của kho; hủy nháp và nhập lại.');
+    const coveredIds = new Set(covered.map(String));
+    const locations = await m.WarehouseLocation.find({ _id: { $in: covered } }).session(session).lean();
+    const locked = await stocktakeLockedLocations(covered, session);
+    const byId = new Map(locations.map(location => [String(location._id), location]));
+    const reenter = ' Hãy kiểm tra lại ô thực tế hoặc hủy nháp và lập lại phiếu.';
+    for (const id of coveredIds) {
+      const slot = byId.get(id);
+      if (!slot || !same(slot.warehouseId, warehouseId)) throw validationError('Vị trí trong phiếu không còn thuộc kho.' + reenter);
+      const reason = locationProblem(slot, locked);
+      if (reason) throw validationError(reason + reenter);
     }
+    await guardLocations(covered, session);
+    const products = await m.Product.find({ _id: { $in: document.items.map(item => item.productId) } }).session(session).lean();
+    const byProduct = new Map(products.map(product => [String(product._id), product]));
+    const rows = document.items.map(item => {
+      const slot = byId.get(String(item.locationId));
+      if (!slot) throw validationError('Dòng hàng nằm ngoài vị trí của phiếu.' + reenter);
+      return { slot, rowNo: item.lineNo, errors: [], warnings: [],
+        demand: { product: byProduct.get(String(item.productId)), batchId: item.lotId, quantityBase: String(item.qtyBase) } };
+    });
+    await checkOpeningCapacity(warehouse, rows, session);
+    const capacityError = firstError(rows);
+    if (capacityError) throw validationError(capacityError + reenter);
     let posting;
     if (document.items.length) {
       posting = beginStock(document, actor, 'OPENING', input);
@@ -402,7 +391,6 @@ export function act(user, id, action, input) {
       for (const item of document.items) {
         // Revalidate identities and retain the accepted historical conversion snapshot.
         await makeItem({ productId: item.productId, lotId: item.lotId, enteredUnit: item.enteredUnit, enteredQty: String(item.enteredQty) }, item.lineNo, session, { previous: item });
-        if (!covered.some(locationId => same(locationId, item.locationId))) throw validationError('Dòng hàng nằm ngoài vị trí của phiếu.');
         const balance = await balanceAt({ type: 'LOCATION', locationId: item.locationId }, { batchId: item.lotId, ownerType: 'STORE' }, item.qualityStatus, session);
         // Adds to any balance already there (D3).
         await receiveStock(balance, item, [portionFor(item)], posting, actor, session);

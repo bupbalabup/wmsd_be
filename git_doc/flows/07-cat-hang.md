@@ -9,9 +9,9 @@
 ## Cách xử lý
 
 1. Phiếu mua, khách trả hoặc nhập khác đã ghi sổ có dòng GOOD đủ điều kiện thì phát sinh yêu cầu cất và lệnh PUTAWAY. Mở lại sử dụng lệnh hiện có.
-2. Kiểm tra các dòng theo lô, số đã cất và còn lại. Xem ô gợi ý, tách dòng để chọn nhiều ô hoặc giữ chỗ cho kế hoạch. Với hàng khách trả, tổng lượng theo lô giữ số hộp nguyên và viên lẻ từ phiếu nhập. Khi có đủ quy cách, cột SL cất cho nhập riêng số hộp nguyên và viên lẻ. Không được vượt lượng còn lại của từng loại. Sau mỗi lượt, kho chỉ chuyển phần đã chọn. Lệnh còn mở nếu chưa cất đủ. Lệnh cũ thiếu dữ liệu bao bì giữ cách nhập một đơn vị. Phiếu mua và nhập khác vẫn dùng bộ chọn đơn vị.
-3. Nhập lượng thực cất từng ô. Hệ thống kiểm tra lại các ô trong cùng lượt. Khi thành công, tồn chuyển từ staging vào storage.
-4. Lệnh PARTIAL còn hàng để cất tiếp. Khi hết phần còn lại, lệnh thành CONFIRMED và yêu cầu nội bộ thành COMPLETED.
+2. Kiểm tra các dòng theo lô, số đã cất và còn lại. Xem ô gợi ý, tách dòng để chọn nhiều ô hoặc giữ chỗ cho kế hoạch. Mọi nguồn (mua, khách trả, nhập khác) nhập lượng cất giống nhau: cột **Đơn vị tính** chọn Hộp hoặc đơn vị gốc, cột **SL cất** nhập một số theo đơn vị đó. Không được vượt lượng còn chờ cất. Với hàng khách trả, lượng đầy đủ của dòng hiển thị theo số hộp nguyên và viên lẻ ghi trên phiếu nhập. Nếu phiếu có viên lẻ, đơn vị mặc định là đơn vị gốc. Sau mỗi lượt, kho chỉ chuyển phần đã chọn. Lệnh còn mở nếu chưa cất đủ. API vẫn nhận `cartonQtyBase` để kiểm tra riêng hộp nguyên và viên lẻ của hàng khách trả, nhưng màn hình không gửi trường này (quyết định ngày 20/12/2026).
+3. Nhập lượng thực cất từng ô. Hệ thống kiểm tra lại các ô trong cùng lượt. Khi thành công, mỗi dòng ghi một lần chuyển từ số dư ô tập kết sang số dư ô đích trong cùng kho. Ô tập kết giảm, ô đích tăng đúng lượng cất và tổng tồn kho không đổi. Màn cất hàng hiển thị ô tập kết nguồn của từng dòng. Bước xác nhận nêu lượng giảm ở ô tập kết và lượng tăng ở ô đích.
+4. Lệnh PARTIAL còn hàng để cất tiếp. Khi hết phần còn lại, lệnh thành CONFIRMED và yêu cầu nội bộ thành COMPLETED. Nếu phần còn lại ở ô tập kết đã được xuất bán hết, lệnh tự đóng theo CAT-10.
 
 ## Quy tắc nghiệp vụ
 
@@ -23,6 +23,9 @@
 - **CAT-06.** Thể tích là giới hạn cứng. Chế độ MONITOR chỉ cảnh báo về tải trọng. Ở ENFORCED phải có tải trọng cho phép và dữ liệu cân nặng cần thiết. Không đủ dữ liệu thì không cho đặt.
 - **CAT-07.** Ưu tiên cùng lô, cùng sản phẩm khác lô, ô trống, sau cùng mới đến ô có sản phẩm khác. Trong cùng nhóm, ưu tiên ô nhỏ nhất có thể nhận hết. Nếu không có, chọn ô còn nhận được nhiều nhất rồi chia phần dư.
 - **CAT-08.** Cộng mọi dòng cùng đích trong lượt, kiểm tra lại sức chứa lúc giữ chỗ và ghi nhận. Một ô vi phạm thì không ghi dở lượt đó. Áp dụng cùng giới hạn cho [chuyển vị trí](08-chuyen-vi-tri.md).
+
+- **CAT-09.** Bộ chọn vị trí hiển thị hai thước Thể tích và Tải trọng gồm phần đã dùng, phần đang giữ và lượng sắp cất. Phần vượt sức chứa được tô riêng và ghi bằng chữ. Khi lượng chọn vượt chỗ của một ô, sơ đồ 3D tô cảnh báo cho ô đó và nêu lượng còn nhận được cùng phần vượt. Người dùng phải đọc cảnh báo rồi bấm **Chọn** để lấy ô đó. Lượng được đặt vẫn theo CAT-06 và CAT-08. Vượt tải trọng ở MONITOR chỉ cảnh báo.
+- **CAT-10.** Hàng ở ô tập kết đã bán được ([TON-01](03-ton-kho.md)), nên phiếu xuất bán có thể lấy hoặc giữ một phần trước khi cất. Lượng còn chờ cất của mỗi dòng là phần nhỏ hơn giữa lượng chưa cất theo sổ và lượng còn tự do trên số dư tập kết của dòng đó. Màn cất hàng nêu phần đã xuất bán hoặc đang giữ cho phiếu xuất. Một dòng coi như xong khi đã cất đủ hoặc số dư tập kết của nó về 0. Khi phiếu xuất bán ghi sổ làm hết hàng ở ô tập kết, lệnh cất còn mở tự thành CONFIRMED, yêu cầu nội bộ thành COMPLETED và giữ chỗ còn lại được nhả.
 
 ## Tính lượng tối đa có thể nhận
 
@@ -42,5 +45,7 @@
 ## Đối chiếu với ứng dụng
 
 Các đường dẫn chính trên FE gồm `/putaways`, `/receipts/:id/putaway`, `/transfer-tasks/:id`.
+
+Danh sách `GET /api/putaway/tasks` lọc theo `status`: mặc định OPEN, còn `ALL` lấy mọi trạng thái. Tham số `q` khớp mã lệnh cất (LCV), mã yêu cầu (YCNB), mã phiếu nhận hoặc mã sản phẩm. Màn `/putaways` hiện cả mã yêu cầu và mã lệnh cất. Lệnh cất dùng chung tiền tố LCV với lệnh chuyển vị trí nhưng chỉ có trong danh sách này, không có trong [chuyển vị trí](08-chuyen-vi-tri.md).
 
 [putaway.service.js](../../src/modules/putaway/putaway.service.js) · [destination-capacity.js](../../src/modules/putaway/destination-capacity.js) · [bin-candidates.js](../../src/modules/putaway/bin-candidates.js) · [destination-reservations.js](../../src/modules/putaway/destination-reservations.js) · [capacity.js](../../src/models/capacity.js) · [stock.js](../../src/shared/utils/stock.js)

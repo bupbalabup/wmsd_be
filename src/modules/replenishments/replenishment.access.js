@@ -26,8 +26,14 @@ export function canAccessWarehouse(user, warehouseId) {
 export function canReadReplenishment(user, document) {
   return hasPermission(user, READ_PERMISSION) &&
     canAccessWarehouse(user, document.header?.warehouseId) &&
-    (!["SALES", "WAREHOUSE"].includes(currentRole(user)?.code) || sameId(document.createdBy, user._id));
+    (!["SALES", "WAREHOUSE"].includes(currentRole(user)?.code) || sameId(document.createdBy, user._id)) &&
+    visibleDraft(user, document);
 }
+
+// 19/12/2026: a request never sent for approval is private to its creator. Once sent, the Store Owner keeps
+// seeing it, also after returning it for changes.
+export const visibleDraft = (user, document) =>
+  sameId(document.createdBy, user._id) || !!document.header?.submittedAt;
 
 // authenticate/checkPermission authorize the request before this record filter.
 export function replenishmentScope(user) {
@@ -41,6 +47,7 @@ export function replenishmentScope(user) {
     };
   if (role.code === "SALES" || role.code === "WAREHOUSE")
     scope.createdBy = objectId(user._id);
+  else scope.$or = [{ createdBy: objectId(user._id) }, { "header.submittedAt": { $exists: true } }];
   return scope;
 }
 
@@ -49,7 +56,7 @@ export function replenishmentScope(user) {
 export function canReadRelated(document, user) {
   if (!document) return false;
   const permissions = {
-    SALES_ORDER: "sales_order:read",
+    CUSTOMER_REQUEST: "customer_request:read",
     ISSUE_REQUEST: "issue_request:read",
     PO: "purchase_order:read",
     STOCKTAKE: "stocktake:read",
@@ -64,8 +71,8 @@ export function canReadRelated(document, user) {
   const inScope = (warehouseId) => canAccessWarehouse(user, warehouseId);
   const broad = role.code === "OWNER" || role.code === "ACCOUNTANT";
   switch (document.documentKind) {
-    case "SALES_ORDER":
-      // SO has no warehouse header. Only return its metadata to its creator or
+    case "CUSTOMER_REQUEST":
+      // CRQ has no warehouse header. Only return its metadata to its creator or
       // responsibility-scoped Owner/Accountant through the already-scoped RR.
       return broad || sameId(document.createdBy, user._id);
     case "ISSUE_REQUEST":

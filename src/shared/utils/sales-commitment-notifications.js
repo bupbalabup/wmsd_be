@@ -21,9 +21,9 @@ export async function notifyCommitmentShortage(productIds, session) {
     if (await Notification.exists({ dedupKey }).session(session)) continue;
     await createInAppNotification({
       recipientId: order.createdBy, type: 'SALES_SHORTAGE', eventKey, dedupKey,
-      sourceType: 'sales_orders', sourceId: order._id, sourceVersion: order.version,
-      title: `Đơn bán ${order.documentNo} thiếu nguồn hàng`,
-      message: `${item.productNameSnapshot} thiếu nguồn hàng cho đơn bán. Mở đơn để xem số lượng còn thiếu.`,
+      sourceType: 'customer_requests', sourceId: order._id, sourceVersion: order.version,
+      title: `Yêu cầu khách hàng ${order.documentNo} thiếu nguồn hàng`,
+      message: `${item.productNameSnapshot} thiếu nguồn hàng cho yêu cầu khách hàng. Mở yêu cầu để xem số lượng còn thiếu.`,
       session,
     });
   }

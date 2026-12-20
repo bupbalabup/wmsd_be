@@ -11,8 +11,8 @@ export async function issueLineHolds(issue, item, session) {
   const active = rows.filter(row => remainingReservation(row).gt(0));
   const held = active.reduce((total, row) => total.plus(remainingReservation(row)), exact(0));
   if (active.some(row => !same(row.balanceId, item.sourceBalanceId) ||
-    row.demandRef.documentType !== 'sales_orders' || !same(row.demandRef.documentId, issue.header.salesOrderId) ||
-    !same(row.demandRef.itemId, item.salesOrderItemId)) || !held.eq(String(item.qtyBase))) {
+    row.demandRef.documentType !== 'customer_requests' || !same(row.demandRef.documentId, issue.header.customerRequestId) ||
+    !same(row.demandRef.itemId, item.customerRequestItemId)) || !held.eq(String(item.qtyBase))) {
     throw validationError('Lượng hàng giữ không khớp dòng phiếu xuất');
   }
   return active;
@@ -20,7 +20,7 @@ export async function issueLineHolds(issue, item, session) {
 
 export async function createIssueLineHold(issue, item, quantity, actorId, key, session) {
   await new StockReservation({
-    demandRef: { documentType: 'sales_orders', documentId: issue.header.salesOrderId, itemId: item.salesOrderItemId },
+    demandRef: { documentType: 'customer_requests', documentId: issue.header.customerRequestId, itemId: item.customerRequestItemId },
     executionRef: { documentType: 'sales_goods_issues', documentId: issue._id, itemId: item._id },
     balanceId: item.sourceBalanceId,
     reservedQty: quantity.toFixed(),

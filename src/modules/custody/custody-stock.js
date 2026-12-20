@@ -7,7 +7,6 @@ import {
   StockTransaction,
   StockReversal,
   InventoryBalance,
-  DefectReport,
 } from "../../models/runtime.js";
 import { exact } from "../../models/model-utils.js";
 import {
@@ -168,15 +167,6 @@ export async function transferCustodyStock(
   const amount = exact(item.qtyBase);
   if (!amount.gt(0) || amount.gt(await freeQuantity(source, session))) {
     throw validationError("Không đủ tồn chưa giữ");
-  }
-  if (
-    await DefectReport.exists({
-      holds: {
-        $elemMatch: { status: "ACTIVE", "allocations.balanceId": sourceId },
-      },
-    }).session(session)
-  ) {
-    throw validationError("Tồn đang bị chặn");
   }
   const chosen = preferredIds?.length
     ? source.packagingPortions.filter((p) =>

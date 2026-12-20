@@ -6,14 +6,14 @@ import {
   DeliverySchedule,
   InventoryBalance,
   SalesGoodsIssue,
-  SalesOrder,
+  CustomerRequest,
   StockReservation,
   WarehouseIssueRequest,
 } from '../src/models/runtime.js';
 import { exact } from '../src/models/model-utils.js';
 import { saveVersion, same } from '../src/shared/utils/document-command.js';
 import { transaction } from '../src/shared/utils/persistence.js';
-import { COMMITTED_SALES_ORDER_STATUSES } from '../src/shared/utils/sales-commitments.js';
+import { COMMITTED_CUSTOMER_REQUEST_STATUSES } from '../src/shared/utils/sales-commitments.js';
 import { freeQuantity, remainingReservation } from '../src/shared/utils/stock.js';
 import { createIssueLineHold } from '../src/modules/goods-issues/direct-sales-holds.js';
 
@@ -21,27 +21,27 @@ const draftIssues = {
   'header.fulfillmentMode': 'DIRECT',
   workflowStatus: 'DRAFT',
 };
-const legacy = { 'demandRef.documentType': 'sales_orders', executionRef: null };
+const legacy = { 'demandRef.documentType': 'customer_requests', executionRef: null };
 
 async function isEligibleDirectOrder(orderId, session) {
   const [hasSchedule, hasIssueRequest] = await Promise.all([
-    DeliverySchedule.exists({ salesOrderId: orderId }).session(session),
-    WarehouseIssueRequest.exists({ 'header.salesOrderId': orderId }).session(session),
+    DeliverySchedule.exists({ customerRequestId: orderId }).session(session),
+    WarehouseIssueRequest.exists({ 'header.customerRequestId': orderId }).session(session),
   ]);
   return !hasSchedule && !hasIssueRequest;
 }
 
 async function migrateOrder(orderId, apply) {
   return transaction(async (session) => {
-    const order = await SalesOrder.findOne({
+    const order = await CustomerRequest.findOne({
       _id: orderId,
-      workflowStatus: { $in: COMMITTED_SALES_ORDER_STATUSES },
+      workflowStatus: { $in: COMMITTED_CUSTOMER_REQUEST_STATUSES },
     }).session(session);
     if (!order || !(await isEligibleDirectOrder(order._id, session))) return null;
 
     const holds = (await StockReservation.find({ ...legacy, 'demandRef.documentId': orderId }).session(session))
       .filter((row) => remainingReservation(row).gt(0));
-    const drafts = await SalesGoodsIssue.find({ ...draftIssues, 'header.salesOrderId': orderId }).session(session);
+    const drafts = await SalesGoodsIssue.find({ ...draftIssues, 'header.customerRequestId': orderId }).session(session);
     const current = await StockReservation.find({
       'executionRef.documentType': 'sales_goods_issues',
       'executionRef.documentId': { $in: drafts.map((issue) => issue._id) },
@@ -56,13 +56,13 @@ async function migrateOrder(orderId, apply) {
           remainingReservation(row).gt(0),
         );
         if (
-          !order.items.id(item.salesOrderItemId) ||
+          !order.items.id(item.customerRequestItemId) ||
           !item.sourceBalanceId ||
           matching.some((row) =>
             !same(row.balanceId, item.sourceBalanceId) ||
-            row.demandRef.documentType !== 'sales_orders' ||
+            row.demandRef.documentType !== 'customer_requests' ||
             !same(row.demandRef.documentId, orderId) ||
-            !same(row.demandRef.itemId, item.salesOrderItemId),
+            !same(row.demandRef.itemId, item.customerRequestItemId),
           )
         ) {
           throw new Error(`Dòng ${item._id} của phiếu ${issue._id} có nguồn giữ hàng không hợp lệ`);
@@ -109,16 +109,16 @@ async function migrateOrder(orderId, apply) {
   });
 }
 
-export async function releaseLegacySoHolds({ apply = true, orderIds } = {}) {
+export async function releaseLegacyCustomerRequestHolds({ apply = true, orderIds } = {}) {
   const candidateIds = orderIds?.length
     ? orderIds
     : [
         ...(await StockReservation.distinct('demandRef.documentId', legacy)),
-        ...(await SalesGoodsIssue.distinct('header.salesOrderId', draftIssues)),
+        ...(await SalesGoodsIssue.distinct('header.customerRequestId', draftIssues)),
       ];
-  const ids = await SalesOrder.distinct('_id', {
+  const ids = await CustomerRequest.distinct('_id', {
     _id: { $in: candidateIds },
-    workflowStatus: { $in: COMMITTED_SALES_ORDER_STATUSES },
+    workflowStatus: { $in: COMMITTED_CUSTOMER_REQUEST_STATUSES },
   });
   const result = { apply, processedOrders: 0, releasedHolds: 0, backfilledIssues: 0, backfilledLines: 0, blockedOrders: [] };
   for (const id of ids) {
@@ -143,7 +143,7 @@ if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.m
   requireLoopbackMongoUri(uri);
   try {
     await mongoose.connect(uri);
-    const result = await releaseLegacySoHolds({ apply: process.argv.includes('--apply') });
+    const result = await releaseLegacyCustomerRequestHolds({ apply: process.argv.includes('--apply') });
     console.log(JSON.stringify({ database: mongoose.connection.name, ...result }, null, 2));
     if (result.blockedOrders.length) process.exitCode = 1;
   } finally {

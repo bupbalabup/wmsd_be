@@ -66,7 +66,7 @@ export async function eligibleSupplierDispatch(parent, dispatch, session) {
     const stock = move.fromBalanceId && await sourceContext(move.fromBalanceId, session);
     const dispatchLine = dispatch.items.id(move.sourceLineId);
     const sourceLine = parent.items.id(dispatchLine?.sources.find(link => same(link.documentId, parent._id))?.itemId);
-    if (!stock?.location || !sourceLine || sourceLine.details.defectHoldId ||
+    if (!stock?.location || !sourceLine ||
         !same(stock.location.warehouseId, parent.header.warehouseId) || !same(stock.balance.batchId, sourceLine.lotId) ||
         !same(stock.balance._id, sourceLine.details.sourceBalanceId) || stock.balance.ownerType !== sourceLine.details.ownerType ||
         (stock.balance.ownerType === 'SUPPLIER' && !same(stock.balance.ownerId, parent.header.supplierId)) || move.toBalanceId ||

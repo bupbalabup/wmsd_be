@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { UNIT_CODES } from '../../shared/utils/units.js';
 import { documentIdentifier } from '../../shared/utils/document-id.validation.js';
-import { decimalStringSchema } from '../../shared/utils/domain.js';
+import { calendarDateString, decimalStringSchema } from '../../shared/utils/domain.js';
 import { detailParams, objectId, outboundQuery } from '../../shared/utils/document-query.validation.js';
 import { calendarDate, lineQty } from '../replenishments/replenishment.validation.js';
 
@@ -69,13 +69,15 @@ export const closeShortSchema = orderStatusSchema.extend({
 export const createSalesGoodsIssueSchema = orderStatusSchema.extend({
   body: orderCommandBody.extend({
     note: z.string().trim().max(2000).optional(),
+    // 19/12/2026: delivery date of this issue; defaults to the request's date.
+    plannedDeliveryOn: calendarDateString.optional(),
     lines: z.array(z.object({
-      salesOrderLineId: objectId,
+      customerRequestLineId: objectId,
       qtyBase: decimalStringSchema({ positive: true }),
     }).strict())
       .min(1)
       .max(100)
-      .refine((lines) => new Set(lines.map((line) => line.salesOrderLineId)).size === lines.length, 'Không được lặp dòng đơn bán'),
+      .refine((lines) => new Set(lines.map((line) => line.customerRequestLineId)).size === lines.length, 'Không được lặp dòng yêu cầu khách hàng'),
   }),
 });
 
@@ -88,6 +90,9 @@ export const salesAvailabilitySchema = z.object({
   }).strict(),
 });
 
-export const salesOrderListQuery = outboundQuery.safeExtend({
+export const customerRequestListQuery = outboundQuery.safeExtend({
   status: z.string().regex(/^[A-Z_]{1,30}(,[A-Z_]{1,30}){0,9}$/).optional(),
-});
+  // 19/12/2026: delivery-date range for the Sales calendar.
+  neededFrom: calendarDateString.optional(),
+  neededTo: calendarDateString.optional(),
+}).refine((q) => !q.neededFrom || !q.neededTo || q.neededFrom <= q.neededTo, { message: 'Invalid delivery range' });

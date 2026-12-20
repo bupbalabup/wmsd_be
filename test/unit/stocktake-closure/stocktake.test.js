@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as models from '../../../src/models/runtime.js';
-import { createStocktake, handOverDefects, scoped } from '../../../src/modules/stocktake-closure/stocktake-commands.service.js';
+import { createStocktake, scoped } from '../../../src/modules/stocktake-closure/stocktake-commands.service.js';
 import { getStocktake, listStocktakes } from '../../../src/modules/stocktake-closure/stocktake-closure.service.js';
 import { stocktakeListQuery } from '../../../src/modules/stocktake-closure/stocktake-list.query.js';
 import { captureSaves, mockCommand, mockDocumentNumbers, mockTransaction, query, read } from '../../helpers/unit-persistence.js';
@@ -16,26 +16,6 @@ const slip = {
 };
 const batch = { _id: id(), productId: product._id, manufacturerLot: 'L-TEST' };
 const snapshot = { _id: id(), locationId: location._id, batchId: batch._id, bookQtyBase: '10', baseUnitSnapshot: 'Viên' };
-
-test('closing a count keeps the defect quantity blocked and preserves its source', async (t) => {
-  const hold = { stocktakeId: slip._id, status: 'ACTIVE', version: 1, allocations: [{ balanceId: id(), quantityBase: '4' }] };
-  const other = { ...hold, stocktakeId: 'KK-KTEST-261201-000002' };
-  const report = {
-    _id: id(), version: 1, header: {}, holds: [hold, other],
-    constructor: models.DefectReport, validate: async () => {},
-    toObject() { return { header: this.header, holds: this.holds, version: this.version }; },
-  };
-  read(t, models.DefectReport, 'find', [report]);
-  const write = read(t, models.DefectReport, 'findOneAndUpdate', report);
-  await handOverDefects(slip, null);
-  assert.equal(write.mock.callCount(), 1);
-  assert.equal(report.header.sourceRef.documentId, slip._id);
-  assert.equal(hold.stocktakeId, undefined);
-  assert.equal(hold.status, 'ACTIVE');
-  assert.equal(hold.allocations[0].quantityBase, '4');
-  assert.equal(hold.version, 2);
-  assert.equal(other.stocktakeId, 'KK-KTEST-261201-000002');
-});
 
 function mockDetail(t, countedQty) {
   mockTransaction(t);

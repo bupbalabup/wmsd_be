@@ -13,7 +13,7 @@ import { opt } from "./schema-helpers.js";
 export function createExternalPaymentConfirmationHeaderSchema() {
   const schema = new Schema(
     {
-      salesOrderId: ref("BusinessDocument"),
+      customerRequestId: ref("BusinessDocument"),
       deliveredOrderVersion: integer(1),
       fullPaymentReceived: {
         type: Boolean,

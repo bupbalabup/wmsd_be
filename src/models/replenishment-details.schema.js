@@ -24,8 +24,8 @@ export function createReplenishmentDetailsSchema() {
       canonicalSourceKey: text(200, { required: false }),
       independentNeedConfirmed: { type: Boolean, default: false },
       independentNeedReason: text(2000, { required: false }),
-      sourceSalesOrderLineId: ref("DocumentLine", false),
-      sourceSalesOrderVersion: integer(1, { required: false }),
+      sourceCustomerRequestLineId: ref("DocumentLine", false),
+      sourceCustomerRequestVersion: integer(1, { required: false }),
       sourceIssueRequestLineId: ref("DocumentLine", false),
       sourceIssueRequestVersion: integer(1, { required: false }),
       sourceStocktakeId: ref("BusinessDocument", false),
@@ -74,7 +74,7 @@ export function createReplenishmentDetailsSchema() {
           );
       }
     };
-    const salesFields = ["sourceSalesOrderLineId", "sourceSalesOrderVersion"];
+    const salesFields = ["sourceCustomerRequestLineId", "sourceCustomerRequestVersion"];
     const issueFields = [
       "sourceIssueRequestLineId",
       "sourceIssueRequestVersion",

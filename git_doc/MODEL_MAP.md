@@ -46,17 +46,16 @@ Bảng liệt kê từng collection trong ứng dụng. Nhấn tên model để 
 | `goods_receipts` | [GoodsReceipt](../src/models/goods-receipt.model.js) | Phiếu nhập dùng chung, phân biệt nguồn bằng documentKind. |
 | `transfer_orders` | [TransferOrder](../src/models/transfer-order.model.js) | Lệnh kho phân loại theo taskKind. `destinationReservations` lưu chỗ giữ tại ô đích. `receiptLineId` trỏ đến dòng lệnh với RELOCATE và dòng phiếu nhận với PUTAWAY. |
 | `internal_transfer_requirements` | [InternalTransferRequirement](../src/models/internal-transfer-requirement.model.js) | Yêu cầu nội bộ nối phiếu nhập với lệnh cất. |
-| `sales_orders` | [SalesOrder](../src/models/sales-order.model.js) | Đơn bán và phần nhu cầu theo sản phẩm. |
+| `customer_requests` | [CustomerRequest](../src/models/customer-request.model.js) | Yêu cầu khách hàng và phần nhu cầu theo sản phẩm. |
 | `warehouse_issue_requests` | [WarehouseIssueRequest](../src/models/warehouse-issue-request.model.js) | Yêu cầu xuất kho liên kết ở các luồng có dùng chứng từ này. |
 | `delivery_orders` | [DeliveryOrder](../src/models/delivery-order.model.js) | Chứng từ giao hàng liên quan khi có. |
 | `delivery_schedules` | [DeliverySchedule](../src/models/delivery-schedule.model.js) | Lịch giao hàng liên kết khi có. |
 | `sales_goods_issues` | [SalesGoodsIssue](../src/models/sales-goods-issue.model.js) | Phiếu xuất bán và nguồn xuất theo lô, vị trí. |
-| `defect_reports` | [DefectReport](../src/models/defect-report.model.js) | Phiếu lỗi, phần hàng giữ và phương án xử lý. |
-| `stock_scrap_records` | [StockScrapRecord](../src/models/stock-scrap-record.model.js) | Chứng từ loại bỏ hàng. |
+| `stock_scrap_records` | [StockScrapRecord](../src/models/stock-scrap-record.model.js) | Chứng từ loại bỏ hàng đã ghi trước khi bỏ nghiệp vụ hàng lỗi. Chỉ còn đọc trong truy vết lô với quyền `stock_movement:read`; không còn lệnh tạo mới. |
 | `stocktakes` | [Stocktake](../src/models/stocktake.model.js) | Phiếu kiểm kê, phạm vi, lần đối chiếu và kết quả chốt. |
 | `stock_adjustments` | [StockAdjustment](../src/models/stock-adjustment.model.js) | Điều chỉnh được ghi nhận khi chốt chênh lệch. |
 | `failed_deliveries` | [FailedDelivery](../src/models/failed-delivery.model.js) | Bản ghi giao không thành công trong dữ liệu có luồng giao hàng. |
-| `stock_quality_changes` | [StockQualityChange](../src/models/stock-quality-change.model.js) | Chứng từ đổi phân loại chất lượng. |
+| `stock_quality_changes` | [StockQualityChange](../src/models/stock-quality-change.model.js) | Chứng từ đổi phân loại chất lượng đã ghi trước khi bỏ nghiệp vụ hàng lỗi. Chỉ còn đọc trong truy vết lô với quyền `stock_movement:read`; không còn lệnh tạo mới. |
 | `customer_returns` | [CustomerReturn](../src/models/customer-return.model.js) | Đề nghị khách trả và các lần tiếp nhận. |
 | `supplier_returns` | [SupplierReturn](../src/models/supplier-return.model.js) | Đề nghị trả nhà cung cấp và tiến độ thực hiện. |
 | `supplier_return_issues` | [SupplierReturnIssue](../src/models/supplier-return-issue.model.js) | Phiếu xuất trả theo đơn trả nhà cung cấp. |

@@ -8,7 +8,7 @@
 
 ## Cách xử lý
 
-1. Tìm nhanh theo mã hoặc tên. Mở kết quả trong chức năng sở hữu bản ghi. Store Owner dùng bảng điều hành để theo dõi công việc và cảnh báo.
+1. Tìm nhanh theo mã hoặc tên. Mở kết quả trong chức năng sở hữu bản ghi. Mỗi vai trò nghiệp vụ mở màn tổng quan của mình để xem việc đang chờ, sau đó mới đến số liệu phạm vi. Store Owner còn xem cảnh báo tồn và các quyết định gần đây trên bảng điều hành.
 2. Chọn phạm vi kho và kỳ báo cáo. Xem bảng cân đối tồn hoặc sổ biến động. Mở dòng giao dịch để theo dõi chứng từ, lô và vị trí liên quan.
 3. Tra cứu một lô từ lần nhận, các lượt cất và chuyển vị trí đến xuất bán, trả hàng hoặc điều chỉnh. Đối chiếu lượng theo cùng đơn vị gốc.
 4. Khi cần điều tra thao tác, người đủ quyền xem nhật ký hệ thống. Administrator xem tình trạng hệ thống, mở chi tiết lỗi và ghi nhận xử lý. Người nhận thông báo mở chứng từ liên quan theo quyền hiện tại.
@@ -25,7 +25,7 @@ Mở **Lô hàng → Truy xuất nguồn gốc**. Đổi tab hoặc chọn **Xó
 | Chứng cứ | Tên tệp | Loại tệp |
 | Lịch sử thao tác | Tên đăng nhập | Thao tác |
 
-`GET /lots/:id/trace/records` nhận `section`, `q`, `kind`, `status`, `from`, `to`, `page` và `limit`. Máy chủ tìm theo chuỗi con, không phân biệt hoa thường, rồi đếm và phân trang. Dùng ngày dạng `YYYY-MM-DD`. Danh sách `kinds` và `statuses` lấy từ các bản ghi người dùng được xem trong tab của lô. Đơn bán ẩn không tính vào tổng chứng từ. Khi đơn bán chưa chỉ định lô, hệ thống đối chiếu dòng phiếu xuất để xác định phần giữ chỗ.
+`GET /lots/:id/trace/records` nhận `section`, `q`, `kind`, `status`, `from`, `to`, `page` và `limit`. Máy chủ tìm theo chuỗi con, không phân biệt hoa thường, rồi đếm và phân trang. Dùng ngày dạng `YYYY-MM-DD`. Danh sách `kinds` và `statuses` lấy từ các bản ghi người dùng được xem trong tab của lô. Yêu cầu khách hàng ẩn không tính vào tổng chứng từ. Khi yêu cầu khách hàng chưa chỉ định lô, hệ thống đối chiếu dòng phiếu xuất để xác định phần giữ chỗ.
 
 ## Quy tắc nghiệp vụ
 
@@ -37,6 +37,13 @@ Mở **Lô hàng → Truy xuất nguồn gốc**. Đổi tab hoặc chọn **Xó
 - **BC-06.** Khi đối chiếu một kỳ cần giữ cùng kho, mặt hàng, lô, đơn vị và thời điểm cắt số liệu. Cất và chuyển giữa hai ô tạo các dòng tăng, giảm theo vị trí nhưng triệt tiêu ở tổng kho.
 
 - **BC-06.** USA-03 và SEC-04. Khi báo sự cố, dùng tám ký tự cuối của ID và thời điểm xảy ra. Màn giám sát hiển thị nguồn, số lần và hướng xử lý. Khi đánh dấu đã xử lý, nhật ký kiểm toán chỉ ghi mã tra cứu của sự cố, không chép lỗi kỹ thuật.
+- **BC-07.** Màn tổng quan theo vai trò lấy số việc từ `GET /dashboard/work-queue?view=owner|warehouse|sales|accountant`. Mỗi nhóm việc gọi lại đúng hàm danh sách với bộ lọc mà link mở, nên số trên màn bằng tổng dòng của danh sách đã lọc và theo cùng phạm vi kho. Nhóm chỉ hiện khi người dùng có quyền thao tác của nhóm và quyền đọc danh sách đó. Quyền mở từng màn khớp vai trò của route FE: `owner` cần `dashboard:read`; `warehouse` cần `stock_transfer:receive`; `sales` cần `customer_request:create`; `accountant` cần `purchase_order:create` hoặc `dashboard:read`. Administrator không có màn tổng quan. Tổng quan kho chỉ trả số liệu phạm vi: số ô lưu trữ đang có hàng trên tổng ô lưu trữ hoạt động và số mặt hàng đang có tồn. Quyết định gần đây chỉ gồm thao tác duyệt, chốt và ghi sổ tồn đầu kỳ không bị từ chối, kèm link chứng từ.
+
+  Trên **Tổng quan bán hàng**, nhóm **Yêu cầu cần giao hôm nay** chỉ tính yêu cầu đã xác nhận (`CONFIRMED`) hoặc giao một phần (`PARTIAL`) có ngày giao dự kiến là hôm nay theo giờ Việt Nam, khớp với [Nhiệm vụ trong ngày](09-ban-hang.md). Yêu cầu nháp nằm ở nhóm riêng.
+
+  Nhóm phiếu cần giao hôm nay của kho (`issues-today`), yêu cầu cần giao hôm nay của bán hàng (`requests-today`) và đề nghị đã duyệt còn hàng cần đặt mua của kế toán (`replenishments-approved`) cho xem nhanh tối đa ba chứng từ đầu tiên trong cùng danh sách. Mỗi dòng trong `items` của nhóm gồm `id`, `documentNo` và `href` mở chi tiết. Khi có dữ liệu, `caption` là tên khách hàng với phiếu xuất và yêu cầu giao hàng, hoặc tên người lập đề nghị nhập hàng (nếu thiếu thì dùng tên kho). Số việc `count` vẫn là tổng số chứng từ khớp bộ lọc.
+
+  Khi có trạng thái, dòng xem nhanh của kho và bán hàng trả `status` theo `workflowStatus` của chứng từ. Phiếu xuất có trạng thái `RELEASED` hoặc `IN_PROGRESS`, yêu cầu khách hàng có trạng thái `CONFIRMED` hoặc `PARTIAL`. Dòng xem nhanh của kế toán trả ngày cần hàng `neededOn` nếu có, theo định dạng `YYYY-MM-DD` tại Việt Nam.
 
 ## Tác động tồn kho
 
@@ -44,6 +51,6 @@ Xem, lọc, tải báo cáo hoặc đánh dấu thông báo không thay đổi t
 
 ## Đối chiếu với ứng dụng
 
-Các đường dẫn chính trên FE gồm `/owner`, `/reports/stock-balance`, `/inventory/movements`, `/lots/:id/trace`, `/system/audit-logs`, `/system/monitor`, `/notifications`.
+Các đường dẫn chính trên FE gồm `/owner`, `/warehouse`, `/accountant`, `/sales-overview`, `/reports/stock-balance`, `/inventory/movements`, `/lots/:id/trace`, `/system/audit-logs`, `/system/monitor`, `/notifications`.
 
-[operational-reports.service.js](../../src/modules/operational-reports/operational-reports.service.js) · [period-stock-balance.js](../../src/modules/operational-reports/period-stock-balance.js) · [search.service.js](../../src/modules/search/search.service.js) · [native.trace.js](../../src/modules/return-workflows/native.trace.js) · [dashboard.routes.js](../../src/modules/dashboard/dashboard.routes.js) · [audit-log.service.js](../../src/modules/system/audit-log.service.js) · [monitor.service.js](../../src/modules/system/monitor.service.js) · [system-settings.service.js](../../src/modules/settings/system-settings.service.js) · [notifications](../../src/modules/notifications)
+[operational-reports.service.js](../../src/modules/operational-reports/operational-reports.service.js) · [period-stock-balance.js](../../src/modules/operational-reports/period-stock-balance.js) · [search.service.js](../../src/modules/search/search.service.js) · [native.trace.js](../../src/modules/return-workflows/native.trace.js) · [dashboard.routes.js](../../src/modules/dashboard/dashboard.routes.js) · [work-queue.service.js](../../src/modules/dashboard/work-queue.service.js) · [audit-log.service.js](../../src/modules/system/audit-log.service.js) · [monitor.service.js](../../src/modules/system/monitor.service.js) · [system-settings.service.js](../../src/modules/settings/system-settings.service.js) · [notifications](../../src/modules/notifications)

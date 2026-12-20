@@ -86,33 +86,27 @@ Tra [sáu quy trình chính theo sơ đồ](README.md) để theo dõi toàn b�
 | UC-78 | Post Opening Stock Document | FE-04 | [Kho, kệ và tồn đầu kỳ](flows/02-kho.md) |
 | UC-79 | Cancel Opening Stock Document | FE-04 | [Kho, kệ và tồn đầu kỳ](flows/02-kho.md) |
 | UC-80 | Close Opening Stock | FE-04 | [Kho, kệ và tồn đầu kỳ](flows/02-kho.md) |
-| UC-81 | View Sales Order List | FE-05 | [Đơn bán và phiếu xuất](flows/09-ban-hang.md) |
-| UC-82 | View Sales Order Details | FE-05 | [Đơn bán và phiếu xuất](flows/09-ban-hang.md) |
-| UC-83 | Create Sales Order | FE-05 | [Đơn bán và phiếu xuất](flows/09-ban-hang.md) |
-| UC-84 | Update Eligible Sales Order Remainder | FE-05 | [Đơn bán và phiếu xuất](flows/09-ban-hang.md) |
-| UC-85 | Cancel Eligible Sales Order Remainder | FE-05 | [Đơn bán và phiếu xuất](flows/09-ban-hang.md) |
-| UC-86 | View goods issue list | FE-05 | [Đơn bán và phiếu xuất](flows/09-ban-hang.md) |
-| UC-87 | View goods issue details | FE-05 | [Đơn bán và phiếu xuất](flows/09-ban-hang.md) |
-| UC-88 | Create goods issue | FE-05 | [Đơn bán và phiếu xuất](flows/09-ban-hang.md) |
-| UC-89 | Update goods issue | FE-05 | [Đơn bán và phiếu xuất](flows/09-ban-hang.md) |
-| UC-90 | Cancel Goods Issue | FE-05 | [Đơn bán và phiếu xuất](flows/09-ban-hang.md) |
-| UC-91 | Post Goods Issue | FE-05 | [Đơn bán và phiếu xuất](flows/09-ban-hang.md) |
-| UC-92 | Approve Goods Issue | FE-05 | [Đơn bán và phiếu xuất](flows/09-ban-hang.md) |
-| UC-93 | View defective goods list | FE-06 | [Phát hiện và xử lý hàng lỗi](flows/12-hang-loi.md) |
-| UC-94 | View defective goods details | FE-06 | [Phát hiện và xử lý hàng lỗi](flows/12-hang-loi.md) |
-| UC-95 | Record Defective Goods | FE-06 | [Phát hiện và xử lý hàng lỗi](flows/12-hang-loi.md) |
-| UC-96 | Submit Defective Goods Disposition Proposal | FE-06 | [Phát hiện và xử lý hàng lỗi](flows/12-hang-loi.md) |
-| UC-97 | Review Defective Goods Disposition | FE-06 | [Phát hiện và xử lý hàng lỗi](flows/12-hang-loi.md) |
-| UC-98 | Record approved defective goods disposition | FE-06 | [Phát hiện và xử lý hàng lỗi](flows/12-hang-loi.md) |
-| UC-99 | View customer return list | FE-06 | [Khách trả hàng và xác minh nguồn](flows/10-khach-tra.md) |
+| UC-81 | View Customer Request List | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-82 | View Customer Request Details | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-83 | Create Customer Request | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-84 | Update Eligible Customer Request Remainder | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-85 | Cancel Eligible Customer Request Remainder | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-86 | View goods issue list | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-87 | View goods issue details | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-88 | Create goods issue | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-89 | Update goods issue | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-90 | Cancel Goods Issue | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-91 | Post Goods Issue | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-92 | Approve Goods Issue | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-99 | View customer return list | FE-06 | [Danh sách, lịch nhận lại và nhắc hẹn khách trả](flows/10-khach-tra.md) |
 | UC-100 | View customer return details | FE-06 | [Khách trả hàng và xác minh nguồn](flows/10-khach-tra.md) |
-| UC-101 | Create Customer Return Request | FE-06 | [Khách trả hàng và xác minh nguồn](flows/10-khach-tra.md) |
+| UC-101 | Create Customer Return Request | FE-06 | [Nguồn bán và quy cách từng lô khách trả](flows/10-khach-tra.md) |
 | UC-102 | Create Customer Return Receipt | FE-06 | [Khách trả hàng và xác minh nguồn](flows/10-khach-tra.md) |
 | UC-103 | Correct Customer Return Arrival | FE-06 | [Khách trả hàng và xác minh nguồn](flows/10-khach-tra.md) |
 | UC-104 | Post Customer Return Receipt | FE-06 | [Khách trả hàng và xác minh nguồn](flows/10-khach-tra.md) |
-| UC-106 | View supplier return request list | FE-06 | [Trả hàng tồn cho nhà cung cấp](flows/11-tra-nha-cung-cap.md) |
+| UC-106 | View supplier return request list | FE-06 | [Danh sách, lịch bàn giao và nhắc hẹn trả nhà cung cấp](flows/11-tra-nha-cung-cap.md) |
 | UC-107 | View supplier return request details | FE-06 | [Trả hàng tồn cho nhà cung cấp](flows/11-tra-nha-cung-cap.md) |
-| UC-108 | Create Supplier Return Request | FE-06 | [Hạn mức theo các lô đã nhập từ nhà cung cấp](flows/11-tra-nha-cung-cap.md) |
+| UC-108 | Create Supplier Return Request | FE-06 | [Kế toán hoặc chủ cửa hàng lập đề nghị theo sản phẩm, chủ cửa hàng khác người lập duyệt](flows/11-tra-nha-cung-cap.md) |
 | UC-110 | Pick, Pack and Post Supplier Return Issue | FE-06 | [Kiểm tra nguồn lô khi lấy hàng trước khi đóng gói và ghi sổ xuất trả](flows/11-tra-nha-cung-cap.md) |
 | UC-113 | View stocktake list | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
 | UC-114 | View stocktake details | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |

@@ -1,4 +1,4 @@
-import { SalesOrder } from '../../models/runtime.js';
+import { CustomerRequest } from '../../models/runtime.js';
 import { forbiddenError, notFoundError } from '../../shared/utils/ApiError.js';
 import { same } from '../../shared/utils/document-command.js';
 import { currentRole } from '../../shared/utils/userRole.js';
@@ -19,11 +19,11 @@ export function hasCustomSalesScope(user) {
   return !hasNamedSalesScope(user) && currentRole(user)?.code !== 'WAREHOUSE';
 }
 
-export function inSalesOrderScope(user, order) {
+export function inCustomerRequestScope(user, order) {
   return same(order.createdBy, user._id) || (hasNamedSalesScope(user) && currentRole(user)?.code !== 'SALES');
 }
 
-export function salesOrderScopeFilter(user) {
+export function customerRequestScopeFilter(user) {
   return hasNamedSalesScope(user) && currentRole(user)?.code !== 'SALES' ? {} : { createdBy: user._id };
 }
 
@@ -37,19 +37,19 @@ export function hideInternalReferences(value) {
   );
 }
 
-export async function authorizeSalesOrderRead(user, id, session) {
-  const order = await SalesOrder.findById(id).session(session);
-  if (!order || !inSalesOrderScope(user, order)) throw notFoundError();
+export async function authorizeCustomerRequestRead(user, id, session) {
+  const order = await CustomerRequest.findById(id).session(session);
+  if (!order || !inCustomerRequestScope(user, order)) throw notFoundError();
   return order;
 }
 
-export async function authorizeOwnedSalesOrder(id, actor, session) {
-  const order = await authorizeSalesOrderRead(actor, id, session);
+export async function authorizeOwnedCustomerRequest(id, actor, session) {
+  const order = await authorizeCustomerRequestRead(actor, id, session);
   if (!same(order.createdBy, actor._id)) throw notFoundError();
   return order;
 }
 
 export async function authorizeSalesFulfillment(id, actor, session) {
   if (currentRole(actor)?.code !== 'SALES') throw forbiddenError('Chỉ Sales được thực hiện thao tác này');
-  return authorizeOwnedSalesOrder(id, actor, session);
+  return authorizeOwnedCustomerRequest(id, actor, session);
 }

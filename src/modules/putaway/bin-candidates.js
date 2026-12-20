@@ -35,7 +35,7 @@ export function binCandidates(storage, { product, unit, demand, remaining, exclu
     .sort((a, b) => a.priority - b.priority || (a.whole === b.whole ? 0 : a.whole ? -1 : 1) ||
       (a.whole ? a.capacity.cmp(b.capacity) : b.capacity.cmp(a.capacity)) || binOrder(a.bin, b.bin))
     // 09/12/2026 (user feedback): every location with room is returned (no top-20 cut).
-    .map(({ bin, capacity, priority, whole }) => ({ locationId: bin.id, locationCode: bin.code, priority, priorityCode: PRIORITY_CODES[priority],
+    .map(({ bin, capacity, priority, whole }) => ({ locationId: bin.id, locationCode: bin.code, locationName: bin.name || bin.code, priority, priorityCode: PRIORITY_CODES[priority],
       remainingQuantityBase: capacity.toFixed(), fitsWholeRemaining: whole, loadStatus: bin.load?.status ?? null,
       load: loadOf(bin), maxByLoadBase: byLoad(bin, weight) }));
   const listed = new Set(candidates.map(candidate => candidate.locationId));
@@ -45,8 +45,8 @@ export function binCandidates(storage, { product, unit, demand, remaining, exclu
       // 09/12/2026: an enforced load limit with a product of unknown weight blocks the bin; say so instead of "no room".
       reason: enforced && bin.freeLoadKg != null && !bin.freeLoadKg.gt(0) ? (bin.load?.reason ?? 'LOAD_EXCEEDED')
         : enforced && bin.freeLoadKg != null && weight == null ? 'PRODUCT_WEIGHT_MISSING' : 'NO_ROOM' })),
-    ...storage.unknown.filter(slot => !excluded.has(String(slot._id))).map(slot => ({ bin: { id: String(slot._id), code: slot.code }, reason: 'SIZE_UNKNOWN' })),
-    ...storage.locked.filter(slot => !excluded.has(String(slot._id))).map(slot => ({ bin: { id: String(slot._id), code: slot.code }, reason: 'STOCKTAKE_LOCKED' })),
-  ].filter(({ bin }) => !listed.has(bin.id)).map(({ bin, reason }) => ({ locationId: bin.id, locationCode: bin.code, reason, load: loadOf(bin) }));
+    ...storage.unknown.filter(slot => !excluded.has(String(slot._id))).map(slot => ({ bin: { id: String(slot._id), code: slot.code, name: slot.name }, reason: 'SIZE_UNKNOWN' })),
+    ...storage.locked.filter(slot => !excluded.has(String(slot._id))).map(slot => ({ bin: { id: String(slot._id), code: slot.code, name: slot.name }, reason: 'STOCKTAKE_LOCKED' })),
+  ].filter(({ bin }) => !listed.has(bin.id)).map(({ bin, reason }) => ({ locationId: bin.id, locationCode: bin.code, locationName: bin.name || bin.code, reason, load: loadOf(bin) }));
   return { candidates, unavailable, mismatchCount: mismatched.length };
 }

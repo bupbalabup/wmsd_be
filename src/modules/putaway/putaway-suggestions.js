@@ -5,7 +5,8 @@ import { same } from '../../shared/utils/document-command.js';
 import { requirePermission, requireWarehouseAccess } from '../../shared/utils/access.js';
 import { notFoundError, validationError } from '../../shared/utils/ApiError.js';
 import { storageBins } from './destination-capacity.js';
-import { putawayProgress, putawayRows, taskPostings } from './putaway-progress.js';
+import { putawayRows, taskPostings } from './putaway-progress.js';
+import { stagingProgress } from './staging-supply.js';
 import { binCandidates, loadOf, PRIORITY_CODES } from './bin-candidates.js';
 
 /**
@@ -24,12 +25,13 @@ export async function putawaySuggestions(user, id, { receiptLineId } = {}) {
   if (!['OPEN', 'PARTIAL'].includes(task.workflowStatus)) throw validationError('Lệnh cất hàng không còn mở');
   const requirement = await InternalTransferRequirement.findById(task.header.requirementId).select('header.sourceDocumentId').lean();
   const receipt = requirement && await GoodsReceipt.findById(requirement.header.sourceDocumentId)
-    .select('_id documentKind header.warehouseId items._id items.productId items.lotId items.qtyBase items.baseUnitSnapshot items.productNameSnapshot items.lotLabelSnapshot items.qualityCode items.details.qualityCode').lean();
+    .select('_id documentKind header.warehouseId stockTransactionId items.details.destinationBalanceId items._id items.productId items.lotId items.qtyBase items.baseUnitSnapshot items.productNameSnapshot items.lotLabelSnapshot items.qualityCode items.details.qualityCode').lean();
   if (!receipt || !same(receipt.header.warehouseId, task.header.warehouseId)) throw notFoundError();
   const rows = putawayRows(receipt).filter(row => !receiptLineId || same(row._id, receiptLineId));
   if (receiptLineId && !rows.length) throw notFoundError();
 
-  const progress = new Map(putawayProgress(task, receipt, await taskPostings(task._id)).map(row => [row.receiptLineId, row]));
+  // 19/12/2026: only what is still free in staging (a sale may have taken part of it).
+  const progress = new Map((await stagingProgress(task, receipt, await taskPostings(task._id))).map(row => [row.receiptLineId, row]));
   const [{ warehouse, bins, unknown, locked, enforced }, products, batches] = await Promise.all([
     storageBins(task.header.warehouseId, null, { strict: false, excludeTaskId: task._id }),
     Product.find({ _id: { $in: rows.map(row => row.productId) } }).select('lengthMm widthMm heightMm baseUnit unitWeightKg').lean(),
@@ -62,7 +64,7 @@ export async function putawaySuggestions(user, id, { receiptLineId } = {}) {
     const { candidates, unavailable, mismatchCount } = binCandidates({ warehouse, bins, unknown, locked, enforced },
       { product: productOf(row), unit, demand: { productId: base.productId, batchId: base.lotId }, remaining });
     return { ...base, ...(enforced && weightOf(row) == null && { reason: 'PRODUCT_WEIGHT_MISSING' }),
-      plan: plan.parts.map(part => ({ locationId: part.binId, locationCode: binById.get(part.binId)?.code, qtyBase: part.qtyBase,
+      plan: plan.parts.map(part => ({ locationId: part.binId, locationCode: binById.get(part.binId)?.code, locationName: binById.get(part.binId)?.name ?? binById.get(part.binId)?.code, qtyBase: part.qtyBase,
         priority: part.priority, priorityCode: PRIORITY_CODES[part.priority] })),
       unplacedQtyBase: plan.unplacedQtyBase, candidates, unavailable, dimensionMismatchCount: mismatchCount };
   });

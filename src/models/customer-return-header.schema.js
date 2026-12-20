@@ -9,7 +9,7 @@ export function createCustomerReturnHeaderSchema() {
       customerName: opt(160),
       customerPhone: opt(30),
       customerAddress: opt(500),
-      salesOrderReference: opt(100),
+      customerRequestReference: opt(100),
       intakeMode: code(['DIRECT'], { required: false }),
       arrivalMode: code(['MULTIPLE'], { required: false }),
       inspectionMode: code(['ACCEPTED_ONLY'], { required: false }),

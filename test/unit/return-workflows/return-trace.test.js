@@ -38,7 +38,7 @@ const historical = {
 const traceModels = [
   models.PurchaseOrder, models.GoodsArrival, models.GoodsInspection, models.PurchaseReceipt,
   models.OtherGoodsReceipt, models.SupplierReturn, models.SupplierReturnIssue, models.CustodyReceipt,
-  models.CustodyRelease, models.DefectReport, models.CustomerReturn, models.CustomerReturnReceipt,
+  models.CustodyRelease, models.CustomerReturn, models.CustomerReturnReceipt,
   models.FailedDelivery, models.FailedDeliveryReceipt, models.SalesGoodsIssue, models.TransferOrder,
   models.StockQualityChange, models.StockScrapRecord,
 ];
@@ -87,7 +87,7 @@ test('UTC-RT-002 giới hạn truy vết theo kho hiện hành và quyền đọ
 test('UTC-RT-003 xác minh nguồn lịch sử lưu liên kết lô và tệp chứng cứ', async (t) => {
   mockCommand(t, accountant);
   read(t, models.ExternalReference, 'find', []);
-  read(t, models.SalesOrder, 'exists', null);
+  read(t, models.CustomerRequest, 'exists', null);
   read(t, models.ProductBatch, 'findOne', lot);
   read(t, models.Product, 'findById', product);
   const references = captureSaves(t, models.ExternalReference);

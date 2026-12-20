@@ -25,7 +25,7 @@ const submitted = ({ op }) => op.resultCode === 'SUBMITTED'
 const po = title => () => [send(title, 'goods_receipt_inspection:create')];
 const direct = title => async ({ doc }) => {
   if (doc.header.fulfillmentMode !== 'DIRECT') return [];
-  const order = await m.SalesOrder.findById(doc.header.salesOrderId).select('createdBy');
+  const order = await m.CustomerRequest.findById(doc.header.customerRequestId).select('createdBy');
   return order ? [send(title, null, order.createdBy, doc.header.warehouseId)] : [];
 };
 
@@ -110,14 +110,6 @@ export const rules = {
   REASSESS_CR: customerReceiptNotice,
   RECEIVE_CR: ({ op, doc }) => op.resultCode === 'COMPLETED' ? [requester('Đã ghi nhận hàng khách trả', doc)] : [],
   HANDBACK_CR: ({ doc }) => [requester('Đã bàn giao lại hàng cho khách', doc)],
-  PROPOSE_DEFECT: () => [send('Phương án xử lý hàng lỗi chờ duyệt', 'defect:approve')],
-  DECIDE_DEFECT: async ({ op }) => {
-    const decision = await m.ApprovalHistory.findById(op.decisionId).select('requestedBy decision');
-    return decision ? [
-      ...(decision.requestedBy ? [send('Phương án xử lý hàng lỗi đã có quyết định', null, decision.requestedBy)] : []),
-      ...(decision.decision === 'APPROVE' ? [send('Phương án hàng lỗi đã duyệt, chờ thực hiện', 'defect:execute')] : []),
-    ] : [];
-  },
   CREATE_SR: () => [send('Đề nghị trả nhà cung cấp chờ chủ cửa hàng duyệt', 'supplier_return:review')],
   SUBMIT_DRAFT_SR: () => [send('Đề nghị trả nhà cung cấp chờ chủ cửa hàng duyệt', 'supplier_return:review')],
   REVIEW_SR_REQUEST: ({ op, doc }) => op.resultCode === 'AGREEMENT_PENDING'

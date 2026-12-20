@@ -20,8 +20,9 @@ const readPermissions = new Map(Object.entries({
   custody_releases: 'goods_receipt_inspection:read',
   supplier_return_issues: 'supplier_return:read',
   stock_reversals: 'goods_receipt_inspection:read',
-  stock_quality_changes: 'defect:read',
-  stock_scrap_records: 'defect:read',
+  // Historical records of the removed defect workflow stay readable as stock movements.
+  stock_quality_changes: 'stock_movement:read',
+  stock_scrap_records: 'stock_movement:read',
 }));
 
 const sourceKey = (id) => `${typeof id}:${id}`;

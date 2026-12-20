@@ -13,7 +13,7 @@ const sourceId = issue => issue.header.supplierReturnId ??
   issue.sources?.find(link => link.subjectCollection === supplierCollection)?.documentId;
 
 export async function supplierIssueQueries(user, query, common, session) {
-  if (!hasPermission(user, 'supplier_return:read') || query.deliveryOrderId || query.salesOrderId || query.issueRequestId) return [];
+  if (!hasPermission(user, 'supplier_return:read') || query.deliveryOrderId || query.customerRequestId || query.issueRequestId) return [];
   if (query.warehouseId && !canAccessWarehouse(user, query.warehouseId)) return [];
   const scope = !isOwner(user) && !query.warehouseId ? { 'header.warehouseId': { $in: user.warehouseIds || [] } } : {};
   const sources = query.sourceRequest
@@ -53,13 +53,14 @@ export async function presentSupplierIssue(issue, session, detail = false) {
     .select('holdingPointId').session(session);
   const points = await m.StockHoldingPoint.find({ _id: { $in: balances.map(balance => balance.holdingPointId) } }).select('locationId').session(session);
   const locations = await m.WarehouseLocation.find({ _id: { $in: points.map(point => point.locationId).filter(Boolean) },
-    warehouseId: issue.header.warehouseId }).select('code').session(session);
+    warehouseId: issue.header.warehouseId }).select('code name').session(session);
   const sourceLocation = item => {
     const link = item.sources?.find(source => source.subjectCollection === supplierCollection && source.itemId);
     const sourceLine = link && parent?.items.id(link.itemId);
     const balance = balances.find(row => String(row._id) === String(item.sourceBalanceId ?? sourceLine?.details?.sourceBalanceId));
     const point = balance && points.find(row => String(row._id) === String(balance.holdingPointId));
-    return point && locations.find(row => String(row._id) === String(point.locationId))?.code;
+    const location = point && locations.find(row => String(row._id) === String(point.locationId));
+    return location?.name || location?.code;
   };
   return { ...result, supplierName: supplier?.name, items: document.items.map(item => ({
     ...item,

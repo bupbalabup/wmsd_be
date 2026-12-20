@@ -1,7 +1,7 @@
 import { Schema, embeddedOptions, text, ref } from "./model-utils.js";
 
 // Embedded schema; no standalone collection.
-export function createSalesOrderDetailsSchema() {
+export function createCustomerRequestDetailsSchema() {
   const schema = new Schema(
     {
       externalReferenceId: ref("ExternalReference", false),

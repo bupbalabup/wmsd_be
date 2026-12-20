@@ -6,9 +6,9 @@ export function createDeliveryOrderHeaderSchema() {
   const schema = new Schema(
     {
       ...warehouse(),
-      // Old flow: the issue request. New flow (schedule-driven): salesOrderId/scheduleId/deliveryId.
+      // Old flow: the issue request. New flow (schedule-driven): customerRequestId/scheduleId/deliveryId.
       issueRequestId: ref("BusinessDocument", false),
-      salesOrderId: ref("SalesOrder", false),
+      customerRequestId: ref("CustomerRequest", false),
       scheduleId: ref("DeliverySchedule", false),
       deliveryId: { type: objectId },
       plannedOn: date(),

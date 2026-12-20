@@ -11,12 +11,12 @@ const output = resolve(root, 'git_doc/docs/03_thiet_ke/DB_Current_2026-11-12_58/
 const groups = [
   ['A · Access', '#DDEBFF', ['users', 'roles']],
   ['B · Warehouse & catalogue', '#E0F6ED', ['warehouses', 'warehouse_locations', 'customers', 'categories', 'products', 'product_batches', 'conversions', 'stock_thresholds', 'suppliers', 'storage_stacks', 'storage_stack_items']],
-  ['C · Inventory & controls', '#FFF2CC', ['stock_holding_points', 'inventory_balances', 'stock_transactions', 'stock_movements', 'stock_reservations', 'supply_allocations', 'stock_holds', 'return_source_locks']],
+  ['C · Inventory & controls', '#FFF2CC', ['stock_holding_points', 'inventory_balances', 'stock_transactions', 'stock_movements', 'stock_reservations', 'supply_allocations', 'return_source_locks']],
   ['D · Purchasing & receiving', '#FCE4D6', ['replenishment_requests', 'purchase_orders', 'goods_arrivals', 'goods_inspections', 'goods_receipts']],
   ['E · Inter-warehouse transfer', '#EADCF8', ['warehouse_transfer_requests', 'transfer_dispatches', 'internal_transfer_requirements', 'transfer_orders']],
-  ['F · Sales & delivery', '#DDEBF7', ['sales_orders', 'delivery_schedules', 'warehouse_issue_requests', 'delivery_orders', 'sales_goods_issues', 'delivery_confirmations', 'external_payment_confirmations']],
-  ['G · Customer return & custody', '#F4E1F1', ['failed_deliveries', 'delivery_demand_reopenings', 'delivery_commitment_transfers', 'sales_order_cancellations', 'customer_returns', 'return_inspections', 'return_quantity_claims', 'custody_receipts', 'custody_releases']],
-  ['H · Defect & supplier return', '#FDE9D9', ['defect_reports', 'defect_resolution_plans', 'stock_scrap_records', 'stock_quality_changes', 'stock_discrepancies', 'supplier_returns', 'supplier_return_issues', 'supplier_acknowledgements']],
+  ['F · Sales & delivery', '#DDEBF7', ['customer_requests', 'delivery_schedules', 'warehouse_issue_requests', 'delivery_orders', 'sales_goods_issues', 'delivery_confirmations', 'external_payment_confirmations']],
+  ['G · Customer return & custody', '#F4E1F1', ['failed_deliveries', 'delivery_demand_reopenings', 'delivery_commitment_transfers', 'customer_request_cancellations', 'customer_returns', 'return_inspections', 'return_quantity_claims', 'custody_receipts', 'custody_releases']],
+  ['H · Quality history & supplier return', '#FDE9D9', ['stock_scrap_records', 'stock_quality_changes', 'stock_discrepancies', 'supplier_returns', 'supplier_return_issues', 'supplier_acknowledgements']],
   ['I · Stocktake, opening & reversal', '#E2F0D9', ['stocktakes', 'stocktake_snapshots', 'stocktake_counts', 'stocktake_location_locks', 'stocktake_resolution_plans', 'stocktake_plans', 'stock_adjustments', 'opening_stocks', 'stock_reversals']],
   ['J · Evidence, audit & events', '#E7E6E6', ['approval_history', 'attachments', 'notifications', 'audit_logs', 'system_events', 'operation_records', 'external_references', 'external_reference_lines']],
   // System administration collections (23/11/2026).

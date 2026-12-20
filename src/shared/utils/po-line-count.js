@@ -12,11 +12,14 @@ import { isCartonLine } from "./conversions.js";
  * PO-side amounts (qtyBase, cancelledRemainderQtyBase) are stored in base units at the PO factor
  * (baseUnitsPerUnit). Receipt rows are counted with their own lot carton size (packagingSnapshot).
  */
-export const countsInCartons = (poItem, cartonCodes) => isCartonLine(poItem, cartonCodes);
+export const countsInCartons = (poItem, cartonCodes) =>
+  isCartonLine(poItem, cartonCodes);
 
 /** The unit the line is counted in: the carton unit, or the base unit. */
 export const countUnitOf = (poItem, cartonCodes) =>
-  countsInCartons(poItem, cartonCodes) ? poItem.enteredUnit : poItem.baseUnitSnapshot;
+  countsInCartons(poItem, cartonCodes)
+    ? poItem.enteredUnit
+    : poItem.baseUnitSnapshot;
 
 const SCALE = 6;
 const factorOf = (poItem) => exact(String(poItem.baseUnitsPerUnit));
@@ -33,7 +36,9 @@ export function orderSideCount(poItem, qtyBase, cartonCodes) {
 export function orderSideBase(poItem, count, cartonCodes) {
   const value = exact(String(count ?? "0"));
   // Rounded to the stored scale; with a factor of 1 or more, orderSideCount reads the same count back.
-  return countsInCartons(poItem, cartonCodes) ? value.mul(factorOf(poItem)).toDecimalPlaces(SCALE) : value;
+  return countsInCartons(poItem, cartonCodes)
+    ? value.mul(factorOf(poItem)).toDecimalPlaces(SCALE)
+    : value;
 }
 
 /**
@@ -46,10 +51,18 @@ export function receivedCount(poItem, rows, cartonCodes) {
     return rows.reduce((sum, row) => sum.plus(String(row.qtyBase)), exact("0"));
   const bySize = new Map();
   for (const row of rows) {
-    const size = exact(String(row.packagingSnapshot?.baseUnitsPerPackage ?? poItem.baseUnitsPerUnit)).toFixed();
-    bySize.set(size, (bySize.get(size) ?? exact("0")).plus(String(row.qtyBase)));
+    const size = exact(
+      String(
+        row.packagingSnapshot?.baseUnitsPerPackage ?? poItem.baseUnitsPerUnit,
+      ),
+    ).toFixed();
+    bySize.set(
+      size,
+      (bySize.get(size) ?? exact("0")).plus(String(row.qtyBase)),
+    );
   }
   let total = exact("0");
-  for (const [size, base] of bySize) total = total.plus(base.div(size).toDecimalPlaces(SCALE));
+  for (const [size, base] of bySize)
+    total = total.plus(base.div(size).toDecimalPlaces(SCALE));
   return total;
 }

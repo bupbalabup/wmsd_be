@@ -2,14 +2,20 @@ import { InventoryBalance, ProductBatch, StockTransaction, StockHoldingPoint, Wa
 import { stocktakeLockedLocations } from './stock.js';
 import { stockQuantities } from './stock-availability-read.js';
 
-export async function sellableBalances({ productIds, warehouseIds, lotId, includeInbound = false, includeHeld = false }, session) {
+/**
+ * Good store stock a sale can use. includeInbound: planning read (staging counted, locked stock flagged, not filtered).
+ * includeStaging (19/12/2026, user decision): a sales goods issue may also take free stock from the staging (tập kết) area,
+ * where a posted receipt puts it, before it is put away.
+ */
+export async function sellableBalances({ productIds, warehouseIds, lotId, includeInbound = false, includeStaging = false, includeHeld = false }, session) {
   if (!productIds.length || !warehouseIds.length) return [];
 
   const storage = { locationType: 'STORAGE', isPickable: true };
   const locationQuery = WarehouseLocation.find({
     warehouseId: { $in: warehouseIds }, isActive: true,
-    ...(includeInbound ? { locationType: { $in: ['STORAGE', 'STAGING'] } } : storage),
-  }).select('warehouseId code locationType isPickable').session(session).lean();
+    ...(includeInbound ? { locationType: { $in: ['STORAGE', 'STAGING'] } }
+      : includeStaging ? { $or: [storage, { locationType: 'STAGING' }] } : storage),
+  }).select('warehouseId code name locationType isPickable').session(session).lean();
   const batchQuery = ProductBatch.find({
     productId: { $in: productIds }, identificationStatus: 'VERIFIED', ...(lotId && { _id: lotId }),
   }).select('productId createdAt manufacturerLot piecesPerCarton').session(session).lean();
@@ -42,11 +48,12 @@ export async function sellableBalances({ productIds, warehouseIds, lotId, includ
     if (!includeInbound && !includeHeld && !free.gt(0)) return [];
     const batch = batchById.get(String(balance.batchId));
     const { locationId } = pointById.get(String(balance.holdingPointId));
-    const { warehouseId, code: locationCode, locationType, isPickable } = locationById.get(String(locationId));
+    const { warehouseId, code: locationCode, name, locationType, isPickable } = locationById.get(String(locationId));
+    const locationName = name || locationCode;
     // Count locked stock physically, but never use it for an allocation or replenishment credit.
     const staging = locationType === 'STAGING';
     const blocked = locked.has(String(locationId)) || (!staging && !isPickable);
-    return [{ balance, batch, locationId, warehouseId, locationCode, locationType, staging, blocked,
+    return [{ balance, batch, locationId, warehouseId, locationCode, locationName, locationType, staging, blocked,
       salesHolds, productId: String(batch.productId), free: blocked ? free.times(0) : free }];
   });
 }

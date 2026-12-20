@@ -8,7 +8,7 @@ import {
   User,
   Product,
   ProductBatch,
-  SalesOrder,
+  CustomerRequest,
   Stocktake,
 } from "../../models/runtime.js";
 import { exact } from "../../models/model-utils.js";
@@ -23,7 +23,7 @@ import { replenishmentScope } from "./replenishment.access.js";
 import { readRequest } from "./replenishment.commands.js";
 import { creationDateRange } from "./replenishment.validation.js";
 import { addFallbackPiecesPerCarton, enrichLineItems } from "../../shared/utils/document-items.js";
-import { inSalesOrderScope } from "../sales-orders/sales-order.access.js";
+import { inCustomerRequestScope } from "../customer-requests/customer-request.access.js";
 import { AREA_UNITS } from '../../shared/utils/units.js';
 
 function rrLineIdOf(item) {
@@ -111,7 +111,7 @@ async function pageWithPurchaseOrders(
       ...(hasPo === undefined
         ? []
         : [{ $match: { "purchaseOrders.0": { $exists: hasPo } } }]),
-      { $project: { submissions: 0, "header.salesOrderId": 0 } },
+      { $project: { submissions: 0, "header.customerRequestId": 0 } },
     ]);
     const matched = rows
       .map((row) => ({ row, remainingLines: remainingApprovedLines(row) }))
@@ -138,7 +138,7 @@ async function pageWithPurchaseOrders(
           { $skip: (page - 1) * limit },
           { $limit: limit },
           ...(filtered ? [lookup] : []),
-          { $project: { submissions: 0, "header.salesOrderId": 0 } },
+          { $project: { submissions: 0, "header.customerRequestId": 0 } },
         ],
         total: [{ $count: "count" }],
       },
@@ -417,9 +417,9 @@ export async function getReplenishment(user, id) {
         .filter(Boolean),
     ),
   ];
-  const salesOrderId = document.header?.salesOrderId;
-  const salesOrderSourceIds = salesOrderId && hasPermission(user, "sales_order:read")
-    ? [...sourceDocIds, salesOrderId]
+  const customerRequestId = document.header?.customerRequestId;
+  const customerRequestSourceIds = customerRequestId && hasPermission(user, "customer_request:read")
+    ? [...sourceDocIds, customerRequestId]
     : sourceDocIds;
 
   const userIds = [
@@ -431,7 +431,7 @@ export async function getReplenishment(user, id) {
     ...approvals.map((a) => a.decidedBy),
     ...approvalEditLogs.map((log) => log.actorId),
   ].filter(Boolean);
-  const [users, products, salesOrders, stocktakes, lots] = await Promise.all([
+  const [users, products, customerRequests, stocktakes, lots] = await Promise.all([
     User.find({ _id: { $in: userIds } })
       .select("_id fullName")
       .lean(),
@@ -440,8 +440,8 @@ export async function getReplenishment(user, id) {
           .select("_id sku name isActive imageUrls wholeBaseUnits")
           .lean()
       : [],
-    salesOrderSourceIds.length
-      ? SalesOrder.find({ _id: { $in: salesOrderSourceIds } })
+    customerRequestSourceIds.length
+      ? CustomerRequest.find({ _id: { $in: customerRequestSourceIds } })
           .select("_id documentNo workflowStatus version createdBy")
           .lean()
       : [],
@@ -457,7 +457,7 @@ export async function getReplenishment(user, id) {
   const userMap = new Map(users.map((u) => [String(u._id), u]));
   const productMap = new Map(products.map((p) => [String(p._id), p]));
   const sourceDocMap = new Map(
-    [...salesOrders, ...stocktakes].map((d) => [String(d._id), d]),
+    [...customerRequests, ...stocktakes].map((d) => [String(d._id), d]),
   );
 
   const mappedWarehouse = warehouse
@@ -504,10 +504,10 @@ export async function getReplenishment(user, id) {
   });
 
   const baseDoc = dto(document);
-  delete baseDoc.header.salesOrderId;
-  const salesOrder = salesOrders.find((order) => String(order._id) === String(salesOrderId));
-  const canReadSalesOrder = Boolean(salesOrder) &&
-    hasPermission(user, "sales_order:read") && inSalesOrderScope(user, salesOrder);
+  delete baseDoc.header.customerRequestId;
+  const customerRequest = customerRequests.find((order) => String(order._id) === String(customerRequestId));
+  const canReadCustomerRequest = Boolean(customerRequest) &&
+    hasPermission(user, "customer_request:read") && inCustomerRequestScope(user, customerRequest);
   const areaByCode = new Map(AREA_UNITS.map((u) => [u.code, u.areaMm2]));
   if (baseDoc.items) {
     baseDoc.items = baseDoc.items.map((item) => {
@@ -550,11 +550,11 @@ export async function getReplenishment(user, id) {
 
   return {
     ...baseDoc,
-    ...(canReadSalesOrder && {
-      salesOrder: {
-        id: String(salesOrder._id),
-        documentNo: salesOrder.documentNo,
-        workflowStatus: salesOrder.workflowStatus,
+    ...(canReadCustomerRequest && {
+      customerRequest: {
+        id: String(customerRequest._id),
+        documentNo: customerRequest.documentNo,
+        workflowStatus: customerRequest.workflowStatus,
       },
     }),
     ...(mappedWarehouse && { warehouse: mappedWarehouse }),

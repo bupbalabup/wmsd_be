@@ -36,7 +36,9 @@ export function replenishment(requester, overrides = {}) {
   return new ReplenishmentRequest({
     _id: 'YCBS-KTEST-261211-000001', documentNo: 'YCBS-KTEST-261211-000001',
     workflowStatus: 'SUBMITTED', version: 1, createdBy: requester._id,
-    header: { warehouseId: warehouse._id, neededOn: new Date('2026-12-11'), triggerReason: 'Bổ sung hàng', creationKey: 'rr-fixture' },
+    // A request that left DRAFT has been sent for approval at least once (19/12/2026: unsent drafts are private).
+    header: { warehouseId: warehouse._id, neededOn: new Date('2026-12-11'), triggerReason: 'Bổ sung hàng', creationKey: 'rr-fixture',
+      ...(overrides.workflowStatus !== 'DRAFT' && { submittedBy: requester._id, submittedAt: new Date('2026-12-11T06:00:00Z') }) },
     items: [baseLine('10', {
       lineKind: 'REPLENISHMENT',
       details: {

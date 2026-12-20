@@ -9,7 +9,7 @@ const fields=['tenLoaiPhieu','maDonVi','kyDanhSo','soThuTu','trangThaiTiengViet'
 const targets={
   replenishment_requests:[''],purchase_orders:[''],goods_arrivals:[''],goods_inspections:[''],goods_receipts:[''],
   transfer_orders:[''],warehouse_transfer_requests:[''],internal_transfer_requirements:[''],
-  transfer_dispatches:['','handovers'],sales_orders:['','paymentConfirmations','deliveryConfirmations'],
+  transfer_dispatches:['','handovers'],customer_requests:['','paymentConfirmations','deliveryConfirmations'],
   warehouse_issue_requests:[''],delivery_orders:[''],sales_goods_issues:['','handovers'],
   defect_reports:['','resolutionPlans'],stock_scrap_records:[''],stocktakes:['','resolutionPlans'],
   stock_adjustments:[''],failed_deliveries:[''],stock_quality_changes:[''],customer_returns:[''],supplier_returns:[''],

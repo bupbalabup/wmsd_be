@@ -12,11 +12,11 @@ import {
 import { id } from "./schema-helpers.js";
 
 // Embedded schema; no standalone collection.
-export function createSalesOrderCancellationSchema() {
+export function createCustomerRequestCancellationSchema() {
   const cancellation = new Schema(
     {
-      salesOrderId: ref("SalesOrder"),
-      salesOrderLineId: id(),
+      customerRequestId: ref("CustomerRequest"),
+      customerRequestLineId: id(),
       sourceKind: code(["UNISSUED", "FAILED_DELIVERY_RETURN"]),
       reopeningReceiptLineId: id(false),
       cancelledQtyBase: decimal({ positive: true }),
@@ -26,9 +26,9 @@ export function createSalesOrderCancellationSchema() {
       cancelledAt: date(),
       operationId: ref("OperationRecord"),
     },
-    options("sales_order_cancellations"),
+    options("customer_request_cancellations"),
   );
-  cancellation.index({ operationId: 1, salesOrderLineId: 1 }, { unique: true });
+  cancellation.index({ operationId: 1, customerRequestLineId: 1 }, { unique: true });
   appendOnly(cancellation);
   return cancellation;
 }

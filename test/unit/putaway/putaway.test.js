@@ -3,7 +3,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  DefectReport,
   GoodsReceipt,
   InternalTransferRequirement,
   InventoryBalance,
@@ -229,13 +228,22 @@ function mockTask(
   );
 }
 
-function mockDetails(t, docs, postings) {
+function mockDetails(t, docs, postings, staged) {
   mockTransaction(t);
   mockTask(t, docs, postings);
   byId(t, Warehouse, warehouse);
   read(t, WarehouseLocation, "find", [staging, bin]);
   read(t, ProductBatch, "find", [lot]);
   read(t, Product, "find", [product]);
+  // Remaining putaway is capped at the free stock left on the receipt line's staging balance.
+  const source = stock({ _id: docs.task.createdBy }, stagePoint, staged);
+  byId(t, InventoryBalance, source);
+  byId(t, StockTransaction, {
+    _id: docs.receipt.stockTransactionId,
+    movements: [{ sourceLineId: docs.receipt.items[0]._id, toBalanceId: source._id }],
+  });
+  for (const Model of [TransferOrder, StockReservation])
+    read(t, Model, "find", []);
 }
 
 function mockCreation(t, user, receipt, existing) {
@@ -316,7 +324,7 @@ function mockStorage(
   read(t, StocktakeLocationLock, "exists", null);
   read(t, Product, "find", [product]);
   read(t, ProductBatch, "find", [lot]);
-  for (const Model of [TransferOrder, DefectReport, StockReservation])
+  for (const Model of [TransferOrder, StockReservation])
     read(t, Model, "find", []);
   const matches = (ids, value) =>
     ids.some((key) => String(key) === String(value));
@@ -476,7 +484,7 @@ test("UTC-HD-PA-071 | UC-71 | getPutawayTask | Normal: placements and active hol
   const docs = openPutaway(user);
   const trip = priorTrip(docs, "4");
   holdSpace(docs, "6", "4");
-  mockDetails(t, docs, [trip]);
+  mockDetails(t, docs, [trip], [2]);
 
   const result = await getPutawayTask(user, taskId);
   assert.equal(result.status, "PARTIAL");
@@ -682,23 +690,33 @@ test("UTC-HD-PA-074-A | UC-74 | reserveDestinations | Abnormal: occupied space e
   assertStockUnchanged(calls);
 });
 
-test("UTC-HD-PA-070-B | UC-70 | listPutaways | Boundary: largest page size and empty list", async (t) => {
+test("UTC-HD-PA-070-B | UC-70 | listPutaways | Boundary: largest page size, all statuses, unmatched order code", async (t) => {
   const user = actor();
+  const code = "LCV-KTEST-261215-000099";
   const params = putawayListQuery.parse({
     page: "1",
     limit: "100",
-    status: "OPEN",
+    status: "ALL",
+    q: code,
   });
   mockTransaction(t);
   const cursor = query([]);
   const skip = t.mock.method(cursor, "skip");
   const limit = t.mock.method(cursor, "limit");
-  t.mock.method(TransferOrder, "find", () => cursor);
+  const find = t.mock.method(TransferOrder, "find", () => cursor);
   read(t, TransferOrder, "countDocuments", 0);
+  read(t, Product, "distinct", []);
+  read(t, GoodsReceipt, "distinct", []);
+  const requirements = read(t, InternalTransferRequirement, "distinct", []);
   for (const Model of [InternalTransferRequirement, Warehouse, GoodsReceipt])
     read(t, Model, "find", []);
 
   const result = await listPutaways(user, params);
+  const filter = find.mock.calls[0].arguments[0];
+  assert.equal("workflowStatus" in filter, false);
+  assert.equal(filter["header.taskKind"], "PUTAWAY");
+  assert.equal(filter.$or[1].documentNo.$regex, code);
+  assert.equal(requirements.mock.calls[0].arguments[1].$or[1].documentNo.$regex, code);
   assert.equal(skip.mock.calls[0].arguments[0], 0);
   assert.equal(limit.mock.calls[0].arguments[0], 100);
   assert.deepEqual(result, { items: [], total: 0 });
@@ -707,7 +725,7 @@ test("UTC-HD-PA-070-B | UC-70 | listPutaways | Boundary: largest page size and e
 test("UTC-HD-PA-071-B | UC-71 | getPutawayTask | Boundary: no placement yet", async (t) => {
   const user = actor();
   const docs = openPutaway(user);
-  mockDetails(t, docs, []);
+  mockDetails(t, docs, [], [6]);
 
   const result = await getPutawayTask(user, taskId);
   assert.equal(result.status, "OPEN");

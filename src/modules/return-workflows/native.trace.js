@@ -51,7 +51,7 @@ async function loadTrace(user, id, query) {
   if (!lot) throw s.notFoundError();
   const purchasingOnly = currentRole(user)?.code === 'ACCOUNTANT';
   const models = purchasingOnly ? [m.PurchaseOrder, m.GoodsArrival, m.GoodsInspection, m.PurchaseReceipt, m.SupplierReturn, m.SupplierReturnIssue, m.CustodyReceipt, m.CustodyRelease]
-    : [m.PurchaseOrder, m.GoodsArrival, m.GoodsInspection, m.PurchaseReceipt, m.OtherGoodsReceipt, m.SupplierReturn, m.SupplierReturnIssue, m.CustodyReceipt, m.CustodyRelease, m.DefectReport, m.CustomerReturn, m.CustomerReturnReceipt, m.FailedDelivery, m.FailedDeliveryReceipt, m.SalesGoodsIssue, m.TransferOrder, m.StockQualityChange, m.StockScrapRecord];
+    : [m.PurchaseOrder, m.GoodsArrival, m.GoodsInspection, m.PurchaseReceipt, m.OtherGoodsReceipt, m.SupplierReturn, m.SupplierReturnIssue, m.CustodyReceipt, m.CustodyRelease, m.CustomerReturn, m.CustomerReturnReceipt, m.FailedDelivery, m.FailedDeliveryReceipt, m.SalesGoodsIssue, m.TransferOrder, m.StockQualityChange, m.StockScrapRecord];
   const scope = currentRole(user)?.code === 'OWNER' ? {} : { 'header.warehouseId': { $in: user.warehouseIds || [] } };
   // Union branches do not inherit Mongoose discriminator filters.
   const branch = (Model, index) => {
@@ -60,7 +60,7 @@ async function loadTrace(user, id, query) {
     if (mapping && !mapping.isRoot) match[mapping.key] = mapping.value;
     const projection = { modelIndex: { $literal: index }, itemIds: itemIdsFor(lot._id) };
     if (Model === m.SalesGoodsIssue) {
-      projection.orderId = '$header.salesOrderId';
+      projection.orderId = '$header.customerRequestId';
       projection.outboundItemIds = itemIdsFor(lot._id, '$$item.details.outboundDeliveryLineId');
     }
     return [{ $match: match }, { $project: projection }];
@@ -81,9 +81,9 @@ async function loadTrace(user, id, query) {
     const directOrders = (graph.get(m.SalesGoodsIssue) || []).map(row => row.orderId).filter(Boolean);
     if (outboundIds.length || directOrders.length) {
       const deliveries = outboundIds.length ? await m.DeliveryOrder.find({ 'items._id': { $in: outboundIds } }).select('_id header.issueRequestId items._id items.lotId') : [];
-      const requests = deliveries.length ? await m.WarehouseIssueRequest.find({ _id: { $in: deliveries.map(row => row.header.issueRequestId) } }).select('_id header.salesOrderId items._id items.lotId') : [];
-      const orders = await m.SalesOrder.find({ _id: { $in: [...directOrders, ...requests.map(row => row.header.salesOrderId)] } }).select('_id items._id items.lotId');
-      for (const [Model, rows] of [[m.DeliveryOrder, deliveries], [m.WarehouseIssueRequest, requests], [m.SalesOrder, orders]]) {
+      const requests = deliveries.length ? await m.WarehouseIssueRequest.find({ _id: { $in: deliveries.map(row => row.header.issueRequestId) } }).select('_id header.customerRequestId items._id items.lotId') : [];
+      const orders = await m.CustomerRequest.find({ _id: { $in: [...directOrders, ...requests.map(row => row.header.customerRequestId)] } }).select('_id items._id items.lotId');
+      for (const [Model, rows] of [[m.DeliveryOrder, deliveries], [m.WarehouseIssueRequest, requests], [m.CustomerRequest, orders]]) {
         if (rows.length) graph.set(Model, rows.map(row => ({ _id: row._id, itemIds: row.items.filter(item => same(item.lotId, lot._id)).map(item => item._id) })));
       }
     }
@@ -92,7 +92,7 @@ async function loadTrace(user, id, query) {
   const itemIds = [...graph.values()].flatMap(rows => rows.flatMap(row => row.itemIds));
   let result;
   if (query.section === 'documents') {
-    const entries = [...graph].filter(([model]) => ![m.SalesOrder, m.WarehouseIssueRequest, m.DeliveryOrder].includes(model));
+    const entries = [...graph].filter(([model]) => ![m.CustomerRequest, m.WarehouseIssueRequest, m.DeliveryOrder].includes(model));
     if (!entries.length) result = { items: [], total: 0, page: query.page, limit: query.limit };
     else {
       const projection = { documentNo: 1, documentKind: 1, workflowStatus: 1, createdAt: 1, occurredAt: 1 };

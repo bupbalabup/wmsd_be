@@ -9,8 +9,8 @@ export function createReplenishmentSourceSchema() {
     documentId: objectId,
     itemId: objectId,
     version: integer(1, { required: false }),
-    salesOrderId: objectId,
-    salesOrderItemId: objectId,
-    salesOrderVersion: integer(1, { required: false }),
+    customerRequestId: objectId,
+    customerRequestItemId: objectId,
+    customerRequestVersion: integer(1, { required: false }),
   }, embeddedOptions);
 }

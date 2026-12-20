@@ -18,7 +18,7 @@ export function createSalesGoodsIssueSalePriceSnapshotSchema() {
         scale: 12,
       }),
       unitSellingPrice: decimal(),
-      salesOrderRevision: integer(1),
+      customerRequestRevision: integer(1),
     },
     embeddedOptions,
   );

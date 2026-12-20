@@ -12,14 +12,14 @@ import { currentRole, rolePermissions } from '../../shared/utils/userRole.js';
 import { stocktakeLockedLocations } from '../../shared/utils/stock.js';
 import { cartonUnitCode } from '../../shared/utils/conversions.js';
 const {m,serialize,scoped,hasPermission,requirePermission,requireWarehouseAccess,canAccessWarehouse,notFoundError,validationError,same,exact,newId,source,ref,command,saveVersion,checkVersion}=s;
-const rootEntries=[[m.SalesGoodsIssue,'goods_issue:read'],...Object.values(s.resources),[m.SupplierReturnIssue,'supplier_return:read'],[m.CustodyRelease,'supplier_return:read'],[m.PurchaseOrder,'external_reference:create'],[m.PurchaseReceipt,'goods_receipt_inspection:read'],[m.CustomerReturnReceipt,'customer_return:read'],[m.FailedDeliveryReceipt,'failed_delivery:read'],[m.OtherGoodsReceipt,'goods_receipt_other:read'],[m.SalesOrder,'external_reference:create']];
+const rootEntries=[[m.SalesGoodsIssue,'goods_issue:read'],...Object.values(s.resources),[m.SupplierReturnIssue,'supplier_return:read'],[m.CustodyRelease,'supplier_return:read'],[m.PurchaseOrder,'external_reference:create'],[m.PurchaseReceipt,'goods_receipt_inspection:read'],[m.CustomerReturnReceipt,'customer_return:read'],[m.FailedDeliveryReceipt,'failed_delivery:read'],[m.OtherGoodsReceipt,'goods_receipt_other:read'],[m.CustomerRequest,'external_reference:create']];
 const scope=user=>currentRole(user)?.code==='OWNER'?{}:{'header.warehouseId':{$in:user.warehouseIds??[]}};
 export async function parent(user,id,session,write=false){
  const sales=currentRole(user)?.code==='SALES';
  for(const [Model,permission] of rootEntries){const found=await Model.exists({_id:id}).session(session);if(!found)continue;
   if (Model === m.OtherGoodsReceipt) requirePermission(user, permission);
-  if(!hasPermission(user,permission)&&!hasPermission(user,'stock_movement:read'))requirePermission(user,permission);const doc=await scoped(Model,id,user,session);if(Model===m.SalesGoodsIssue&&sales){const order=doc.header.salesOrderId&&await m.SalesOrder.findById(doc.header.salesOrderId).session(session);if(!order||!same(order.createdBy,user._id))throw notFoundError();}
-  if(write){const permissions=Model===m.SalesGoodsIssue?['goods_issue:post','delivery_confirmation:confirm','failed_delivery:post']:Model===m.DefectReport?['defect:create','defect:execute']:Model===m.CustomerReturn?['customer_return:create','customer_return:inspect','customer_return:post']:Model===m.FailedDelivery?['failed_delivery:inspect','failed_delivery:post']:Model===m.OtherGoodsReceipt?(doc.workflowStatus==='POSTED'?['goods_receipt_other:reverse']:['goods_receipt_other:create']):Model===m.SupplierReturn?['supplier_return:create','supplier_return:record_agreement','supplier_return:dispatch']:['external_reference:create'];if(!permissions.some(p=>hasPermission(user,p)))throw new s.ApiError(403,'Không có quyền ghi chứng cứ');}
+  if(!hasPermission(user,permission)&&!hasPermission(user,'stock_movement:read'))requirePermission(user,permission);const doc=await scoped(Model,id,user,session);if(Model===m.SalesGoodsIssue&&sales){const order=doc.header.customerRequestId&&await m.CustomerRequest.findById(doc.header.customerRequestId).session(session);if(!order||!same(order.createdBy,user._id))throw notFoundError();}
+  if(write){const permissions=Model===m.SalesGoodsIssue?['goods_issue:post','delivery_confirmation:confirm','failed_delivery:post']:Model===m.CustomerReturn?['customer_return:create','customer_return:inspect','customer_return:post']:Model===m.FailedDelivery?['failed_delivery:inspect','failed_delivery:post']:Model===m.OtherGoodsReceipt?(doc.workflowStatus==='POSTED'?['goods_receipt_other:reverse']:['goods_receipt_other:create']):Model===m.SupplierReturn?['supplier_return:create','supplier_return:record_agreement','supplier_return:dispatch']:['external_reference:create'];if(!permissions.some(p=>hasPermission(user,p)))throw new s.ApiError(403,'Không có quyền ghi chứng cứ');}
   return doc;
  }throw notFoundError();
 }
@@ -32,6 +32,11 @@ export async function list(user,resource,query){
  const [Model,permission]=s.resources[resource];requirePermission(user,permission);const filter={...scope(user)};
  if(resource==='customer-returns'&&hasPermission(user,'customer_return:create')&&!hasPermission(user,'customer_return:inspect'))filter.createdBy=user._id;
  if(query.warehouseId){requireWarehouseAccess(user,query.warehouseId);filter['header.warehouseId']=query.warehouseId;}
+ if((query.plannedFrom||query.plannedTo)&&['customer-returns','supplier-returns'].includes(resource)){
+  filter['header.plannedDate']={
+   ...(query.plannedFrom&&{$gte:query.plannedFrom}),...(query.plannedTo&&{$lte:query.plannedTo}),
+  };
+ }
  if(query.status)filter.workflowStatus={$in:query.status};if(query.supplierId)filter['header.supplierId']=query.supplierId;
  if(query.search){
   const match={$regex:query.search.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),$options:'i'};
@@ -47,8 +52,6 @@ export async function list(user,resource,query){
   filter.workflowStatus=query.unresolvedOnly==='yes'?{...filter.workflowStatus,$nin:ended}
    :{$in:query.status?.filter(status=>ended.includes(status))??ended};
  }
- if(query.disposition)filter['resolutionPlans.items.details.outcome']=query.disposition;
- if(query.sourceKind)filter['header.sourceKind']=query.sourceKind;
  if(query.locationId){const points=await m.StockHoldingPoint.find({locationId:query.locationId});const balances=await m.InventoryBalance.find({holdingPointId:{$in:points.map(p=>p._id)}});filter['items.balanceId']={$in:balances.map(b=>b._id)};}
  if(query.ownerPartyId)filter.items={$elemMatch:{ownerId:query.ownerPartyId}};
  if (query.receivable === 'true' && ['customer-returns', 'failed-deliveries'].includes(resource)) {
@@ -58,10 +61,10 @@ export async function list(user,resource,query){
   filter.workflowStatus = { $in: states };
  }
  const page=query.page??1,limit=query.limit??25;
- const compact=resource==='customer-returns'&&query.compact==='true';
+ const compact=['customer-returns','supplier-returns'].includes(resource)&&query.compact==='true';
  const load=async()=>{
   const queryRows=Model.find(filter).sort({createdAt:-1,_id:-1}).skip((page-1)*limit).limit(limit);
-  if(compact)queryRows.select('_id documentNo workflowStatus createdAt note').lean();
+  if(compact)queryRows.select('_id documentNo workflowStatus createdAt note header.customerName header.plannedDate header.supplierId').lean();
   if(resource!=='customer-returns'||page!==1)return Promise.all([queryRows,Model.countDocuments(filter)]);
   const rows=await queryRows;
   const total=rows.length<limit?rows.length:await Model.countDocuments(filter);
@@ -69,6 +72,11 @@ export async function list(user,resource,query){
  };
  const present=async()=>{
   const [items,total]=await load();
+  if(resource==='supplier-returns'&&items.length){
+   const suppliers=await m.Supplier.find({_id:{$in:items.map(item=>item.header.supplierId).filter(Boolean)}}).select('name').lean();
+   const names=new Map(suppliers.map(row=>[String(row._id),row.name]));
+   return {items:items.map(item=>({...presentReturn(user,resource,serialize(item)),counterpartyName:names.get(String(item.header.supplierId))})),total,page,limit};
+  }
   return {items:items.map(item=>presentReturn(user,resource,serialize(item))),total,page,limit};
  };
  return resource==='customer-returns'
@@ -122,7 +130,7 @@ async function customerReturnLinks(user, doc) {
    const { issue, order } = await readableIssue(user, id);
    if (!same(issue.header.warehouseId,doc.header.warehouseId)) continue;
    if (hasPermission(user,'goods_issue:read')) issues.push({ id, documentNo: issue.documentNo });
-   if (order && hasPermission(user,'sales_order:read')) orders.set(String(order._id), { id: String(order._id), documentNo: order.documentNo });
+   if (order && hasPermission(user,'customer_request:read')) orders.set(String(order._id), { id: String(order._id), documentNo: order.documentNo });
   } catch (error) {
    if (![400,403,404].includes(error.statusCode)) throw error;
   }
@@ -168,7 +176,7 @@ export async function detail(user,resource,id){
   resource==='customer-returns'?customerLinks():{},
  ]);
  const related=groups.flat().concat(reversals).map(serialize);
- const progress = ['customer-returns', 'supplier-returns', 'defects'].includes(resource) ? quantityProgress(resource, doc, related, approval) : [];
+ const progress = ['customer-returns', 'supplier-returns'].includes(resource) ? quantityProgress(resource, doc, related, approval) : [];
  const supplier = resource === 'supplier-returns' && doc.header.supplierId && await m.Supplier.findById(doc.header.supplierId).select('name').lean();
  const relatedStocktake = resource==='supplier-returns' && doc.header.relatedStocktakeId &&
   hasPermission(user,'stocktake:read') && await m.Stocktake.findOne({_id:doc.header.relatedStocktakeId,'header.warehouseId':doc.header.warehouseId})
@@ -237,7 +245,7 @@ export async function detail(user,resource,id){
   return {...serialize(item),...itemDisplay(item),sourceBinCode:supplierBins.get(String(item.details?.sourceBalanceId)),
     ...(resource==='supplier-returns'&&{sourcePhysicalQty:supplierPhysical.get(String(item.details?.sourceBalanceId))??'0'}),
     progress:progress.find(row=>row.lineId===String(item._id)),wholeBaseUnits:product?.wholeBaseUnits};
- }),...customerInspectionState,...(relatedStocktake&&{relatedStocktake:{id:String(relatedStocktake._id),documentNo:relatedStocktake.documentNo}}),canWithdraw,withdrawBlock,...(Model===m.DefectReport&&{unresolvedQty:doc.holds.filter(h=>h.status==='ACTIVE').reduce((n,h)=>n.plus(s.sum(h.allocations,'quantityBase').minus(s.sum(h.events,'quantityBase'))),exact('0')).toFixed()}),resolutionPlans: (doc.resolutionPlans ?? []).map(plan => ({...serialize(plan),items:plan.items.map(item=>({...serialize(item),remainingQtyBase:exact(item.approvedQtyBase ?? item.qtyBase).minus(s.sum(doc.inspections.filter(event=>same(event.itemId,item._id)),'quantityBase')).toFixed()}))})),relatedDocuments:related,receivableLines:await receivableLines(resource,doc,related),evidence:attachments.map(serialize),history:history.map(serialize)};if(activeLineIds){
+ }),...customerInspectionState,...(relatedStocktake&&{relatedStocktake:{id:String(relatedStocktake._id),documentNo:relatedStocktake.documentNo}}),canWithdraw,withdrawBlock,relatedDocuments:related,receivableLines:await receivableLines(resource,doc,related),evidence:attachments.map(serialize),history:history.map(serialize)};if(activeLineIds){
   const retired=result.items.filter(item=>!activeLineIds.has(String(item._id)));
   result.items=result.items.filter(item=>activeLineIds.has(String(item._id)));
   if(retired.length)result.retiredInspectionLines=retired;
@@ -255,22 +263,20 @@ export async function options(user,{compact=false}={}){
  if(!Object.values(s.resources).some(([,p])=>hasPermission(user,p))&&!hasPermission(user,'external_reference:create'))throw new s.ApiError(403,'Không có quyền');
  const warehouseFilter={isActive:true,...(currentRole(user)?.code!=='OWNER'&&{_id:{$in:user.warehouseIds??[]}})};
  const warehouses=await shareRead(['return-warehouses',warehouseFilter],()=>m.Warehouse.find(warehouseFilter));
- if(compact)return {warehouses:warehouses.map(serialize),permissions:rolePermissions(user),locations:[],holdingPoints:[],balances:[],lots:[],customers:[],suppliers:[],sourceDocuments:[],sourceLines:[],holds:[]};
+ if(compact)return {warehouses:warehouses.map(serialize),permissions:rolePermissions(user),locations:[],holdingPoints:[],balances:[],lots:[],customers:[],suppliers:[],sourceDocuments:[],sourceLines:[]};
  const locations=await m.WarehouseLocation.find({warehouseId:{$in:warehouses.map(w=>w._id)},isActive:true});const points=await m.StockHoldingPoint.find({type:'LOCATION',locationId:{$in:locations.map(l=>l._id)}});const balances=await m.InventoryBalance.find({holdingPointId:{$in:points.map(p=>p._id)},quantityBase:{$gt:0}});
  // Stocktake-locked locations (any role) stay listed with lockedByStocktake; their balances are flagged, not selectable.
- // Rows are kept because a stocktake-sourced defect must still reference the counted balance.
  const frozen=await stocktakeLockedLocations(locations.map(l=>l._id)),frozenPoints=new Set(points.filter(p=>frozen.has(String(p.locationId))).map(p=>String(p._id)));
  const [lots,customers,suppliers]=await Promise.all([m.ProductBatch.find({identificationStatus:'VERIFIED'}).select('-calibre'),Promise.resolve([]),m.Supplier.find({status:'ACTIVE'}).select('code name')]);
- const sourceDocuments=[];if(hasPermission(user,'defect:create'))sourceDocuments.push(...await m.Stocktake.find(scope(user)).select('-resolutionPlans'));// historical resolution plans are not needed as defect sources
+ const sourceDocuments=[];
  if(hasPermission(user,'supplier_return:create')||hasPermission(user,'external_reference:create')){for(const Model of [m.PurchaseReceipt,m.CustodyReceipt,m.PurchaseOrder,m.SupplierReturnIssue])sourceDocuments.push(...await Model.find(scope(user)).select('-header.unitPurchasePrice'));}
- if(hasPermission(user,'customer_return:create')||hasPermission(user,'customer_return:inspect')||hasPermission(user,'failed_delivery:inspect')){const issues=await m.SalesGoodsIssue.find({...scope(user),workflowStatus:'POSTED'});for(const issue of issues){if(hasPermission(user,'customer_return:create')&&!hasPermission(user,'customer_return:inspect')&&!hasPermission(user,'failed_delivery:inspect')){const item=issue.items[0];if(!item)continue;const od=await m.DeliveryOrder.findOne({'items._id':item.details.outboundDeliveryLineId}),wir=od&&await m.WarehouseIssueRequest.findById(od.header.issueRequestId),so=wir&&await m.SalesOrder.findById(wir.header.salesOrderId);if(!so||!same(so.createdBy,user._id))continue;}sourceDocuments.push(issue);}}
- const defects=hasPermission(user,'supplier_return:create')?await m.DefectReport.find(scope(user)):[];const holds=defects.flatMap(d=>d.holds.filter(h=>h.status==='ACTIVE'&&!h.stocktakeId).flatMap(h=>h.allocations.map(a=>({_id:String(h._id),balanceId:String(a.balanceId),name:d.documentNo,qtyBase:String(a.quantityBase)}))));
+ if(hasPermission(user,'customer_return:create')||hasPermission(user,'customer_return:inspect')||hasPermission(user,'failed_delivery:inspect')){const issues=await m.SalesGoodsIssue.find({...scope(user),workflowStatus:'POSTED'});for(const issue of issues){if(hasPermission(user,'customer_return:create')&&!hasPermission(user,'customer_return:inspect')&&!hasPermission(user,'failed_delivery:inspect')){const item=issue.items[0];if(!item)continue;const od=await m.DeliveryOrder.findOne({'items._id':item.details.outboundDeliveryLineId}),wir=od&&await m.WarehouseIssueRequest.findById(od.header.issueRequestId),crq=wir&&await m.CustomerRequest.findById(wir.header.customerRequestId);if(!crq||!same(crq.createdBy,user._id))continue;}sourceDocuments.push(issue);}}
  const historical=hasPermission(user,'customer_return:create')?await m.ExternalReference.find({referenceKind:'HISTORICAL_DELIVERY',status:'VERIFIED',warehouseId:{$in:warehouses.map(w=>w._id)}}):[];
  const historicalLines=historical.flatMap(d=>d.items.map(i=>({...serialize(i),documentId:String(d._id),qtyBase:String(i.eligibleQty),details:{historicalExternalLineId:String(i._id)}})));
  const sourceLines=sourceDocuments.flatMap(d=>d.items.map(i=>({...serialize(i),documentId:String(d._id)})));
  // Options never expose financial snapshots or internal attachment storage keys.
  const safe=value=>Array.isArray(value)?value.map(safe):value&&typeof value==='object'?Object.fromEntries(Object.entries(value).filter(([key])=>!['unitPurchasePrice','unitSellingPrice','lineAmount','orderAmount','totalAmount','salePriceSnapshot','storageKey','checksum'].includes(key)).map(([k,v])=>[k,safe(v)])):value;
- return safe({holds,warehouses:warehouses.map(serialize),locations:locations.map(l=>({...serialize(l),lockedByStocktake:frozen.has(String(l._id))})),balances:balances.map(b=>({...serialize(b),lockedByStocktake:frozenPoints.has(String(b.holdingPointId))})),holdingPoints:points.map(serialize),lots:lots.map(serialize),customers:customers.map(serialize),suppliers:suppliers.map(serialize),sourceDocuments:sourceDocuments.map(serialize),sourceLines:[...sourceLines,...historicalLines],permissions:rolePermissions(user)});
+ return safe({warehouses:warehouses.map(serialize),locations:locations.map(l=>({...serialize(l),lockedByStocktake:frozen.has(String(l._id))})),balances:balances.map(b=>({...serialize(b),lockedByStocktake:frozenPoints.has(String(b.holdingPointId))})),holdingPoints:points.map(serialize),lots:lots.map(serialize),customers:customers.map(serialize),suppliers:suppliers.map(serialize),sourceDocuments:sourceDocuments.map(serialize),sourceLines:[...sourceLines,...historicalLines],permissions:rolePermissions(user)});
 }
 export async function storeFile(file){const type=await inspectFile(file);const stored=await evidenceStorage.upload(file.buffer,{public_id:`sep490/returns/${newId()}`,resource_type:type.resourceType,type:'authenticated',overwrite:false});if(stored.type!=='authenticated')throw validationError('Chưa xác nhận lưu riêng tư');return {storageKey:stored.public_id,checksum:createHash('sha256').update(file.buffer).digest('hex'),mediaType:type.mediaType,sizeBytes:file.buffer.length,originalName:file.originalname};}
 export async function attachStored(doc,stored,user,session){
@@ -303,10 +309,10 @@ export async function uploadEvidence(user,id,file){
 export async function downloadEvidence(user,id,evidenceId){const doc=await parent(user,id);const attachment=await m.Attachment.findOne({_id:evidenceId,ownerDocumentId:doc._id,status:'ATTACHED',accessCategory:'BUSINESS'});if(!attachment)throw notFoundError();return {url:await evidenceStorage.download(attachment.storageKey,attachment.mediaType==='application/pdf'?'pdf':attachment.mediaType==='image/png'?'png':'jpg',attachment.mediaType==='application/pdf'?'raw':'image',Math.floor(Date.now()/1000)+60)};}
 export async function traceLot(user,id){
  requirePermission(user,'stock_movement:read');const lot=await m.ProductBatch.findById(id).select('-calibre');if(!lot)throw notFoundError();const purchasingOnly=currentRole(user)?.code==='ACCOUNTANT';
- const Models=purchasingOnly?[m.PurchaseOrder,m.GoodsArrival,m.GoodsInspection,m.PurchaseReceipt,m.SupplierReturn,m.SupplierReturnIssue,m.CustodyReceipt,m.CustodyRelease]:[m.PurchaseOrder,m.GoodsArrival,m.GoodsInspection,m.PurchaseReceipt,m.OtherGoodsReceipt,m.SupplierReturn,m.SupplierReturnIssue,m.CustodyReceipt,m.CustodyRelease,m.DefectReport,m.CustomerReturn,m.CustomerReturnReceipt,m.FailedDelivery,m.FailedDeliveryReceipt,m.SalesGoodsIssue,m.TransferOrder,m.StockQualityChange,m.StockScrapRecord];
+ const Models=purchasingOnly?[m.PurchaseOrder,m.GoodsArrival,m.GoodsInspection,m.PurchaseReceipt,m.SupplierReturn,m.SupplierReturnIssue,m.CustodyReceipt,m.CustodyRelease]:[m.PurchaseOrder,m.GoodsArrival,m.GoodsInspection,m.PurchaseReceipt,m.OtherGoodsReceipt,m.SupplierReturn,m.SupplierReturnIssue,m.CustodyReceipt,m.CustodyRelease,m.CustomerReturn,m.CustomerReturnReceipt,m.FailedDelivery,m.FailedDeliveryReceipt,m.SalesGoodsIssue,m.TransferOrder,m.StockQualityChange,m.StockScrapRecord];
  const documents=[];for(const Model of Models)documents.push(...await Model.find({...scope(user),'items.lotId':id}));if(!purchasingOnly){for(const issue of documents.filter(d=>d.constructor===m.SalesGoodsIssue)){
-  if(issue.header.salesOrderId){const order=await m.SalesOrder.findById(issue.header.salesOrderId);if(order&&!documents.some(d=>same(d._id,order._id)))documents.push(order);}
-  for(const item of issue.items.filter(i=>same(i.lotId,id))){if(!item.details?.outboundDeliveryLineId)continue;const od=await m.DeliveryOrder.findOne({'items._id':item.details.outboundDeliveryLineId});const wir=od&&await m.WarehouseIssueRequest.findById(od.header.issueRequestId);const so=wir&&await m.SalesOrder.findById(wir.header.salesOrderId);for(const doc of [od,wir,so])if(doc&&!documents.some(d=>same(d._id,doc._id)))documents.push(doc);}}}
+  if(issue.header.customerRequestId){const order=await m.CustomerRequest.findById(issue.header.customerRequestId);if(order&&!documents.some(d=>same(d._id,order._id)))documents.push(order);}
+  for(const item of issue.items.filter(i=>same(i.lotId,id))){if(!item.details?.outboundDeliveryLineId)continue;const od=await m.DeliveryOrder.findOne({'items._id':item.details.outboundDeliveryLineId});const wir=od&&await m.WarehouseIssueRequest.findById(od.header.issueRequestId);const crq=wir&&await m.CustomerRequest.findById(wir.header.customerRequestId);for(const doc of [od,wir,crq])if(doc&&!documents.some(d=>same(d._id,doc._id)))documents.push(doc);}}}
  const ids=documents.map(d=>d._id),itemIds=documents.flatMap(d=>d.items.filter(i=>same(i.lotId,id)).map(i=>i._id));
  const transactions=await m.StockTransaction.find({sourceId:{$in:ids}});const attachments=await m.Attachment.find({ownerDocumentId:{$in:ids},status:'ATTACHED',accessCategory:'BUSINESS'}).select('-storageKey -checksum -uploadSessionId');
  const history=await m.AuditLog.find({subjectId:{$in:ids}}).select('-changes');const reservations=await m.StockReservation.find({'demandRef.documentId':{$in:ids}});
@@ -317,7 +323,7 @@ export async function recordExternalReference(user,input){
  return command(user,'RECORD_EXTERNAL_REFERENCE',permission,input.documentId,input,async(id,actor,session)=>parent(actor,id,session),async(session,actor)=>{
  const doc=await parent(actor,root._id,session);checkVersion(doc,input.expectedVersion);await s.evidence(doc,[input.evidenceId],session);
  if(input.warehouseId)requireWarehouseAccess(actor,input.warehouseId);const historical=input.referenceKind==='HISTORICAL_DELIVERY';if(historical&&(!input.customerName||!input.warehouseId||input.status!=='VERIFIED'))throw validationError('Nguồn lịch sử cần khách, kho và xác minh');
- if(historical&&await m.SalesOrder.exists({'header.externalReferenceId':{$in:doc.externalReferenceIds??[]}}).session(session))throw validationError('Đã có chuỗi WMS cạnh tranh');
+ if(historical&&await m.CustomerRequest.exists({'header.externalReferenceId':{$in:doc.externalReferenceIds??[]}}).session(session))throw validationError('Đã có chuỗi WMS cạnh tranh');
  const external=new m.ExternalReference({sourceSystem:input.sourceSystem,referenceKind:input.referenceKind,referenceNo:input.referenceNo,referenceDate:input.referenceDate,sourceVersion:input.sourceVersion,correlationId:input.correlationId,status:input.status,customerName:input.customerName,warehouseId:input.warehouseId??doc.header.warehouseId,evidenceIds:[input.evidenceId],note:input.note,...(input.status==='VERIFIED'&&{verifiedBy:actor._id,verifiedAt:new Date()}),items:[]});
  for(const row of input.lines){const item=doc.items.id(row.lineId);if(!item)throw validationError('Dòng không thuộc chứng từ');const matched=await m.ExternalReference.find({referenceKind:input.referenceKind,'items.lineKey':String(item._id)}).session(session);const alreadyMatched=s.sum(matched.flatMap(r=>r.items).filter(i=>i.lineKey===String(item._id)),'eligibleQty');if(!historical&&exact(row.qtyBase).plus(alreadyMatched).gt(String(item.qtyBase)))throw validationError('Vượt lượng nguồn');const lot=await m.ProductBatch.findById(row.lotId??item.lotId).session(session);if(!lot||!same(lot.productId,item.productId))throw validationError('Lô sai sản phẩm');const factor=row.baseUnitsPerUnit??String(item.baseUnitsPerUnit);if(exact(row.returnedQty??'0').gt(row.qtyBase))throw validationError('Lượng đã trả vượt nguồn');
   external.items.push({_id:newId(),lineKey:String(item._id),productId:item.productId,eligibleQty:row.qtyBase,lotId:lot._id,enteredUnit:await s.returnUnitCode(row.enteredUnit??item.enteredUnit,item.productId,lot._id,session),baseUnitSnapshot:await s.returnUnitCode(item.baseUnitSnapshot,item.productId,lot._id,session),baseUnitsPerUnit:factor,previouslyReturnedQty:row.returnedQty??'0'});
@@ -329,7 +335,7 @@ export async function createHistoricalSource(user,input,stored){
  const payload={...input,evidenceChecksum:stored.checksum};
  return command(user,'VERIFY_HISTORICAL_DELIVERY','external_reference:create',null,payload,async(id,actor,session)=>{const reference=await m.ExternalReference.findById(id).session(session);if(!reference)throw notFoundError();requireWarehouseAccess(actor,reference.warehouseId);},async(session,actor)=>{
   requireWarehouseAccess(actor,input.warehouseId);
-  if(await m.SalesOrder.exists({'header.externalReferenceId':{$in:(await m.ExternalReference.find({sourceSystem:input.sourceSystem,referenceNo:input.referenceNo}).session(session)).map(r=>r._id)}}).session(session))throw validationError('An existing WMS order already represents this source');
+  if(await m.CustomerRequest.exists({'header.externalReferenceId':{$in:(await m.ExternalReference.find({sourceSystem:input.sourceSystem,referenceNo:input.referenceNo}).session(session)).map(r=>r._id)}}).session(session))throw validationError('An existing WMS order already represents this source');
   const external=new m.ExternalReference({sourceSystem:input.sourceSystem,referenceKind:'HISTORICAL_DELIVERY',referenceNo:input.referenceNo,referenceDate:input.referenceDate,correlationId:input.correlationId,customerName:input.customerName,customerPhone:input.customerPhone,warehouseId:input.warehouseId,note:input.note,status:'VERIFIED',verifiedBy:actor._id,verifiedAt:new Date(),items:[]});
   for(const [index,row] of input.lines.entries()){const batch=await m.ProductBatch.findOne({_id:row.lotId,identificationStatus:'VERIFIED'}).session(session),product=batch&&await m.Product.findById(batch.productId).session(session);if(!product||!same(batch.productId,row.productId)||(product.wholeBaseUnits&&(!exact(row.qtyBase).isInteger()||!exact(row.returnedQty??'0').isInteger()))||exact(row.returnedQty??'0').gt(row.qtyBase))throw validationError('Historical product, batch or quantity is invalid');
    external.items.push({_id:newId(),lineKey:row.lineKey??String(index+1),productId:product._id,lotId:batch._id,eligibleQty:row.qtyBase,enteredUnit:await s.returnUnitCode(row.enteredUnit,product._id,batch._id,session),baseUnitSnapshot:await s.returnUnitCode(product.baseUnit,product._id,batch._id,session),baseUnitsPerUnit:row.baseUnitsPerUnit,previouslyReturnedQty:row.returnedQty??'0'});

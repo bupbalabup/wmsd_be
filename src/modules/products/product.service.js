@@ -26,6 +26,7 @@ import {
   duplicateError,
 } from "../../shared/utils/ApiError.js";
 import { appendAudit, changedFields } from "../../shared/utils/audit.js";
+import mongoose from "mongoose";
 import { exact } from "../../models/model-utils.js";
 import {
   dto as nativeDto,
@@ -126,6 +127,12 @@ export async function listProducts(user, query) {
   const filter = {};
   if (query.isActive !== undefined) filter.isActive = query.isActive;
   if (query.categoryId) filter.categoryId = query.categoryId;
+  if (query.nominalSize) {
+    // Same key as dto().nominalSize: length x width in mm; MongoDB compares decimals by value.
+    const [length, width] = query.nominalSize.split("x");
+    filter.lengthMm = mongoose.Types.Decimal128.fromString(length);
+    filter.widthMm = mongoose.Types.Decimal128.fromString(width);
+  }
   for (const kind of ["origin", "brand", "material", "surface"]) {
     if (!query[kind]) continue;
     const field = kind === "brand" ? "manufacturerCode" : kind;
