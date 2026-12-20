@@ -6,7 +6,7 @@ const vietnameseLetters = {
   o: "oòóỏõọôồốổỗộơờớởỡợ", u: "uùúủũụưừứửữự", y: "yỳýỷỹỵ", d: "dđ",
 };
 
-function skuOrNamePattern(value) {
+export function skuOrNamePattern(value) {
   const folded = value.toLocaleLowerCase("vi").normalize("NFD")
     .replace(/\p{M}/gu, "").replace(/đ/g, "d").replace(/\s+/g, " ").trim();
   const pattern = Array.from(folded, letter => {

@@ -10,8 +10,11 @@
 
 1. Tìm nhanh theo mã hoặc tên. Mở kết quả trong chức năng sở hữu bản ghi. Mỗi vai trò nghiệp vụ mở màn tổng quan của mình để xem việc đang chờ, sau đó mới đến số liệu phạm vi. Store Owner còn xem cảnh báo tồn và các quyết định gần đây trên bảng điều hành.
 2. Chọn phạm vi kho và kỳ báo cáo. Xem bảng cân đối tồn hoặc sổ biến động. Mở dòng giao dịch để theo dõi chứng từ, lô và vị trí liên quan.
+   Trong **Nhật ký biến động tồn**, nhập mã sản phẩm, tên sản phẩm, mã lô hoặc vị trí vào một ô tìm kiếm. Hệ thống đối chiếu cả mã và tên vị trí nguồn, đích trong phạm vi được xem. Tên sản phẩm và tên vị trí có thể gõ không dấu. `GET /stock-movements` kết hợp `q` với kho, loại giao dịch và khoảng ngày rồi đếm và phân trang theo từng dòng biến động.
+   Bấm số chứng từ nguồn để xem chi tiết nếu có màn hình tương ứng và quyền truy cập. Máy chủ chỉ tra cứu chứng từ theo từng loại trên trang kết quả, đối chiếu cả quyền đọc và phạm vi kho. `GET /stock-movements/options?view=summary` trả danh sách kho và loại giao dịch cho bộ lọc.
 3. Tra cứu một lô từ lần nhận, các lượt cất và chuyển vị trí đến xuất bán, trả hàng hoặc điều chỉnh. Đối chiếu lượng theo cùng đơn vị gốc.
 4. Khi cần điều tra thao tác, người đủ quyền xem nhật ký hệ thống. Administrator xem tình trạng hệ thống, mở chi tiết lỗi và ghi nhận xử lý. Người nhận thông báo mở chứng từ liên quan theo quyền hiện tại.
+   Trong nhật ký quản trị, có thể tìm thao tác theo tên tiếng Việt hoặc mã gốc. Bộ lọc hiển thị tên thao tác và gửi mã gốc cho máy chủ.
 
 ## Truy xuất nguồn gốc lô
 
@@ -36,10 +39,12 @@ Mở **Lô hàng → Truy xuất nguồn gốc**. Đổi tab hoặc chọn **Xó
 - **BC-05.** Phân biệt nhật ký thao tác, giao dịch kho và nhật ký lỗi kỹ thuật. Thông báo đã đọc không có nghĩa là chứng từ đã được duyệt. Lịch sử phiếu nhập khác là dữ liệu nghiệp vụ riêng.
 - **BC-06.** Khi đối chiếu một kỳ cần giữ cùng kho, mặt hàng, lô, đơn vị và thời điểm cắt số liệu. Cất và chuyển giữa hai ô tạo các dòng tăng, giảm theo vị trí nhưng triệt tiêu ở tổng kho.
 
-- **BC-06.** USA-03 và SEC-04. Khi báo sự cố, dùng tám ký tự cuối của ID và thời điểm xảy ra. Màn giám sát hiển thị nguồn, số lần và hướng xử lý. Khi đánh dấu đã xử lý, nhật ký kiểm toán chỉ ghi mã tra cứu của sự cố, không chép lỗi kỹ thuật.
+- **BC-06.** USA-03 và SEC-04. Trong **Giám sát máy chủ**, nhật ký lỗi mở mặc định ở **Tất cả**, tiếp theo là **Chưa xử lý** và **Đã xử lý**. Bộ lọc ngày của `GET /system/error-logs` áp dụng cho lần gần nhất mỗi lỗi xuất hiện (`lastSeenAt`). Có thể chọn riêng `from`, riêng `to` hoặc cả hai theo định dạng `YYYY-MM-DD`, tính cả ngày đầu và ngày cuối theo giờ Việt Nam. Màn giám sát hiển thị nguồn, số lần và hướng xử lý. Khi báo sự cố, dùng tám ký tự cuối của ID và thời điểm xảy ra. Khi đánh dấu đã xử lý, nhật ký kiểm toán chỉ ghi mã tra cứu của sự cố, không chép lỗi kỹ thuật.
 - **BC-07.** Màn tổng quan theo vai trò lấy số việc từ `GET /dashboard/work-queue?view=owner|warehouse|sales|accountant`. Mỗi nhóm việc gọi lại đúng hàm danh sách với bộ lọc mà link mở, nên số trên màn bằng tổng dòng của danh sách đã lọc và theo cùng phạm vi kho. Nhóm chỉ hiện khi người dùng có quyền thao tác của nhóm và quyền đọc danh sách đó. Quyền mở từng màn khớp vai trò của route FE: `owner` cần `dashboard:read`; `warehouse` cần `stock_transfer:receive`; `sales` cần `customer_request:create`; `accountant` cần `purchase_order:create` hoặc `dashboard:read`. Administrator không có màn tổng quan. Tổng quan kho chỉ trả số liệu phạm vi: số ô lưu trữ đang có hàng trên tổng ô lưu trữ hoạt động và số mặt hàng đang có tồn. Quyết định gần đây chỉ gồm thao tác duyệt, chốt và ghi sổ tồn đầu kỳ không bị từ chối, kèm link chứng từ.
 
-  Trên **Tổng quan bán hàng**, nhóm **Yêu cầu cần giao hôm nay** chỉ tính yêu cầu đã xác nhận (`CONFIRMED`) hoặc giao một phần (`PARTIAL`) có ngày giao dự kiến là hôm nay theo giờ Việt Nam, khớp với [Công việc trong ngày](09-ban-hang.md). Yêu cầu nháp nằm ở nhóm riêng.
+  Trên tổng quan của Store Owner, nhóm **Yêu cầu khách hàng chờ duyệt** mở `/customer-requests` với bộ lọc `status=pending_approval` để xử lý [bản sửa của yêu cầu khách hàng](09-ban-hang.md). Nhóm **Đề nghị nhập hàng chờ duyệt** mở `/replenishments` với bộ lọc `status=submitted` để xử lý [đề nghị bổ sung](04-mua-hang.md). Mở từng chứng từ để xem bản mới nhất và ra quyết định.
+
+  Trên **Tổng quan bán hàng**, các nhóm yêu cầu khách hàng chỉ tính đơn thuộc kho được phân công, kể cả đơn do Sales Staff khác trong kho lập. Nhóm **Yêu cầu cần giao hôm nay** chỉ tính yêu cầu đã xác nhận (`CONFIRMED`) hoặc giao một phần (`PARTIAL`) có ngày giao dự kiến là hôm nay theo giờ Việt Nam, khớp với [Công việc trong ngày](09-ban-hang.md). Đơn nháp và đơn chờ duyệt chưa tính vào lịch giao.
 
   Nhóm phiếu cần giao hôm nay của kho (`issues-today`), yêu cầu cần giao hôm nay của bán hàng (`requests-today`) và đề nghị đã duyệt còn hàng cần đặt mua của kế toán (`replenishments-approved`) cho xem nhanh tối đa ba chứng từ đầu tiên trong cùng danh sách. Mỗi dòng trong `items` của nhóm gồm `id`, `documentNo` và `href` mở chi tiết. Khi có dữ liệu, `caption` là tên khách hàng với phiếu xuất và yêu cầu giao hàng, hoặc tên người lập đề nghị nhập hàng (nếu thiếu thì dùng tên kho). Số việc `count` vẫn là tổng số chứng từ khớp bộ lọc.
 

@@ -25,6 +25,26 @@ test('UTC-BH-036 lọc sự kiện và trả nhãn cùng người thực hiện'
   assert.deepEqual([item.actionLabel, item.subjectLabel, item.actor.username], ['Tạo vai trò', 'Vai trò', admin.username]);
 });
 
+test('Nhật ký quản trị hiển thị và tìm tên thao tác tiếng Việt, giữ mã gốc để lọc', async t => {
+  mockTransaction(t);
+  const actions = {
+    UPDATE_WAREHOUSE: 'Cập nhật kho',
+    CREATE_REPLENISHMENT: 'Tạo yêu cầu mua hàng',
+    UPDATE_CUSTOMER_REQUEST: 'Cập nhật yêu cầu khách hàng',
+    REOPEN_CUSTOMER_REQUEST: 'Mở lại yêu cầu khách hàng',
+    CONFIRM_CUSTOMER_REQUEST: 'Xác nhận yêu cầu khách hàng',
+    CANCEL_GOODS_ISSUE: 'Hủy phiếu xuất kho',
+  };
+  const rows = Object.keys(actions).map(action => ({ ...event, action }));
+  const find = read(t, AuditLog, 'find', rows);
+  read(t, AuditLog, 'countDocuments', rows.length);
+  read(t, User, 'find', [admin]);
+  const result = await listAuditLogs(admin, listQuery.parse({}));
+  assert.deepEqual(Object.fromEntries(result.items.map(item => [item.action, item.actionLabel])), actions);
+  await listAuditLogs(admin, listQuery.parse({ search: 'cập nhật kho' }));
+  assert.ok(find.mock.calls[1].arguments[0].$or.some(filter => filter.action?.$in?.includes('UPDATE_WAREHOUSE')));
+});
+
 test('UTC-BH-037 vai trò thiếu quyền đọc không truy vấn nhật ký', async (t) => {
   mockTransaction(t);
   const find = read(t, AuditLog, 'find', []);

@@ -124,8 +124,8 @@ test('UT-MTD-GR-02 chi tiết phiếu nhập đã ghi trả nguồn PO và lư�
   read(t, Product, 'find', [product]);
   read(t, ProductBatch, 'find', [lot]);
   read(t, WarehouseLocation, 'find', [staging]);
-  read(t, GoodsInspection, 'findOne', null);
-  read(t, InternalTransferRequirement, 'findOne', null);
+  read(t, GoodsInspection, 'find', []);
+  read(t, InternalTransferRequirement, 'find', []);
   const result = await getGoodsReceipt(user, receipt._id);
   assert.equal(result.id, receipt._id);
   assert.equal(result.workflowStatus, 'POSTED');

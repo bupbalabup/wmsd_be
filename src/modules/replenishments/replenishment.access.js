@@ -82,9 +82,9 @@ export function canReadRelated(document, user) {
   const broad = role.code === "OWNER" || role.code === "ACCOUNTANT";
   switch (document.documentKind) {
     case "CUSTOMER_REQUEST":
-      // CRQ has no warehouse header. Only return its metadata to its creator or
-      // responsibility-scoped Owner/Accountant through the already-scoped RR.
-      return broad || sameId(document.createdBy, user._id);
+      return role.code === "SALES"
+        ? Boolean(header.warehouseId) && inScope(header.warehouseId)
+        : broad || sameId(document.createdBy, user._id);
     case "ISSUE_REQUEST":
       return (
         inScope(header.requestedWarehouseId) &&

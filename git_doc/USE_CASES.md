@@ -8,11 +8,11 @@ Tra [sáu quy trình chính theo sơ đồ](README.md) để theo dõi toàn b�
 |---|---|---|---|
 | UC-01 | View replenishment request list | FE-01 | [Mua hàng, nhận hàng và cất hàng](flows/04-mua-hang.md) |
 | UC-02 | View replenishment request details | FE-01 | [Mua hàng, nhận hàng và cất hàng](flows/04-mua-hang.md) |
-| UC-03 | Create Replenishment Request | FE-01 | [Mua hàng, nhận hàng và cất hàng](flows/04-mua-hang.md) |
-| UC-04 | Update Replenishment Request | FE-01 | [Mua hàng, nhận hàng và cất hàng](flows/04-mua-hang.md) |
-| UC-05 | Review Replenishment Request | FE-01 | [Mua hàng, nhận hàng và cất hàng](flows/04-mua-hang.md) |
+| UC-03 | Create Replenishment Request | FE-01 | [Lập đề nghị bổ sung cho phần thiếu](flows/04-mua-hang.md) |
+| UC-04 | Update Replenishment Request | FE-01 | [Sửa và gửi duyệt lại đề nghị](flows/04-mua-hang.md) |
+| UC-05 | Review Replenishment Request | FE-01 | [Duyệt phiên bản hiện hành của đề nghị](flows/04-mua-hang.md) |
 | UC-06 | Cancel or Close Replenishment Request | FE-01 | [Mua hàng, nhận hàng và cất hàng](flows/04-mua-hang.md) |
-| UC-07 | View purchase order list | FE-01 | [Mua hàng, nhận hàng và cất hàng](flows/04-mua-hang.md) |
+| UC-07 | View purchase order list | FE-01 | [Tìm đơn mua hàng và lọc theo nhà cung cấp](flows/04-mua-hang.md) |
 | UC-08 | View purchase order details | FE-01 | [Mua hàng, nhận hàng và cất hàng](flows/04-mua-hang.md) |
 | UC-09 | Create Purchase Order | FE-01 | [Mua hàng, nhận hàng và cất hàng](flows/04-mua-hang.md) |
 | UC-10 | Update Purchase Order | FE-01 | [Mua hàng, nhận hàng và cất hàng](flows/04-mua-hang.md) |
@@ -21,7 +21,7 @@ Tra [sáu quy trình chính theo sơ đồ](README.md) để theo dõi toàn b�
 | UC-13 | Reopen Purchase Order | FE-01 | [Mua hàng, nhận hàng và cất hàng](flows/04-mua-hang.md) |
 | UC-14 | Cancel Purchase Order | FE-01 | [Mua hàng, nhận hàng và cất hàng](flows/04-mua-hang.md) |
 | UC-15 | Send Purchase Order to Supplier by Email | FE-01 | [Mua hàng, nhận hàng và cất hàng](flows/04-mua-hang.md) |
-| UC-16 | View goods receipt list | FE-01 | [Nhận hàng mua và đảo phiếu](flows/05-nhap-mua.md) |
+| UC-16 | View goods receipt list | FE-01 | [Tra cứu phiếu nhập theo số phiếu, mã tham chiếu, mã hoặc tên sản phẩm](flows/05-nhap-mua.md) |
 | UC-17 | View goods receipt details | FE-01 | [Nhận hàng mua và đảo phiếu](flows/05-nhap-mua.md) |
 | UC-18 | View product list | FE-02 | [Danh mục, lô và quy đổi](flows/01-danh-muc.md) |
 | UC-19 | View product details | FE-02 | [Danh mục, lô và quy đổi](flows/01-danh-muc.md) |
@@ -86,12 +86,12 @@ Tra [sáu quy trình chính theo sơ đồ](README.md) để theo dõi toàn b�
 | UC-78 | Post Opening Stock Document | FE-04 | [Kho, kệ và tồn đầu kỳ](flows/02-kho.md) |
 | UC-79 | Cancel Opening Stock Document | FE-04 | [Kho, kệ và tồn đầu kỳ](flows/02-kho.md) |
 | UC-80 | Close Opening Stock | FE-04 | [Kho, kệ và tồn đầu kỳ](flows/02-kho.md) |
-| UC-81 | View Customer Request List | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
-| UC-82 | View Customer Request Details | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-81 | View Customer Request List | FE-05 | [Danh sách yêu cầu dùng chung cho Sales Staff cùng kho](flows/09-ban-hang.md) |
+| UC-82 | View Customer Request Details | FE-05 | [Chi tiết và lịch sử từng yêu cầu khách hàng](flows/09-ban-hang.md) |
 | UC-83 | Create Customer Request | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
-| UC-84 | Update Eligible Customer Request Remainder | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-84 | Update Eligible Customer Request Remainder | FE-05 | [Sửa yêu cầu khách hàng và gửi Store Owner duyệt](flows/09-ban-hang.md) |
 | UC-85 | Cancel Eligible Customer Request Remainder | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
-| UC-86 | View goods issue list | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-86 | View goods issue list | FE-05 | [Tra cứu phiếu xuất theo số phiếu, mã tham chiếu, mã hoặc tên sản phẩm](flows/09-ban-hang.md) |
 | UC-87 | View goods issue details | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
 | UC-88 | Create goods issue | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
 | UC-89 | Update goods issue | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |

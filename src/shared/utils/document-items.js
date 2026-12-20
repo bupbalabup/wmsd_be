@@ -7,6 +7,7 @@ import {
 } from "../../models/runtime.js";
 import {
   cartonUnitCode,
+  preloadCartonConversions,
   findUom,
   lotPackaging,
   normalizedEnteredQty,
@@ -336,12 +337,16 @@ export async function addFallbackPiecesPerCarton(
   for (const lot of [...lotById.values(), ...productLots.values()]) {
     distinctLots.set(String(lot._id), lot);
   }
+  const cartonConversions = await preloadCartonConversions(
+    [...new Set([...distinctLots.values()].map(lot => String(lot.productId)))],
+    [...distinctLots.keys()], session,
+  );
   const units = new Map();
   for (const lot of distinctLots.values()) {
     units.set(
       String(lot._id),
       await cartonUnitCode({ _id: lot.productId }, lot, null, session, {
-        required: false,
+        required: false, cartonConversions,
       }),
     );
   }

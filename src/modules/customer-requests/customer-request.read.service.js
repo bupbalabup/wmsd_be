@@ -10,6 +10,7 @@ import {
   WarehouseLocation,
 } from "../../models/runtime.js";
 import { exact } from "../../models/model-utils.js";
+import { requiresCustomerRequestApproval } from "../../models/customer-request.model.js";
 import { currentSalesReplenishmentFilter } from "../../models/replenishment-request.model.js";
 import {
   canAccessWarehouse,
@@ -29,12 +30,12 @@ import { currentRole } from "../../shared/utils/userRole.js";
 import {
   canCancel,
   canEditDraft,
-  isCreator,
   salesIssueAvailability,
 } from "../goods-issues/direct-sales.service.js";
 import { canReadReplenishment } from "../replenishments/replenishment.access.js";
 import {
   authorizeCustomerRequestRead,
+  canViewCustomerRequestIssue,
   hasCustomSalesScope,
   hideInternalReferences,
   customerRequestScopeFilter,
@@ -42,14 +43,14 @@ import {
 
 export async function listCustomerRequests(user, query) {
   requirePermission(user, "customer_request:read");
-  const filter = customerRequestScopeFilter(user);
+  const filter = await customerRequestScopeFilter(user);
   if (query.q) {
     const pattern = new RegExp(escapeRegex(query.q), "i");
-    filter.$or = [
+    filter.$and = [{ $or: [
       { documentNo: pattern },
       { "header.customerName": pattern },
       { "header.customerPhone": pattern },
-    ];
+    ] }];
   }
   if (query.status) {
     filter.workflowStatus = { $in: query.status.split(",") };
@@ -68,9 +69,10 @@ export async function listCustomerRequests(user, query) {
     CustomerRequest,
     filter,
     query,
-    "documentNo documentKind workflowStatus version createdAt header.customerName header.customerPhone header.neededOn",
+    "documentNo documentKind workflowStatus version createdAt header.customerName header.customerPhone header.neededOn requiresApproval reviewPurpose reviewStatus reviewReason",
   );
   for (const item of result.items) {
+    item.requiresApproval = requiresCustomerRequestApproval(item);
     if (item.header) delete item.header.flow;
   }
   return result;
@@ -81,6 +83,7 @@ export async function getCustomerRequest(user, id) {
   return transaction(async (session) => {
     const order = await authorizeCustomerRequestRead(user, id, session);
     const { currencyCode: _currency, ...result } = redactPrices(dto(order));
+    result.requiresApproval = requiresCustomerRequestApproval(order);
     if (result.header) delete result.header.flow;
 
     const holds = new Map(result.items.map((item) => [item._id, []]));
@@ -132,10 +135,12 @@ export async function getCustomerRequest(user, id) {
         [...balances.values()].map((row) => row.batchId),
         "manufacturerLot",
       );
+      const sales = currentRole(user)?.code === "SALES";
       for (const { row, qty } of active) {
         const balance = balances.get(String(row.balanceId));
         const point = points.get(String(balance?.holdingPointId));
         const location = locations.get(String(point?.locationId));
+        if (sales && !canAccessWarehouse(user, location?.warehouseId)) continue;
         holds.get(String(row.demandRef.itemId)).push({
           warehouseCode:
             warehouses.get(String(location?.warehouseId))?.code ?? null,
@@ -170,20 +175,12 @@ export async function getCustomerRequest(user, id) {
 
     const issues = await salesGoodsIssues(order, session)
       .select(
-        "documentNo workflowStatus postedAt version createdBy header.warehouseId header.plannedDeliveryOn items",
+        "documentNo workflowStatus postedAt version createdBy header.warehouseId header.customerRequestId header.fulfillmentMode header.plannedDeliveryOn items",
       )
       .sort({ createdAt: -1, _id: -1 })
       .lean();
     result.goodsIssues = issues
-      .filter(
-        (issue) =>
-          ["OWNER", "ACCOUNTANT"].includes(currentRole(user)?.code) ||
-          canAccessWarehouse(user, issue.header.warehouseId),
-      )
-      // 19/12/2026: a draft is listed only for its creator.
-      .filter(
-        (issue) => issue.workflowStatus !== "DRAFT" || isCreator(user, issue),
-      )
+      .filter((issue) => canViewCustomerRequestIssue(user, issue))
       .map((issue) => ({
         id: String(issue._id),
         documentNo: issue.documentNo,

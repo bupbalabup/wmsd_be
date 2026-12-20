@@ -93,6 +93,8 @@ const VIEWS = {
   owner: {
     access: ["dashboard:read"],
     queues: (today) => [
+      { key: "customer-requests", label: "Yêu cầu khách hàng chờ duyệt", hint: "Duyệt thay đổi hoặc trả lại cho Sales chỉnh sửa", permission: "customer_request:approve",
+        href: "/customer-requests?status=pending_approval", detail: (id) => `/customer-requests/${id}`, read: sources.customerRequests({ status: "PENDING_APPROVAL" }) },
       { key: "replenishments", label: "Đề nghị nhập hàng chờ duyệt", hint: "Xem đề nghị của nhân viên bán hàng để duyệt, trả lại hoặc từ chối", permission: "replenishment_request:approve",
         href: "/replenishments?status=submitted", detail: (id) => `/replenishments/${id}`, read: sources.replenishments({ status: "SUBMITTED" }) },
       { key: "other-receipts", label: "Phiếu nhập khác chờ duyệt", hint: "Kho đã gửi, duyệt xong kho mới ghi sổ", permission: "goods_receipt_other:approve",

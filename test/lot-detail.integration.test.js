@@ -80,6 +80,16 @@ describe('Lot details and history via HTTP', {
     const warehouseHistory = expectStatus(await get('/stock-movements?batchId=' + id(fx.lot), fx.worker));
     assert.equal(warehouseHistory.total, 1);
     assert.equal(warehouseHistory.items[0].id, history.items[0].id);
+    const { source } = warehouseHistory.items[0];
+    assert.equal(source.type, 'goods_receipts');
+    assert.equal(source.documentKind, 'PURCHASE');
+    assert.equal(source.id, history.items[0].document.id);
+    assert.equal(source.documentNo, history.items[0].document.documentNo);
+    const detail = expectStatus(await get('/stock-movements/' + warehouseHistory.items[0].id, fx.worker));
+    assert.deepEqual(detail.source, source);
+    const options = expectStatus(await get('/stock-movements/options?view=summary', fx.worker));
+    assert.ok(options.operations.includes('PURCHASE_RECEIPT'));
+    assert.equal(options.products, undefined);
   });
 
   test('LOT-API-02 · New VERIFIED and UNKNOWN lots keep their own identification and optional fields', async () => {
@@ -303,6 +313,11 @@ describe('Lot details and history via HTTP', {
     assert.equal(worker.toBefore, null);
     assert.equal(worker.toAfter, null);
     assert.equal(worker.document, null);
+    const log = expectStatus(await get('/stock-movements?batchId=' + id(fx.lot), fx.worker));
+    assert.equal(log.items[0].from.locationId, id(fx.locations[0]));
+    assert.equal(log.items[0].to, null);
+    assert.equal(log.items[0].source, null);
+    assert.doesNotMatch(JSON.stringify(log.items), /PRIVATE/);
     assert.equal(worker.sourceId, null);
     assert.equal(worker.packagingPortionIds, undefined);
     assert.doesNotMatch(JSON.stringify(worker), /PRIVATE/);
@@ -352,5 +367,8 @@ describe('Lot details and history via HTTP', {
     assert.equal(history.items[0].sourceId, null);
     const ownerHistory = expectStatus(await get(historyPath(fx.lot), fx.owner));
     assert.equal(ownerHistory.items[0].document?.documentNo, documentNo);
+    const path = '/stock-movements?batchId=' + id(fx.lot);
+    assert.equal(expectStatus(await get(path, fx.worker)).items[0].source, null);
+    assert.equal(expectStatus(await get(path, fx.owner)).items[0].source.documentNo, documentNo);
   });
 });

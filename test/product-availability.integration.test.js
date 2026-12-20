@@ -302,7 +302,7 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
     assert.equal(await crqHolds(order).countDocuments(), 0);
   });
 
-  test('T3 Xác nhận không khóa ô; đưa về nháp và hủy trả lại khả dụng', async () => {
+  test('T3 Xác nhận không khóa ô, đưa về nháp nhả hàng, Chủ duyệt giữ lại hàng và hủy trả lại khả dụng', async () => {
     const { product, balance } = await shelfStock(10);
     const order = await createOrder([lineOf(product, 6)]);
     await confirmOrder(order);
@@ -312,8 +312,14 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
 
     expectStatus(await action(order, 'reopen'));
     assert.equal((await availability(product, 1)).availableBase, '10');
-    await confirmOrder(order);
-    expectStatus(await action(order, 'cancel', { reason: 'Khách hủy' }));
+    assert.equal((await confirmOrder(order)).workflowStatus, 'PENDING_APPROVAL');
+    assert.equal((await availability(product)).availableBase, '10');
+    expectStatus(await action(order, 'cancel', { reason: 'Hủy trước khi duyệt' }), 400);
+    assert.equal(expectStatus(await action(order, 'approve', {}, fx.owner)).workflowStatus, 'CONFIRMED');
+    assert.equal((await availability(product)).availableBase, '4');
+    assert.equal(await crqHolds(order).countDocuments(), 0);
+    assert.equal(expectStatus(await action(order, 'cancel', { reason: 'Khách hủy' })).workflowStatus, 'CANCELLED');
+    assert.equal((await load(order._id)).workflowStatus, 'CANCELLED');
     assert.equal((await availability(product, 1)).availableBase, '10');
   });
 

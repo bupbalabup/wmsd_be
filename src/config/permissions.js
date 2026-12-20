@@ -86,9 +86,10 @@ const permissions = [
   { code: 'stock_transfer:receive', description: 'Xác nhận cất hàng từ khu tập kết vào ô lưu trữ', uc: ['UC-70', 'UC-71', 'UC-72', 'UC-73', 'UC-74'], roles: [WAREHOUSE] },
 
   // ---------- FE-05: Bán hàng, xuất kho, giao hàng (BF-06) ----------
-  { code: 'customer_request:read', description: 'Xem yêu cầu khách hàng theo phạm vi', uc: ['UC-81', 'UC-82'], roles: [OWNER, ACCOUNTANT, SALES] },
+  { code: 'customer_request:read', description: 'Sales xem yêu cầu khách hàng và lịch sử trong kho được phân công', uc: ['UC-81', 'UC-82'], roles: [OWNER, ACCOUNTANT, SALES] },
   { code: 'customer_request:create', description: 'Tạo yêu cầu khách hàng nháp', uc: ['UC-83'], roles: [SALES] },
-  { code: 'customer_request:update', description: 'Xác nhận, sửa, mở lại, chốt phần còn lại của yêu cầu khách hàng và lập phiếu xuất bán cho từng lần giao', uc: ['UC-83', 'UC-84', 'UC-85', 'UC-88'], roles: [SALES] },
+  { code: 'customer_request:update', description: 'Xác nhận, sửa, gửi duyệt thay đổi, mở lại, chốt phần còn lại của yêu cầu khách hàng và lập phiếu xuất bán cho từng lần giao', uc: ['UC-83', 'UC-84', 'UC-85', 'UC-88'], roles: [SALES] },
+  { code: 'customer_request:approve', description: 'Duyệt thay đổi yêu cầu khách hàng hoặc trả lại cho Sales chỉnh sửa', uc: ['UC-84'], roles: [OWNER] },
   { code: 'customer_request:cancel', description: 'Hủy yêu cầu khách hàng và lịch giao chưa xuất kho', uc: ['UC-85'], roles: [SALES] },
   { code: 'delivery_schedule:read', description: 'Xem lịch giao (kho xem theo kho được giao)', uc: [], roles: BUSINESS_ROLES },
   { code: 'delivery_order:read', description: 'Xem DO và báo cáo vấn đề', uc: [], roles: BUSINESS_ROLES },
@@ -108,9 +109,9 @@ const permissions = [
   { code: 'picking_task:read', description: 'Xem nhiệm vụ soạn hàng', uc: [], roles: BUSINESS_ROLES },
   { code: 'picking_task:confirm', description: 'Xác nhận soạn hàng', uc: [], roles: [WAREHOUSE] },
 
-  { code: 'goods_issue:read', description: 'Xem danh sách, lịch giao và chi tiết phiếu xuất bán (GI-S). Phiếu nháp chỉ người lập xem được', uc: ['UC-86', 'UC-87'], roles: BUSINESS_ROLES },
+  { code: 'goods_issue:read', description: 'Xem danh sách, lịch giao và chi tiết phiếu xuất bán (GI-S). Sales xem chung phiếu nháp lập từ yêu cầu khách hàng trong phạm vi kho được giao', uc: ['UC-86', 'UC-87'], roles: BUSINESS_ROLES },
   { code: 'goods_issue:create', description: 'Warehouse Staff lập phiếu xuất khác (kèm lệnh soạn) và phiếu xuất trả nhà cung cấp từ đơn trả đã sẵn sàng. Phiếu xuất theo yêu cầu khách hàng do Sales lập', uc: [], roles: [WAREHOUSE] },
-  { code: 'goods_issue:update', description: 'Sales Staff sửa, phát hành phiếu nháp của mình và hủy phiếu chưa xuất. Warehouse Staff sửa ô, lô, số lượng hoặc hủy phiếu đã phát hành chưa xuất', uc: ['UC-89', 'UC-90'], roles: [WAREHOUSE, SALES] },
+  { code: 'goods_issue:update', description: 'Sales sửa, phát hành phiếu nháp lập từ yêu cầu khách hàng và hủy phiếu chưa xuất. Warehouse Staff sửa ô, lô, số lượng hoặc hủy phiếu đã phát hành chưa xuất', uc: ['UC-89', 'UC-90'], roles: [WAREHOUSE, SALES] },
   { code: 'goods_issue:approve', description: 'Chủ cửa hàng duyệt phiếu xuất bán do nhân viên bán hàng gửi', uc: ['UC-92'], roles: [OWNER] },
   { code: 'goods_issue:post', description: 'Xác nhận xuất kho thực tế khi bàn giao', uc: ['UC-91'], roles: [WAREHOUSE] },
 

@@ -10,7 +10,7 @@ import { remainingReservation } from "./stock.js";
 export async function stockQuantities(
   balances,
   session,
-  { salesSupply = false } = {},
+  { salesSupply = false, excludeTaskId } = {},
 ) {
   if (!balances.length) return new Map();
   const ids = balances.map((row) => row._id);
@@ -28,6 +28,7 @@ export async function stockQuantities(
       TransferOrder.find({
         workflowStatus: { $in: ["OPEN", "DRAFT", "PARTIAL"] },
         "items.details.sourceBalanceId": { $in: ids },
+        ...(excludeTaskId && { _id: { $ne: excludeTaskId } }),
         ...(salesSupply && { "header.taskKind": { $in: ["PICK", null] } }),
       })
         .select("items._id items.qtyBase items.details.sourceBalanceId")
