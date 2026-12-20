@@ -2,6 +2,12 @@
 
 [Sổ tay nghiệp vụ](README.md) · [Bảng UC](USE_CASES.md) · [Mô hình dữ liệu](MODEL_MAP.md)
 
+## Lịch sử chứng từ
+
+Tại chi tiết đơn hoặc phiếu, người có quyền xem bấm **Lịch sử** để xem các thao tác mới nhất trước. Quyền đọc, giới hạn kho, quyền xem bản nháp và điều kiện người lập giữ nguyên như khi mở chi tiết. Chủ cửa hàng có thể mở hồ sơ người thao tác.
+
+Các [tuyến đọc lịch sử](../src/modules/document-activity/activity.routes.js) nhận `GET /<loại chứng từ>/:id/activity`. Máy chủ xác định chứng từ và kiểm tra quyền trước khi đọc nhật ký theo đúng loại và mã. [Dịch vụ lịch sử](../src/modules/document-activity/activity.service.js) chỉ trả về các trường phục vụ hiển thị. Các mốc tạo, ghi sổ, hủy có thể lấy từ chứng từ khi thiếu sự kiện tương ứng. Chỉ hiển thị thay đổi đã ghi nhận. Lịch sử chi tiết của lệnh chuyển vị trí, cất hàng và yêu cầu khách hàng vẫn dùng các API riêng.
+
 ## Trách nhiệm
 
 | Vai trò | Việc chính | Giới hạn cần nhớ |

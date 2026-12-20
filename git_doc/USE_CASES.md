@@ -2,6 +2,8 @@
 
 [Danh sách nghiệp vụ](README.md) · [Cấu hình quyền](../src/config/permissions.js)
 
+Các UC xem chi tiết đơn, phiếu và kế hoạch kiểm kê bao gồm [xem lịch sử chứng từ](PROJECT_GUIDE.md#lịch-sử-chứng-từ) theo quyền của chứng từ đó.
+
 Tra [sáu quy trình chính theo sơ đồ](README.md) để theo dõi toàn bộ nghiệp vụ. Bảng dưới đây dẫn đến phần xử lý cụ thể của từng UC. Một UC có thể đi qua nhiều quyền. Đăng nhập và hồ sơ dùng đường dẫn xác thực. Tìm nhanh và xuất dữ liệu áp dụng quyền của chức năng nguồn. Không suy ra quyền người dùng chỉ từ mã UC. Ghi sổ và đảo phiếu nhập khác cũng dùng UC-38 và UC-39.
 
 | Mã | Tên use case | Nhóm | Nghiệp vụ chính |
