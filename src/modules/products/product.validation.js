@@ -55,7 +55,7 @@ const stockThresholdItemSchema = z.object({
   { message: 'Định mức tồn tối đa (targetQty) phải lớn hơn hoặc bằng định mức tồn tối thiểu (minimumQty)' }
 );
 
-export const listProductsSchema = schema(empty, z.object({ page: pager(1), limit: pager(10, 100), search: z.string().trim().max(100).optional(), skuOrName: text(200).optional(), categoryId: oid.optional(),
+export const listProductsSchema = schema(empty, z.object({ page: pager(1), limit: pager(10, 100), search: z.string().trim().max(100).optional(), skuOrName: text(200).optional(), nominalSize: z.string().regex(/^\d{1,5}x\d{1,5}$/, 'Kích thước có dạng dàixrộng theo mm, ví dụ 600x600').optional(), categoryId: oid.optional(),
   origin: text(100).optional(), brand: text(100).optional(), material: text(160).optional(), surface: text(100).optional(),
   isActive: z.enum(['true', 'false']).transform(v => v === 'true').optional(),
   sortBy: z.enum(['createdAt', 'sku', 'name']).default('createdAt'), sortOrder: z.enum(['asc', 'desc']).default('desc'),
