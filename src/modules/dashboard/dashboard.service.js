@@ -86,7 +86,6 @@ export const DECISION_ACTIONS = {
   REVIEW_SR_REQUEST: { label: "Xét duyệt đề nghị trả nhà cung cấp", path: "/supplier-returns" },
   RECOUNT_STOCKTAKE_LINES: { label: "Yêu cầu đếm lại kiểm kê", path: "/stocktakes" },
   CLOSE_STOCKTAKE: { label: "Chốt chênh lệch kiểm kê", path: "/stocktakes" },
-  DECIDE_DEFECT: { label: "Quyết định phương án hàng lỗi", path: "/defective-goods" },
   APPROVE_GOODS_ISSUE: { label: "Duyệt phiếu xuất kho", path: "/goods-issues" },
   OPENING_STOCK_POST: { label: "Ghi sổ tồn đầu kỳ", path: "/settings/opening-stocks" },
 };

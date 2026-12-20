@@ -1,6 +1,8 @@
 import * as m from "../../models/runtime.js";
 import { forbiddenError } from "../../shared/utils/ApiError.js";
-import { hasPermission, isOwner } from "../../shared/utils/access.js";
+import { hasPermission } from "../../shared/utils/access.js";
+import { saigonDateOnly } from "../../shared/utils/domain.js";
+import { COMMITTED_CUSTOMER_REQUEST_STATUSES } from "../../shared/utils/sales-commitments.js";
 import { listIssues } from "../goods-issues/goods-issue.service.js";
 import { listQuery as issueListQuery } from "../goods-issues/goods-issue.validation.js";
 import { listReplenishments } from "../replenishments/replenishment.service.js";
@@ -26,7 +28,38 @@ import { customerRequestListQuery } from "../customer-requests/customer-request.
 // queues need the approval permission; the other overviews use the list read permission so the Store Owner sees
 // the same picture as the staff. Each list keeps its own checks and warehouse scope.
 
-const ids = (rows) => rows.map((row) => ({ id: String(row.id ?? row._id), documentNo: row.documentNo ?? String(row.id ?? row._id) }));
+const STAFF_PREVIEW_LIMIT = 3;
+
+function previewCaption(...names) {
+  const name = names.find((value) => typeof value === "string" && value.trim());
+  return name ? { caption: name.trim() } : {};
+}
+
+function deliveryPreview(row, fallbackName) {
+  const status = row.workflowStatus;
+  return {
+    ...previewCaption(row.header?.customerName, fallbackName),
+    ...(typeof status === "string" && status && { status }),
+  };
+}
+
+function replenishmentPreview(row) {
+  const neededOn = row.header?.neededOn && new Date(row.header.neededOn);
+  return {
+    ...previewCaption(row.createdByUser?.fullName, row.warehouse?.name),
+    ...(neededOn && Number.isFinite(neededOn.getTime()) && { neededOn: saigonDateOnly(neededOn) }),
+  };
+}
+
+function previewItems(rows, queue, limit) {
+  return rows.slice(0, limit).map((row) => {
+    const id = String(row.id ?? row._id);
+    return {
+      id, documentNo: row.documentNo ?? id, href: queue.detail(encodeURIComponent(id)),
+      ...queue.preview?.(row),
+    };
+  });
+}
 
 // Query strings arrive as text; the list schemas parse them the same way here.
 const paging = (limit) => ({ page: "1", limit: String(limit) });
@@ -50,27 +83,17 @@ export function storeToday(now = new Date()) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
 }
 
-// Defect resolution plans have no list filter of their own; they are counted on the report's plans and every
-// waiting report is linked directly.
-async function submittedDefectPlans(user, limit) {
-  const filter = { "resolutionPlans.workflowStatus": "SUBMITTED", ...(isOwner(user) ? {} : { "header.warehouseId": { $in: user.warehouseIds ?? [] } }) };
-  const [total, items] = await Promise.all([
-    m.DefectReport.countDocuments(filter),
-    m.DefectReport.find(filter).sort({ updatedAt: -1 }).limit(limit).select("documentNo").lean(),
-  ]);
-  return { total, items };
-}
 
 /**
  * Queue definitions per overview. `access` lists the permissions, any of which opens the overview (the roles of its
  * FE route). `permission` is the action the queue leads to; the source adds the read permission of its list.
- * `href` opens the list with the same filter; `detail` builds a document link for the sample chips (owner approvals).
+ * `href` opens the list with the same filter. Queues with `detail` can preview links from that same page of results.
  */
 const VIEWS = {
   owner: {
     access: ["dashboard:read"],
     queues: (today) => [
-      { key: "replenishments", label: "Đề nghị nhập hàng chờ duyệt", hint: "Sales Staff đã gửi, cần bạn duyệt, trả lại hoặc từ chối", permission: "replenishment_request:approve",
+      { key: "replenishments", label: "Đề nghị nhập hàng chờ duyệt", hint: "Xem đề nghị của nhân viên bán hàng để duyệt, trả lại hoặc từ chối", permission: "replenishment_request:approve",
         href: "/replenishments?status=submitted", detail: (id) => `/replenishments/${id}`, read: sources.replenishments({ status: "SUBMITTED" }) },
       { key: "other-receipts", label: "Phiếu nhập khác chờ duyệt", hint: "Kho đã gửi, duyệt xong kho mới ghi sổ", permission: "goods_receipt_other:approve",
         href: "/receipts?status=pending_approval&kind=OTHER", detail: (id) => `/receipts/${id}`, read: sources.receipts({ kind: "OTHER", status: "PENDING_APPROVAL" }) },
@@ -80,16 +103,15 @@ const VIEWS = {
         href: "/supplier-returns?status=PENDING_APPROVAL", detail: (id) => `/supplier-returns/${id}`, read: sources.returns("supplier-returns", { status: "PENDING_APPROVAL" }) },
       { key: "stocktakes", label: "Phiếu kiểm kê chờ xử lý chênh lệch", hint: "Kho đã gửi kết quả đếm, cần đếm lại hoặc chốt", permission: "stock_adjustment:approve",
         href: "/stocktakes?status=RECONCILING", detail: (id) => `/stocktakes/${id}`, read: sources.stocktakes({ status: "RECONCILING" }) },
-      { key: "defects", label: "Phương án xử lý hàng lỗi chờ duyệt", hint: "Mở từng phiếu hàng lỗi để duyệt phương án", permission: "defect:approve",
-        href: "/defective-goods?unresolvedOnly=yes", detail: (id) => `/defective-goods/${id}`, read: submittedDefectPlans },
     ],
   },
   warehouse: {
     access: ["stock_transfer:receive"],
     queues: (today) => [
-      { key: "issues-today", label: "Phiếu cần giao hôm nay", hint: "Chờ xuất hoặc đang xuất, ngày giao là hôm nay", permission: "goods_issue:read",
-        href: "/delivery-calendar", read: sources.issues({ status: "RELEASED,IN_PROGRESS", deliveryFrom: today, deliveryTo: today }) },
-      { key: "issues-released", label: "Phiếu chờ xuất", hint: "Sales Staff đã phát hành, kho cần lấy hàng", permission: "goods_issue:read",
+      { key: "issues-today", label: "Phiếu cần giao hôm nay", hint: "Gồm phiếu chờ xuất và đang xuất dở", permission: "goods_issue:read",
+        href: "/delivery-calendar", detail: (id) => `/goods-issues/${id}`, preview: (row) => deliveryPreview(row, row.customerRequest?.customerName),
+        read: sources.issues({ status: "RELEASED,IN_PROGRESS", deliveryFrom: today, deliveryTo: today }) },
+      { key: "issues-released", label: "Phiếu chờ xuất", hint: "Lấy hàng theo phiếu đã phát hành", permission: "goods_issue:read",
         href: "/goods-issues?status=RELEASED", read: sources.issues({ status: "RELEASED" }) },
       { key: "issues-in-progress", label: "Phiếu đang xuất dở", hint: "Đã lưu thay đổi khi lấy hàng, chưa bấm Xuất kho", permission: "goods_issue:read",
         href: "/goods-issues?status=IN_PROGRESS", read: sources.issues({ status: "IN_PROGRESS" }) },
@@ -115,15 +137,14 @@ const VIEWS = {
         href: "/stocktakes?status=PLANNED", read: sources.stocktakes({ status: "PLANNED" }) },
       { key: "stocktakes-counting", label: "Phiếu kiểm kê đang đếm", hint: "Đếm đủ các dòng rồi gửi kết quả", permission: "stocktake:read",
         href: "/stocktakes?status=COUNTING", read: sources.stocktakes({ status: "COUNTING" }) },
-      { key: "defects-open", label: "Phiếu hàng lỗi chưa xử lý xong", hint: "Đề xuất hoặc thực hiện phương án đã duyệt", permission: "defect:read",
-        href: "/defective-goods?unresolvedOnly=yes", read: sources.returns("defects", { unresolvedOnly: "yes" }) },
     ],
   },
   sales: {
     access: ["customer_request:create"],
     queues: (today) => [
-      { key: "requests-today", label: "Yêu cầu cần giao hôm nay", hint: "Ngày giao dự kiến là hôm nay, chưa giao xong", permission: "customer_request:read",
-        href: "/delivery-calendar", read: sources.customerRequests({ status: "DRAFT,CONFIRMED,PARTIAL", neededFrom: today, neededTo: today }) },
+      { key: "requests-today", label: "Yêu cầu cần giao hôm nay", hint: "Gồm yêu cầu đã xác nhận và giao một phần", permission: "customer_request:read",
+        href: "/delivery-calendar", detail: (id) => `/customer-requests/${id}`, preview: deliveryPreview,
+        read: sources.customerRequests({ status: COMMITTED_CUSTOMER_REQUEST_STATUSES.join(","), neededFrom: today, neededTo: today }) },
       { key: "requests-draft", label: "Yêu cầu khách hàng nháp", hint: "Kiểm tra khả dụng rồi xác nhận, hoặc lập đề nghị nhập hàng", permission: "customer_request:read",
         href: "/customer-requests?status=draft", read: sources.customerRequests({ status: "DRAFT" }) },
       { key: "requests-confirmed", label: "Yêu cầu đã xác nhận", hint: "Lập phiếu xuất cho lần giao tới", permission: "customer_request:read",
@@ -141,8 +162,9 @@ const VIEWS = {
   accountant: {
     access: ["purchase_order:create", "dashboard:read"],
     queues: (today) => [
-      { key: "replenishments-approved", label: "Đề nghị đã duyệt, chờ lập đơn mua", hint: "Còn lượng chưa lên đơn mua gửi nhà cung cấp", permission: "purchase_order:read",
-        href: "/replenishments?status=approved", read: sources.replenishments({ status: "APPROVED", hasRemainingForPo: "true" }) },
+      { key: "replenishments-approved", label: "Đề nghị đã duyệt, chờ lập đơn mua", hint: "Lập đơn cho số lượng còn thiếu", permission: "purchase_order:read",
+        href: "/replenishments?status=approved", detail: (id) => `/replenishments/${id}`, preview: replenishmentPreview,
+        read: sources.replenishments({ status: "APPROVED", hasRemainingForPo: "true" }) },
       { key: "purchase-draft", label: "Đơn mua nháp", hint: "Hoàn thiện và phát hành đơn mua", permission: "purchase_order:read",
         href: "/purchase-orders?status=draft", read: sources.purchaseOrders({ status: "DRAFT" }) },
       { key: "purchase-open", label: "Đơn mua chờ nhận hàng", hint: "Theo dõi ngày giao với nhà cung cấp", permission: "purchase_order:read",
@@ -159,7 +181,7 @@ const VIEWS = {
 
 export const WORK_QUEUE_VIEWS = Object.keys(VIEWS);
 
-/** Queues of one overview with their counts; `samples` (owner approvals) lists that many document links per queue. */
+/** Owner approvals use the requested sample count. Staff previews have a fixed limit. */
 export async function workQueue(user, view, { samples = 0, now = new Date() } = {}) {
   const definition = VIEWS[view];
   if (!definition) throw forbiddenError("Không có màn tổng quan này");
@@ -167,10 +189,11 @@ export async function workQueue(user, view, { samples = 0, now = new Date() } = 
   const today = storeToday(now);
   const queues = definition.queues(today).filter((queue) => [queue.permission, queue.read.permission].filter(Boolean).every((permission) => hasPermission(user, permission)));
   const items = await Promise.all(queues.map(async (queue) => {
-    const result = await queue.read(user, Math.max(1, samples));
+    const limit = queue.detail ? (view === "owner" ? samples : STAFF_PREVIEW_LIMIT) : 0;
+    const result = await queue.read(user, Math.max(1, limit));
     return {
       key: queue.key, label: queue.label, hint: queue.hint, href: queue.href, count: result.total ?? 0,
-      ...(samples > 0 && queue.detail && { items: ids((result.items ?? []).slice(0, samples)).map((row) => ({ ...row, href: queue.detail(encodeURIComponent(row.id)) })) }),
+      ...(limit > 0 && { items: previewItems(result.items ?? [], queue, limit) }),
     };
   }));
   return { view, today, generatedAt: now, items };
