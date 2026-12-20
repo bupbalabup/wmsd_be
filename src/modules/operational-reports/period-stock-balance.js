@@ -71,7 +71,8 @@ export async function periodStockBalance(warehouses, query, session) {
   const start = new Date(query.from);
   const end = new Date(query.to);
   const warehouseIds = warehouses.map(w => w._id);
-  const warehouseCodes = new Map(warehouses.map(w => [String(w._id), w.code]));
+  // 20/12/2026: the ledger's Kho column shows the warehouse name; the field keeps its name.
+  const warehouseCodes = new Map(warehouses.map(w => [String(w._id), w.name || w.code]));
   const isLedger = group === 'stockLedger';
 
   const locations = await m.WarehouseLocation.find({ warehouseId: { $in: warehouseIds } })

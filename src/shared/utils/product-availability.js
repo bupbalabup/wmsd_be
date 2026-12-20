@@ -14,10 +14,11 @@ export function addProductQuantity(totals, productId, quantity) {
 export async function productAvailability(productIds, session, { excludeOrderId, includePlaces = false } = {}) {
   const ids = [...new Set(productIds.map(String))];
   if (!ids.length) return new Map();
-  const warehouses = await Warehouse.find({ isActive: true }).select(includePlaces ? '_id code' : '_id').session(session).lean();
+  const warehouses = await Warehouse.find({ isActive: true }).select(includePlaces ? '_id code name' : '_id').session(session).lean();
   if (includePlaces && !warehouses.length) return new Map();
   const warehouseIds = warehouses.map(({ _id }) => _id);
   const warehouseCodes = includePlaces && new Map(warehouses.map(({ _id, code }) => [String(_id), code]));
+  const warehouseNames = includePlaces && new Map(warehouses.map(({ _id, code, name }) => [String(_id), name || code]));
   const activeIds = await Product.distinct('_id', { _id: { $in: ids }, isActive: true }).session(session);
   const balances = await sellableBalances({ productIds: activeIds, warehouseIds, includeInbound: true }, session);
   const incoming = await incomingByProduct(activeIds, warehouseIds, session);
@@ -37,7 +38,7 @@ export async function productAvailability(productIds, session, { excludeOrderId,
     ...(includePlaces && { places: [] }),
   }]));
 
-  for (const { productId, balance, free, salesHolds, warehouseId, batch, locationCode, locationType, staging, blocked } of balances) {
+  for (const { productId, balance, free, salesHolds, warehouseId, batch, locationCode, locationName, locationType, staging, blocked } of balances) {
     const row = result.get(productId);
     let committedHeld = exact(0);
     for (const [orderId, quantity] of salesHolds ?? []) {
@@ -49,6 +50,8 @@ export async function productAvailability(productIds, session, { excludeOrderId,
     if (includePlaces) row.places.push({
       warehouseCode: warehouseCodes.get(String(warehouseId)), batch: batch.manufacturerLot,
       locationCode, locationType, quantityBase: quantity.toFixed(),
+      // 20/12/2026: screens show names only.
+      warehouseName: warehouseNames.get(String(warehouseId)), locationName,
     });
 
     // 19/12/2026 (user decision): good stock in staging is sellable as soon as the receipt posts, like shelf stock.

@@ -9,7 +9,6 @@ import {
   Warehouse,
   ProductBatch,
   Product,
-  DefectReport,
   TransferOrder,
 } from "../../models/runtime.js";
 import { exact } from "../../models/model-utils.js";
@@ -199,8 +198,7 @@ export async function freeQuantity(balance, session, excludeTaskId) {
   );
   return exact(balance.quantityBase)
     .minus(reserved)
-    .minus(pending)
-    .minus(await heldQuantity(balance._id, session));
+    .minus(pending);
 }
 /**
  * Same result as freeQuantity() for many balances at once (Map balanceId -> Decimal) using a constant number of
@@ -210,7 +208,7 @@ export async function freeQuantities(balances, session) {
   const result = new Map();
   if (!balances.length) return result;
   const ids = balances.map((balance) => balance._id);
-  const [reservations, tasks, reports] = await Promise.all([
+  const [reservations, tasks] = await Promise.all([
     StockReservation.find({ balanceId: { $in: ids } }).session(session),
     TransferOrder.find({
       workflowStatus: { $in: ["OPEN", "DRAFT", "PARTIAL"] },
@@ -218,11 +216,6 @@ export async function freeQuantities(balances, session) {
     })
       .session(session)
       .lean(),
-    DefectReport.find({
-      holds: {
-        $elemMatch: { status: "ACTIVE", "allocations.balanceId": { $in: ids } },
-      },
-    }).session(session),
   ]);
   const transactions = tasks.length
     ? await StockTransaction.find({
@@ -292,8 +285,7 @@ export async function freeQuantities(balances, session) {
       String(balance._id),
       exact(balance.quantityBase)
         .minus(reserved)
-        .minus(unreservedPending)
-        .minus(heldOnBalance(reports, balance._id)),
+        .minus(unreservedPending),
     );
   }
   return result;
@@ -321,46 +313,6 @@ export async function unreservedPendingTaskQuantity(
     exact("0"),
   );
   return pending.gt(covered) ? pending.minus(covered) : exact("0");
-}
-export function heldOnBalance(reports, balanceId, excludeHoldId) {
-  return reports.reduce(
-    (sum, report) =>
-      sum.plus(
-        report.holds
-          .filter(
-            (hold) =>
-              hold.status === "ACTIVE" && !same(hold._id, excludeHoldId),
-          )
-          .reduce((n, hold) => {
-            const allocation = hold.allocations
-              .filter((row) => same(row.balanceId, balanceId))
-              .reduce((v, row) => v.plus(String(row.quantityBase)), exact("0"));
-            const resolved =
-              hold.allocations.length === 1
-                ? hold.events
-                    .filter((event) =>
-                      ["RELEASED", "CONSUMED", "RECEIVED"].includes(event.kind),
-                    )
-                    .reduce(
-                      (v, event) => v.plus(String(event.quantityBase)),
-                      exact("0"),
-                    )
-                : exact("0");
-            return n.plus(
-              allocation.gt(resolved) ? allocation.minus(resolved) : "0",
-            );
-          }, exact("0")),
-      ),
-    exact("0"),
-  );
-}
-export async function heldQuantity(balanceId, session, excludeHoldId) {
-  const reports = await DefectReport.find({
-    holds: {
-      $elemMatch: { status: "ACTIVE", "allocations.balanceId": balanceId },
-    },
-  }).session(session);
-  return heldOnBalance(reports, balanceId, excludeHoldId);
 }
 export function beginStock(document, user, operation, input) {
   const requestHash = hash({
@@ -712,14 +664,6 @@ export async function moveStock(
     session,
     excludeTaskId,
   );
-  if (
-    amount
-      .plus(pending)
-      .plus(reservedAtSource)
-      .plus(await heldQuantity(sourceId, session))
-      .gt(from)
-  )
-    throw validationError("Lượng chuyển thuộc phần hàng đang bị chặn");
   if (
     amount
       .plus(pending)
