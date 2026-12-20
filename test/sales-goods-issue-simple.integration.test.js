@@ -593,7 +593,7 @@ describe('Lệnh xuất kho cho yêu cầu khách hàng SIMPLE (PLAN_xuat_kho_ba
     assert.ok((found.items ?? found).some(row => String(row._id) === String(order._id)));
   });
 
-  test('X-09 Sales sửa và hủy phiếu Nháp của CRQ mình (Y9); replay; version cũ → 409; Sales khác 404; Sales không kho 403', async () => {
+  test('X-09 Sales sửa và hủy phiếu Nháp của CRQ mình (Y9); replay; version cũ → 409; Sales khác 404; Sales không kho 403; sửa hoặc hủy yêu cầu hủy kèm phiếu Nháp/Chờ xuất, chặn khi kho đang xuất', async () => {
     const { product, balance } = await shelfStock(10);
     const order = await confirmedOrder([lineOf(product, 6)]);
     const issue = await createdIssue(order, 6, { draft: true });
@@ -626,10 +626,35 @@ describe('Lệnh xuất kho cho yêu cầu khách hàng SIMPLE (PLAN_xuat_kho_ba
     assert.equal(openQty(await holdsOn(balance)), 0);
     assert.equal((await crqDetail(order)).goodsIssues.find((row) => row.id === String(issue._id)).canCancel, false);
 
-    const again = await createdIssue(order, 6);
-    expectOk(await issueAction(again._id, 'cancel', { reason: 'Đưa đơn về nháp' }));
+    // 19/12/2026: editing the request (reopen) cancels its Waiting and Draft issues with it and frees their holds.
+    const waiting = await createdIssue(order, 3);
+    const privateDraft = await createdIssue(order, 3, { draft: true });
     expectStatus(await action(order, 'reopen'));
     assert.equal((await load(order._id)).workflowStatus, 'DRAFT');
+    for (const id of [waiting._id, privateDraft._id]) {
+      const cancelled = await issueDoc(id);
+      assert.equal(cancelled.workflowStatus, 'CANCELLED');
+      assert.equal(cancelled.cancelReason, `Sửa yêu cầu khách hàng ${order.documentNo}`);
+      assert.equal(String(cancelled.cancelledBy), String(fx.sales._id));
+      assert.ok(await m.AuditLog.exists({ subjectId: id, action: 'CANCEL_GOODS_ISSUE' }));
+    }
+    assert.equal(openQty(await holdsOn(balance)), 0);
+
+    // Once the warehouse has saved an issue (Đang xuất), the request can be neither edited nor cancelled.
+    expectStatus(await action(order, 'confirm'));
+    const started = await createdIssue(await load(order._id), 4);
+    expectOk(await editIssue(started._id, [{ lineId: String(started.items[0]._id), qtyBase: '4' }]));
+    assert.equal((await issueDoc(started._id)).workflowStatus, 'IN_PROGRESS');
+    expectStatus(await action(order, 'reopen'), 400);
+    expectStatus(await action(order, 'cancel', { reason: 'Khách hủy' }), 400);
+    assert.equal((await issueDoc(started._id)).workflowStatus, 'IN_PROGRESS');
+    expectOk(await issueAction(started._id, 'cancel', { reason: 'Kho trả lại' }));
+    // Cancelling the request cancels the remaining Waiting issue with it.
+    const last = await createdIssue(await load(order._id), 2);
+    expectStatus(await action(order, 'cancel', { reason: 'Khách hủy' }));
+    assert.equal((await issueDoc(last._id)).workflowStatus, 'CANCELLED');
+    assert.equal((await issueDoc(last._id)).cancelReason, `Hủy yêu cầu khách hàng ${order.documentNo}: Khách hủy`);
+    assert.equal(openQty(await holdsOn(balance)), 0);
 
     const noWarehouse = await salesUser([]);
     const own = await confirmedOrder([lineOf(product, 1)], noWarehouse);

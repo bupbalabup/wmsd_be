@@ -1,7 +1,8 @@
 import * as direct from './direct-sales.service.js';
 import * as m from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
-import { command, checkVersion, saveVersion, same, hash } from '../../shared/utils/document-command.js';
+import { addProductQuantity, assertNetDecrease, productAvailability } from '../../shared/utils/product-availability.js';
+import { command, checkVersion, saveVersion, same, hash, newId } from '../../shared/utils/document-command.js';
 import { nextDocumentFields } from '../../shared/utils/document-number.js';
 import { copyItem, sourceLink } from '../../shared/utils/document-copy.js';
 import { dto, transaction } from '../../shared/utils/persistence.js';
@@ -9,18 +10,23 @@ import { requirePermission, requireWarehouseAccess, hasPermission, isOwner } fro
 import { currentRole } from '../../shared/utils/userRole.js';
 import { validationError, notFoundError, forbiddenError } from '../../shared/utils/ApiError.js';
 import { escapeRegex } from '../../shared/utils/domain.js';
-import { guardLocations, sourceContext, beginStock, remainingReservation } from '../../shared/utils/stock.js';
+import { guardLocations, sourceContext, beginStock, remainingReservation, locationAt, freeQuantity, stocktakeLockedLocations } from '../../shared/utils/stock.js';
+import { stockQuantities } from '../../shared/utils/stock-availability-read.js';
+import { toBaseQuantity } from '../../shared/utils/conversions.js';
 import { takeStock } from '../return-workflows/native.shared.js';
 import { authorizeCustomerRequestRead } from '../customer-requests/customer-request.access.js';
 import { redactPrices } from '../../shared/utils/redact-prices.js';
 import { effectiveQuantities } from '../../shared/utils/stock-ledger-read.js';
 import { findSupplierIssue, presentSupplierIssue, supplierIssueQueries } from './supplier-issue.read.js';
-import { findUnit } from '../../shared/utils/units.js';
+import { UNITS, UNIT_CODES, findUnit } from '../../shared/utils/units.js';
 
 const active = doc => !['CANCELLED', 'CLOSED', 'COMPLETED', 'DELIVERED'].includes(doc.workflowStatus);
 const ref = (doc, item) => ({ documentType: doc.constructor.collection.name, documentId: doc._id, itemId: item._id });
 const manual = issue => !!issue.header.referenceNo;
 const sales = actor => currentRole(actor)?.code === 'SALES';
+// 20/12/2026: only Warehouse Staff create "other" issues and their pickings (Owner inherits goods_issue:create but does not issue).
+const warehouseStaff = actor => currentRole(actor)?.code === 'WAREHOUSE';
+const otherIssue = issue => manual(issue) && issue.header.issueKind === 'OTHER';
 async function deliverySource(actor, id, session, write = false) {
   const delivery = await m.DeliveryOrder.findById(id).session(session);
   if (!delivery) throw notFoundError();
@@ -80,6 +86,132 @@ async function moveReservation(parent, document, item, quantity, actor, session)
     reservedQty: quantity, previousReservationId: parent._id, createdBy: actor._id,
     creationKey: hash({ document: String(document._id), line: String(item._id), parent: String(parent._id) }),
   }).save({ session });
+}
+// 20/12/2026 (user decision): Warehouse Staff create "other" issues again from the goods issue list.
+// Sale issues stay with Sales on a customer request; supplier return issues start from the return.
+export function createOtherIssue(user, input) {
+  return command(user, 'CREATE_MANUAL_GOODS_ISSUE', 'goods_issue:create', null, input, replay, async (session, actor) => {
+    if (!warehouseStaff(actor)) throw forbiddenError('Chỉ Warehouse Staff lập phiếu xuất khác');
+    requireWarehouseAccess(actor, input.warehouseId);
+    if (!await m.Warehouse.exists({ _id: input.warehouseId, isActive: true }).session(session)) throw validationError('Kho không còn hoạt động');
+    const issue = new m.SalesGoodsIssue({ ...await nextDocumentFields(m.SalesGoodsIssue, 'GI_OTHER', input.warehouseId, session),
+      documentKind: 'GI_OTHER', workflowStatus: 'DRAFT', version: 1, createdBy: actor._id, note: input.note,
+      header: { warehouseId: input.warehouseId, issueKind: 'OTHER', referenceNo: input.referenceNo, reasonText: input.reasonText }, items: [] });
+    for (const row of input.lines) {
+      const product = await m.Product.findOne({ _id: row.productId, isActive: true }).session(session);
+      if (!product || !findUnit(product.baseUnit)) throw validationError('Sản phẩm hoặc đơn vị không còn hoạt động');
+      let factor = exact('1'), unit = findUnit(product.baseUnit), packagingSnapshot;
+      if (row.conversionId) {
+        const conversion = await m.Conversion.findOne({ _id: row.conversionId, productId: product._id, validFrom: { $lte: new Date() } }).session(session);
+        unit = conversion && findUnit(conversion.uomId);
+        const batch = conversion?.productBatchId && await m.ProductBatch.findOne({ _id: conversion.productBatchId, productId: product._id, identificationStatus: 'VERIFIED' }).session(session);
+        if (!conversion || !unit || (conversion.productBatchId && !batch)) throw validationError('Quy đổi không còn hợp lệ');
+        const latest = await m.Conversion.findOne({ productId: product._id, productBatchId: conversion.productBatchId ?? null, uomId: unit.code, validFrom: { $lte: new Date() } }).sort({ validFrom: -1 }).session(session);
+        if (!same(latest?._id, conversion._id)) throw validationError('Quy đổi đã thay đổi, hãy tải lại danh mục');
+        factor = exact(String(conversion.basePerUnit));
+        if (unit.isCarton && batch && !factor.eq(batch.piecesPerCarton)) throw validationError('Quy đổi hộp không khớp lô đã xác minh');
+        if (unit.isCarton && batch) packagingSnapshot = { packageUnit: unit.code, baseUnitsPerPackage: factor.toFixed(), outerLengthMm: batch.cartonLengthMm, outerWidthMm: batch.cartonWidthMm, outerHeightMm: batch.cartonHeightMm };
+      }
+      const enteredQty = row.quantity ?? row.qtyBase, qtyBase = toBaseQuantity(enteredQty, factor, product, unit).toFixed();
+      if (product.wholeBaseUnits && !exact(qtyBase).isInteger()) throw validationError('Quy đổi phải ra số nguyên đơn vị gốc');
+      issue.items.push({ _id: newId(), lineNo: issue.items.length + 1, lineKind: 'SALES_GOODS_ISSUE', productId: product._id,
+        enteredUnit: unit.code, baseUnitSnapshot: product.baseUnit, baseUnitsPerUnit: factor.toFixed(), enteredQty, qtyBase, packagingSnapshot, productNameSnapshot: product.name, note: row.note, details: {} });
+    }
+    return { document: await issue.save({ session }) };
+  });
+}
+// The warehouse picks an "other" issue by choosing source balances and staging; confirming the picking marks it PICKED.
+export function createOtherIssuePicking(user, id, input) {
+  return command(user, 'CREATE_GOODS_ISSUE_PICKING', 'goods_issue:create', id, input,
+    async (taskId, actor, session) => {
+      const task = await m.TransferOrder.findById(taskId).session(session);
+      if (!task) throw notFoundError();
+      return replay(task.sources[0].documentId, actor, session);
+    }, async (session, actor) => {
+      const { issue } = await issueSource(actor, id, session, true);
+      // Customer request and delivery issues have no picking command.
+      if (!otherIssue(issue)) throw notFoundError();
+      if (!warehouseStaff(actor)) throw forbiddenError('Chỉ Warehouse Staff tạo lệnh soạn phiếu xuất khác');
+      requireWarehouseAccess(actor, issue.header.warehouseId);
+      checkVersion(issue, input.expectedVersion);
+      if (issue.workflowStatus !== 'DRAFT' || (await tasksFor(id, session)).length) throw validationError('Phiếu đã có lệnh soạn hoặc không còn nháp');
+      const decrease = new Map();
+      for (const row of input.allocations) {
+        const item = issue.items.id(row.lineId);
+        if (!item) throw validationError('Dòng không thuộc phiếu xuất');
+        addProductQuantity(decrease, item.productId, row.qtyBase);
+      }
+      await assertNetDecrease(decrease, session);
+      const task = new m.TransferOrder({ ...await nextDocumentFields(m.TransferOrder, 'PICK', issue.header.warehouseId, session),
+        workflowStatus: 'OPEN', version: 1, createdBy: actor._id, header: { warehouseId: issue.header.warehouseId, taskKind: 'PICK', assignedTo: actor._id }, sources: [sourceLink(issue)], items: [] });
+      const totals = new Map();
+      for (const row of input.allocations) {
+        const item = issue.items.id(row.lineId);
+        const ctx = await eligible({ balanceId: row.sourceBalanceId }, item, issue.header.warehouseId, session);
+        if (ctx.product.wholeBaseUnits && !exact(row.qtyBase).isInteger()) throw validationError('Số lượng phải nguyên đơn vị gốc');
+        await locationAt(row.locationId, issue.header.warehouseId, ['STAGING'], session);
+        await guardLocations([row.locationId], session);
+        if (exact(row.qtyBase).gt(await freeQuantity(ctx.balance, session))) throw validationError('Không đủ tồn khả dụng để soạn');
+        const total = (totals.get(String(item._id)) ?? exact('0')).plus(row.qtyBase);
+        if (total.gt(String(item.qtyBase))) throw validationError('Tổng lượng soạn vượt phiếu xuất');
+        totals.set(String(item._id), total);
+        const pick = copyItem(item, row.qtyBase, { lineNo: task.items.length + 1, lineKind: 'WAREHOUSE_TASK', lotId: ctx.batch._id, sources: [sourceLink(issue, item, row.qtyBase)],
+          details: { sourceBalanceId: ctx.balance._id, sourceBalanceVersion: ctx.balance.version, fromLocationId: ctx.location._id, toLocationId: row.locationId, qualityCode: 'GOOD' } });
+        task.items.push(pick);
+        const locked = await m.InventoryBalance.updateOne({ _id: ctx.balance._id, version: ctx.balance.version }, { $inc: { version: 1 } }, { session });
+        if (locked.matchedCount !== 1) throw validationError('Tồn nguồn đã thay đổi');
+        await new m.StockReservation({ demandRef: ref(issue, item), executionRef: ref(task, pick), balanceId: ctx.balance._id, reservedQty: row.qtyBase,
+          creationKey: hash({ task: String(task._id), line: String(pick._id) }), createdBy: actor._id }).save({ session });
+      }
+      if (issue.items.some(i => !totals.get(String(i._id))?.eq(String(i.qtyBase)))) throw validationError('Phân bổ đủ lượng của mọi dòng phiếu xuất');
+      await task.save({ session }); await saveVersion(issue, issue.version, session);
+      return { document: task, resultRefs: [{ documentType: 'sales_goods_issues', documentId: issue._id }] };
+    });
+}
+async function otherIssueAvailability(user, warehouseId, session) {
+  requireWarehouseAccess(user, warehouseId);
+  if (!await m.Warehouse.exists({ _id: warehouseId, isActive: true }).session(session)) throw validationError('Kho không còn hoạt động');
+  const storage = await m.WarehouseLocation.find({ warehouseId, isActive: true, locationType: 'STORAGE', isPickable: true }).select('_id').session(session).lean();
+  const locationIds = storage.map(location => location._id);
+  const frozen = await stocktakeLockedLocations(locationIds, session);
+  const points = await m.StockHoldingPoint.find({ type: 'LOCATION', locationId: { $in: locationIds.filter(id => !frozen.has(String(id))) } }).select('_id').session(session).lean();
+  const stock = await m.InventoryBalance.find({ holdingPointId: { $in: points.map(point => point._id) }, ownerType: 'STORE', qualityStatus: 'GOOD' }).select('batchId quantityBase').session(session).lean();
+  const batches = await m.ProductBatch.find({ _id: { $in: stock.map(balance => balance.batchId) }, identificationStatus: 'VERIFIED' }).select('productId').session(session).lean();
+  const productsByBatch = new Map(batches.map(batch => [String(batch._id), String(batch.productId)]));
+  const eligibleBalances = stock.filter(balance => productsByBatch.has(String(balance.batchId)));
+  const quantities = await stockQuantities(eligibleBalances, session), totals = new Map();
+  for (const balance of eligibleBalances) {
+    const available = quantities.get(String(balance._id)).free;
+    if (!available.gt(0)) continue;
+    const productId = productsByBatch.get(String(balance.batchId));
+    totals.set(productId, (totals.get(productId) ?? exact('0')).plus(available));
+  }
+  // Picking runs assertNetDecrease, so stock committed to customer requests is not offered here either.
+  const net = await productAvailability([...totals.keys()], session), result = {};
+  for (const [productId, quantity] of totals) {
+    const available = net.get(productId)?.available;
+    const capped = available && available.lt(quantity) ? available : quantity;
+    if (capped.gt(0)) result[productId] = capped.toFixed();
+  }
+  return { availableByProduct: result };
+}
+// Catalogue for the "other issue" form; with warehouseId, the free stock on pickable storage bins of that warehouse.
+export async function otherIssueOptions(user, query) {
+  requirePermission(user, 'goods_issue:create');
+  if (!warehouseStaff(user)) throw forbiddenError('Chỉ Warehouse Staff lập phiếu xuất khác');
+  return transaction(async session => {
+    if (query.warehouseId) return otherIssueAvailability(user, query.warehouseId, session);
+    const warehouses = await m.Warehouse.find({ isActive: true, _id: { $in: user.warehouseIds || [] } }).select('code name').session(session);
+    // Image and size feed the same product search and product cell as the customer request form.
+    const products = await m.Product.find({ isActive: true }).select('sku name baseUnit wholeBaseUnits imageUrls lengthMm widthMm').session(session);
+    const batches = await m.ProductBatch.find({ identificationStatus: 'VERIFIED' }).select('productId').session(session);
+    const conversions = await m.Conversion.find({ productId: { $in: products.map(p => p._id) }, uomId: { $in: UNIT_CODES }, validFrom: { $lte: new Date() }, $or: [{ productBatchId: null }, { productBatchId: { $in: batches.map(b => b._id) } }] }).sort({ validFrom: -1 }).session(session);
+    const current = conversions.filter((c, index) => conversions.findIndex(r => same(r.productId, c.productId) && String(r.productBatchId || '') === String(c.productBatchId || '') && same(r.uomId, c.uomId)) === index);
+    const choices = current.filter((c, index) => current.findIndex(r => same(r.productId, c.productId) && same(r.uomId, c.uomId) && exact(String(r.basePerUnit)).eq(String(c.basePerUnit))) === index);
+    return { warehouses: warehouses.map(dto), products: products.map(product => ({ ...dto(product), baseUnitName: findUnit(product.baseUnit)?.name ?? product.baseUnit })),
+      units: UNITS.map(({ id, code, name, isCarton, areaMm2 }) => ({ id, code, name, isCarton, areaMm2 })),
+      conversions: choices.map(c => ({ id: String(c._id), productId: String(c.productId), unit: findUnit(c.uomId).name, isArea: findUnit(c.uomId).areaMm2 != null, basePerUnit: String(c.basePerUnit) })) };
+  });
 }
 export function approveIssue(user, id, input) {
   return command(user, 'APPROVE_GOODS_ISSUE', 'goods_issue:approve', id, input, replay, async (session, actor) => {
@@ -367,7 +499,8 @@ export async function getIssue(user, id) {
       const reservedSources = isDirect ? [] : reservations.filter(r => same(r.executionRef.itemId, item._id)).map(r => r.balanceId);
       const sourceBalances = [...(item.sourceBalanceId ? [item.sourceBalanceId] : []), ...reservedSources, ...issuePostings.flatMap(p => p.movements.filter(v => same(v.sourceLineId, item._id)).map(v => v.fromBalanceId))];
       const sourceLocations = work.length ? work.map(i => i.details.fromLocationId) : sourceBalances.map(balanceId => points.find(p => same(p._id, balances.find(b => same(b._id, balanceId))?.holdingPointId))?.locationId);
-      const labels = ids => [...new Set(ids.map(id => locations.find(l => same(l._id, id))?.code).filter(Boolean))];
+      // 20/12/2026: the issue screens name locations; the code only when a location has no name.
+      const labels = ids => [...new Set(ids.map(id => { const l = locations.find(row => same(row._id, id)); return l?.name || l?.code; }).filter(Boolean))];
       // Historical full confirmations may predate SALES_PICK ledger records.
       const prepared = work.length ? picked.reduce((n, p) => n.plus(String(p.quantityBase)), exact('0'))
         .plus(confirmedWithoutLedger.filter(i => work.some(w => same(w._id, i._id))).reduce((n, i) => n.plus(String(i.qtyBase)), exact('0'))).toFixed() : issue.workflowStatus === 'POSTED' ? null : '0';
@@ -405,13 +538,32 @@ export async function getIssue(user, id) {
       : operate && issue.workflowStatus === 'DRAFT';
     const canEdit = mayEdit && hasPermission(user, 'goods_issue:update') && !tasks.length;
     const canCancel = mayEdit && hasPermission(user, 'goods_issue:update') && tasks.every(t => ['OPEN', 'CANCELLED'].includes(t.workflowStatus)) && !postings.length;
-    return { ...await present(issue, context, session), items: rows, tasks: tasks.map(t => ({ id: String(t._id), documentNo: t.documentNo, workflowStatus: t.workflowStatus, version: t.version, assignedTo: String(t.header.assignedTo),
+    // 20/12/2026: an "other" issue draft is picked by Warehouse Staff from free stock on pickable storage bins.
+    const canCreatePicking = otherIssue(issue) && operate && warehouseStaff(user) && hasPermission(user, 'goods_issue:create') && issue.workflowStatus === 'DRAFT' && !tasks.length;
+    const stagingLocations = canCreatePicking ? await m.WarehouseLocation.find({ warehouseId: issue.header.warehouseId, isActive: true, locationType: 'STAGING' }).select('code name').session(session) : [];
+    const stockSources = [];
+    if (canCreatePicking) {
+      const storage = await m.WarehouseLocation.find({ warehouseId: issue.header.warehouseId, isActive: true, locationType: 'STORAGE', isPickable: true }).session(session);
+      const sourcePoints = await m.StockHoldingPoint.find({ type: 'LOCATION', locationId: { $in: storage.map(l => l._id) } }).session(session);
+      const batches = await m.ProductBatch.find({ productId: { $in: issue.items.map(i => i.productId) }, identificationStatus: 'VERIFIED' }).session(session);
+      const stock = await m.InventoryBalance.find({ holdingPointId: { $in: sourcePoints.map(p => p._id) }, batchId: { $in: batches.map(b => b._id) }, ownerType: 'STORE', qualityStatus: 'GOOD' }).session(session);
+      const frozen = await stocktakeLockedLocations(storage.map(l => l._id), session);
+      for (const balance of stock) {
+        const point = sourcePoints.find(p => same(p._id, balance.holdingPointId));
+        if (frozen.has(String(point.locationId))) continue; // locked by a stocktake: nothing selectable
+        const available = await freeQuantity(balance, session);
+        if (!available.gt(0)) continue;
+        const batch = batches.find(b => same(b._id, balance.batchId));
+        stockSources.push({ id: String(balance._id), productId: String(batch.productId), lotLabel: batch.manufacturerLot, location: storage.find(l => same(l._id, point.locationId)).code, availableQtyBase: available.toFixed() });
+      }
+    }
+    return { ...await present(issue, context, session), items: rows, stockSources, stagingLocations: stagingLocations.map(dto), tasks: tasks.map(t => ({ id: String(t._id), documentNo: t.documentNo, workflowStatus: t.workflowStatus, version: t.version, assignedTo: String(t.header.assignedTo),
       canConfirm: operate && hasPermission(user, 'picking_task:confirm') && same(t.header.assignedTo, user._id) && ['OPEN', 'PARTIAL'].includes(t.workflowStatus),
       items: t.items.map(i => ({ ...redactPrices(dto(i)), baseUnitName: findUnit(i.baseUnitSnapshot)?.name ?? i.baseUnitSnapshot,
         lotLabel: lots.find(l => same(l._id, i.lotId))?.manufacturerLot ?? '—',
         sourceLocation: locations.find(l => same(l._id, i.details.fromLocationId))?.code ?? '—', stagingLocation: locations.find(l => same(l._id, i.details.toLocationId))?.code ?? '—',
         actualQtyBase: confirmedWithoutLedger.some(c => same(c._id, i._id)) ? String(i.qtyBase) : postings.filter(p => same(p.sourceId, t._id)).flatMap(p => p.movements).filter(v => same(v.sourceLineId, i._id)).reduce((n, v) => n.plus(String(v.quantityBase)), exact('0')).toFixed() })) })),
-      capabilities: { canEdit, canCancel, canApprove: isOwner(user) && hasPermission(user, 'goods_issue:approve') && issue.workflowStatus === 'PENDING_APPROVAL' && !same(issue.createdBy, user._id),
+      capabilities: { canEdit, canCancel, canApprove: isOwner(user) && hasPermission(user, 'goods_issue:approve') && issue.workflowStatus === 'PENDING_APPROVAL' && !same(issue.createdBy, user._id), canCreatePicking,
         canPost: operate && hasPermission(user, 'goods_issue:post') && issue.workflowStatus === 'PICKED' && tasks.length > 0 && tasks.every(t => t.workflowStatus === 'CONFIRMED') } };
   });
 }

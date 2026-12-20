@@ -18,6 +18,32 @@ export const listQuery = outboundQuery.safeExtend({
   deliveryTo: calendarDateString.optional(),
 }).refine((q) => !q.deliveryFrom || !q.deliveryTo || q.deliveryFrom <= q.deliveryTo, { message: 'Invalid delivery range' });
 
+// 20/12/2026: Warehouse Staff create "other" issues again; sale issues still come from Sales on a customer request.
+export const otherOptionsQuery = z.object({ warehouseId: objectId.optional() }).strict();
+
+export const createBody = operation.extend({
+  expectedVersion: z.literal(1),
+  issueKind: z.literal('OTHER'),
+  warehouseId: objectId,
+  referenceNo: z.string().trim().min(1).max(160),
+  reasonText: z.string().trim().min(1).max(500),
+  note: note.optional(),
+  lines: rows(
+    z.object({
+      productId: objectId,
+      qtyBase: qty.optional(),
+      quantity: qty.optional(),
+      conversionId: objectId.optional(),
+      note: note.optional(),
+    }).refine((v) => (!!v.qtyBase !== !!v.quantity) && (!v.conversionId || !!v.quantity), 'Supply a base quantity or entered quantity with its conversion'),
+    'productId',
+  ),
+}).strict();
+
+export const pickingBody = operation.extend({
+  allocations: z.array(z.object({ lineId: objectId, sourceBalanceId: objectId, locationId: objectId, qtyBase: qty }).strict()).min(1).max(200),
+}).strict();
+
 export const updateBody = operation.extend({
   note: note.optional(),
   lines: rows(z.object({ lineId: objectId, qtyBase: qty, sourceBalanceId: objectId.optional() }), 'lineId'),

@@ -468,11 +468,12 @@ export async function draftSourceOptions(issue, order, reservations, session) {
         id: String(source.balance._id),
         locationId: String(source.locationId),
         locationCode: source.locationCode,
+        locationName: source.locationName,
         lotId: String(source.batch._id),
         lotCode: source.batch.manufacturerLot,
         piecesPerCarton: sourceCartonSize(source),
         availableQtyBase: available.toFixed(),
-        label: `${source.locationCode} · ${source.batch.manufacturerLot} · ${available.toFixed()}`,
+        label: `${source.locationName} · ${source.batch.manufacturerLot} · ${available.toFixed()}`,
       }];
     });
     options.sort((a, b) => Number(same(b.lotId, item.lotId)) - Number(same(a.lotId, item.lotId)));

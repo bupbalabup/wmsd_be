@@ -8,7 +8,10 @@ const respond = (action, statusCode = 200) => catchAsync(async (req, res) => {
 });
 const command = action => respond((user, { params, body }) => action(user, params.id, body));
 
+export const otherOptions = respond((user, { query }) => service.otherIssueOptions(user, query));
 export const list = respond((user, { query }) => service.listIssues(user, query));
+export const create = respond((user, { body }) => service.createOtherIssue(user, body), 201);
+export const createPicking = command(service.createOtherIssuePicking);
 export const detail = respond((user, { params }) => service.getIssue(user, params.id));
 export const update = command(service.updateIssue);
 export const approve = command(service.approveIssue);
