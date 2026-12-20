@@ -19,7 +19,6 @@ export function createStocktakeResolutionDetailsSchema() {
   const resolutionDetails = new Schema(
     {
       countId: ref("CountAttempt"),
-      holdId: ref("DefectHold", false),
       actionKind: code(["DELTA", "RECLASS", "RELOCATE"]),
       fromBalanceId: ref("StockBalance", false),
       toBalanceId: ref("StockBalance", false),

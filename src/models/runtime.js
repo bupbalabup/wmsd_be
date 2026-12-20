@@ -41,7 +41,6 @@ export const WarehouseIssueRequest = models.get("warehouse_issue_requests");
 export const DeliveryOrder = models.get("delivery_orders");
 export const DeliverySchedule = models.get("delivery_schedules");
 export const SalesGoodsIssue = models.get("sales_goods_issues");
-export const DefectReport = models.get("defect_reports");
 export const StockScrapRecord = models.get("stock_scrap_records");
 export const Stocktake = models.get("stocktakes");
 export const StocktakePlan = models.get("stocktake_plans");

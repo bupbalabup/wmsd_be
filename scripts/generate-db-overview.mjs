@@ -15,7 +15,7 @@ const layout = [
   'approval_history audit_logs operation_records stock_reversals stock_reservations stock_holding_points warehouse_locations',
   'stocktake_location_locks stocktake_snapshots opening_stocks stock_transactions inventory_balances supply_allocations warehouses',
   'stocktake_counts stocktakes stocktake_plans categories product_batches products conversions',
-  'stock_adjustments defect_reports stock_scrap_records stock_quality_changes external_references - customer_requests warehouse_issue_requests delivery_orders delivery_schedules',
+  'stock_adjustments - stock_scrap_records stock_quality_changes external_references - customer_requests warehouse_issue_requests delivery_orders delivery_schedules',
   'custody_receipts supplier_return_issues supplier_returns suppliers - return_quantity_claims customer_returns sales_goods_issues return_source_locks',
   'custody_releases replenishment_requests purchase_orders goods_arrivals goods_inspections goods_receipts failed_deliveries',
   '- - - - - internal_transfer_requirements transfer_orders',
@@ -35,7 +35,8 @@ const groups = [
     'opening_stocks stock_reservations stock_reversals stock_transactions audit_logs*', 'customer_requests* sales_goods_issues*']],
   ['kiem-ke', 'Kiểm kê và điều chỉnh', [
     'stocktake_plans stocktakes stocktake_snapshots', 'stock_adjustments stocktake_location_locks stocktake_counts']],
-  ['hang-loi', 'Xử lý hàng lỗi', ['stock_scrap_records defect_reports stock_quality_changes']],
+  // 20/12/2026: the defect workflow was removed; scrap and quality-change records stay as read-only history.
+  ['lich-su-chat-luong', 'Lịch sử hủy và đổi chất lượng', ['stock_scrap_records stock_quality_changes']],
   ['mua-hang', 'Mua hàng và nhập kho', [
     'approval_history* replenishment_requests purchase_orders goods_arrivals goods_inspections',
     'suppliers supplier_returns* - goods_receipts custody_receipts',
@@ -141,8 +142,6 @@ const logical = [
   ['approval_history', 'subjectId', 'customer_returns', returns, 'subjectType = customer_returns. Quyết định nhận hàng hoặc xử lý ngoại lệ.'],
   ['audit_logs', 'subjectId', 'app_settings', 'src/modules/settings/system-settings.service.js', 'subjectType = app_settings, thao tác đổi cấu hình hệ thống.'],
   ['audit_logs', 'subjectId', 'error_logs', 'src/modules/system/monitor.service.js', 'subjectType = error_logs, thao tác đánh dấu đã xử lý.'],
-  ['stock_scrap_records', 'header.planId', 'defect_reports', returns, 'Đích là resolutionPlans[] của báo lỗi. sources[].documentId lưu ID báo lỗi.', '1', '0..n'],
-  ['stock_quality_changes', 'header.planId', 'defect_reports', returns, 'Đích là resolutionPlans[] của báo lỗi. sources[].documentId lưu ID báo lỗi.', '1', '0..n'],
   ['warehouse_issue_requests', 'header.customerRequestId', 'customer_requests', 'src/modules/goods-issues/goods-issue.service.js', 'Tương thích nhánh xuất qua yêu cầu xuất.', '1', '0..n'],
   ['delivery_orders', 'header.issueRequestId', 'warehouse_issue_requests', 'src/modules/goods-issues/goods-issue.service.js', 'Tương thích nhánh xuất qua lệnh giao.', '1', '0..n'],
   ['transfer_orders', 'sources[].documentId', 'sales_goods_issues', 'src/modules/goods-issues/goods-issue.service.js', 'Service của nhánh xuất có lấy hàng tra trực tiếp TransferOrder bằng nguồn sales_goods_issues.'],

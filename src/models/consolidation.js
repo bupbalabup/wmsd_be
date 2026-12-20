@@ -12,8 +12,6 @@ export const embeddedTables = {
   delivery_demand_reopenings: ['failed_delivery_receipts', 'demandReopenings', 'DeliveryDemandReopening'],
   delivery_commitment_transfers: ['failed_delivery_receipts', 'commitmentTransfers', 'DeliveryCommitmentTransfer'],
   stock_movements: ['stock_transactions', 'movements', 'StockMovement'],
-  stock_holds: ['defect_reports', 'holds', 'StockHold'],
-  defect_resolution_plans: ['defect_reports', 'resolutionPlans', 'DefectResolutionPlan'],
   stocktake_resolution_plans: ['stocktakes', 'resolutionPlans', 'StocktakeResolutionPlan'],
   delivery_confirmations: ['customer_requests', 'deliveryConfirmations', 'DeliveryConfirmation'],
 };
@@ -39,20 +37,13 @@ export function consolidateSchemas(entries) {
       const ownsItem = id => this.items?.some(item => same(item._id,id));
       for (const row of rows) {
         if (old === 'stock_movements' && !same(row.transactionId,this._id)) this.invalidate(field,'Movement belongs to another transaction');
-        if (old === 'stock_holds' && !ownsItem(row.defectReportLineId)) this.invalidate(field,'Hold belongs to another defect report');
         if (old === 'stocktake_resolution_plans' && !same(row.header.stocktakeId,this._id)) this.invalidate(field,'Plan belongs to another stocktake');
         if (old === 'delivery_confirmations' && !same(row.header.customerRequestId,this._id)) this.invalidate(field,'Confirmation belongs to another customer request');
-        if (old === 'defect_resolution_plans' && (
-          row.items.some(item => !ownsItem(item.details?.defectLineId)) ||
-          (row.header.defectReportId && !same(row.header.defectReportId,this._id)) ||
-          row.sources.some(source => source.subjectCollection === 'defect_reports' && !same(source.documentId,this._id))
-        )) this.invalidate(field,'Plan belongs to another defect report');
       }
     });
   }
   byCollection.get('stock_transactions').schema.index({ 'movements.fromBalanceId': 1, occurredAt: 1 });
   byCollection.get('stock_transactions').schema.index({ 'movements.toBalanceId': 1, occurredAt: 1 });
-  byCollection.get('defect_reports').schema.index({ 'holds.allocations.balanceId': 1, 'holds.status': 1 });
   const portions = byCollection.get('storage_stack_items').schema.clone();
   portions.remove('stackId');
   portions.remove('balanceId');
@@ -101,15 +92,8 @@ export function consolidateData(data) {
       if (old === 'delivery_demand_reopenings') owner = itemParent(parent, row.receiptLineId);
       if (old === 'delivery_commitment_transfers') owner = itemParent(parent, row.reopeningReceiptLineId);
       if (old === 'stock_movements') owner = find(parent, row.transactionId);
-      if (old === 'stock_holds') owner = itemParent(parent, row.defectReportLineId);
       if (old === 'stocktake_resolution_plans') owner = find(parent, row.header.stocktakeId);
       if (old === 'delivery_confirmations') owner = find(parent, row.header.customerRequestId);
-      if (old === 'defect_resolution_plans') {
-        const owners = new Set((row.items || []).map(item => itemParent(parent, item.details?.defectLineId)));
-        if (row.header.defectReportId) owners.add(find(parent, row.header.defectReportId));
-        for (const source of row.sources || []) if (source.subjectCollection === parent) owners.add(find(parent, source.documentId));
-        if (owners.size === 1) owner = [...owners][0];
-      }
       if (old === 'supplier_acknowledgements') {
         const owners = new Set(row.items.map(item => itemParent(parent, item.details.dispatchLineId)));
         if (owners.size === 1) owner = [...owners][0];

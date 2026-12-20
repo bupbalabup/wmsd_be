@@ -37,7 +37,6 @@ import { createWarehouseIssueRequestSchema } from "./warehouse-issue-request.mod
 import { createDeliveryOrderSchema } from "./delivery-order.model.js";
 import { createSalesGoodsIssueSchema } from "./sales-goods-issue.model.js";
 import { createDeliveryScheduleSchema } from "./delivery-schedule.model.js";
-import { createDefectReportSchema } from "./defect-report.model.js";
 import { createStockScrapRecordSchema } from "./stock-scrap-record.model.js";
 import { createStocktakeSchema } from "./stocktake.model.js";
 import { createStocktakePlanSchema } from "./stocktake-plan.model.js";
@@ -224,11 +223,6 @@ export function modelSchemaEntries() {
       name: "SalesGoodsIssue",
       collection: "sales_goods_issues",
       schema: createSalesGoodsIssueSchema(),
-    },
-    {
-      name: "DefectReport",
-      collection: "defect_reports",
-      schema: createDefectReportSchema(),
     },
     {
       name: "StockScrapRecord",

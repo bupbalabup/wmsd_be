@@ -11,7 +11,6 @@ import { createStocktakeResolutionDetailsSchema } from "./stocktake-resolution-d
 import { createInspectionDetailsSchema } from "./inspection-details.schema.js";
 import { createIssueRequestDetailsSchema } from "./issue-request-details.schema.js";
 import { createWarehouseTaskDetailsSchema } from "./warehouse-task-details.schema.js";
-import { createDispositionDetailsSchema } from "./disposition-details.schema.js";
 import { createCustomerReturnDetailsSchema } from "./customer-return-details.schema.js";
 import { createSupplierReturnDetailsSchema } from "./supplier-return-details.schema.js";
 import { createSupplierAckDetailsSchema } from "./supplier-ack-details.schema.js";
@@ -94,13 +93,6 @@ export function attachDocumentItems(parent, item) {
       "DocumentLine_WAREHOUSE_TASK",
       createItemDiscriminatorSchema(createWarehouseTaskDetailsSchema()),
       { value: "WAREHOUSE_TASK" },
-    );
-  parent
-    .path("items")
-    .discriminator(
-      "DocumentLine_DISPOSITION",
-      createItemDiscriminatorSchema(createDispositionDetailsSchema()),
-      { value: "DISPOSITION" },
     );
   parent
     .path("items")
