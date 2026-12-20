@@ -54,7 +54,7 @@ Kho có thể lấy ít hơn lượng được duyệt. Phần không xuất hi�
 
 **Lịch bàn giao.** Người lập có thể nhập **Ngày dự kiến bàn giao** khi lập, sửa hoặc gửi đề nghị trả tồn kho. `POST /api/supplier-returns` và các thao tác `draft/edit`, `draft/submit` nhận `plannedDate` dạng `YYYY-MM-DD` cho `stockOrder: true`. Bỏ trường để giữ ngày cũ, gửi `null` để xóa. Ngày mới không được trước hôm nay theo giờ Việt Nam. Không cần đặt hẹn để xuất trả.
 
-Sau khi gửi duyệt, đề nghị có ngày hẹn hiện trong **Nhiệm vụ trong ngày → Trả hàng NCC**. Từ lịch có thể mở đề nghị để xem hai bước liền nhau ở góc phải đầu trang. Các nhánh ngoài trình tự trả tồn kho dùng nhãn trạng thái riêng. Lịch không thay thế bước duyệt hoặc ghi sổ.
+Sau khi gửi duyệt, đề nghị có ngày hẹn hiện trong **Công việc trong ngày → Trả hàng NCC**. Từ lịch có thể mở đề nghị để xem hai bước liền nhau ở góc phải đầu trang. Các nhánh ngoài trình tự trả tồn kho dùng nhãn trạng thái riêng. Lịch không thay thế bước duyệt hoặc ghi sổ.
 
 `GET /api/supplier-returns` lọc `header.plannedDate` bằng `plannedFrom` và `plannedTo` trước phân trang, bao gồm cả hai ngày biên. `compact=true` trả thông tin tóm tắt, ngày hẹn và tên nhà cung cấp. Khi chưa lọc, chọn nhóm quá hẹn hoặc nhóm hôm nay và 7 ngày tới để mở danh sách còn cần xử lý. Không đưa nháp, đề nghị cần sửa, đã hủy hoặc đã xuất xong vào nhắc hẹn.
 

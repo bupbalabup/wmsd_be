@@ -26,6 +26,6 @@ Tra cứu và quét cảnh báo không ghi sổ. Ví dụ có 100 viên đủ đ
 
 ## Đối chiếu với ứng dụng
 
-Các đường dẫn chính trên FE gồm `/inventory`, `/inventory/lookup`, `/inventory/stock-alerts`.
+Các đường dẫn chính trên FE gồm `/inventory` và `/inventory/stock-alerts`.
 
 [warehouse-stock](../../src/modules/warehouse-stock) · [stock-alert.service.js](../../src/modules/stock-alerts/stock-alert.service.js) · [replenishment.evaluation.js](../../src/modules/replenishments/replenishment.evaluation.js) · [background.js](../../src/modules/notifications/background.js)
