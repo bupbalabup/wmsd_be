@@ -15,7 +15,7 @@ import { occurrence, firstPeriodAfter, dueState, canGenerate, reminderWindowMs }
 const WRITE = 'stocktake:create';
 const stateError = message => new ApiError(409, message, { code: ERROR_CODES.STOCKTAKE_PLAN_STATE });
 
-async function scopedPlan(user, id, session) {
+export async function scopedPlan(user, id, session) {
     const plan = await m.StocktakePlan.findById(id).session(session);
     if (!plan)
         throw notFoundError();

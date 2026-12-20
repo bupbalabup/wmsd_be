@@ -62,7 +62,11 @@ const response = (receipt, user) => {
   return value;
 };
 
-async function scopedDetail(user, receipt) {
+export async function authorizeReceiptRead(user, receipt) {
+  const definition = definitions.find(([, kind]) => kind === receipt?.documentKind);
+  if (!definition) throw notFoundError();
+  requirePermission(user, definition[3]);
+  if (receipt.documentKind === 'PURCHASE' && currentRole(user)?.code === 'ACCOUNTANT') return;
   requireWarehouseAccess(user, receipt.header.warehouseId);
   if (receipt.documentKind === 'CUSTOMER_RETURN' && currentRole(user)?.code === 'SALES'
     && !await CustomerReturn.exists({ _id: receipt.header.returnId, createdBy: user._id })) throw notFoundError();
@@ -70,6 +74,10 @@ async function scopedDetail(user, receipt) {
     const issue = await SalesGoodsIssue.findById(receipt.header.goodsIssueId);
     if (!issue || !await CustomerRequest.exists({ _id: issue.header.customerRequestId, createdBy: user._id })) throw notFoundError();
   }
+}
+
+async function scopedDetail(user, receipt) {
+  await authorizeReceiptRead(user, receipt);
   const value = response(receipt, user);
   const warehouse = await Warehouse.findById(receipt.header.warehouseId).select('name').lean();
   value.header.warehouseName = warehouse?.name;

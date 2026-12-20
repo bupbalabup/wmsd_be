@@ -583,13 +583,19 @@ export async function listIssues(user, query) {
     return { items, total, page: query.page, limit: query.limit };
   });
 }
+export async function readIssueSource(user, id, session) {
+  requirePermission(user, 'goods_issue:read');
+  const supplierIssue = /^(PXNCC|PXGH|GI_SUPPLIER_RETURN|CUSTODY_RELEASE)-/i.test(String(id)) || /^[a-f\d]{24}$/i.test(String(id))
+    ? await findSupplierIssue(user, id, session) : null;
+  if (supplierIssue) return { issue: supplierIssue, supplierIssue };
+  return issueSource(user, id, session);
+}
+
 export async function getIssue(user, id) {
   requirePermission(user, 'goods_issue:read');
   return transaction(async session => {
-    const supplierIssue = /^(PXNCC|PXGH|GI_SUPPLIER_RETURN|CUSTODY_RELEASE)-/i.test(String(id)) || /^[a-f\d]{24}$/i.test(String(id))
-      ? await findSupplierIssue(user, id, session) : null;
-    if (supplierIssue) return supplierIssue;
-    const context = await issueSource(user, id, session), { issue } = context;
+    const context = await readIssueSource(user, id, session), { issue } = context;
+    if (context.supplierIssue) return presentSupplierIssue(issue, session, true);
     const isDirect = issue.header.fulfillmentMode === 'DIRECT';
     const tasks = await tasksFor(id, session);
     const postings = await m.StockTransaction.find({ sourceId: { $in: tasks.map(t => t._id) }, operation: 'SALES_PICK' }).session(session);

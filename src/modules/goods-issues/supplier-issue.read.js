@@ -93,5 +93,5 @@ export async function findSupplierIssue(user, id, session) {
     await m.CustodyRelease.findOne({ ...custodyFilter, _id: id }).session(session);
   if (!issue) return null;
   requireWarehouseAccess(user, issue.header.warehouseId);
-  return presentSupplierIssue(issue, session, true);
+  return issue;
 }

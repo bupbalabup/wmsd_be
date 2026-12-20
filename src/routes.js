@@ -37,8 +37,10 @@ import { reversalRouter } from "./modules/stock-reversals/stock-reversal.routes.
 import returnWorkflowsRouter from "./modules/return-workflows/workflow.routes.js";
 import goodsReceiptRouter from "./modules/goods-receipts/goods-receipt.routes.js";
 import goodsIssueRouter from "./modules/goods-issues/goods-issue.routes.js";
+import activityRouter from "./modules/document-activity/activity.routes.js";
 
 const router = Router();
+router.use(activityRouter);
 router.use("/notifications", notificationsRouter);
 router.use("/opening-stocks", openingStockRouter);
 router.use(warehouseStockRouter);
