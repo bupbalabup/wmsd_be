@@ -9,7 +9,7 @@ import { command, checkVersion, same, saveVersion } from '../../shared/utils/doc
 import { binFill, mapCapacity, rackContents } from '../../shared/utils/rack-contents.js';
 import { locationLoads, weightReadiness } from '../../shared/utils/location-space.js';
 import { locationVolume, productVolume } from '../../models/capacity.js';
-import { remainingReservation, verifyCapacity, guardWarehouses } from '../../shared/utils/stock.js';
+import { remainingReservation, verifyCapacity, guardWarehouses, stocktakeLockedLocations } from '../../shared/utils/stock.js';
 import { stockQuantities } from '../../shared/utils/stock-availability-read.js';
 import { productAvailability } from '../../shared/utils/product-availability.js';
 import { productCartonFactors } from '../../shared/utils/conversions.js';
@@ -97,10 +97,14 @@ export function saveWarehouse(user, id, input) {
   });
 }
 export async function warehouseDetail(user, id) { requirePermission(user, 'warehouse_location:read'); const row = await warehouseReplay(id, user); const locations = await m.WarehouseLocation.find({ warehouseId: row._id }).select('_id warehouseId code name locationType isActive rack usableWidthMm usableLengthMm maxLoadKg').sort({ code: 1 }).lean(); const contents = await rackContents(locations);
-  const loads = await locationLoads(locations.filter(location => location.locationType === 'STORAGE').map(location => location._id), null, { includeReservations: true });
+  const [loads, frozen] = await Promise.all([
+    locationLoads(locations.filter(location => location.locationType === 'STORAGE').map(location => location._id), null, { includeReservations: true }),
+    // 20/12/2026 (user request): the 3D map draws a lock barrier on cells frozen by a stocktake and refuses them.
+    stocktakeLockedLocations(locations.map(location => location._id)),
+  ]);
   return { ...dto(row), locations: locations.map(location => { const load = loads.get(String(location._id));
     const held = contents.get(String(location._id));
-    return { ...dto(location), ...mapCapacity(location, row, held, load), ...(location.locationType === 'STORAGE' && { fill: binFill(location, row, held, load) }),
+    return { ...dto(location), lockedByStocktake: frozen.has(String(location._id)), ...mapCapacity(location, row, held, load), ...(location.locationType === 'STORAGE' && { fill: binFill(location, row, held, load) }),
       ...(load && { reservedVolumeMm3: load.reservedVolumeMm3, load: { status: load.status, reason: load.reason, maxLoadKg: load.maxLoadKg,
         occupiedKg: load.occupiedKg, reservedKg: load.reservedKg, remainingKg: load.remainingKg, enforced: row.weightEnforcement === 'ENFORCED' } }) }; }),
     weightEnforcement: row.weightEnforcement ?? 'MONITOR' }; }
@@ -290,7 +294,9 @@ export async function createLocationsForNewSlots(actor, warehouseId, layout, pre
     const functionName = layout.functions?.find(item => item.id === zone.functionId)?.name ?? '';
     const locationType = locationTypeForFunction(functionName);
     const row = await new m.WarehouseLocation({
-      warehouseId, code, name: `${zone.name} / ${slot.name}`.slice(0, 160), areaCode: zone.name.trim().slice(0, 50), locationType,
+      // 20/12/2026 (user decision): screens show names only, so the name no longer repeats the slot code. A zone with one
+      // slot names its location after the zone; otherwise the slot name is the location name.
+      warehouseId, code, name: ((zone.slots?.length ?? 0) <= 1 ? zone.name : slot.name).trim().slice(0, 160), areaCode: zone.name.trim().slice(0, 50), locationType,
       isPickable: locationType === 'STORAGE', rackSetupPending:locationType==='STORAGE', isActive: true, version: 1,
       usableLengthMm: toMm(slot.length), usableWidthMm: toMm(slot.width),
     }).save({ session });
@@ -643,9 +649,9 @@ async function inventoryRows(user, rows, view, session) {
     if(sales)return base;
     Object.assign(base,{quality:row.qualityStatus,ownerType:row.ownerType,physicalQtyBase:transit?'0':String(row.quantityBase)});
     if(summary)return base;
-    return {...base,usableQtyBase:eligible(row)?ExactDecimal.max(0,exact(row.quantityBase).minus(amounts.held)).toFixed():'0',
+    return {...base,usableQtyBase:eligible(row)?ExactDecimal.max(0,exact(row.quantityBase)).toFixed():'0',
       transitQtyBase:transit?String(row.quantityBase):'0',custodyQtyBase:row.ownerType==='STORE'?'0':String(row.quantityBase),
-      reservedQtyBase:amounts.reserved.toFixed(),heldQtyBase:amounts.held.toFixed(),pendingQtyBase:amounts.pending.toFixed(),
+      reservedQtyBase:amounts.reserved.toFixed(),pendingQtyBase:amounts.pending.toFixed(),
       frozen:frozenLocations.has(String(location?._id)),version:row.version};
   });
 }

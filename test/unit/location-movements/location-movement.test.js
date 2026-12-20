@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  Conversion, DefectReport, InventoryBalance, Product, ProductBatch, StockHoldingPoint,
+  Conversion, InventoryBalance, Product, ProductBatch, StockHoldingPoint,
   StockReservation, StocktakeLocationLock, StockTransaction, TransferOrder, User,
   Warehouse, WarehouseLocation,
 } from '../../../src/models/runtime.js';
@@ -229,7 +229,6 @@ for (const [caseId, kind, pending] of [
     );
     read(t, StockTransaction, 'find', []);
     read(t, StockReservation, 'find', []);
-    read(t, DefectReport, 'find', []);
     read(t, WarehouseLocation, 'find', [location, target]);
     read(t, Warehouse, 'findOneAndUpdate', currentWarehouse);
     read(t, WarehouseLocation, 'findOneAndUpdate', target);
@@ -351,7 +350,7 @@ function mockRelocation(t, user, source, order, { target, destination = to, prev
   read(t, Product, 'findOne', product);
   readById(t, Product, [product]);
   read(t, Conversion, 'findOne', { productBatchId: batch._id, uomId: 'Hộp', basePerUnit: '6' });
-  for (const Model of [StockReservation, TransferOrder, DefectReport]) read(t, Model, 'find', []);
+  for (const Model of [StockReservation, TransferOrder]) read(t, Model, 'find', []);
 
   const balances = [source, target].filter(Boolean);
   if (!target) read(t, InventoryBalance, 'find', []);

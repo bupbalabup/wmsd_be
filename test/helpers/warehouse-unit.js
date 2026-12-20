@@ -46,7 +46,6 @@ function setup({ warehouse, location, point }, rows) {
     [m.StocktakeLocationLock, []],
     [m.StockReservation, []],
     [m.TransferOrder, []],
-    [m.DefectReport, []],
     [m.StockTransaction, []],
   ])
     mock.method(Model, "find", () => chain(Model.modelName, value));

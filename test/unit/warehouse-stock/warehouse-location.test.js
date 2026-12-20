@@ -54,6 +54,7 @@ test("UTC-HD-002 | UC-46 Normal | Warehouse with assigned location A1 | Detail i
   noLocationContents();
   const findLocations = mock.method(m.WarehouseLocation, "find", (filter) =>
     query(filter.warehouseId === warehouse._id ? [location] : []));
+  read(m.StocktakeLocationLock, "find", []);
   const result = await warehouseDetail(reader(), warehouse._id);
   assert.deepEqual(findLocations.mock.calls[0].arguments[0], { warehouseId: warehouse._id });
   assert.deepEqual(
@@ -84,6 +85,7 @@ test("UC-46 | warehouseDetail | 3D groups open holds and uses only free volume f
     { _id: 'R', header: { taskKind: 'RELOCATE' }, destinationReservations: [hold(2, 25, 5), hold(3, 100), hold(4, 3, 3),
       { ...hold(5, 1), productId: id(99) }] },
   ]);
+  read(m.StocktakeLocationLock, 'find', []);
   const [mixed, held, free, unknown] = (await warehouseDetail(user(), warehouse._id)).locations;
   assert.deepEqual(mixed.reservationGroups, [
     { taskKind: 'PUTAWAY', orderCount: 1, volumeMm3: '150000000' },
@@ -123,7 +125,10 @@ test("UC-46 | warehouseDetail | 3D fill state tells a full bin from one with vol
   read(m.ProductBatch, 'find', [{ _id: id(9), productId: product._id }]);
   read(m.Product, 'find', [product]);
   read(m.TransferOrder, 'find', []);
+  // 20/12/2026: B3 is frozen by a stocktake; the 3D map draws a lock barrier on it.
+  read(m.StocktakeLocationLock, 'find', [{ locationId: id(3) }]);
   const [atLimit, full, lastKg, noLimit] = (await warehouseDetail(user(), warehouse._id)).locations;
+  assert.deepEqual([atLimit, full, lastKg, noLimit].map(row => row.lockedByStocktake), [false, true, false, false]);
   // 40 tiles × 2 kg fill the 80 kg limit while 60 tiles of volume remain.
   assert.deepEqual([atLimit.fill.state, atLimit.fill.volumeRoomBase, atLimit.fill.loadRoomBase], ['LOAD_LIMIT', '60', '0']);
   assert.deepEqual([full.fill.state, full.fill.volumeRoomBase, full.fill.freeVolumeMm3], ['FULL', '0', '0']);

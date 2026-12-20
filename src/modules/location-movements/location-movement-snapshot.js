@@ -19,10 +19,11 @@ export async function relocationSnapshot(document, session) {
     ProductBatch.find({ _id: { $in: items.map(item => item.lotId).filter(Boolean) } }).select('_id manufacturerLot piecesPerCarton').session(session ?? null).lean(),
     Product.find({ _id: { $in: items.map(item => item.productId) } }).select('_id sku name').session(session ?? null).lean(),
     WarehouseLocation.find({ _id: { $in: items.flatMap(item => [item.details?.fromLocationId, item.details?.toLocationId]).filter(Boolean) } })
-      .select('_id code').session(session ?? null).lean(),
+      .select('_id code name').session(session ?? null).lean(),
     document.header?.warehouseId ? Warehouse.findById(document.header.warehouseId).select('code name').session(session ?? null).lean() : null,
   ]);
   const find = (rows, id) => rows.find(row => String(row._id) === String(id));
+  const nameOf = row => (row?.name || row?.code) ?? null;
   const moved = item => postings.flatMap(row => row.movements ?? []).filter(row => String(row.sourceLineId) === String(item._id))
     .reduce((sum, row) => sum.plus(String(row.quantityBase)), exact(0)).toFixed();
   return {
@@ -43,6 +44,9 @@ export async function relocationSnapshot(document, session) {
         lotLabel: item.lotLabelSnapshot ?? batch?.manufacturerLot ?? null,
         fromLocationCode: find(locations, item.details?.fromLocationId)?.code ?? null,
         toLocationCode: find(locations, item.details?.toLocationId)?.code ?? null,
+        // 20/12/2026: screens show location names only.
+        fromLocationName: nameOf(find(locations, item.details?.fromLocationId)),
+        toLocationName: nameOf(find(locations, item.details?.toLocationId)),
         qtyBase: String(item.qtyBase),
         enteredQty: item.enteredQty != null ? String(item.enteredQty) : null,
         enteredUnit: item.enteredUnit ?? null,
