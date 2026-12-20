@@ -21,14 +21,29 @@ import { dto, serialize } from "../../shared/utils/persistence.js";
 import { escapeRegex, calendarDateRange } from "../../shared/utils/domain.js";
 import { findProductIdsBySkuOrName } from "../../shared/utils/product-search.js";
 import { same } from "../../shared/utils/document-command.js";
-import { addFallbackPiecesPerCarton, enrichLineItems } from "../../shared/utils/document-items.js";
-import { isCartonLine, loadCartonCodes } from "../../shared/utils/conversions.js";
-import { countUnitOf, countsInCartons, orderSideBase, orderSideCount, receivedCount } from "../../shared/utils/po-line-count.js";
+import {
+  addFallbackPiecesPerCarton,
+  enrichLineItems,
+} from "../../shared/utils/document-items.js";
+import {
+  isCartonLine,
+  loadCartonCodes,
+} from "../../shared/utils/conversions.js";
+import {
+  countUnitOf,
+  countsInCartons,
+  orderSideBase,
+  orderSideCount,
+  receivedCount,
+} from "../../shared/utils/po-line-count.js";
 import { findPurchase } from "../../shared/utils/purchase-core.js";
-import { canSeePrices, PO_DIRECT_PERMISSION } from "../../shared/utils/purchase-permissions.js";
+import {
+  canSeePrices,
+  PO_DIRECT_PERMISSION,
+} from "../../shared/utils/purchase-permissions.js";
 import { getProductOptionsByIds } from "../../shared/utils/product-options.js";
 import { redactPrices } from "../../shared/utils/redact-prices.js";
-import { AREA_UNITS } from '../../shared/utils/units.js';
+import { AREA_UNITS } from "../../shared/utils/units.js";
 
 const linksToRr = (link) => link.subjectCollection === "replenishment_requests";
 
@@ -41,16 +56,19 @@ export function isRrPo(po) {
   return Boolean(
     po.replenishmentRequestId ||
     po.sources?.some(linksToRr) ||
-    po.items?.some((item) => item.requestItemId || item.sources?.some(linksToRr)),
+    po.items?.some(
+      (item) => item.requestItemId || item.sources?.some(linksToRr),
+    ),
   );
 }
 
 export const poPermission = (po) =>
   isRrPo(po) ? "purchase_order:update" : PO_DIRECT_PERMISSION;
 
-const sourceModeOf = (po) => isRrPo(po) ? "RR" : "DIRECT";
+const sourceModeOf = (po) => (isRrPo(po) ? "RR" : "DIRECT");
 const canManagePo = (user, po) =>
-  hasPermission(user, poPermission(po)) && canAccessWarehouse(user, po.header?.warehouseId);
+  hasPermission(user, poPermission(po)) &&
+  canAccessWarehouse(user, po.header?.warehouseId);
 
 function findQuantityReceipts(purchaseOrderId, session) {
   return PurchaseReceipt.find({
@@ -83,7 +101,11 @@ function quantitiesFromReceipts(po, receipts, cartonCodes) {
     const received = receivedCount(item, posted, cartonCodes),
       draft = receivedCount(item, drafts, cartonCodes),
       ordered = orderSideCount(item, item.qtyBase, cartonCodes),
-      cancelled = orderSideCount(item, item.cancelledRemainderQtyBase, cartonCodes),
+      cancelled = orderSideCount(
+        item,
+        item.cancelledRemainderQtyBase,
+        cartonCodes,
+      ),
       outstanding = ordered.minus(received).minus(cancelled);
     return {
       lineId: String(item._id),
@@ -105,32 +127,51 @@ export async function incomingByProduct(productIds, warehouseIds, session) {
     workflowStatus: { $in: ["OPEN", "PARTIAL"] },
     "header.warehouseId": { $in: warehouseIds },
     "items.productId": { $in: productIds },
-  }).select(
-    "documentNo header.expectedOn items._id items.productId items.qtyBase items.cancelledRemainderQtyBase " +
-    "items.enteredUnit items.baseUnitSnapshot items.baseUnitsPerUnit items.packagingSnapshot"
-  ).session(session).lean();
+  })
+    .select(
+      "documentNo header.expectedOn items._id items.productId items.qtyBase items.cancelledRemainderQtyBase " +
+        "items.enteredUnit items.baseUnitSnapshot items.baseUnitsPerUnit items.packagingSnapshot",
+    )
+    .session(session)
+    .lean();
   if (!orders.length) return new Map();
   const receipts = await PurchaseReceipt.find({
-    "header.purchaseOrderId": { $in: orders.map(po => po._id) },
+    "header.purchaseOrderId": { $in: orders.map((po) => po._id) },
     workflowStatus: "POSTED",
-  }).select("header.purchaseOrderId workflowStatus items.purchaseOrderItemId items.qtyBase items.packagingSnapshot")
-    .session(session).lean();
+  })
+    .select(
+      "header.purchaseOrderId workflowStatus items.purchaseOrderItemId items.qtyBase items.packagingSnapshot",
+    )
+    .session(session)
+    .lean();
 
   const cartonCodes = await loadCartonCodes(session);
-  const receiptsByOrder = Map.groupBy(receipts, receipt => String(receipt.header.purchaseOrderId));
+  const receiptsByOrder = Map.groupBy(receipts, (receipt) =>
+    String(receipt.header.purchaseOrderId),
+  );
   const requested = new Set(productIds.map(String));
   const result = new Map();
   for (const po of orders) {
-    const quantities = quantitiesFromReceipts(po, receiptsByOrder.get(String(po._id)) ?? [], cartonCodes);
+    const quantities = quantitiesFromReceipts(
+      po,
+      receiptsByOrder.get(String(po._id)) ?? [],
+      cartonCodes,
+    );
     for (const [index, item] of po.items.entries()) {
       const productId = String(item.productId);
-      const quantity = orderSideBase(item, quantities[index].outstandingQtyBase, cartonCodes);
+      const quantity = orderSideBase(
+        item,
+        quantities[index].outstandingQtyBase,
+        cartonCodes,
+      );
       if (!requested.has(productId) || !quantity.gt(0)) continue;
       const byOrder = result.get(productId) ?? new Map();
       const id = String(po._id);
       const prior = byOrder.get(id);
       byOrder.set(id, {
-        id, documentNo: po.documentNo, expectedOn: po.header.expectedOn ?? null,
+        id,
+        documentNo: po.documentNo,
+        expectedOn: po.header.expectedOn ?? null,
         quantityBase: quantity.plus(prior?.quantityBase ?? 0).toFixed(),
       });
       result.set(productId, byOrder);
@@ -197,10 +238,12 @@ export async function returnToDraftBlocker(po, session) {
     return "PO còn chứng từ nhận hàng chưa hủy";
   // A draft PO of a closed request could be neither edited nor issued again.
   if (isRrPo(po)) {
-    const activeRequest = po.replenishmentRequestId && await ReplenishmentRequest.exists({
-      _id: po.replenishmentRequestId,
-      workflowStatus: "APPROVED",
-    }).session(session);
+    const activeRequest =
+      po.replenishmentRequestId &&
+      (await ReplenishmentRequest.exists({
+        _id: po.replenishmentRequestId,
+        workflowStatus: "APPROVED",
+      }).session(session));
     if (!activeRequest)
       return "Đề nghị nhập hàng nguồn không còn ở trạng thái Đã duyệt";
   }
@@ -265,11 +308,17 @@ export async function getPurchaseOrder(user, id) {
     "header.purchaseOrderId": po._id,
   }).lean();
   const showPrices = canSeePrices(user);
-  const [history, approvals] = showPrices ? await Promise.all([
-    AuditLog.find({ subjectType: "purchase_orders", subjectId: po._id })
-      .sort({ occurredAt: -1 }).lean(),
-    ApprovalHistory.find({ subjectType: "purchase_orders", subjectId: po._id }).lean(),
-  ]) : [];
+  const [history, approvals] = showPrices
+    ? await Promise.all([
+        AuditLog.find({ subjectType: "purchase_orders", subjectId: po._id })
+          .sort({ occurredAt: -1 })
+          .lean(),
+        ApprovalHistory.find({
+          subjectType: "purchase_orders",
+          subjectId: po._id,
+        }).lean(),
+      ])
+    : [];
 
   const warehouse = po.header?.warehouseId
     ? await Warehouse.findById(po.header.warehouseId).lean()
@@ -300,13 +349,18 @@ export async function getPurchaseOrder(user, id) {
     const [cartonCodes, products] = await Promise.all([
       loadCartonCodes(),
       sourceMode === "DIRECT"
-        ? getProductOptionsByIds(po.items.map((item) => item.productId), {
-            includePriceUnits: true,
-            includeInactiveProducts: true,
-          })
+        ? getProductOptionsByIds(
+            po.items.map((item) => item.productId),
+            {
+              includePriceUnits: true,
+              includeInactiveProducts: true,
+            },
+          )
         : null,
     ]);
-    const areaByCode = new Map(AREA_UNITS.map((unit) => [unit.code, unit.areaMm2]));
+    const areaByCode = new Map(
+      AREA_UNITS.map((unit) => [unit.code, unit.areaMm2]),
+    );
     draftEdit = {
       sourceMode,
       ...(products && { products }),
@@ -361,7 +415,8 @@ export async function getPurchaseOrder(user, id) {
   return showPrices ? result : redactPrices(result);
 }
 function purchaseOrderScope(user, warehouseId) {
-  const allWarehouses = isOwner(user) || currentRole(user)?.code === "ACCOUNTANT";
+  const allWarehouses =
+    isOwner(user) || currentRole(user)?.code === "ACCOUNTANT";
   if (warehouseId) {
     if (!allWarehouses) requireWarehouseAccess(user, warehouseId);
     return { "header.warehouseId": warehouseId };
@@ -375,7 +430,9 @@ export async function listDirectPurchaseOrderWarehouses(user) {
   requirePermission(user, PO_DIRECT_PERMISSION);
   const scope = isOwner(user) ? {} : { _id: { $in: user.warehouseIds || [] } };
   const warehouses = await Warehouse.find({ ...scope, isActive: true })
-    .select("_id code name").sort({ code: 1 }).lean();
+    .select("_id code name")
+    .sort({ code: 1 })
+    .lean();
   return { warehouses: warehouses.map(dto) };
 }
 
@@ -410,11 +467,19 @@ export async function listPurchaseOrders(user, query) {
   const filter = purchaseOrderScope(user, query.warehouseId);
   if (query.supplierId) filter["header.supplierId"] = query.supplierId;
   // "COMPLETED,CLOSED" is the list tab "Hoàn thành" (PLAN_chuan_hoa_trang_thai_2026-12-08.md S2).
-  if (query.status) filter.workflowStatus = { $in: query.status.split(",").map((s) => s.trim()).filter(Boolean) };
+  if (query.status)
+    filter.workflowStatus = {
+      $in: query.status
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean),
+    };
   if (query.search)
     filter.documentNo = new RegExp(escapeRegex(query.search), "i");
   const date = calendarDateRange(query.createdFrom, query.createdTo);
   if (date) filter.createdAt = date;
+  const expected = calendarDateRange(query.expectedFrom, query.expectedTo);
+  if (expected) filter["header.expectedOn"] = expected;
   const { page, limit, outstanding } = query;
   if (outstanding === "UNKNOWN") return { items: [], total: 0, page, limit };
   if (query.skuOrName) {
@@ -465,7 +530,9 @@ export async function listPurchaseOrders(user, query) {
     );
   }
   const total = matchingCount ?? rows.length;
-  const pageRows = filterByOutstanding ? rows.slice(offset, offset + limit) : rows;
+  const pageRows = filterByOutstanding
+    ? rows.slice(offset, offset + limit)
+    : rows;
   const warehouseIds = [
     ...new Set(
       pageRows
@@ -497,7 +564,9 @@ export async function listPurchaseOrders(user, query) {
   await enrichLineItems(pageItems.flatMap((row) => row.items || []));
   for (const warehouseId of warehouseIds) {
     await addFallbackPiecesPerCarton(
-      pageItems.filter((row) => String(row.warehouse?.id) === warehouseId).flatMap((row) => row.items || []),
+      pageItems
+        .filter((row) => String(row.warehouse?.id) === warehouseId)
+        .flatMap((row) => row.items || []),
       warehouseId,
     );
   }

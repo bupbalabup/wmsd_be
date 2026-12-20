@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { hasPermission } from '../../../src/shared/utils/access.js';
 import * as models from '../../../src/models/runtime.js';
 import { commonLotPackaging, issueQuantities } from '../../../src/modules/return-workflows/native.shared.js';
 import { cancelReturnPostingDraft, createSupplierReturn } from '../../../src/modules/return-workflows/native.service.js';
-import { lookupSchema } from '../../../src/modules/return-workflows/native.validation.js';
+import { lookupSchema, supplierCreateSchema, supplierDraftSchema, listSchema } from '../../../src/modules/return-workflows/native.validation.js';
 import { executeStockOrder, listSupplierProducts, stockDraftReview } from '../../../src/modules/return-workflows/supplier-stock-return.js';
 import { captureSaves, mockCommand, mockDocumentNumbers, query, read } from '../../helpers/unit-persistence.js';
 import { actor, id, product, supplier, warehouse } from '../../helpers/unit-purchasing.js';
@@ -15,6 +16,20 @@ const input = {
   warehouseId: String(warehouse._id), supplierId: String(supplier._id), note: 'Trả hàng tồn kho',
   lines: [{ productId: String(product._id), qtyBase: '3', unitReturnPrice: '1000' }],
 };
+
+test('Lịch trả hàng chấp nhận ngày biên, cho xóa hẹn và từ chối khoảng đảo', () => {
+  const query = { plannedFrom: '2026-12-31', plannedTo: '2026-12-31' };
+  assert.equal(listSchema.parse({ query }).query.plannedTo, query.plannedTo);
+  assert.equal(listSchema.safeParse({ query: { ...query, plannedFrom: '2027-01-01' } }).success, false);
+  assert.equal(supplierDraftSchema.parse({ params: { id: String(id()) },
+    body: { ...input, expectedVersion: 1, plannedDate: null } }).body.plannedDate, null);
+});
+
+test('Không cho hẹn bàn giao mới trong quá khứ', async t => {
+  const { requests } = mockPurchaseHistory(t, '3');
+  await assert.rejects(createSupplierReturn(accountant, { ...input, plannedDate: '2000-01-01' }), /Ngày hẹn/);
+  assert.equal(requests.length, 0);
+});
 
 function mockPurchaseHistory(t, receivedQty, receivedLot = lot._id) {
   const receiptLine = id();
@@ -77,9 +92,29 @@ test('Giá theo đúng dòng mua của lần nhập hiệu lực gần nhất t�
   assert.equal(review.baseUnitsPerPackage, '4');
 });
 
+test('Kho được xuất trả nhưng không được lập hoặc sửa đề nghị NCC', () => {
+  const worker = actor('WAREHOUSE');
+  assert.equal(hasPermission(worker, 'supplier_return:dispatch'), true);
+  assert.equal(hasPermission(worker, 'supplier_return:create'), false);
+  assert.equal(hasPermission(worker, 'supplier_return:update'), false);
+});
+
+test('Chủ cửa hàng được tra sản phẩm và gửi đề nghị trả tồn kho chờ duyệt', async t => {
+  const owner = actor('OWNER');
+  const { requests } = mockPurchaseHistory(t, '3');
+  read(t, models.PurchaseOrder, 'find', []);
+  read(t, models.Product, 'countDocuments', 1);
+  const { items } = await listSupplierProducts(owner, { ...input, page: 1, limit: 10 });
+  assert.ok(items.length);
+  await createSupplierReturn(owner, input);
+  assert.equal(requests[0].workflowStatus, 'PENDING_APPROVAL');
+});
+
 test('UTC-SR-001 gửi yêu cầu trả NCC trong hạn mức và chờ duyệt', async (t) => {
   const { requests, issues, movements } = mockPurchaseHistory(t, '3');
-  const result = await createSupplierReturn(accountant, input);
+  const { body } = supplierCreateSchema.parse({ body: { ...input, plannedDate: '2099-12-31' } });
+  const result = await createSupplierReturn(accountant, body);
+  assert.equal(requests[0].header.plannedDate, '2099-12-31');
   assert.equal(result.workflowStatus, 'PENDING_APPROVAL');
   assert.equal(String(requests[0].items[0].qtyBase), '3');
   assert.equal(String(requests[0].items[0].packagingSnapshot.baseUnitsPerPackage), '4');

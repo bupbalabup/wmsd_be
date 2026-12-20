@@ -1,7 +1,7 @@
 import { respondWithData } from "../../shared/utils/catchAsync.js";
 import { validationError } from "../../shared/utils/ApiError.js";
 import { databaseId } from "../../models/document-identity.js";
-import { previewBody, createBody, actionBody } from "./validation.js";
+import { previewBody, createBody, actionBody, locationSuggestionsBody } from "./validation.js";
 import * as service from "./service.js";
 
 const parseBody = (schema, value) => {
@@ -17,6 +17,9 @@ export const get = respondWithData((req) =>
 );
 export const preview = respondWithData((req) =>
   service.preview(req.user, parseBody(previewBody, req.body)),
+);
+export const locationSuggestions = respondWithData((req) =>
+  service.locationSuggestions(req.user, parseBody(locationSuggestionsBody, req.body)),
 );
 export const create = respondWithData((req) =>
   service.create(req.user, parseBody(createBody, req.body)),

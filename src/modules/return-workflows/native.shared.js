@@ -1,3 +1,4 @@
+import { vnDay } from '../../shared/utils/vn-date.js';
 import { shareRead } from './share-read.js';
 import { currentRole } from '../../shared/utils/userRole.js';
 import { custodyResolutionQuantity } from '../custody/custody-stock.js';
@@ -11,6 +12,11 @@ import { cartonUnitCode, findUom } from '../../shared/utils/conversions.js';
 import { transaction, serialize } from '../../shared/utils/persistence.js';
 import { balanceAt, sourceContext, guardLocations, locationAt, beginStock, splitPortions, retainPortions, remainingReservation, pendingTaskQuantity, unreservedPendingTaskQuantity, verifyCapacity, receiveStock, INBOUND_LOCATION_TYPES } from '../../shared/utils/stock.js';
 export { m, exact, ApiError, validationError, notFoundError, versionConflict, requirePermission, requireWarehouseAccess, canAccessWarehouse, hasPermission, isOwner, command, newId, same, saveVersion, checkVersion, hash, transaction, serialize, balanceAt, sourceContext, guardLocations, locationAt, beginStock, splitPortions, remainingReservation, pendingTaskQuantity, verifyCapacity, receiveStock };
+export function applyPlannedDate(doc, plannedDate) {
+ if(plannedDate===undefined || plannedDate===doc.header.plannedDate)return;
+ if(plannedDate && plannedDate<vnDay())throw validationError('Ngày hẹn không được trước hôm nay.');
+ doc.header.plannedDate=plannedDate;
+}
 export const resources = {
  'customer-returns': [m.CustomerReturn,'customer_return:read'],
  'failed-deliveries': [m.FailedDelivery,'failed_delivery:read'], 'supplier-returns': [m.SupplierReturn,'supplier_return:read'],
