@@ -44,8 +44,8 @@ function mockPurchaseHistory(t, receivedQty, receivedLot = lot._id) {
   read(t, models.Supplier, 'exists', supplier);
   read(t, models.ReturnSourceLock, 'updateOne', { matchedCount: 1 });
   read(t, models.PurchaseReceipt, 'find', receipts);
-  read(t, models.StockTransaction, 'find', [{ _id: id(), movements: [{ sourceLineId: receiptLine, toBalanceId: balance._id, quantityBase: receivedQty }] }]);
-  read(t, models.StockTransaction, 'findOne', null);
+  const posting = { _id: id(), sourceId: receipt._id, movements: [{ sourceLineId: receiptLine, toBalanceId: balance._id, quantityBase: receivedQty }] };
+  t.mock.method(models.StockTransaction, 'find', filter => query(filter.sourceId?.$in?.includes(receipt._id) ? [posting] : []));
   read(t, models.Product, 'find', [product]);
   read(t, models.Product, 'findById', product);
   read(t, models.SupplierReturn, 'find', []);

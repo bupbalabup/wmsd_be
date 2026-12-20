@@ -1,4 +1,5 @@
-import { shareRead } from './share-read.js';
+import { activePostings, effectiveQuantities } from '../../shared/utils/stock-ledger-read.js';
+import { custodyResolutionTotals } from '../custody/custody-stock.js';
 import { databaseId } from '../../models/document-identity.js';
 import mongoose from 'mongoose';
 import * as s from './native.shared.js';
@@ -6,7 +7,7 @@ import { currentRole } from '../../shared/utils/userRole.js';
 import { freeQuantities, stocktakeLockedLocations } from '../../shared/utils/stock.js';
 import { parent } from './native.read.js';
 import { phoneMatch } from '../../shared/utils/customer-phone.js';
-import { cartonUnitCode } from '../../shared/utils/conversions.js';
+import { cartonUnitCode, preloadCartonConversions } from '../../shared/utils/conversions.js';
 import { listSupplierProducts, purchasedProducts } from './supplier-stock-return.js';
 
 const { m, exact, same, serialize, requirePermission, requireWarehouseAccess, hasPermission } = s;
@@ -43,6 +44,64 @@ async function page(Model, stages, query, searchFields = ['code', 'name']) {
 }
 const productContext = [join(m.ProductBatch, 'lotId', 'batch'), { $set: { manufacturerLot: first('batch.manufacturerLot') } }, join(m.Product, 'productId', 'product'), { $set: { productName: first('product.name'), productCode: first('product.sku'), productImageUrl: { $arrayElemAt: [first('product.imageUrls'), 0] }, unit: first('product.baseUnit'), wholeBaseUnits: first('product.wholeBaseUnits') } }];
 const sourceProjection = { _id: '$items._id', documentId: '$_id', documentNo: 1, documentKind: 1, warehouseId: '$header.warehouseId', referenceNo: '$header.referenceNo', customerRequestId: 1, customerName: { $ifNull: ['$header.customerName', '$customerName'] }, customerPhone: { $ifNull: ['$header.customerPhone', '$customerPhone'] }, supplierId: 1, lotId: '$items.lotId', productId: '$items.productId', name: '$items.productNameSnapshot', qtyBase: '$items.qtyBase', unit: '$items.baseUnitSnapshot', packageUnit: '$items.packagingSnapshot.packageUnit', version: 1, sourceKind: 1, baseUnitsPerPackage: '$items.packagingSnapshot.baseUnitsPerPackage', enteredUnit: '$items.enteredUnit', baseUnitsPerUnit: '$items.baseUnitsPerUnit', baseUnitSnapshot: '$items.baseUnitSnapshot' };
+// Build one read context after the authorized query has selected the page of source lines.
+async function sourceContextForPage(rows, Model, purpose) {
+  const models = new Map([m.SalesGoodsIssue, m.PurchaseReceipt, m.CustodyReceipt, m.CustomerReturnReceipt]
+    .map(model => [model.schema.path('documentKind').defaultValue, model]));
+  models.set('HISTORICAL_DELIVERY', m.ExternalReference);
+  const groups = new Map();
+  for (const row of rows) {
+    const Source = models.get(row.documentKind) || Model;
+    if (!groups.has(Source)) groups.set(Source, new Set());
+    groups.get(Source).add(row.documentId);
+  }
+  const documents = new Map(await Promise.all([...groups].map(async ([Source, ids]) => {
+    const docs = await Source.find({ _id: { $in: [...ids] } });
+    return [Source, new Map(docs.map(doc => [String(doc._id), doc]))];
+  })));
+  const docFor = row => documents.get(models.get(row.documentKind) || Model)?.get(String(row.documentId));
+  const docs = [...documents.values()].flatMap(group => [...group.values()]);
+  const ids = rows.map(row => row._id);
+  const supplier = purpose === 'supplier-returns';
+  const customer = purpose === 'customer-returns';
+  const byId = list => new Map(list.map(row => [String(row._id), row]));
+  const [postings, claims, customerReturns, supplierReturns, failed, resolutions] = await Promise.all([
+    activePostings(docs.filter(doc => doc.workflowStatus === 'POSTED')),
+    supplier ? [] : m.ReturnQuantityClaim.find({ sourceLineId: { $in: ids }, claimKind: { $in: ['CR', 'FD'] } }),
+    customer ? m.CustomerReturn.find({ 'items.details.originalIssueLineId': { $in: ids } }).select('items._id items.details.originalIssueLineId items.lotId').lean() : [],
+    supplier ? m.SupplierReturn.find({ 'items.details.originLineId': { $in: ids },
+      workflowStatus: { $nin: ['CANCELLED', 'REJECTED', 'REFUSED', 'DRAFT', 'REVISION_REQUIRED'] } }) : [],
+    customer ? m.FailedDeliveryReceipt.find({ workflowStatus: 'POSTED', 'items.details.salesIssueLineId': { $in: ids } }).select('items._id items.details.salesIssueLineId').lean() : [],
+    custodyResolutionTotals([...documents.get(m.CustodyReceipt)?.values() ?? []], null, { includeCurrentDecision: true }),
+  ]);
+  const failedQty = await effectiveQuantities(failed, null, { direction: 'toBalanceId' });
+  const returned = new Map();
+  for (const receipt of failed) for (const line of receipt.items) {
+    const id = String(line.details?.salesIssueLineId);
+    returned.set(id, (returned.get(id) ?? exact(0)).plus(failedQty.get(String(line._id)) ?? 0));
+  }
+  const returnLots = new Map(customerReturns.flatMap(doc => doc.items.map(i => [String(i._id), String(i.lotId)])));
+  const lineClaims = (id, kind, lotId) => claims.filter(claim => same(claim.sourceLineId, id) && claim.claimKind === kind
+    && (!lotId || returnLots.get(String(claim.requestLineId)) === String(lotId)));
+  const balanceIds = customer ? postings.flatMap(t => t.movements.map(x => x.fromBalanceId).filter(Boolean)) : [];
+  const balances = balanceIds.length ? await m.InventoryBalance.find({ _id: { $in: balanceIds } }).select('batchId').lean() : [];
+  const lotIds = customer ? [...balances.map(b => b.batchId), ...rows.map(r => r.lotId)].filter(Boolean) : [];
+  const batches = lotIds.length ? await m.ProductBatch.find({ _id: { $in: lotIds } }).select('productId manufacturerLot piecesPerCarton').lean() : [];
+  const cartonConversions = await preloadCartonConversions(batches.map(b => b.productId), lotIds, null);
+  const deliveryLines = supplier ? [] : docs.flatMap(d => d.items.map(i => i.details?.outboundDeliveryLineId).filter(Boolean));
+  const deliveries = deliveryLines.length ? await m.DeliveryOrder.find({ 'items._id': { $in: deliveryLines } }).select('items._id header.issueRequestId').lean() : [];
+  const requests = deliveries.length ? await m.WarehouseIssueRequest.find({ _id: { $in: deliveries.map(d => d.header.issueRequestId) } }).select('header.customerRequestId').lean() : [];
+  const orderIds = [...requests.map(d => d.header.customerRequestId), ...docs.map(d => d.header?.customerRequestId)].filter(Boolean);
+  const orders = orderIds.length ? await m.CustomerRequest.find({ _id: { $in: orderIds } }).select('currencyCode deliveryConfirmations') : [];
+  return {
+    docFor, returned, supplierReturns, resolutions, lineClaims, deliveries, requests, orders,
+    lotContext: { balances: byId(balances), batches, cartonConversions },
+    transactions: doc => postings.filter(tx => same(tx.sourceId, doc._id)),
+    claimed: (id, kind, lotId) => s.claimedQuantity(lineClaims(id, kind, lotId)),
+    received: id => lineClaims(id, 'CR').reduce((total, claim) => total.plus(s.receivedClaim(claim)), exact(0)),
+  };
+}
+
 async function sourceLookup(user, query) {
   const purpose = query.purpose;
   const stages = [{ $match: { ...scope(user, query), workflowStatus: 'POSTED', ...(purpose === 'customer-returns' && { documentKind: 'GI_SALE' }), ...(query.documentId && { _id: oid(query.documentId) }) } }, { $unwind: '$items' }];
@@ -103,7 +162,8 @@ async function sourceLookup(user, query) {
   if (query.lotId) stages.push({ $match: { 'items.lotId': oid(query.lotId) } });
   stages.push({ $project: sourceProjection }, ...productContext);
   const result = await page(Model, stages, query, ['documentNo', 'referenceNo', 'name', 'productName', 'productCode', 'manufacturerLot']);
-  const models = new Map([m.SalesGoodsIssue, m.PurchaseReceipt, m.CustodyReceipt, m.CustomerReturnReceipt].map(model => [model.schema.path('documentKind').defaultValue, model]));
+  if (!result.items.length) return result;
+  const pageData = await sourceContextForPage(result.items, Model, purpose);
   async function loadQuantities(row) {
     let issueLots;
     let available = exact('0');
@@ -111,60 +171,58 @@ async function sourceLookup(user, query) {
       row.baseUnitsPerPackage ??= String(row.batch[0].piecesPerCarton);
     }
     if (row.documentKind === 'HISTORICAL_DELIVERY') {
-      const external = await m.ExternalReference.findById(row.documentId), item = external.items.id(row._id);
+      const external = pageData.docFor(row), item = external.items.id(row._id);
       const eligible = exact(item.eligibleQty);
-      const claimed = (await s.claimTotal(item._id, 'CR')).plus(String(item.previouslyReturnedQty || '0'));
-      const received = (await s.customerReceivedQuantity(item._id)).plus(String(item.previouslyReturnedQty || '0'));
+      const claimed = (pageData.claimed(item._id, 'CR')).plus(String(item.previouslyReturnedQty || '0'));
+      const received = (pageData.received(item._id)).plus(String(item.previouslyReturnedQty || '0'));
       row.returnAllowance = { basis: 'HISTORICAL', basisQty: eligible.toFixed(), claimedQty: claimed.toFixed(), receivedQty: received.toFixed() };
       available = eligible.minus(claimed);
     } else {
-      const Source = models.get(row.documentKind) || Model, doc = await Source.findById(row.documentId);
+      const doc = pageData.docFor(row);
+      const transactions = pageData.transactions(doc);
+      available = await s.effectivePosted(doc, row._id, undefined, transactions);
       if (purpose === 'customer-returns' && row.documentKind === 'GI_SALE') {
-        const quantities = await s.issueQuantities(doc, row._id);
-        available = quantities.posted;
-        issueLots = quantities.lots;
-      } else {
-        available = purpose === 'supplier-returns'
-          ? await s.supplierSourceAvailable(doc, row._id)
-          : await s.effectivePosted(doc, row._id);
+        issueLots = await s.postedIssueLots(doc, row._id, undefined, transactions, pageData.lotContext);
+      } else if (purpose === 'supplier-returns' && doc.documentKind === 'CUSTODY_RECEIPT') {
+        available = available.minus(pageData.resolutions.get(String(row._id)) ?? 0);
       }
       const standaloneSale = purpose === 'customer-returns' && row.documentKind === 'GI_SALE' && doc.header.issueKind === 'SALE' && doc.header.referenceNo && !doc.header.customerRequestId && !doc.header.fulfillmentMode;
       if (standaloneSale) {
-        const [returned, failed, claimed, received] = await Promise.all([
-          s.undeliveredReturnedQuantity(row._id), s.claimTotal(row._id, 'FD'),
-          s.claimTotal(row._id, 'CR'), s.customerReceivedQuantity(row._id),
-        ]);
+        const returned = pageData.returned.get(String(row._id)) ?? exact(0);
+        const failed = pageData.claimed(row._id, 'FD');
+        const claimed = pageData.claimed(row._id, 'CR'), received = pageData.received(row._id);
         const eligible = s.standaloneSaleReturnAllowance(available, returned, failed);
         row.returnAllowance = { basis: 'ISSUE', basisQty: eligible.toFixed(), claimedQty: claimed.toFixed(), receivedQty: received.toFixed() };
         available = eligible.minus(claimed);
       } else if (purpose === 'customer-returns' || purpose === 'failed-deliveries') {
-        const deliveries = await m.DeliveryOrder.find({ 'items._id': doc.items.id(row._id).details.outboundDeliveryLineId });
-        const requests = await m.WarehouseIssueRequest.find({ _id: { $in: deliveries.map(d => d.header.issueRequestId) } });
-        const orders = await m.CustomerRequest.find({ _id: { $in: requests.map(r => r.header.customerRequestId) } });
+        const lineId = doc.items.id(row._id)?.details?.outboundDeliveryLineId;
+        const deliveries = lineId ? pageData.deliveries.filter(d => d.items.some(i => same(i._id, lineId))) : [];
+        const requests = pageData.requests.filter(r => deliveries.some(d => same(r._id, d.header.issueRequestId)));
+        const orders = pageData.orders.filter(o => requests.some(r => same(o._id, r.header.customerRequestId)));
         const delivered = doc.header.fulfillmentMode === 'DIRECT' ? s.sum((doc.customerReceipts || []).filter(r => same(r.issueLineId, row._id)), 'quantityBase') : s.sum(orders.flatMap(order => order.deliveryConfirmations.filter(c => c.workflowStatus === 'CONFIRMED').flatMap(c => c.items)).filter(i => same(i.details.salesIssueLineId, row._id)));
         if (purpose === 'customer-returns') {
-          const claimed = await s.claimTotal(row._id, 'CR');
+          const claimed = pageData.claimed(row._id, 'CR');
           const eligible = delivered.lt(available) ? delivered : available;
           row.returnAllowance = { basis: doc.header.fulfillmentMode === 'DIRECT' ? 'ISSUE' : 'RECEIVED',
-            basisQty: eligible.toFixed(), claimedQty: claimed.toFixed(), receivedQty: (await s.customerReceivedQuantity(row._id)).toFixed() };
+            basisQty: eligible.toFixed(), claimedQty: claimed.toFixed(), receivedQty: (pageData.received(row._id)).toFixed() };
           available = eligible.minus(claimed);
-          const order = doc.header.customerRequestId ? await m.CustomerRequest.findById(doc.header.customerRequestId).select('currencyCode') : orders[0];
+          const order = doc.header.customerRequestId ? pageData.orders.find(o => same(o._id, doc.header.customerRequestId)) : orders[0];
           row.salePrice = s.customerReturnPrice(doc.items.id(row._id), order);
         } else {
-          available = available.minus(delivered).minus(await s.claimTotal(row._id, 'FD'));
+          available = available.minus(delivered).minus(pageData.claimed(row._id, 'FD'));
         }
       } else if (purpose === 'supplier-returns') {
-        const returns = await m.SupplierReturn.find({ 'items.details.originLineId': row._id, workflowStatus: { $nin: ['CANCELLED', 'REJECTED', 'REFUSED', 'DRAFT', 'REVISION_REQUIRED'] } });
+        const returns = pageData.supplierReturns;
         available = available.minus(s.sum(returns.flatMap(d => d.items.filter(i => same(i.details.originLineId, row._id)).map(i => ({ qtyBase: d.workflowStatus === 'COMPLETED' ? exact(i.details.agreedQty || '0').minus(String(i.details.shortClosedQty ?? '0')).toFixed() : i.qtyBase })))));
       }
     }
     row.availableQty = available.gt(0) ? available.toFixed() : '0';
     if (issueLots) {
-      row.sourceLots = await Promise.all(issueLots.map(async lot => {
-        const committed = await s.committedCustomerReturnLot(row._id, lot.lotId);
+      row.sourceLots = issueLots.map(lot => {
+        const committed = pageData.claimed(row._id, 'CR', lot.lotId);
         const remaining = exact(lot.quantityBase).minus(committed);
         return { ...lot, claimedQty: committed.toFixed(), availableQty: remaining.gt(0) ? remaining.toFixed() : '0' };
-      }));
+      });
       const packaging = s.commonLotPackaging(row.sourceLots);
       row.baseUnitsPerPackage = packaging.baseUnitsPerPackage;
       row.packageUnit = packaging.packageUnit;
@@ -172,14 +230,7 @@ async function sourceLookup(user, query) {
     return row;
   }
   for (const row of result.items) {
-    if (purpose === 'customer-returns' && row.documentKind === 'GI_SALE') {
-      // Only share quantities for a line already selected by this caller's scoped query.
-      const facts = await shareRead(['issue-line', row.documentId, row._id, row.version],
-        () => loadQuantities({ documentId: row.documentId, documentKind: row.documentKind, _id: row._id }));
-      Object.assign(row, facts);
-    } else {
-      await loadQuantities(row);
-    }
+    await loadQuantities(row);
     row.name = row.name || row.productName;
     delete row.batch; delete row.product;
   }
@@ -255,10 +306,12 @@ export async function lookup(user, query) {
       stocktakeLockedLocations(result.items.map(row => row.locationId)),
       freeQuantities(result.items.map(row => ({ _id: row._id, quantityBase: row.qtyBase })), null),
     ]);
+    const cartonConversions = query.stockOrderPick && await preloadCartonConversions(
+      result.items.map(row => row.productId), result.items.map(row => row.lotId).filter(Boolean), null);
     for (const row of result.items) {
       if (row.lotCartonSize != null) row.baseUnitsPerPackage ??= String(row.lotCartonSize);
       if (query.stockOrderPick && !row.packageUnit && row.baseUnitsPerPackage != null)
-        row.packageUnit = await cartonUnitCode({ _id: row.productId }, { _id: row.lotId }, null, null, { required: false });
+        row.packageUnit = await cartonUnitCode({ _id: row.productId }, { _id: row.lotId }, null, null, { required: false, cartonConversions });
       delete row.lotCartonSize;
       row.lockedByStocktake = frozen.has(String(row.locationId));
       const free = quantities.get(String(row._id));

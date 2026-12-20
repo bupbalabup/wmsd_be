@@ -1,4 +1,5 @@
 import { UNIT } from '../../shared/utils/units.js';
+import { effectiveQuantities } from '../../shared/utils/stock-ledger-read.js';
 import { defaultStagingLocation, freeQuantity, freeQuantities, moveStock, stocktakeLockedLocations } from '../../shared/utils/stock.js';
 import { escapeRegex } from '../../shared/utils/domain.js';
 import * as s from './native.shared.js';
@@ -12,11 +13,11 @@ export async function purchasedProducts(supplierId, productIds, session, referen
     ...(productIds && { 'items.productId': { $in: productIds } }),
   }).session(session);
   const totals = new Map();
+  const quantities = await effectiveQuantities(receipts, session, { direction: 'toBalanceId' });
   for (const receipt of receipts) {
-    const transactions = await s.activeSourceTransactions(receipt, session);
     for (const item of receipt.items) {
       if (productIds && !productIds.some(id => same(id, item.productId))) continue;
-      const quantity = await s.effectivePosted(receipt, item._id, session, transactions);
+      const quantity = quantities.get(String(item._id)) ?? exact(0);
       if (!quantity.gt(0)) continue;
       const id = String(item.productId);
       const history = totals.get(id) ?? { quantity: exact(0), lots: new Set() };
@@ -84,7 +85,10 @@ async function returnedAndCommitted(supplierId, productIds, session) {
   }
   const active = rows.filter(row => row.header.stockOrder && row.workflowStatus !== 'COMPLETED');
   for (const row of active) for (const line of row.items) add(line.productId, String(line.qtyBase));
-  for (const issue of issues) for (const line of issue.items) add(line.productId, await s.effectivePosted(issue, line._id, session));
+  const quantities = await effectiveQuantities(issues, session, {
+    direction: 'fromBalanceId', excludeOperations: ['PACK_SR', 'UNPACK_SR'],
+  });
+  for (const issue of issues) for (const line of issue.items) add(line.productId, quantities.get(String(line._id)) ?? exact(0));
   return result;
 }
 
