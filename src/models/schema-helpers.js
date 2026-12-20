@@ -64,7 +64,6 @@ export function embedRecordArray(parent, old, field, child) {
     delivery_demand_reopenings: "DeliveryDemandReopening",
     delivery_commitment_transfers: "DeliveryCommitmentTransfer",
     stock_movements: "StockMovement",
-    stocktake_resolution_plans: "StocktakeResolutionPlan",
     delivery_confirmations: "DeliveryConfirmation",
   }[old];
   child.set("embeddedModel", modelName);

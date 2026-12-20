@@ -156,7 +156,7 @@ async function supplierReturnReferences(user, doc) {
 export async function detail(user,resource,id){
  const [Model,permission]=s.resources[resource],doc=await scoped(Model,id,user,undefined,permission);
  const isReturnRequest=resource==='customer-returns'||resource==='supplier-returns';
- const relatedFilter={...scope(user),$or:[{'items.sources.documentId':doc._id},{'sources.documentId':doc._id},{'header.returnId':doc._id},{'header.supplierReturnId':doc._id},{'header.planId':{$in:(doc.resolutionPlans??[]).map(p=>p._id)}}]};
+ const relatedFilter={...scope(user),$or:[{'items.sources.documentId':doc._id},{'sources.documentId':doc._id},{'header.returnId':doc._id},{'header.supplierReturnId':doc._id}]};
  const load=()=>Promise.all([
   Promise.all([m.StockScrapRecord,m.StockQualityChange,m.CustomerReturnReceipt,m.FailedDeliveryReceipt,m.SupplierReturnIssue,m.CustodyReceipt,m.CustodyRelease,m.GoodsInspection].map(Related=>Related.find(relatedFilter))),
   isReturnRequest ? m.StockReversal.find({'sources.documentId':doc._id,'header.warehouseIds':doc.header.warehouseId}) : [],

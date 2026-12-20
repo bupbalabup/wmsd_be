@@ -12,7 +12,6 @@ export const embeddedTables = {
   delivery_demand_reopenings: ['failed_delivery_receipts', 'demandReopenings', 'DeliveryDemandReopening'],
   delivery_commitment_transfers: ['failed_delivery_receipts', 'commitmentTransfers', 'DeliveryCommitmentTransfer'],
   stock_movements: ['stock_transactions', 'movements', 'StockMovement'],
-  stocktake_resolution_plans: ['stocktakes', 'resolutionPlans', 'StocktakeResolutionPlan'],
   delivery_confirmations: ['customer_requests', 'deliveryConfirmations', 'DeliveryConfirmation'],
 };
 export const removedCollections = [...Object.keys(embeddedTables), 'storage_stacks', 'storage_stack_items', 'replenishment_locks'];

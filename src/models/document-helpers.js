@@ -7,7 +7,6 @@ import { createSalesGoodsIssueDetailsSchema } from "./sales-goods-issue-details.
 import { createDeliveryConfirmationDetailsSchema } from "./delivery-confirmation-details.schema.js";
 import { createFailedDeliveryDetailsSchema } from "./failed-delivery-details.schema.js";
 import { createFailedDeliveryReceiptDetailsSchema } from "./failed-delivery-receipt-details.schema.js";
-import { createStocktakeResolutionDetailsSchema } from "./stocktake-resolution-details.schema.js";
 import { createInspectionDetailsSchema } from "./inspection-details.schema.js";
 import { createIssueRequestDetailsSchema } from "./issue-request-details.schema.js";
 import { createWarehouseTaskDetailsSchema } from "./warehouse-task-details.schema.js";
@@ -65,13 +64,6 @@ export function attachDocumentItems(parent, item) {
       "DocumentLine_FAILED_DELIVERY_RECEIPT",
       createItemDiscriminatorSchema(createFailedDeliveryReceiptDetailsSchema()),
       { value: "FAILED_DELIVERY_RECEIPT" },
-    );
-  parent
-    .path("items")
-    .discriminator(
-      "DocumentLine_ST_RESOLUTION",
-      createItemDiscriminatorSchema(createStocktakeResolutionDetailsSchema()),
-      { value: "ST_RESOLUTION" },
     );
   parent
     .path("items")

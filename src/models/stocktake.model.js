@@ -8,12 +8,11 @@ import {
   integer,
   date,
 } from "./model-utils.js";
-import { objectId, opt, version, embedRecordArray } from "./schema-helpers.js";
+import { objectId, opt, version } from "./schema-helpers.js";
 
 import { createDocumentSourceSchema } from "./document-source.schema.js";
 import { createDocumentItemSchema } from "./document-item.schema.js";
 import { createStocktakeHeaderSchema } from "./stocktake-header.schema.js";
-import { createStocktakeResolutionPlanSchema } from "./stocktake-resolution-plan.schema.js";
 import {
   attachDocumentItems,
   addDocumentIndexesAndRules,
@@ -55,18 +54,13 @@ export function createStocktakeSchema() {
       name: "stocktake_plan_period_once",
       partialFilterExpression: {
         "header.planId": { $exists: true },
-        // Every live status, including the retired plan-workflow ones still held by historical in-flight slips;
+        // Every live status. PENDING_APPROVAL/APPROVED/IN_PROGRESS belonged to the removed resolution-plan workflow and no
+        // slip holds them; they stay so the stored index definition is unchanged;
         // CANCELLED is deliberately absent so a cancelled slip frees its plan period.
         workflowStatus: { $in: ["PLANNED", "COUNTING", "RECONCILING", "PENDING_APPROVAL", "APPROVED", "IN_PROGRESS", "COMPLETED", "CLOSED", "POSTED"] },
       },
     },
   );
 
-  embedRecordArray(
-    schema,
-    "stocktake_resolution_plans",
-    "resolutionPlans",
-    createStocktakeResolutionPlanSchema(),
-  );
   return schema;
 }
