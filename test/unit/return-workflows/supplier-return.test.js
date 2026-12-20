@@ -43,7 +43,6 @@ function mockPurchaseHistory(t, receivedQty, receivedLot = lot._id) {
     query(filter.batchId.$in.some(batch => batch.equals(balance.batchId)) ? [balance] : []));
   read(t, models.StockReservation, 'find', []);
   read(t, models.TransferOrder, 'find', []);
-  read(t, models.DefectReport, 'find', []);
   return {
     receipts, requests: captureSaves(t, models.SupplierReturn),
     issues: captureSaves(t, models.SupplierReturnIssue), movements: captureSaves(t, models.StockTransaction),

@@ -24,14 +24,10 @@ const create = (fn, file) => send(async req=>{
  if(file&&!req.file)throw validationError('Vui lòng đính kèm ảnh làm bằng chứng.');const stored=file?await read.storeFile(req.file):undefined;
  try { const result=await fn(req.user,req.body,stored); if(result.replayed&&stored)await evidenceStorage.destroy(stored.storageKey,stored.mediaType==='application/pdf'?'raw':'image');return result; }catch(error){if(stored&&[400,403,404,409,422].includes(error.statusCode))await evidenceStorage.destroy(stored.storageKey,stored.mediaType==='application/pdf'?'raw':'image').catch(()=>{});throw error;}
 });
-export const createDefect = create(service.createDefect, true);
 export const createCustomerReturn = create(service.createCustomerReturn, false);
 export const createFailedDelivery = create(service.createFailedDelivery, true);
 export const createSupplierReturn = create((user,body)=>service.createSupplierReturn(user,{...body,inspectionRequired:true}), false);
 const command = fn => send(req=>fn(req.user,req.params.id,req.body));
-export const submitDefectProposal = command(service.submitDefectProposal);
-export const decideDefect = command(service.decideDefect);
-export const executeDefect = command(service.executeDefect);
 export const reviewCustomerRequest = command(service.reviewCustomerRequest);
 export const inspectCustomerReturn = command(service.inspectCustomerReturn);
 export const reassessCustomerReturn = command((user, id, body) => service.inspectCustomerReturn(user, id, body, true));

@@ -38,7 +38,7 @@ const historical = {
 const traceModels = [
   models.PurchaseOrder, models.GoodsArrival, models.GoodsInspection, models.PurchaseReceipt,
   models.OtherGoodsReceipt, models.SupplierReturn, models.SupplierReturnIssue, models.CustodyReceipt,
-  models.CustodyRelease, models.DefectReport, models.CustomerReturn, models.CustomerReturnReceipt,
+  models.CustodyRelease, models.CustomerReturn, models.CustomerReturnReceipt,
   models.FailedDelivery, models.FailedDeliveryReceipt, models.SalesGoodsIssue, models.TransferOrder,
   models.StockQualityChange, models.StockScrapRecord,
 ];

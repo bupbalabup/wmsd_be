@@ -9,10 +9,10 @@ import { requirePermission, requireWarehouseAccess, canAccessWarehouse, hasPermi
 import { command, newId, same, saveVersion, checkVersion, hash } from '../../shared/utils/document-command.js';
 import { cartonUnitCode, findUom } from '../../shared/utils/conversions.js';
 import { transaction, serialize } from '../../shared/utils/persistence.js';
-import { balanceAt, sourceContext, guardLocations, locationAt, beginStock, splitPortions, retainPortions, remainingReservation, pendingTaskQuantity, unreservedPendingTaskQuantity, heldQuantity, verifyCapacity, receiveStock, INBOUND_LOCATION_TYPES } from '../../shared/utils/stock.js';
-export { m, exact, ApiError, validationError, notFoundError, versionConflict, requirePermission, requireWarehouseAccess, canAccessWarehouse, hasPermission, isOwner, command, newId, same, saveVersion, checkVersion, hash, transaction, serialize, balanceAt, sourceContext, guardLocations, locationAt, beginStock, splitPortions, remainingReservation, pendingTaskQuantity, heldQuantity, verifyCapacity, receiveStock };
+import { balanceAt, sourceContext, guardLocations, locationAt, beginStock, splitPortions, retainPortions, remainingReservation, pendingTaskQuantity, unreservedPendingTaskQuantity, verifyCapacity, receiveStock, INBOUND_LOCATION_TYPES } from '../../shared/utils/stock.js';
+export { m, exact, ApiError, validationError, notFoundError, versionConflict, requirePermission, requireWarehouseAccess, canAccessWarehouse, hasPermission, isOwner, command, newId, same, saveVersion, checkVersion, hash, transaction, serialize, balanceAt, sourceContext, guardLocations, locationAt, beginStock, splitPortions, remainingReservation, pendingTaskQuantity, verifyCapacity, receiveStock };
 export const resources = {
- 'defects': [m.DefectReport,'defect:read'], 'customer-returns': [m.CustomerReturn,'customer_return:read'],
+ 'customer-returns': [m.CustomerReturn,'customer_return:read'],
  'failed-deliveries': [m.FailedDelivery,'failed_delivery:read'], 'supplier-returns': [m.SupplierReturn,'supplier_return:read'],
 };
 export const sum = (rows, field = 'qtyBase') => rows.reduce((n,row) => n.plus(String(row[field] ?? '0')), exact('0'));
@@ -73,16 +73,8 @@ export async function scoped(Model,id,user,session,permission) {
   : await load();
  if(!doc)throw notFoundError();
  let warehouse=doc.header?.warehouseId;
- if(!warehouse&&Model===m.DefectReport){
-  const balances=await m.InventoryBalance.find({_id:{$in:doc.items.map(i=>i.balanceId).filter(Boolean)}}).session(session);
-  const points=await m.StockHoldingPoint.find({_id:{$in:balances.map(b=>b.holdingPointId)}}).session(session);
-  const locations=await m.WarehouseLocation.find({_id:{$in:points.map(p=>p.locationId).filter(Boolean)}}).session(session);
-  const ids=[...new Set(locations.map(l=>String(l.warehouseId)))];if(ids.length===1)warehouse=ids[0];
- }
  if(!warehouse&&Model===m.CustomerRequest){const requests=await m.WarehouseIssueRequest.find({'header.customerRequestId':doc._id}).session(session);const accessible=requests.find(r=>canAccessWarehouse(user,r.header.requestedWarehouseId));warehouse=accessible?.header.requestedWarehouseId;}
  if(!warehouse&&Model===m.CustomerRequest){const requests=await m.WarehouseIssueRequest.find({'header.customerRequestId':doc._id}).session(session);warehouse=requests.find(r=>canAccessWarehouse(user,r.header.requestedWarehouseId))?.header.requestedWarehouseId;}
- // Owner's list scope is {} so legacy defects without a resolvable warehouse are listed; keep detail consistent.
- if(!warehouse&&Model===m.DefectReport&&isOwner(user))return doc;
  if(!warehouse)throw notFoundError('Không xác định được kho của hồ sơ');
  requireWarehouseAccess(user,warehouse);
  if(Model===m.CustomerReturn && hasPermission(user,'customer_return:create')&&!hasPermission(user,'customer_return:inspect')&&!same(doc.createdBy,user._id))throw notFoundError();
@@ -259,16 +251,16 @@ export async function issueSource(itemId,user,session,{allowWarehouseCreatedStan
  const delivered=sum(crq.deliveryConfirmations.filter(c=>c.workflowStatus==='CONFIRMED').flatMap(c=>c.items).filter(i=>same(i.details.salesIssueLineId,itemId)));
  return {doc,item,od,odItem,wir,wirItem,crq,crqItem,issued,delivered};
 }
-export async function takeStock(balanceId,quantity,itemId,posting,user,session,{holdId,reservationDocumentId,allowOpening=false,captureReversal=false}={}) {
+export async function takeStock(balanceId,quantity,itemId,posting,user,session,{reservationDocumentId,allowOpening=false,captureReversal=false}={}) {
  const ctx=await sourceContext(balanceId,session),{balance,location,product}=ctx;
  if(!location)throw validationError('Tồn nguồn không nằm trong ô kho');requireWarehouseAccess(user,location.warehouseId);await guardLocations([location._id],session);
  const amount=exact(quantity),before=exact(balance.quantityBase);
  if(!amount.gt(0)||(product.wholeBaseUnits&&!amount.isInteger()))throw validationError('Lượng thực hiện không hợp lệ');
  const reservations=await m.StockReservation.find({balanceId}).session(session);
  const own=reservations.filter(r=>same(r.demandRef.documentId,reservationDocumentId)),other=reservations.filter(r=>!same(r.demandRef.documentId,reservationDocumentId));
- const blocked=await heldQuantity(balanceId,session,holdId),pending=await unreservedPendingTaskQuantity(balanceId,session);
- if(amount.plus(sum(other.map(r=>({qtyBase:remainingReservation(r)})))).plus(blocked).plus(pending).gt(before))throw validationError('Không đủ tồn tự do hoặc tồn đang bị chặn');
- const {kept,taken}=splitPortions(balance.packagingPortions,amount,user._id,{allowOpening,preferExactPortion:!!holdId&&!allowOpening});balance.quantityBase=before.minus(amount).toFixed();
+ const pending=await unreservedPendingTaskQuantity(balanceId,session);
+ if(amount.plus(sum(other.map(r=>({qtyBase:remainingReservation(r)})))).plus(pending).gt(before))throw validationError('Không đủ tồn tự do');
+ const {kept,taken}=splitPortions(balance.packagingPortions,amount,user._id,{allowOpening});balance.quantityBase=before.minus(amount).toFixed();
  // Keep subdocument identity when consuming an earlier arrival, as moveStock does.
  retainPortions(balance,kept);
  await balance.validate();

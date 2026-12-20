@@ -24,13 +24,6 @@ export function quantityProgress(resource, doc, related = [], approval) {
       const agreed = exact(item.details.agreedQty ?? '0');
       return { lineId: String(item._id), requested: requested.toFixed(), agreed: item.details.agreedQty == null ? undefined : agreed.toFixed(), dispatched: dispatched.toFixed(), acknowledged: acknowledged.toFixed(), ...(item.details.shortClosedQty != null && { shortClosed: String(item.details.shortClosedQty) }), remaining: positive(agreed.minus(dispatched).minus(String(item.details.shortClosedQty ?? '0'))) };
     }
-    if (resource === 'defects') {
-      const holds = doc.holds.filter(hold => matches(hold.defectReportLineId, item._id));
-      const remaining = holds.reduce((n, hold) => n.plus(total(hold.allocations, 'quantityBase').minus(total(hold.events, 'quantityBase'))), exact('0'));
-      const committed = (doc.resolutionPlans ?? []).filter(plan => ['SUBMITTED', 'APPROVED'].includes(plan.workflowStatus)).flatMap(plan => plan.items)
-        .filter(row => matches(row.details.defectLineId, item._id)).reduce((n, row) => n.plus(exact(row.approvedQtyBase ?? row.qtyBase).minus(total(doc.inspections.filter(event => matches(event.itemId, row._id)), 'quantityBase'))), exact('0'));
-      return { lineId: String(item._id), requested: requested.toFixed(), processed: positive(requested.minus(remaining)), remaining: positive(remaining), proposable: holds.some(hold => hold.stocktakeId) ? '0' : positive(remaining.minus(committed)) };
-    }
     const inspection = inspections.filter(row => matches(row.returnLineId, item._id)).at(-1);
     const inspected = total(inspection?.portions ?? [], 'quantityBase');
     const acceptedItem = inspection && approval?.reviewedContent?.items?.find(row => matches(row._id, item._id));

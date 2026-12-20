@@ -4,7 +4,6 @@ import {
   StockTransaction,
   TransferOrder,
   StocktakeCount,
-  DefectReport,
   models,
 } from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
@@ -65,9 +64,6 @@ export async function eligible(receipt, actor, session) {
       if (await StocktakeCount.exists({
         locationId: location._id, recordedAt: { $gte: original.recordedAt },
       }).session(session)) throw validationError('Nguồn đã được kiểm kê sau nhập');
-      if (await DefectReport.exists({
-        holds: { $elemMatch: { status: 'ACTIVE', 'allocations.balanceId': move.toBalanceId } },
-      }).session(session)) throw validationError('Tồn đang bị chặn');
       state = { location, portions: balance.packagingPortions, free: await freeQuantity(balance, session), required: exact('0') };
       balances.set(balanceId, state);
       locations.push(location._id);
