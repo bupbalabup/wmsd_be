@@ -82,7 +82,9 @@ export async function readRequest(id, user, session) {
     throw notFoundError();
   return document;
 }
+
 const replay = (id, user, session) => readRequest(id, user, session);
+
 async function header(input, user, session, saved) {
   requireWarehouseAccess(user, input.warehouseId);
   // The RR code embeds the warehouse code, so a saved request keeps its warehouse.
@@ -105,6 +107,7 @@ async function header(input, user, session, saved) {
     triggerReason: input.triggerReason,
   };
 }
+
 function evaluatedDetails(line, evaluation) {
   return {
     triggerType: evaluation.source.triggerType,
@@ -120,6 +123,7 @@ function evaluatedDetails(line, evaluation) {
     targetQtySnapshot: evaluation.targetQtyBase ?? undefined,
   };
 }
+
 function checkWarnings(lines, evaluated) {
   const invalidLines = [];
   for (const [index, line] of lines.entries()) {
@@ -136,6 +140,7 @@ function checkWarnings(lines, evaluated) {
   if (invalidLines.length)
     throw reviewRequired(evaluated, undefined, invalidLines);
 }
+
 async function items(input, actor, session, previous = [], requestId) {
   const staged = [],
     seen = new Set();
@@ -204,6 +209,7 @@ async function items(input, actor, session, previous = [], requestId) {
     ),
   }));
 }
+
 function savedAssessmentInput(document, overrides = []) {
   return {
     warehouseId: String(document.header.warehouseId),
@@ -241,6 +247,7 @@ function savedAssessmentInput(document, overrides = []) {
     }),
   };
 }
+
 async function assessSavedRequest(document, actor, session, evaluations) {
   const ids = (evaluations ?? []).map((row) => String(row.lineId));
   if (
@@ -259,6 +266,7 @@ async function assessSavedRequest(document, actor, session, evaluations) {
     item.details = evaluatedDetails(input.lines[index], evaluated[index]);
   });
 }
+
 export async function evaluateReplenishment(user, input) {
   requirePermission(
     user,
@@ -291,6 +299,7 @@ export async function suggestReplenishment(user, input) {
     });
   });
 }
+
 async function submission(document, user, session) {
   const warehouse = await Warehouse.findById(
     document.header.warehouseId,
@@ -340,6 +349,7 @@ async function submission(document, user, session) {
   document.workflowStatus = "SUBMITTED";
 }
 const editableStatuses = ["DRAFT", "SUBMITTED", "APPROVED"];
+
 function requireRequestCreator(document, actor) {
   if (!same(document.createdBy, actor._id))
     throw forbiddenError("Chỉ người lập được sửa");

@@ -417,6 +417,7 @@ export async function evaluateLines(user, input, session, options = {}) {
           },
         ],
       );
+    //đánh giá qua số lượng hàng tồn kho khả dụng, số lượng tồn tối thiểu, các yêu cầu đang mở và các đơn đặt hàng đang đến.
     const available = await availableStock(
       product._id,
       warehouseId,

@@ -189,17 +189,18 @@ const arrivalLookup = (arrivalId, projection) => ({
   },
 });
 
-function receiptPipeline({ filter, purchaseScope, purchaseOrderId, q }) {
+function receiptPipeline({ filter, purchaseScope, purchaseOrderId, q, qProductIds = [] }) {
   if (!purchaseScope) return [{ $match: filter }, { $project: receiptListFields }];
   const status = filter.workflowStatus;
   const deliveryFields = { 'header.deliveryReference': 1, 'header.deliveredBy': 1 };
   const search = q && { $regex: escapeRegex(q), $options: 'i' };
+  const productMatch = qProductIds.length ? [{ 'items.productId': { $in: qProductIds } }] : [];
   const pipeline = [{ $match: filter }];
   if (q) {
     const purchaseArrivalId = { $cond: [{ $eq: ['$documentKind', 'PURCHASE'] }, '$header.arrivalId', null] };
     pipeline.push(
-      // Non-purchase receipts only match documentNo. Discard misses before the arrival join.
-      { $match: { $or: [{ documentKind: 'PURCHASE' }, { documentNo: search }] } },
+      // Discard non-matching non-purchase receipts before the arrival join.
+      { $match: { $or: [{ documentKind: 'PURCHASE' }, { documentNo: search }, ...productMatch] } },
       arrivalLookup(purchaseArrivalId, deliveryFields),
       { $unwind: { path: '$listArrival', preserveNullAndEmptyArrays: true } },
     );
@@ -227,6 +228,7 @@ function receiptPipeline({ filter, purchaseScope, purchaseOrderId, q }) {
           draftSource: { $literal: 'INSPECTION' },
           header: { warehouseId: '$header.warehouseId', supplierId: '$listArrival.header.supplierId' },
           ...(q && { listArrival: 1 }),
+          ...(qProductIds.length && { 'items.productId': 1 }),
         } },
       ],
     } });
@@ -245,6 +247,7 @@ function receiptPipeline({ filter, purchaseScope, purchaseOrderId, q }) {
         { documentNo: search },
         { 'listArrival.header.deliveryReference': search },
         { delivererName: search },
+        ...productMatch,
       ] } },
     );
   }
@@ -304,14 +307,23 @@ async function receiptReadScope(user, query) {
   const usePurchaseDrafts = includePurchaseDrafts && purchaseScope
     ? { ...purchaseScope, ...productFilter }
     : undefined;
+  const qProductIds = q ? await findProductIdsBySkuOrName(q) : [];
+  const and = [];
+  if (!usePurchaseDrafts && q) {
+    const qClauses = [{ documentNo: { $regex: escapeRegex(q), $options: 'i' } }];
+    if (qProductIds.length) {
+      qClauses.push({ 'items.productId': { $in: qProductIds } });
+    }
+    and.push({ $or: qClauses });
+  }
   const filter = {
     $or: clauses,
     ...productFilter,
+    ...(and.length && { $and: and }),
     ...(status && { workflowStatus: status }),
-    ...(!usePurchaseDrafts && q && { documentNo: { $regex: escapeRegex(q), $options: 'i' } }),
     ...((from || to) && { createdAt: { ...(from && { $gte: new Date(from) }), ...(to && { $lte: new Date(to) }) } }),
   };
-  return { role, filter, purchaseScope: usePurchaseDrafts, purchaseOrderId: purchaseOrderRefId, q };
+  return { role, filter, purchaseScope: usePurchaseDrafts, purchaseOrderId: purchaseOrderRefId, q, qProductIds };
 }
 
 function addDisplayTotal(map, unit, amount) {

@@ -474,8 +474,14 @@ export async function listPurchaseOrders(user, query) {
         .map((s) => s.trim())
         .filter(Boolean),
     };
-  if (query.search)
-    filter.documentNo = new RegExp(escapeRegex(query.search), "i");
+  if (query.search) {
+    const productIds = await findProductIdsBySkuOrName(query.search);
+    const searchClauses = [{ documentNo: new RegExp(escapeRegex(query.search), "i") }];
+    if (productIds.length) {
+      searchClauses.push({ "items.productId": { $in: productIds } });
+    }
+    filter.$and = [...(filter.$and ?? []), { $or: searchClauses }];
+  }
   const date = calendarDateRange(query.createdFrom, query.createdTo);
   if (date) filter.createdAt = date;
   const expected = calendarDateRange(query.expectedFrom, query.expectedTo);

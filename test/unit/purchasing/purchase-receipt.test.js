@@ -435,10 +435,10 @@ test('UT-MTD-GR-22 receivingSummary gộp PKN nháp/hủy và PNM thành một l
     _id: 'PNGH-KTEST-261211-000001', documentNo: 'PNGH-KTEST-261211-000001',
     createdBy: user._id, workflowStatus: 'POSTED', version: 2, createdAt: t5, occurredAt: t5,
     header: { warehouseId: warehouse._id, ownerType: 'SUPPLIER', ownerId: supplier._id },
-    sources: [{ subjectCollection: 'goods_inspections', documentId: insPosted._id }],
+    sources: [{ subjectCollection: 'goods_inspections', documentId: insPosted._id, relationCode: 'CUSTODY_FROM_INSPECTION' }],
     items: [baseLine('1', {
       lotId: lot._id, packagingSnapshot,
-      sources: [{ subjectCollection: 'goods_inspections', documentId: insPosted._id, itemId: insPosted.items[0]._id, qtyBase: '1' }],
+      sources: [{ subjectCollection: 'goods_inspections', documentId: insPosted._id, itemId: insPosted.items[0]._id, relationCode: 'CUSTODY_FROM_INSPECTION', linkedQty: '1' }],
     })],
   });
 
