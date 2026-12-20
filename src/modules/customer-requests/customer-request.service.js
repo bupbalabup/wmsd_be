@@ -2,6 +2,7 @@ import * as m from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
 import { ERROR_CODES, validationError } from '../../shared/utils/ApiError.js';
 import { requirePermission } from '../../shared/utils/access.js';
+import { appendAudit } from '../../shared/utils/audit.js';
 import { findUom, isCartonLine, loadCartonCodes } from '../../shared/utils/conversions.js';
 import { checkVersion, command, newId, saveVersion } from '../../shared/utils/document-command.js';
 import { keepsItemConversion, makeItem } from '../../shared/utils/document-items.js';
@@ -234,26 +235,71 @@ async function releaseOrderReservations(order, actor, session) {
   }
 }
 
-async function assertNoActiveIssue(order, session) {
-  if (await m.SalesGoodsIssue.exists({
+// 19/12/2026 (user decision): editing a confirmed request (back to draft) or cancelling it also cancels its goods
+// issues still in Draft or Waiting (RELEASED), on which nothing has been done yet. Once the warehouse has saved one
+// (IN_PROGRESS) or posted it, the request can no longer be edited or cancelled.
+const UNTOUCHED_ISSUE_STATUSES = ['DRAFT', 'RELEASED'];
+
+async function cancelUntouchedIssues(order, actor, reason, session) {
+  const issues = await m.SalesGoodsIssue.find({
     'header.customerRequestId': order._id,
     workflowStatus: { $ne: 'CANCELLED' },
-  }).session(session)) {
-    throw validationError('Yêu cầu khách hàng đang có phiếu xuất kho');
+  }).session(session);
+  const started = issues.find((issue) => !UNTOUCHED_ISSUE_STATUSES.includes(issue.workflowStatus));
+  if (started) {
+    throw validationError(`Kho đã xử lý phiếu xuất ${started.documentNo}, không thể sửa hoặc hủy yêu cầu khách hàng`);
   }
+
+  const cancelledAt = new Date();
+  for (const issue of issues) {
+    const holds = await m.StockReservation.find({
+      'executionRef.documentType': 'sales_goods_issues',
+      'executionRef.documentId': issue._id,
+    }).session(session);
+    for (const hold of holds) {
+      const open = remainingReservation(hold);
+      if (!open.gt(0)) continue;
+      hold.releasedQty = exact(hold.releasedQty).plus(open).toFixed();
+      hold.updatedBy = actor._id;
+      await saveVersion(hold, hold.version, session);
+      await m.InventoryBalance.updateOne({ _id: hold.balanceId }, { $inc: { version: 1 } }, { session });
+    }
+
+    const versionBefore = issue.version;
+    issue.workflowStatus = 'CANCELLED';
+    issue.cancelledBy = actor._id;
+    issue.cancelledAt = cancelledAt;
+    issue.cancelReason = reason;
+    issue.updatedBy = actor._id;
+    const saved = await saveVersion(issue, versionBefore, session);
+    // The issue's own history shows who cancelled it and why, as when it is cancelled on its own.
+    await appendAudit({
+      actorId: actor._id,
+      action: 'CANCEL_GOODS_ISSUE',
+      entityType: 'sales_goods_issues',
+      entityId: issue._id,
+      versionBefore,
+      versionAfter: saved.version,
+      details: { reason },
+      warehouseIds: issue.header?.warehouseId ? [issue.header.warehouseId] : [],
+      session,
+    });
+  }
+  return issues.map((issue) => ({ documentType: 'sales_goods_issues', documentId: issue._id, revision: issue.version }));
 }
 
 export function reopenCustomerRequest(user, id, input) {
   return orderCommand(user, id, input, 'REOPEN_CUSTOMER_REQUEST', 'customer_request:update', async (order, session, actor) => {
     if (order.workflowStatus !== 'CONFIRMED') throw validationError('Đơn không còn ở trạng thái Đã xác nhận');
 
-    await assertNoActiveIssue(order, session);
+    const resultRefs = await cancelUntouchedIssues(order, actor, `Sửa yêu cầu khách hàng ${order.documentNo}`, session);
     await releaseOrderReservations(order, actor, session);
     // saveVersion sets fields from the document, so clearing stored fields needs an explicit unset.
     await m.CustomerRequest.updateOne({ _id: order._id }, { $unset: { confirmedAt: '', confirmedBy: '' } }, { session });
     order.confirmedAt = undefined;
     order.confirmedBy = undefined;
     order.workflowStatus = 'DRAFT';
+    return { resultRefs };
   });
 }
 
@@ -262,15 +308,16 @@ export function cancelCustomerRequest(user, id, input) {
     if (!['DRAFT', 'CONFIRMED'].includes(order.workflowStatus)) {
       throw validationError('Chỉ có thể hủy yêu cầu Nháp hoặc Đã xác nhận');
     }
+    let resultRefs = [];
     if (order.workflowStatus === 'CONFIRMED') {
-      await assertNoActiveIssue(order, session);
+      resultRefs = await cancelUntouchedIssues(order, actor, `Hủy yêu cầu khách hàng ${order.documentNo}: ${input.reason}`.slice(0, 2000), session);
       await releaseOrderReservations(order, actor, session);
     }
     order.workflowStatus = 'CANCELLED';
     order.cancelledAt = new Date();
     order.cancelledBy = actor._id;
     order.cancelReason = input.reason;
-    return { reason: input.reason };
+    return { reason: input.reason, resultRefs };
   });
 }
 

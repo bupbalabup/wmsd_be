@@ -86,8 +86,8 @@ export async function getCustomerRequest(user, id) {
       };
       const balances = await lookup(InventoryBalance, active.map(({ row }) => row.balanceId), 'holdingPointId batchId');
       const points = await lookup(StockHoldingPoint, [...balances.values()].map((row) => row.holdingPointId), 'locationId');
-      const locations = await lookup(WarehouseLocation, [...points.values()].flatMap((row) => row.locationId ?? []), 'code warehouseId');
-      const warehouses = await lookup(Warehouse, [...locations.values()].map((row) => row.warehouseId), 'code');
+      const locations = await lookup(WarehouseLocation, [...points.values()].flatMap((row) => row.locationId ?? []), 'code name warehouseId');
+      const warehouses = await lookup(Warehouse, [...locations.values()].map((row) => row.warehouseId), 'code name');
       const batches = await lookup(ProductBatch, [...balances.values()].map((row) => row.batchId), 'manufacturerLot');
       for (const { row, qty } of active) {
         const balance = balances.get(String(row.balanceId));
@@ -96,6 +96,9 @@ export async function getCustomerRequest(user, id) {
         holds.get(String(row.demandRef.itemId)).push({
           warehouseCode: warehouses.get(String(location?.warehouseId))?.code ?? null,
           locationCode: location?.code ?? null,
+          // 20/12/2026: screens show names only; the codes stay for keys.
+          warehouseName: (warehouses.get(String(location?.warehouseId))?.name || warehouses.get(String(location?.warehouseId))?.code) ?? null,
+          locationName: (location?.name || location?.code) ?? null,
           lotCode: batches.get(String(balance?.batchId))?.manufacturerLot ?? null,
           qtyBase: qty.toFixed(),
         });
