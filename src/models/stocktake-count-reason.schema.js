@@ -1,6 +1,6 @@
 import { Schema, embeddedOptions, ref, code, date } from "./model-utils.js";
 import { str } from "./schema-helpers.js";
-import { DISCREPANCY_REASONS } from "./stocktake-resolution-details.schema.js";
+import { DISCREPANCY_REASONS } from "./stocktake-discrepancy-reasons.js";
 
 // Embedded schema; no standalone collection.
 // Why a counted line differs from the book, chosen by the counter (user decision 23 Nov 2026); the Owner only

@@ -9,8 +9,6 @@ import { formatApiResponse } from '../../shared/utils/ApiResponse.js';
 import { ApiError, validationError } from '../../shared/utils/ApiError.js';
 import { objectId, operation } from '../../shared/utils/document-query.validation.js';
 import { stocktakeListQuery } from './stocktake-list.query.js';
-import { resolutionListQuery } from './stocktake-resolution.query.js';
-import * as resolution from './stocktake-resolution.service.js';
 import { getCountSheet } from './stocktake-count-sheet.service.js';
 import * as service from './stocktake-closure.service.js';
 import * as commands from './stocktake-commands.service.js';
@@ -18,7 +16,7 @@ import * as reconciliation from './stocktake-reconciliation.service.js';
 import * as evidence from './stocktake-evidence.service.js';
 import { decimalStringSchema } from '../../shared/utils/domain.js';
 import { QUALITY_CODES } from '../../models/constants.js';
-import { DISCREPANCY_REASONS } from '../../models/stocktake-resolution-details.schema.js';
+import { DISCREPANCY_REASONS } from '../../models/stocktake-discrepancy-reasons.js';
 const qty = decimalStringSchema({ positive: true });
 const portion = z.object({ packagingState: z.enum(['SEALED', 'OPEN', 'LOOSE']), sealedPackCount: z.number().int().nonnegative().optional(), quantityBase: qty, measuredVolumeMm3: qty.optional(), extraOccupiedVolumeMm3: decimalStringSchema().optional(), packagingSnapshot: z.object({ packageUnit: z.enum(CARTON_CODES), baseUnitsPerPackage: qty, outerLengthMm: decimalStringSchema({ positive: true, scale: 3 }), outerWidthMm: decimalStringSchema({ positive: true, scale: 3 }), outerHeightMm: decimalStringSchema({ positive: true, scale: 3 }) }).strict().optional() }).strict();
 const packagingSchema = z.array(z.object({ lineId: objectId, portions: z.array(portion).min(1).max(100) }).strict()).max(200);
@@ -66,10 +64,6 @@ router.post('/:id/reconcile', catchAsync(async (req, res) => formatApiResponse(r
 router.post('/:id/recount', catchAsync(async (req, res) => formatApiResponse(res, { data: await reconciliation.recountStocktake(req.user, parse(documentIdentifier, req.params.id), parse(recountBody, req.body)) })));
 router.post('/:id/approve-differences', catchAsync(async (req, res) => formatApiResponse(res, { data: await reconciliation.approveStocktakeDifferences(req.user, parse(documentIdentifier, req.params.id), parse(approveBody, req.body)) })));
 router.get('/', catchAsync(async (req, res) => formatApiResponse(res, { data: await service.listStocktakes(req.user, parse(stocktakeListQuery, req.query)) })));
-// Retired workflow, read-only: resolution plans of sessions created before 22 Nov 2026 stay readable.
-// Literal segments are registered before `/:id` so they are not parsed as a stocktake identifier.
-router.get('/resolution-plans', catchAsync(async (req, res) => formatApiResponse(res, { data: await resolution.listResolutionPlans(req.user, parse(resolutionListQuery, req.query)) })));
-router.get('/resolution-plans/:planId', catchAsync(async (req, res) => formatApiResponse(res, { data: await resolution.getResolutionPlan(req.user, parse(oid, req.params.planId)) })));
 // One JPEG/PNG/PDF (max 5 MB) per request; the service checks the step, warehouse scope and real file content.
 const multipart = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1, fields: 0 } }).single('file');
 router.post('/:id/evidence', (req, res, next) => multipart(req, res, e => next(e ? new ApiError(e.code === 'LIMIT_FILE_SIZE' ? 413 : 400, 'Một tệp JPEG/PNG/PDF tối đa 5 MB') : undefined)),

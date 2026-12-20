@@ -546,19 +546,15 @@ export function reconcileStocktake(user, id, input) {
     });
 }
 
-// Owner cancellation (decision 17/11/2026): allowed only before any resolution plan is approved.
-// Locks are released, snapshots/counts stay as history and no stock is posted; open plans are cancelled.
+// Owner cancellation (decision 17/11/2026): allowed only before differences are approved.
+// Locks are released, snapshots/counts stay as history and no stock is posted.
 const CANCELLABLE = ['PLANNED', 'COUNTING', 'RECONCILING'];
-const FINAL_PLAN = ['REJECTED', 'CANCELLED', 'CLOSED'];
 export function cancelStocktake(user, id, input) {
     return command(user, 'CANCEL_STOCKTAKE', 'stocktake:create', id, input, (sid, actor, session) => scoped(actor, sid, session), async (session, actor, operationId) => {
         const document = await scoped(actor, id, session);
         checkVersion(document, input.expectedVersion);
         if (!CANCELLABLE.includes(document.workflowStatus))
-            throw validationError('Chỉ hủy được đợt chưa có phương án được duyệt');
-        // Defensive for legacy data: a pending or approved plan must be decided, not cancelled with the session.
-        if (document.resolutionPlans.some(plan => ['PENDING_APPROVAL', 'APPROVED', 'EXECUTED'].includes(plan.workflowStatus)))
-            throw validationError('Đợt có phương án đang chờ duyệt hoặc đã duyệt; không thể hủy');
+            throw validationError('Chỉ hủy được đợt đang lập, đang đếm hoặc đang đối chiếu');
         // Adjustments already posted for approved lines cannot be undone by cancelling the session.
         if (document.header.settledLines?.length)
             throw validationError('Đợt đã duyệt xử lý chênh lệch một phần; hãy duyệt hoặc đếm lại các dòng còn lại thay vì hủy');
@@ -575,13 +571,6 @@ export function cancelStocktake(user, id, input) {
             lock.closureReferenceId = operationId;
             await saveVersion(lock, lock.version, session);
         }
-        for (const plan of document.resolutionPlans)
-            if (!FINAL_PLAN.includes(plan.workflowStatus)) {
-                plan.workflowStatus = 'CANCELLED';
-                plan.cancelledBy = actor._id;
-                plan.cancelledAt = now;
-                plan.cancelReason = input.reason;
-            }
         document.workflowStatus = 'CANCELLED';
         document.cancelledBy = actor._id;
         document.cancelledAt = now;

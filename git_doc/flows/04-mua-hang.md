@@ -50,7 +50,7 @@ Có hai cách bắt đầu mua hàng. Khi kho nhận hàng, cả hai cách đề
 
 ## Đối chiếu với ứng dụng
 
-**Nhiệm vụ trong ngày → Nhập hàng NCC** mở đơn mua theo ngày dự kiến về kho. `GET /api/purchase-orders` hỗ trợ `expectedFrom` và `expectedTo` theo ngày Việt Nam, độc lập với ngày tạo. Mặc định lịch hiển thị đơn chờ nhận hoặc nhận một phần. Có thể bật hiển thị đơn hoàn thành và đã đóng.
+**Công việc trong ngày → Nhập hàng NCC** mở đơn mua theo ngày dự kiến về kho. `GET /api/purchase-orders` hỗ trợ `expectedFrom` và `expectedTo` theo ngày Việt Nam, độc lập với ngày tạo. Mặc định lịch hiển thị đơn chờ nhận hoặc nhận một phần. Có thể bật hiển thị đơn hoàn thành và đã đóng.
 
 Các đường dẫn chính trên FE gồm `/replenishments`, `/purchase-orders`.
 
