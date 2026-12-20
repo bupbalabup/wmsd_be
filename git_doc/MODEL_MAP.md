@@ -51,12 +51,11 @@ Bảng liệt kê từng collection trong ứng dụng. Nhấn tên model để 
 | `delivery_orders` | [DeliveryOrder](../src/models/delivery-order.model.js) | Chứng từ giao hàng liên quan khi có. |
 | `delivery_schedules` | [DeliverySchedule](../src/models/delivery-schedule.model.js) | Lịch giao hàng liên kết khi có. |
 | `sales_goods_issues` | [SalesGoodsIssue](../src/models/sales-goods-issue.model.js) | Phiếu xuất bán và nguồn xuất theo lô, vị trí. |
-| `defect_reports` | [DefectReport](../src/models/defect-report.model.js) | Phiếu lỗi, phần hàng giữ và phương án xử lý. |
-| `stock_scrap_records` | [StockScrapRecord](../src/models/stock-scrap-record.model.js) | Chứng từ loại bỏ hàng. |
+| `stock_scrap_records` | [StockScrapRecord](../src/models/stock-scrap-record.model.js) | Chứng từ loại bỏ hàng đã ghi trước khi bỏ nghiệp vụ hàng lỗi. Chỉ còn đọc trong truy vết lô với quyền `stock_movement:read`; không còn lệnh tạo mới. |
 | `stocktakes` | [Stocktake](../src/models/stocktake.model.js) | Phiếu kiểm kê, phạm vi, lần đối chiếu và kết quả chốt. |
 | `stock_adjustments` | [StockAdjustment](../src/models/stock-adjustment.model.js) | Điều chỉnh được ghi nhận khi chốt chênh lệch. |
 | `failed_deliveries` | [FailedDelivery](../src/models/failed-delivery.model.js) | Bản ghi giao không thành công trong dữ liệu có luồng giao hàng. |
-| `stock_quality_changes` | [StockQualityChange](../src/models/stock-quality-change.model.js) | Chứng từ đổi phân loại chất lượng. |
+| `stock_quality_changes` | [StockQualityChange](../src/models/stock-quality-change.model.js) | Chứng từ đổi phân loại chất lượng đã ghi trước khi bỏ nghiệp vụ hàng lỗi. Chỉ còn đọc trong truy vết lô với quyền `stock_movement:read`; không còn lệnh tạo mới. |
 | `customer_returns` | [CustomerReturn](../src/models/customer-return.model.js) | Đề nghị khách trả và các lần tiếp nhận. |
 | `supplier_returns` | [SupplierReturn](../src/models/supplier-return.model.js) | Đề nghị trả nhà cung cấp và tiến độ thực hiện. |
 | `supplier_return_issues` | [SupplierReturnIssue](../src/models/supplier-return-issue.model.js) | Phiếu xuất trả theo đơn trả nhà cung cấp. |

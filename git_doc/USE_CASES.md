@@ -98,12 +98,6 @@ Tra [sáu quy trình chính theo sơ đồ](README.md) để theo dõi toàn b�
 | UC-90 | Cancel Goods Issue | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
 | UC-91 | Post Goods Issue | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
 | UC-92 | Approve Goods Issue | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
-| UC-93 | View defective goods list | FE-06 | [Phát hiện và xử lý hàng lỗi](flows/12-hang-loi.md) |
-| UC-94 | View defective goods details | FE-06 | [Phát hiện và xử lý hàng lỗi](flows/12-hang-loi.md) |
-| UC-95 | Record Defective Goods | FE-06 | [Phát hiện và xử lý hàng lỗi](flows/12-hang-loi.md) |
-| UC-96 | Submit Defective Goods Disposition Proposal | FE-06 | [Phát hiện và xử lý hàng lỗi](flows/12-hang-loi.md) |
-| UC-97 | Review Defective Goods Disposition | FE-06 | [Phát hiện và xử lý hàng lỗi](flows/12-hang-loi.md) |
-| UC-98 | Record approved defective goods disposition | FE-06 | [Phát hiện và xử lý hàng lỗi](flows/12-hang-loi.md) |
 | UC-99 | View customer return list | FE-06 | [Khách trả hàng và xác minh nguồn](flows/10-khach-tra.md) |
 | UC-100 | View customer return details | FE-06 | [Khách trả hàng và xác minh nguồn](flows/10-khach-tra.md) |
 | UC-101 | Create Customer Return Request | FE-06 | [Nguồn bán và quy cách từng lô khách trả](flows/10-khach-tra.md) |

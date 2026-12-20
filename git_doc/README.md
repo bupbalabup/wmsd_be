@@ -31,7 +31,6 @@ Kho nhận đủ 20 hộp và ghi sổ ở bước 8 của Hình 4a. Nếu mới
 | [Nhận hàng mua và đảo phiếu](flows/05-nhap-mua.md) | UC-16–UC-17, UC-35–UC-39 |
 | [Phiếu nhập khác và khôi phục nháp](flows/06-nhap-khac.md) | UC-40–UC-44 |
 | [Sức chứa và cất hàng](flows/07-cat-hang.md) | UC-70–UC-74 |
-| [Phát hiện và xử lý hàng lỗi](flows/12-hang-loi.md) | UC-93–UC-98 |
 | [Tài khoản, phân quyền và thu hồi quyền kho](flows/14-tai-khoan.md) | UC-135–UC-145 |
 | [Báo cáo, truy vết và tiện ích](flows/15-bao-cao.md) | UC-146–UC-158, UC-161 |
 

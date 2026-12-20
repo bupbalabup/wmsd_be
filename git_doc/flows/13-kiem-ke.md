@@ -32,10 +32,11 @@ Store Owner xác định những vị trí cần kiểm kê. Nhân viên kho đ�
 - **KK-05 · Bước 5–6.** Chênh lệch = lượng thực đếm mới nhất − lượng sổ khi kích hoạt. Gửi kết quả không bắt buộc người đếm nhập lý do cho mọi chênh lệch. Chưa hoàn tất chỉ vì tất cả dòng đều khớp.
 - **KK-06 · Bước 6–8.** Không đếm lại dòng đã chốt. Dòng khớp không sinh điều chỉnh. Dòng lệch đã duyệt chỉ ghi một lần. Có thể tra cứu phương án xử lý cũ qua UC-123. Không bắt lập phương án đó trong luồng hiện hành.
 - **KK-07 · Bước 2–8.** Khi còn PLANNED, COUNTING hoặc RECONCILING, không thu hồi quyền của nhân viên kho cuối cùng. Xem [quyền truy cập](14-tai-khoan.md).
+- **KK-08 · Bước 4–8.** Kiểm kê chỉ xử lý chênh lệch số lượng. Không lập phiếu hàng lỗi trong lúc đếm và không có phần hàng bị chặn chờ bàn giao khi chốt hoặc hủy phiếu. Hàng nghi lỗi vẫn được đếm vào lượng thực tế. Nếu cần trả nhà cung cấp, lập đề nghị theo [trả nhà cung cấp](11-tra-nha-cung-cap.md) và có thể liên kết mã kiểm kê.
 
 ## Tác động tồn kho
 
-Khi kiểm đủ 12 viên nhưng có 4 viên nghi lỗi, ghi nhận đủ 12 viên và lập báo cáo hàng lỗi cho 4 viên. Khi chốt phiếu, hệ thống mở khóa vị trí, giữ nguyên tồn 12 và chỉ cho phép sử dụng 8 viên. Kho tiếp tục xử lý 4 viên theo [quy trình hàng lỗi](12-hang-loi.md). Dòng đang bị giữ mà có chênh lệch vẫn bị chặn. Kiểm tra và đếm lại trước khi chốt.
+Khi kiểm đủ 12 viên nhưng có 4 viên nghi lỗi, ghi nhận đủ 12 viên. Dòng khớp sổ nên chốt không sinh điều chỉnh, mở khóa vị trí và giữ nguyên tồn 12. Kiểm kê không chặn riêng 4 viên này.
 
 Sổ ghi 100 viên, lần đầu đếm 97, đếm lại 98. Gửi kết quả vẫn giữ số sổ 100. Sau khi Store Owner duyệt lần cuối, hệ thống ghi giảm 2 viên, không cộng dồn hai lần chênh lệch.
 

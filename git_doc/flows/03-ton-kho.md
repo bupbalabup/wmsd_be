@@ -9,12 +9,12 @@
 ## Cách xử lý
 
 1. Chọn kho, tìm sản phẩm, xem tổng tồn rồi mở chi tiết theo lô, ô, chủ sở hữu và chất lượng.
-2. Đối chiếu lượng trên kệ và ở ô tập kết với phần đã cam kết cho yêu cầu khách hàng, phần đã giữ trên phiếu và lượng bị chặn. Xem chứng từ nguồn trước khi quyết định có thể bán tiếp.
+2. Đối chiếu lượng trên kệ và ở ô tập kết với phần đã cam kết cho yêu cầu khách hàng, phần đã giữ trên phiếu và lượng của lệnh kho đang chờ. Xem chứng từ nguồn trước khi quyết định có thể bán tiếp.
 3. Store Owner đặt ngưỡng tồn theo sản phẩm và kho. Hệ thống quét định kỳ hoặc chủ cửa hàng yêu cầu quét lại. Mở danh sách cảnh báo để đánh giá việc mua bổ sung.
 
 ## Quy tắc nghiệp vụ
 
-- **TON-01.** Tồn vật lý bao gồm hàng đang tập kết. Để bán, xét hàng thuộc cửa hàng, chất lượng GOOD, lô đủ điều kiện, nằm trong ô STORAGE hoạt động và cho phép lấy, hoặc trong ô STAGING hoạt động. Hàng nhập vào ô tập kết bán và xuất được ngay sau khi phiếu nhập ghi sổ, không chờ cất lên kệ. Loại phần không thể sử dụng do kiểm kê, hàng lỗi hoặc nghiệp vụ đang giữ hàng.
+- **TON-01.** Tồn vật lý bao gồm hàng đang tập kết. Để bán, xét hàng thuộc cửa hàng, chất lượng GOOD, lô đủ điều kiện, nằm trong ô STORAGE hoạt động và cho phép lấy, hoặc trong ô STAGING hoạt động. Hàng nhập vào ô tập kết bán và xuất được ngay sau khi phiếu nhập ghi sổ, không chờ cất lên kệ. Loại phần không thể sử dụng do kiểm kê hoặc nghiệp vụ đang giữ hàng. Hàng chất lượng khác GOOD không được bán; WMSD không có phiếu giữ hàng lỗi riêng.
 - **TON-02.** Một cam kết cấp sản phẩm và phần đã giữ theo lô cho chính cam kết đó phải được đối chiếu để tránh trừ hai lần. Kiểm tra lại lúc xác nhận đơn và trước khi ghi sổ xuất.
 - **TON-03.** Tồn tối thiểu không âm. Mức mục tiêu không thấp hơn mức tối thiểu. Thay ngưỡng không tự tạo đơn mua.
 - **TON-04.** Hàng đang mua về là nguồn dự kiến, chưa bán được. Hàng đã nhận còn ở staging đã thuộc lượng bán được. Phiếu xuất bán được lấy từ ô tập kết, và [cất hàng](07-cat-hang.md) chỉ chuyển phần còn tự do ở đó.

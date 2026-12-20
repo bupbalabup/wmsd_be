@@ -34,6 +34,7 @@ Accountant đề nghị trả hàng trong hạn mức còn được trả. Sau k
   Nếu hai nhà cung cấp cùng giao một mã lô của cùng sản phẩm, điều kiện này chỉ xác minh lô từng được nhập từ nhà cung cấp đã chọn. Tồn đã gộp không phân biệt từng viên theo nhà cung cấp.
 - **NCC-03 · Bước 4–6.** Chỉ thao tác theo đúng trạng thái. Trước khi đóng gói và ghi sổ, lượng giữ thực tế phải khớp với phiếu. Nếu lượng giữ đã thay đổi, dừng để đối chiếu lại.
 - **NCC-04 · Bước 6.** Luồng hàng tồn kết thúc khi ghi sổ xuất. Không yêu cầu một bước thỏa thuận hoặc xác nhận riêng sau xuất. Hàng giữ hộ nhà cung cấp đi theo [chứng từ giữ hộ](05-nhap-mua.md).
+- **NCC-05 · Đề nghị gắn dòng nhập.** Với đề nghị chọn trực tiếp dòng nhập và số dư nguồn, hàng thuộc cửa hàng có chất lượng khác GOOD được trả thẳng từ số dư đó, ví dụ hàng khách trả đang ở ô cách ly. Không chọn phiếu giữ hàng lỗi và dòng đề nghị không lưu `defectHoldId`. Lượng trả không vượt tồn tự do của số dư, tức tồn vật lý trừ phần đã giữ và lệnh kho đang chờ. Đề nghị trả tồn kho ở bước 1 vẫn chỉ lấy hàng GOOD theo NCC-01.
 
 ## Hủy phiếu xuất trước khi ghi sổ
 
