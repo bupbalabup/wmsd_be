@@ -151,6 +151,7 @@ describe('Mua & nhập hàng — tìm theo sản phẩm và theo dõi RR', {
     await tabs(fx, rr, true, true);
     await post(fx.accountant, path(PO, second, 'cancel'), command(second, { reason }));
     await tabs(fx, rr, true, false);
+    await expectRows(fx.accountant, PO, { search: rr.documentNo, status: 'CANCELLED' }, [first, second]);
   });
 
   test('T02 đóng RR loại khỏi Lập đơn mua và giữ các PO đã mở', async () => {
@@ -327,6 +328,15 @@ describe('Mua & nhập hàng — tìm theo sản phẩm và theo dõi RR', {
         await expectRows(actor, url, { ...scope(fx), ...withDraftsFor(url), [param]: row.documentNo }, [row]);
       }
       for (const q of ['GH-TEST-11', 'Anh Tài']) await expectRows(fx.worker, GR, { ...withDrafts, q }, [draft]);
+      const poFilters = { ...scope(fx), ...docs[PO].filters };
+      for (const search of [po.documentNo.toLowerCase(), rr.documentNo.toLowerCase()]) {
+        await expectRows(fx.worker, PO, { ...poFilters, search }, [po]);
+      }
+      for (const search of ['ga.[+]', nameQuery, title]) {
+        await expectRows(fx.worker, PO, { ...poFilters, search }, docs[PO].expected);
+      }
+      await expectRows(fx.worker, PO, { ...poFilters, search: rr.documentNo, supplierId: id(outside.supplier) }, []);
+      await expectRows(outside.worker, PO, { search: rr.documentNo }, []);
     });
 
     function withDraftsFor(url) {
@@ -374,6 +384,15 @@ describe('Mua & nhập hàng — tìm theo sản phẩm và theo dõi RR', {
     });
 
     test('T06 lọc nháp, đã hủy, đã nhập và nhập khác theo hàng trên phiếu, không suy từ PO', async () => {
+      for (const q of [sku.toLowerCase(), nameQuery, title]) {
+        await expectRows(fx.worker, GR, { ...withDrafts, q }, [draft, cancelled, posted, other]);
+      }
+      for (const q of [draft.documentNo, po.documentNo, 'gh-test-11']) {
+        await expectRows(fx.worker, GR, { ...withDrafts, q }, [draft]);
+      }
+      await expectRows(fx.worker, GR, { q: sku, kind: 'OTHER' }, [other]);
+      await expectRows(outside.worker, GR, { ...withDrafts, q: sku }, []);
+      await expectRows(fx.worker, GR, { ...withDrafts, purchaseOrderId: id(po), q: outside.product.sku }, []);
       const filters = { ...withDrafts, skuOrName: nameQuery };
       await expectRows(fx.worker, GR, filters, [draft, cancelled, posted, other]);
       await expectRows(fx.worker, GR, { skuOrName: sku }, [posted, other]);
@@ -385,7 +404,7 @@ describe('Mua & nhập hàng — tìm theo sản phẩm và theo dõi RR', {
     });
 
     test('T07/T08 đếm và phân trang sau lọc, không trùng phiếu, kết hợp khoảng thời gian', async () => {
-      const filters = { ...withDrafts, skuOrName: sku, limit: 2 };
+      const filters = { ...withDrafts, q: sku, limit: 2 };
       const pages = await Promise.all([1, 2].map(page => list(fx.worker, GR, { ...filters, page })));
       assert.deepEqual(pages.map(page => page.total), [4, 4]);
       assert.deepEqual(pages.flatMap(page => page.items.map(id)).sort(), [draft, cancelled, posted, other].map(id).sort());

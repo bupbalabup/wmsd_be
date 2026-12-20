@@ -15,7 +15,7 @@ Có hai cách bắt đầu mua hàng. Khi kho nhận hàng, cả hai cách đề
 
 | Bước | Người thực hiện | Thao tác và kết quả |
 |---|---|---|
-| 1. Create Replenishment Request | Sales Staff | Đối chiếu nhu cầu, hàng hiện có và hàng dự kiến về. Lưu nháp đề nghị bổ sung theo sản phẩm và số lượng, sau đó gửi duyệt. Bản nháp chưa gửi chỉ người lập thấy. Store Owner chỉ nhận đề nghị sau khi gửi. |
+| 1. Create Replenishment Request | Sales Staff | Đối chiếu nhu cầu, hàng hiện có và hàng dự kiến về. Khi mở từ [yêu cầu khách hàng thiếu hàng](09-ban-hang.md), kiểm tra lại ghi chú và lượng thiếu đã điền sẵn. Có thể lưu nháp để làm tiếp. Store Owner chỉ nhận đề nghị sau khi người lập gửi duyệt. |
 | 2. Review Replenishment Request | Store Owner | Duyệt thì sang bước 5. Cần sửa thì sang bước 3. Từ chối thì sang bước 4. |
 | 3. Edit Replenishment Request | Sales Staff | Chỉnh đề nghị theo ý kiến của chủ cửa hàng và gửi lại bước 2. |
 | 4. View Reject Reason | Sales Staff | Xem lý do từ chối. Kết thúc đề nghị này. Nếu đề nghị gắn với yêu cầu khách hàng, xem lựa chọn tại Hình 1, bước 11 hoặc 12. |
@@ -40,6 +40,13 @@ Có hai cách bắt đầu mua hàng. Khi kho nhận hàng, cả hai cách đề
 ## Quy tắc nghiệp vụ
 
 - **MUA-01 · Bước 1–4.** Đề nghị đi từ DRAFT sang SUBMITTED. Quyết định APPROVE cho kết quả APPROVED, REVISE trả về DRAFT và REJECT cho kết quả REJECTED. Người duyệt phải khác người lập. Bản đã sửa cần được duyệt theo nội dung mới trước khi mua. Đề nghị chưa từng gửi (chưa có `header.submittedAt`) chỉ người lập xem, sửa và thấy trong danh sách hoặc tìm kiếm. Đề nghị đã gửi rồi bị trả về sửa vẫn hiện với Store Owner.
+
+  Với đề nghị đang chờ duyệt, đã được trả về để sửa hoặc đã được duyệt mà chưa gắn đơn mua, người lập bấm **Lưu và gửi duyệt lại** để chuyển bản mới sang `SUBMITTED`. Quyết định và số lượng đã duyệt ở bản trước hết hiệu lực. Kế toán chỉ lập đơn mua sau khi Store Owner duyệt bản mới.
+
+  Mỗi lần gửi hoặc gửi lại đề nghị mua hàng, Store Owner nhận thông báo qua chuông **Thông báo**. Khi Store Owner duyệt hoặc yêu cầu sửa, người gửi nhận kết quả kèm mã đề nghị và lý do nếu cần sửa. Chọn thông báo để mở chi tiết. Lưu nháp chưa gửi duyệt không phát thông báo.
+
+  Khi Sales Staff chọn **Tạo yêu cầu mua hàng** trên yêu cầu khách hàng đang sửa, hệ thống lưu và gửi duyệt bản sửa của yêu cầu khách hàng trước khi mở `/replenishments/create`. Đề nghị bổ sung vẫn cần người lập kiểm tra và gửi duyệt. Store Owner duyệt từng chứng từ riêng. Duyệt đề nghị chỉ cho phép mua trong hạn mức đã duyệt, còn xác nhận giao hàng phụ thuộc vào [tình trạng yêu cầu khách hàng và tồn khả dụng](09-ban-hang.md).
+
 - **MUA-02 · Bước 5.** Tổng lượng đặt trên các đơn còn hiệu lực không được vượt phần đã duyệt của dòng nguồn. Ví dụ duyệt 100 hộp, đã đặt 60 hộp thì chỉ còn tối đa 40 hộp cho lần đặt tiếp.
 - **MUA-03 · Bước 6–10.** Không hủy hoặc sửa tùy ý khi đã có chứng từ nhận liên quan. Kiểm tra nháp nhận và lượng đã ghi sổ trước khi đóng thiếu. Đóng phần còn lại cần lý do.
 - **MUA-04 · Bước 6 và 10.** Mở lại đơn đã đóng thiếu phải còn lượng có thể nhận. Tính lại trạng thái theo lượng đã ghi sổ. Gửi email không thay thế xác nhận đơn hay ghi sổ nhận.
@@ -47,6 +54,12 @@ Có hai cách bắt đầu mua hàng. Khi kho nhận hàng, cả hai cách đề
 ## Tác động tồn kho
 
 Đặt 50 hộp, đợt đầu nhận 30 và cất 20. Sau bước 8, tồn kho tăng 30 hộp. Sau bước 9 có 20 hộp trên kệ và 10 hộp ở khu tập kết. PO còn chờ giao 20 hộp. Nếu chốt thiếu 20 hộp này ở bước 10, tồn kho vẫn giữ nguyên 30 hộp đã nhận.
+
+## Tìm đơn mua hàng (UC-07)
+
+Trên trang **Đơn mua hàng**, nhập một phần số đơn, mã đề nghị nhập hàng tham chiếu, mã sản phẩm hoặc tên sản phẩm vào cùng một ô. Có thể gõ tên sản phẩm không dấu. Đơn đã hủy vẫn tìm được theo đề nghị nguồn nếu còn liên kết trong lịch sử của đơn hoặc dòng hàng.
+
+Trong ô **Lọc theo nhà cung cấp**, gõ tên hoặc mã rồi chọn nhà cung cấp từ danh sách gợi ý. Danh sách chỉ gồm nhà cung cấp trên các đơn người dùng được xem. Hệ thống kết hợp từ khóa với nhà cung cấp đã chọn, trạng thái đơn và tiến độ nhận hàng trước khi phân trang.
 
 ## Đối chiếu với ứng dụng
 

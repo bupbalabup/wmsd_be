@@ -6,6 +6,8 @@ import {
   GoodsArrival,
   GoodsInspection,
   GoodsReceipt,
+  PurchaseOrder,
+  FailedDelivery,
   InternalTransferRequirement,
   TransferOrder,
   Warehouse,
@@ -25,7 +27,7 @@ import {
 import { databaseId } from '../../models/document-identity.js';
 import { exact } from '../../models/model-utils.js';
 import { escapeRegex } from '../../shared/utils/movement-list.js';
-import { findProductIdsBySkuOrName } from '../../shared/utils/product-search.js';
+import { findProductIdsBySkuOrName, skuOrNamePattern } from '../../shared/utils/product-search.js';
 import {
   addFallbackPiecesPerCarton,
   enrichLineItems,
@@ -189,17 +191,40 @@ const arrivalLookup = (arrivalId, projection) => ({
   },
 });
 
-function receiptPipeline({ filter, purchaseScope, purchaseOrderId, q }) {
+async function receiptSearch(q, kinds) {
+  const number = new RegExp(escapeRegex(q), 'i');
+  const fields = [
+    { documentNo: number },
+    { 'items.productId': { $in: await findProductIdsBySkuOrName(q) } },
+    { 'items.productNameSnapshot': skuOrNamePattern(q) },
+  ];
+  // Resolve each reference by its document number, including older ObjectId links.
+  const references = [
+    ['PURCHASE', PurchaseOrder, 'purchaseOrderId'],
+    ['CUSTOMER_RETURN', CustomerReturn, 'returnId'],
+    ['FAILED_DELIVERY', SalesGoodsIssue, 'goodsIssueId'],
+    ['FAILED_DELIVERY', FailedDelivery, 'failedDeliveryId'],
+  ];
+  for (const [kind, model, field] of references) {
+    if (!kinds.has(kind)) continue;
+    const ids = await model.find({ documentNo: number }).distinct('_id');
+    if (!ids.length) continue;
+    fields.push({ [`header.${field}`]: { $in: ids } });
+    if (kind === 'PURCHASE') fields.push({ 'listArrival.purchaseOrderId': { $in: ids } });
+  }
+  return { number, fields };
+}
+
+function receiptPipeline({ filter, purchaseScope, purchaseOrderId, search }) {
   if (!purchaseScope) return [{ $match: filter }, { $project: receiptListFields }];
   const status = filter.workflowStatus;
-  const deliveryFields = { 'header.deliveryReference': 1, 'header.deliveredBy': 1 };
-  const search = q && { $regex: escapeRegex(q), $options: 'i' };
+  const deliveryFields = { 'header.deliveryReference': 1, 'header.deliveredBy': 1,
+    purchaseOrderId: documentLink('$header.purchaseOrderId', 'purchase_orders') };
   const pipeline = [{ $match: filter }];
-  if (q) {
+  if (search) {
     const purchaseArrivalId = { $cond: [{ $eq: ['$documentKind', 'PURCHASE'] }, '$header.arrivalId', null] };
     pipeline.push(
-      // Non-purchase receipts only match documentNo. Discard misses before the arrival join.
-      { $match: { $or: [{ documentKind: 'PURCHASE' }, { documentNo: search }] } },
+      { $match: { $or: [{ documentKind: 'PURCHASE' }, ...search.fields] } },
       arrivalLookup(purchaseArrivalId, deliveryFields),
       { $unwind: { path: '$listArrival', preserveNullAndEmptyArrays: true } },
     );
@@ -216,7 +241,7 @@ function receiptPipeline({ filter, purchaseScope, purchaseOrderId, q }) {
         { $match: inspectionFilter },
         arrivalLookup(documentLink('$header.arrivalId', GoodsArrival.collection.name), {
           'header.supplierId': 1,
-          ...(q && deliveryFields),
+          ...(search && deliveryFields),
           ...(purchaseOrderId && { purchaseOrderId: documentLink('$header.purchaseOrderId', 'purchase_orders') }),
         }),
         { $unwind: '$listArrival' },
@@ -226,12 +251,12 @@ function receiptPipeline({ filter, purchaseScope, purchaseOrderId, q }) {
           documentKind: { $literal: 'PURCHASE' },
           draftSource: { $literal: 'INSPECTION' },
           header: { warehouseId: '$header.warehouseId', supplierId: '$listArrival.header.supplierId' },
-          ...(q && { listArrival: 1 }),
+          ...(search && { listArrival: 1, 'items.productId': 1, 'items.productNameSnapshot': 1 }),
         } },
       ],
     } });
   }
-  if (q) {
+  if (search) {
     pipeline.push(
       { $set: { delivererName: { $let: {
         vars: { deliveredBy: { $trim: { input: { $ifNull: ['$listArrival.header.deliveredBy', ''] } } } },
@@ -242,9 +267,9 @@ function receiptPipeline({ filter, purchaseScope, purchaseOrderId, q }) {
         } },
       } } } },
       { $match: { $or: [
-        { documentNo: search },
-        { 'listArrival.header.deliveryReference': search },
-        { delivererName: search },
+        ...search.fields,
+        { 'listArrival.header.deliveryReference': search.number },
+        { delivererName: search.number },
       ] } },
     );
   }
@@ -304,14 +329,15 @@ async function receiptReadScope(user, query) {
   const usePurchaseDrafts = includePurchaseDrafts && purchaseScope
     ? { ...purchaseScope, ...productFilter }
     : undefined;
+  const search = q && await receiptSearch(q, new Set(clauses.map(clause => clause.documentKind)));
   const filter = {
     $or: clauses,
     ...productFilter,
     ...(status && { workflowStatus: status }),
-    ...(!usePurchaseDrafts && q && { documentNo: { $regex: escapeRegex(q), $options: 'i' } }),
+    ...(!usePurchaseDrafts && search && { $and: [{ $or: search.fields }] }),
     ...((from || to) && { createdAt: { ...(from && { $gte: new Date(from) }), ...(to && { $lte: new Date(to) }) } }),
   };
-  return { role, filter, purchaseScope: usePurchaseDrafts, purchaseOrderId: purchaseOrderRefId, q };
+  return { role, filter, purchaseScope: usePurchaseDrafts, purchaseOrderId: purchaseOrderRefId, search };
 }
 
 function addDisplayTotal(map, unit, amount) {

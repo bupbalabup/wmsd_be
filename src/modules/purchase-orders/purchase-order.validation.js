@@ -43,7 +43,7 @@ export const listPurchaseOrdersSchema = z.object({
     .object({
       page: positiveInteger(1),
       limit: positiveInteger(10, 100),
-      search: z.string().trim().max(100).optional(),
+      search: z.string().trim().max(200).optional(),
       skuOrName: z.string().trim().min(1).max(200).optional(),
       supplierId: objectIdString.optional(),
       warehouseId: objectIdString.optional(),

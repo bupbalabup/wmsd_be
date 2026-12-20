@@ -27,6 +27,12 @@
 
 Đặt 50 hộp, thực nhận 30 và cất 20. Khi không có biến động khác, PO còn thiếu 20 hộp, staging còn 10 hộp và kệ tăng 20 hộp. Cất hàng không tăng thêm tổng tồn.
 
+## Tìm phiếu nhập kho (UC-16)
+
+Trên trang **Phiếu nhập kho**, dùng chung một ô để tìm theo số phiếu, mã tham chiếu, mã sản phẩm hoặc tên sản phẩm. Với phiếu nhập mua, có thể nhập mã đơn mua hoặc số chứng từ giao hàng để tra cả nháp và phiếu đã ghi sổ. Với hàng khách trả, dùng mã đơn trả. Có thể gõ tên sản phẩm không dấu.
+
+Trang gửi từ khóa qua `q` của `GET /goods-receipts` cùng `includePurchaseDrafts=true`. Hệ thống đối chiếu sản phẩm trên từng dòng phiếu, kể cả tên lưu khi lập phiếu. Kết quả tuân theo quyền xem, kho, loại phiếu, tháng lập và trạng thái trước khi đếm và phân trang.
+
 ## Đối chiếu với ứng dụng
 
 Các đường dẫn chính trên FE gồm `/receipts`, `/receipts/purchase/create`, `/receipts/purchase/:id`.
