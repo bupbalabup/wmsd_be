@@ -7,7 +7,7 @@ import { requirePermission, requireWarehouseAccess } from '../../shared/utils/ac
 import { validationError, notFoundError } from '../../shared/utils/ApiError.js';
 import { nextDocumentFields } from '../../shared/utils/document-number.js';
 import { dto } from '../../shared/utils/persistence.js';
-import { remainingReservation, pendingTaskQuantity, heldQuantity } from '../../shared/utils/stock.js';
+import { remainingReservation, pendingTaskQuantity } from '../../shared/utils/stock.js';
 
 // Counting and reconciliation occur while frozen. A new count invalidates the selected
 // set; UC-127 close checks the latest count and exact approval content.
@@ -77,20 +77,10 @@ async function stocktakeBlockers(balances, pointLocation, session) {
         'items.details.sourceBalanceId': { $in: balanceIds },
     }).select('items.details.sourceBalanceId').session(session).lean();
     const taskBalanceIds = new Set(tasks.flatMap(task => task.items.map(item => String(item.details?.sourceBalanceId))));
-    const reports = await m.DefectReport.find({
-        holds: { $elemMatch: { status: 'ACTIVE', 'allocations.balanceId': { $in: balanceIds } } },
-    }).select('holds.status holds.allocations.balanceId').session(session).lean();
-    const heldBalanceIds = new Set(reports.flatMap(report => report.holds.filter(hold => hold.status === 'ACTIVE')
-        .flatMap(hold => hold.allocations.map(allocation => String(allocation.balanceId)))));
     for (const id of taskBalanceIds) {
         const balance = byId.get(id);
         if (balance && (await pendingTaskQuantity(balance._id, session)).gt(0))
             add(id, 'còn công việc chuyển kho chưa hoàn tất');
-    }
-    for (const id of heldBalanceIds) {
-        const balance = byId.get(id);
-        if (balance && (await heldQuantity(balance._id, session)).gt(0))
-            add(id, 'đang có hàng bị giữ do sự cố hoặc lỗi chất lượng');
     }
     return blockers;
 }
@@ -560,23 +550,6 @@ export function reconcileStocktake(user, id, input) {
 // Locks are released, snapshots/counts stay as history and no stock is posted; open plans are cancelled.
 const CANCELLABLE = ['PLANNED', 'COUNTING', 'RECONCILING'];
 const FINAL_PLAN = ['REJECTED', 'CANCELLED', 'CLOSED'];
-// End the counting restriction, not the quality hold. Keep the original slip for traceability.
-export async function handOverDefects(document, session) {
-    const reports = await m.DefectReport.find({
-        'header.warehouseId': document.header.warehouseId,
-        holds: { $elemMatch: { status: 'ACTIVE', stocktakeId: document._id } },
-    }).session(session);
-    for (const report of reports) {
-        report.header.sourceRef = { documentType: 'stocktakes', documentId: document._id };
-        for (const hold of report.holds) {
-            if (hold.status !== 'ACTIVE' || !same(hold.stocktakeId, document._id)) continue;
-            hold.stocktakeId = undefined;
-            hold.version++;
-        }
-        await saveVersion(report, report.version, session);
-    }
-}
-
 export function cancelStocktake(user, id, input) {
     return command(user, 'CANCEL_STOCKTAKE', 'stocktake:create', id, input, (sid, actor, session) => scoped(actor, sid, session), async (session, actor, operationId) => {
         const document = await scoped(actor, id, session);
@@ -592,9 +565,8 @@ export function cancelStocktake(user, id, input) {
         const now = new Date();
         const locks = await m.StocktakeLocationLock.find({ stocktakeId: document._id, status: 'LOCKED' }).session(session);
         if (locks.length) {
-            // Serialize with a defect recorded while the counter still sees the lock.
+            // Serialize with any stock command that still sees the lock.
             await m.WarehouseLocation.updateMany({ _id: { $in: locks.map(lock => lock.locationId) } }, { $inc: { operationVersion: 1 } }, { session });
-            await handOverDefects(document, session);
         }
         for (const lock of locks) {
             lock.status = 'RELEASED';

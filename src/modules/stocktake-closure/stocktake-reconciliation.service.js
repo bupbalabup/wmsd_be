@@ -3,9 +3,9 @@ import { exact } from '../../models/model-utils.js';
 import { nextDocumentFields } from '../../shared/utils/document-number.js';
 import { command, checkVersion, saveVersion, same } from '../../shared/utils/document-command.js';
 import { validationError } from '../../shared/utils/ApiError.js';
-import { sourceContext, beginStock, receiveStock, splitPortions, retainPortions, remainingReservation, verifyCapacity, heldQuantity } from '../../shared/utils/stock.js';
+import { sourceContext, beginStock, receiveStock, splitPortions, retainPortions, remainingReservation, verifyCapacity } from '../../shared/utils/stock.js';
 import { copyItem, sourceLink } from '../../shared/utils/document-copy.js';
-import { handOverDefects, scoped } from './stocktake-commands.service.js';
+import { scoped } from './stocktake-commands.service.js';
 
 // Simplified reconciliation (user decision 22 Nov 2026 following lecturer feedback). After the counter
 // reconciles (RECONCILING) the Owner either sends lines back for recounting or approves differences
@@ -148,15 +148,6 @@ export function approveStocktakeDifferences(user, id, input) {
             const ctx = await sourceContext(snapshot.sourceBalanceId, session);
             if (!same(ctx.location?._id, snapshot.locationId) || !same(ctx.batch._id, snapshot.batchId) || ctx.balance.ownerType !== snapshot.ownerType || String(ctx.balance.ownerId ?? '') !== String(snapshot.ownerId ?? '') || ctx.balance.qualityStatus !== snapshot.qualityStatus || !exact(ctx.balance.quantityBase).eq(String(snapshot.bookQtyBase)) || (snapshot.sourceBalanceVersion != null && ctx.balance.version !== snapshot.sourceBalanceVersion))
                 throw validationError('Số dư không còn khớp mốc kiểm kê');
-            const held = await heldQuantity(ctx.balance._id, session);
-            if (held.gt(0) && (!diffOf(snapshot).isZero() || held.gt(String(ctx.balance.quantityBase))))
-                throw validationError('Còn phần hàng bị chặn chưa xử lý; giữ khóa kiểm kê');
-            if (held.gt(0)) {
-                const otherHold = await m.DefectReport.exists({ holds: { $elemMatch: {
-                    status: 'ACTIVE', 'allocations.balanceId': ctx.balance._id, stocktakeId: { $ne: document._id },
-                } } }).session(session);
-                if (otherHold) throw validationError('Còn phần hàng bị chặn chưa xử lý; giữ khóa kiểm kê');
-            }
             contexts.set(String(snapshot._id), ctx);
         }
 
@@ -227,7 +218,6 @@ export function approveStocktakeDifferences(user, id, input) {
                 if (!snapshots.some(snapshot => same(snapshot.locationId, locationId)) && !counts.some(count => same(count.locationId, locationId) && count.targetType === 'EMPTY_LOCATION' && exact(count.countedQtyBase).isZero()))
                     throw validationError('Ô trống chưa được xác nhận đã kiểm');
             document.workflowStatus = 'COMPLETED';
-            await handOverDefects(document, session);
             header.completedAt = now;
             header.closedBy = actor._id;
             header.closureReferenceId = closureId;
