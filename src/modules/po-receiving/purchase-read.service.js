@@ -3,6 +3,7 @@ import {
   InternalTransferRequirement,
   TransferOrder,
   GoodsInspection,
+  GoodsReceipt,
   PurchaseReceipt,
   CustodyReceipt,
   SupplierReturn,
@@ -621,11 +622,79 @@ function receivingDocument(kind, document, poLineId) {
     })),
   });
 }
+const purchaseDraftStatuses = ["DRAFT", "CANCELLED"];
+
+const documentLink = (headerField, collection) => ({
+  $ifNull: [
+    headerField,
+    {
+      $arrayElemAt: [
+        {
+          $map: {
+            input: {
+              $filter: {
+                input: { $ifNull: ["$sources", []] },
+                cond: { $eq: ["$$this.subjectCollection", collection] },
+              },
+            },
+            in: "$$this.documentId",
+          },
+        },
+        0,
+      ],
+    },
+  ],
+});
+
+const tripArrivalLookup = (arrivalId, extraProject = {}) => ({
+  $lookup: {
+    from: GoodsArrival.collection.name,
+    let: { arrivalId, warehouseId: "$header.warehouseId" },
+    pipeline: [
+      {
+        $match: {
+          "header.warehouseId": { $ne: null },
+          $expr: {
+            $and: [
+              { $eq: ["$_id", "$$arrivalId"] },
+              { $eq: ["$header.warehouseId", "$$warehouseId"] },
+            ],
+          },
+        },
+      },
+      {
+        $project: {
+          "header.arrivedAt": 1,
+          "header.deliveredBy": 1,
+          "header.deliveryReference": 1,
+          ...extraProject,
+        },
+      },
+    ],
+    as: "listArrival",
+  },
+});
+
+function parseDeliveredBy(raw) {
+  const deliveredBy = raw?.trim();
+  if (!deliveredBy) return {};
+  const match = deliveredBy.match(/^(?:(.+?) - )?(\+?[\d(). -]+)$/);
+  const phone = match?.[2];
+  const delivererContact =
+    phone && /^\+?\d{7,15}$/.test(phone.replace(/[(). -]/g, ""))
+      ? phone
+      : undefined;
+  return {
+    delivererName: delivererContact ? match?.[1] : deliveredBy,
+    delivererContact,
+  };
+}
+
 export async function receivingSummary(user, id) {
   const po = await getPurchaseOrder(user, id);
   const arrivals = await GoodsArrival.find({
     "header.purchaseOrderId": po.id,
-  }).select("items._id items.purchaseOrderItemId");
+  }).select("workflowStatus items._id items.purchaseOrderItemId");
   const [inspections, receipts] = await Promise.all([
     GoodsInspection.find({
       "header.arrivalId": { $in: arrivals.map((a) => a._id) },
@@ -650,16 +719,23 @@ export async function receivingSummary(user, id) {
     ),
   );
   const documents = [
-    ...inspections.map((inspection) => {
-      const arrival = arrivalsById.get(String(inspection.header.arrivalId));
-      return receivingDocument(
-        "INSPECTION",
-        inspection,
-        (item) =>
-          arrival?.items.id(item.details?.inspectedSourceLineId)
-            ?.purchaseOrderItemId,
-      );
-    }),
+    ...inspections
+      .filter((inspection) =>
+        purchaseDraftStatuses.includes(inspection.workflowStatus),
+      )
+      .map((inspection) => {
+        const arrival = arrivalsById.get(String(inspection.header.arrivalId));
+        return {
+          ...receivingDocument(
+            "GR_PURCHASE",
+            inspection,
+            (item) =>
+              arrival?.items.id(item.details?.inspectedSourceLineId)
+                ?.purchaseOrderItemId,
+          ),
+          draftSource: "INSPECTION",
+        };
+      }),
     ...receipts.map((receipt) =>
       receivingDocument(
         "GR_PURCHASE",
@@ -698,7 +774,9 @@ export async function receivingSummary(user, id) {
       snapshot: po.items.find((i) => same(i._id, q.lineId)),
     })),
     documents,
-    tripCount: arrivals.length,
+    tripCount: arrivals.filter(
+      (arrival) => arrival.workflowStatus !== "CANCELLED",
+    ).length,
     openWork: {
       draftInspections: inspections.filter((d) => d.workflowStatus === "DRAFT")
         .length,
@@ -708,12 +786,121 @@ export async function receivingSummary(user, id) {
   };
   return canSeePrices(user) ? summary : redactPrices(summary);
 }
-export async function receivingTrips(user, id, query) {
+export async function receivingTrips(user, id, query = {}) {
+  requirePermission(user, "goods_receipt_inspection:read");
   const po = await findPurchase(id, user, null, { kind: "PO", readOnly: true });
-  return listDocuments(user, "INSPECTION", {
-    ...query,
-    purchaseOrderId: String(po._id),
+  const { page = 1, limit = 10, status } = query ?? {};
+  const pipeline = [
+    {
+      $match: {
+        documentKind: "PURCHASE",
+        "header.purchaseOrderId": po._id,
+        "header.warehouseId": po.header.warehouseId,
+        ...(status && { workflowStatus: status }),
+      },
+    },
+    tripArrivalLookup("$header.arrivalId"),
+    { $unwind: { path: "$listArrival", preserveNullAndEmptyArrays: true } },
+    {
+      $project: {
+        documentKind: 1,
+        documentNo: 1,
+        workflowStatus: 1,
+        createdAt: 1,
+        occurredAt: 1,
+        updatedAt: 1,
+        postedAt: 1,
+        version: 1,
+        header: 1,
+        listArrival: 1,
+      },
+    },
+  ];
+  if (!status || purchaseDraftStatuses.includes(status)) {
+    pipeline.push({
+      $unionWith: {
+        coll: GoodsInspection.collection.name,
+        pipeline: [
+          {
+            $match: {
+              "header.warehouseId": po.header.warehouseId,
+              workflowStatus: status ?? { $in: purchaseDraftStatuses },
+            },
+          },
+          tripArrivalLookup(
+            documentLink("$header.arrivalId", GoodsArrival.collection.name),
+            {
+              purchaseOrderId: documentLink(
+                "$header.purchaseOrderId",
+                "purchase_orders",
+              ),
+            },
+          ),
+          { $unwind: "$listArrival" },
+          { $match: { "listArrival.purchaseOrderId": po._id } },
+          {
+            $project: {
+              documentNo: 1,
+              workflowStatus: 1,
+              createdAt: 1,
+              occurredAt: 1,
+              updatedAt: 1,
+              version: 1,
+              header: 1,
+              documentKind: { $literal: "PURCHASE" },
+              draftSource: { $literal: "INSPECTION" },
+              listArrival: 1,
+            },
+          },
+        ],
+      },
+    });
+  }
+  pipeline.push({
+    $facet: {
+      rows: [
+        { $sort: { createdAt: -1, _id: -1 } },
+        { $skip: (page - 1) * limit },
+        { $limit: limit },
+      ],
+      count: [{ $count: "total" }],
+    },
   });
+  const [result] =
+    await GoodsReceipt.aggregate(pipeline).readConcern("snapshot");
+  const items = (result?.rows ?? []).map(({ listArrival, ...rest }) => {
+    const value = dto(rest);
+    const arrivalHeader = listArrival?.header
+      ? serialize(listArrival.header)
+      : null;
+    const { delivererName, delivererContact } = parseDeliveredBy(
+      arrivalHeader?.deliveredBy,
+    );
+    return {
+      ...value,
+      arrival: arrivalHeader ? { header: arrivalHeader } : null,
+      header: {
+        ...(value.header ?? {}),
+        purchaseOrderId: String(po._id),
+        warehouseId: value.header?.warehouseId ?? String(po.header.warehouseId),
+        ...(arrivalHeader?.arrivedAt !== undefined && {
+          arrivedAt: arrivalHeader.arrivedAt,
+        }),
+        ...(arrivalHeader?.deliveryReference !== undefined && {
+          deliveryReference: arrivalHeader.deliveryReference,
+        }),
+        ...(delivererName !== undefined && { delivererName }),
+        ...(delivererContact !== undefined && { delivererContact }),
+        ...(value.postedAt !== undefined && { postedAt: value.postedAt }),
+      },
+    };
+  });
+  return {
+    items,
+    total: result?.count?.[0]?.total ?? 0,
+    page,
+    limit,
+  };
 }
 export async function receivingQueue(user, query) {
   const kind = query.stage === "AWAITING_POST" ? "GR_PURCHASE" : "INSPECTION";
