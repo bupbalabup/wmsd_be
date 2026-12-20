@@ -154,7 +154,9 @@ export async function getReceiptByKind(user, path, id) {
 
 const receiptListFields = {
   documentKind: 1, documentNo: 1, workflowStatus: 1, createdAt: 1, occurredAt: 1,
-  header: 1, 'items.qtyBase': 1, 'items.baseUnitSnapshot': 1,
+  header: 1,
+  'items.qtyBase': 1, 'items.baseUnitSnapshot': 1,
+  'items.packagingSnapshot': 1, 'items.cartonQtyBase': 1,
 };
 const receiptListSort = { createdAt: -1, _id: -1 };
 const purchaseDraftStatuses = ['DRAFT', 'CANCELLED'];
@@ -312,22 +314,62 @@ async function receiptReadScope(user, query) {
   return { role, filter, purchaseScope: usePurchaseDrafts, purchaseOrderId: purchaseOrderRefId, q };
 }
 
+function addDisplayTotal(map, unit, amount) {
+  if (!amount.gt(0)) return;
+  map.set(unit, (map.get(unit) ?? exact('0')).plus(amount));
+}
+
 function receiptListItem({ items: rowItems, header, ...receipt }, role, warehouseName, supplierName) {
   const items = rowItems ?? [];
   const totals = new Map();
+  const cartonTotals = new Map();
+  const baseTotals = new Map();
   let total = exact('0');
   for (const row of items) {
     const unit = row.baseUnitSnapshot || null;
     const quantity = String(row.qtyBase);
+    const qty = exact(quantity);
     totals.set(unit, (totals.get(unit) ?? exact('0')).plus(quantity));
     total = total.plus(quantity);
+
+    const pkgUnit = row.packagingSnapshot?.packageUnit?.trim() || null;
+    const perPkg = row.packagingSnapshot?.baseUnitsPerPackage != null
+      ? exact(String(row.packagingSnapshot.baseUnitsPerPackage))
+      : null;
+    const hasCarton = Boolean(pkgUnit && perPkg?.gt(0) && unit !== 'Mét vuông' && pkgUnit !== unit);
+    if (receipt.documentKind === 'CUSTOMER_RETURN' && row.cartonQtyBase != null) {
+      const sealed = exact(String(row.cartonQtyBase));
+      if (hasCarton && sealed.gt(0) && sealed.lte(qty) && sealed.mod(perPkg).isZero()) {
+        addDisplayTotal(cartonTotals, pkgUnit, sealed.div(perPkg));
+        addDisplayTotal(baseTotals, unit, qty.minus(sealed));
+      } else if (qty.isZero()) {
+        baseTotals.set(unit, baseTotals.get(unit) ?? exact('0'));
+      } else {
+        addDisplayTotal(baseTotals, unit, qty);
+      }
+    } else if (hasCarton) {
+      const whole = qty.divToInt(perPkg);
+      const loose = qty.minus(whole.mul(perPkg));
+      addDisplayTotal(cartonTotals, pkgUnit, whole);
+      addDisplayTotal(baseTotals, unit, loose);
+      if (whole.isZero() && loose.isZero()) {
+        baseTotals.set(unit, baseTotals.get(unit) ?? exact('0'));
+      }
+    } else {
+      baseTotals.set(unit, (baseTotals.get(unit) ?? exact('0')).plus(qty));
+    }
   }
+  const totalsByDisplayUnit = [
+    ...[...cartonTotals].map(([unit, quantity]) => ({ unit, quantity: quantity.toFixed() })),
+    ...[...baseTotals].map(([unit, quantity]) => ({ unit, quantity: quantity.toFixed() })),
+  ];
   return dto({
     ...receipt,
     header: { ...header, warehouseName, supplierName },
     lineCount: items.length,
     totalQtyBase: total.toFixed(),
     totalsByBaseUnit: [...totals].map(([unit, quantity]) => ({ unit, quantity: quantity.toFixed() })),
+    totalsByDisplayUnit,
   });
 }
 

@@ -58,21 +58,35 @@ async function checkDeliveryReference(po, arrival, deliveryReference, session) {
   const matches = await GoodsArrival.find({
     _id: { $ne: arrival._id },
     "header.purchaseOrderId": po._id,
-    "header.deliveryReference": { $regex: `^\\s*${escapeRegex(reference)}\\s*$`, $options: "i" },
+    "header.deliveryReference": {
+      $regex: `^\\s*${escapeRegex(reference)}\\s*$`,
+      $options: "i",
+    },
     workflowStatus: { $ne: "CANCELLED" },
-  }).select("documentNo").session(session).lean();
+  })
+    .select("documentNo")
+    .session(session)
+    .lean();
   for (const match of matches) {
     const inspection = await GoodsInspection.findOne({
       "header.arrivalId": match._id,
       "sources.subjectCollection": { $ne: "custody_receipts" },
     })
-      .select("documentNo workflowStatus").session(session).lean();
+      .select("documentNo workflowStatus")
+      .session(session)
+      .lean();
     if (inspection?.workflowStatus === "CONFIRMED") {
-      const receipts = await PurchaseReceipt.find({ "items.inspectionId": inspection._id })
-        .select("workflowStatus").session(session).lean();
+      const receipts = await PurchaseReceipt.find({
+        "items.inspectionId": inspection._id,
+      })
+        .select("workflowStatus")
+        .session(session)
+        .lean();
       if (allReceiptsReversed(receipts)) continue;
     }
-    throw validationError(`Số chứng từ giao đã dùng cho phiếu ${inspection?.documentNo ?? match.documentNo} của PO này`);
+    throw validationError(
+      `Số chứng từ giao đã dùng cho phiếu ${inspection?.documentNo ?? match.documentNo} của PO này`,
+    );
   }
 }
 
@@ -81,7 +95,9 @@ async function prepare(po, input, actor, session, arrival, inspection) {
   const arrivalItems = [];
   const inspectionItems = [];
   const seen = new Set();
-  const cartonCodes = inspection.items.length ? await loadCartonCodes(session) : new Set();
+  const cartonCodes = inspection.items.length
+    ? await loadCartonCodes(session)
+    : new Set();
   for (const [i, row] of input.lines.entries()) {
     const source = po.items.id(row.poLineId);
     if (!source) throw validationError("Dòng không thuộc PO");
@@ -98,15 +114,25 @@ async function prepare(po, input, actor, session, arrival, inspection) {
     }
     const product = await Product.findById(source.productId).session(session);
     if (!product)
-      throw validationError("Kiểm hàng đếm theo đơn vị đóng gói hoặc đơn vị gốc");
-    const enteredUnit = row.enteredUnit ?? prior?.enteredUnit ?? product.baseUnit;
-    const itemInput = { productId: source.productId, lotId: row.lotId, enteredUnit, enteredQty: row.enteredQty };
+      throw validationError(
+        "Kiểm hàng đếm theo đơn vị đóng gói hoặc đơn vị gốc",
+      );
+    const enteredUnit =
+      row.enteredUnit ?? prior?.enteredUnit ?? product.baseUnit;
+    const itemInput = {
+      productId: source.productId,
+      lotId: row.lotId,
+      enteredUnit,
+      enteredQty: row.enteredQty,
+    };
     const kept = keepsItemConversion(itemInput, prior);
     let enteredUom = null;
     if (!kept) {
       enteredUom = await findUom(enteredUnit, session);
       if (!enteredUom.isCarton && enteredUnit !== product.baseUnit)
-        throw validationError("Kiểm hàng đếm theo đơn vị đóng gói hoặc đơn vị gốc");
+        throw validationError(
+          "Kiểm hàng đếm theo đơn vị đóng gói hoặc đơn vị gốc",
+        );
     }
     // An inspection only counts whole cartons or loose/base units, even after a catalogue rename.
     const carton = kept
@@ -121,17 +147,12 @@ async function prepare(po, input, actor, session, arrival, inspection) {
           : "Số lượng đóng gói phải là số nguyên; phần lẻ nhập ở dòng riêng theo đơn vị gốc",
       );
     }
-    const item = await makeItem(
-      itemInput,
-      i + 1,
-      session,
-      {
-        previous: prior,
-        enteredUom,
-        includeLotLabel: true,
-        allowInactiveProduct: true,
-      },
-    );
+    const item = await makeItem(itemInput, i + 1, session, {
+      previous: prior,
+      enteredUom,
+      includeLotLabel: true,
+      allowInactiveProduct: true,
+    });
     if (
       carton &&
       item.packagingSnapshot?.baseUnitsPerPackage != null &&
@@ -271,9 +292,19 @@ export function updateInspection(user, id, input) {
   );
 }
 
-async function confirmInSession(actor, inspection, arrival, po, locationId, expectedVersion, session) {
+async function confirmInSession(
+  actor,
+  inspection,
+  arrival,
+  po,
+  locationId,
+  expectedVersion,
+  session,
+) {
   const quantities = await purchaseOrderQuantities(po, session);
-  const free = new Map(quantities.map((row) => [row.lineId, exact(row.acceptanceHeadroomQtyBase)]));
+  const free = new Map(
+    quantities.map((row) => [row.lineId, exact(row.acceptanceHeadroomQtyBase)]),
+  );
   // Headroom is in the PO line's counting unit (cartons for a carton line); rows are counted the same way.
   const cartonCodes = await loadCartonCodes(session);
   const counted = new Map();
@@ -286,12 +317,18 @@ async function confirmInSession(actor, inspection, arrival, po, locationId, expe
   for (const [i, item] of inspection.items.entries()) {
     const source = arrival.items.id(item.details.inspectedSourceLineId);
     const poItem = source && po.items.id(source.purchaseOrderItemId);
-    if (!poItem || !same(item.productId, source.productId) || !same(item.lotId, source.lotId)) {
+    if (
+      !poItem ||
+      !same(item.productId, source.productId) ||
+      !same(item.lotId, source.lotId)
+    ) {
       throw validationError("Nguồn kiểm nhận không hợp lệ");
     }
     const rows = [...(counted.get(String(poItem._id)) ?? []), item];
     counted.set(String(poItem._id), rows);
-    if (receivedCount(poItem, rows, cartonCodes).gt(free.get(String(poItem._id))))
+    if (
+      receivedCount(poItem, rows, cartonCodes).gt(free.get(String(poItem._id)))
+    )
       throw validationError("Tổng nhận vượt phần PO còn được nhận");
     item.details.receivingLocationId = locationId;
     receipt.items.push(
@@ -317,7 +354,10 @@ async function confirmInSession(actor, inspection, arrival, po, locationId, expe
   arrival.header.recordedAt = now;
   await saveVersion(arrival, arrival.version, session);
   await saveVersion(po, po.version, session);
-  return { inspection: await saveVersion(inspection, expectedVersion, session), receipt };
+  return {
+    inspection: await saveVersion(inspection, expectedVersion, session),
+    receipt,
+  };
 }
 
 async function replayReceive(id, actor, session) {
@@ -335,28 +375,72 @@ export function receiveInspection(user, id, input) {
     replayReceive,
     async (session, actor) => {
       requirePermission(actor, "goods_receipt_inspection:update");
-      const { inspection, arrival } = await inspectionSource(actor, id, session);
+      const { inspection, arrival } = await inspectionSource(
+        actor,
+        id,
+        session,
+      );
       checkVersion(inspection, input.expectedVersion);
-      if (inspection.workflowStatus !== "DRAFT" || arrival.workflowStatus !== "DRAFT" || !inspection.items.length) {
+      if (
+        inspection.workflowStatus !== "DRAFT" ||
+        arrival.workflowStatus !== "DRAFT" ||
+        !inspection.items.length
+      ) {
         throw validationError("Chỉ nhập kho phiếu nháp có dòng hàng");
       }
-      const po = await activePo(actor, arrival.header.purchaseOrderId, input.expectedPoVersion, session);
+      const po = await activePo(
+        actor,
+        arrival.header.purchaseOrderId,
+        input.expectedPoVersion,
+        session,
+      );
       await lockOpenPo(po, session);
-      await checkDeliveryReference(po, arrival, arrival.header.deliveryReference, session);
-      const staging = await defaultStagingLocation(po.header.warehouseId, session);
+      await checkDeliveryReference(
+        po,
+        arrival,
+        arrival.header.deliveryReference,
+        session,
+      );
+      const staging = await defaultStagingLocation(
+        po.header.warehouseId,
+        session,
+      );
 
       const confirmed = await confirmInSession(
-        actor, inspection, arrival, po, staging._id, input.expectedVersion, session,
+        actor,
+        inspection,
+        arrival,
+        po,
+        staging._id,
+        input.expectedVersion,
+        session,
       );
-      const { document: posted, stockTransactionId, resultRefs } = await postReceiptInSession(actor, confirmed.receipt, po, {
-        expectedVersion: confirmed.receipt.version,
-        operationKey: input.operationKey,
-        packaging: [],
-      }, session);
+      const {
+        document: posted,
+        stockTransactionId,
+        resultRefs,
+      } = await postReceiptInSession(
+        actor,
+        confirmed.receipt,
+        po,
+        {
+          expectedVersion: confirmed.receipt.version,
+          operationKey: input.operationKey,
+          packaging: [],
+        },
+        session,
+      );
       return {
         document: confirmed.inspection,
         versionBefore: input.expectedVersion,
-        resultRefs: [{ documentType: "goods_receipts", documentId: posted._id, revision: posted.version }, ...resultRefs],
+        resultRefs: [
+          {
+            documentType: "goods_receipts",
+            documentId: posted._id,
+            revision: posted.version,
+          },
+          ...resultRefs,
+        ],
         stockTransactionId,
       };
     },
@@ -373,7 +457,9 @@ export async function inspectionContext(user, id) {
   const batches = await ProductBatch.find({
     productId: { $in: po.items.map((row) => row.productId) },
     identificationStatus: "VERIFIED",
-  }).select("-calibre").lean();
+  })
+    .select("-calibre")
+    .lean();
   const products = await Product.find(
     { _id: { $in: po.items.map((row) => row.productId) } },
     "sku name manufacturerCode material surface color description baseUnit lengthMm widthMm heightMm wholeBaseUnits",
@@ -405,7 +491,9 @@ export async function inspectionContext(user, id) {
       widthMm: row.widthMm == null ? null : exact(row.widthMm).toFixed(),
       heightMm: row.heightMm == null ? null : exact(row.heightMm).toFixed(),
     })),
-    cartonUnits: UNITS.filter((row) => row.isCarton && row.isActive).map((row) => row.code),
+    cartonUnits: UNITS.filter((row) => row.isCarton && row.isActive).map(
+      (row) => row.code,
+    ),
     inactiveCartonUnits: [], // Retained for older clients.
   };
 }

@@ -39,8 +39,8 @@ export async function receiptHistory(doc, { page, limit }) {
   const events = await AuditLog.find(filter(doc)).sort({ versionAfter: -1 })
     .skip((page - 1) * limit).limit(limit + 1).lean();
   const lots = new Set(events.flatMap(event => snapshot(event).items.map(item => item.lotId)));
-  const batches = await ProductBatch.find({ _id: { $in: [...lots] } }).select('manufacturerLot').lean();
-  const labels = new Map(batches.map(row => [String(row._id), row.manufacturerLot]));
+  const batches = await ProductBatch.find({ _id: { $in: [...lots] } }).select('manufacturerLot piecesPerCarton').lean();
+  const batchesById = new Map(batches.map(row => [String(row._id), row]));
   const items = events.map(event => {
     const saved = snapshot(event);
     return {
@@ -49,10 +49,18 @@ export async function receiptHistory(doc, { page, limit }) {
       actionReason: event.reason, restoredFrom: saved.restoredFrom,
       status: saved.workflowStatus, reason: saved.reason, note: saved.note,
       evidenceCount: saved.evidenceCount,
-      lines: saved.items.map(line => ({
-        id: line._id, product: line.productNameSnapshot, lot: labels.get(line.lotId) || line.lotId,
-        quantity: line.enteredQty, unit: line.enteredUnit, quality: line.qualityCode,
-      })),
+      lines: saved.items.map(line => {
+        const batch = batchesById.get(String(line.lotId));
+        return {
+          id: line._id, product: line.productNameSnapshot, lot: batch?.manufacturerLot || line.lotId,
+          quantity: line.enteredQty, unit: line.enteredUnit, quality: line.qualityCode,
+          qtyBase: line.qtyBase != null ? String(line.qtyBase) : line.enteredQty,
+          baseUnitSnapshot: line.baseUnitSnapshot || line.enteredUnit,
+          packagingSnapshot: line.packagingSnapshot ?? (batch?.piecesPerCarton > 0
+            ? { packageUnit: 'Hộp', baseUnitsPerPackage: String(batch.piecesPerCarton) }
+            : undefined),
+        };
+      }),
     };
   });
   // Keep one extra entry for comparison across page boundaries.
