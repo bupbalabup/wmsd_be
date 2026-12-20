@@ -35,14 +35,15 @@ export async function putawayActivity(user, id) {
     ...audits.flatMap(audit => Array.isArray(attempted(audit)) ? attempted(audit).map(row => row?.locationId) : [])].filter(Boolean);
   const userIds = [task.createdBy, ...audits.map(row => row.actorId), ...reservations.map(row => row.releasedBy)].filter(Boolean);
   const [locations, users] = await Promise.all([
-    WarehouseLocation.find({ _id: { $in: locationIds } }).select('_id code').lean(),
+    WarehouseLocation.find({ _id: { $in: locationIds } }).select('_id code name').lean(),
     User.find({ _id: { $in: userIds } }).select('_id fullName username roleId').populate('roleId', 'code name').lean(),
   ]);
   const byId = rows => new Map(rows.map(row => [String(row._id), row]));
   const locationOf = byId(locations), userOf = byId(users), balanceOf = byId(balances), pointOf = byId(points), operationOf = byId(operations), postingOf = byId(postings);
   const cartonOf = new Map((task.items ?? []).map(item => [String(item._id), item.details?.cartonQtyBase]));
   const receiptLineOf = new Map((task.items ?? []).map(item => [String(item._id), String(item.sources?.[0]?.itemId ?? '')]));
-  const code = locationId => locationOf.get(String(locationId))?.code ?? null;
+  // 20/12/2026: the activity shows the location name; `locationCode` keeps its field name for the screen.
+  const code = locationId => { const row = locationOf.get(String(locationId)); return (row?.name || row?.code) ?? null; };
   const actor = (actorId, snapshot) => {
     if (!actorId) return null;
     const row = userOf.get(String(actorId));

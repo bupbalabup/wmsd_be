@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  DefectReport, GoodsArrival, GoodsInspection, GoodsReceipt, InternalTransferRequirement,
+  GoodsArrival, GoodsInspection, GoodsReceipt, InternalTransferRequirement,
   Product, ProductBatch, PurchaseOrder, PurchaseReceipt, StockReservation, StockReversal,
   StocktakeCount, StockTransaction, Supplier, TransferOrder, User, Warehouse, WarehouseLocation, models,
 } from '../../../src/models/runtime.js';
@@ -300,8 +300,6 @@ function mockReversibleStock(t, quantity, user, po) {
   read(t, StockTransaction, 'find', []);
   read(t, TransferOrder, 'exists', null);
   read(t, StocktakeCount, 'exists', null);
-  read(t, DefectReport, 'exists', null);
-  read(t, DefectReport, 'find', []);
   read(t, StockReservation, 'find', []);
   read(t, InternalTransferRequirement, 'findOne', null);
   return { ...stock, receipt, original };

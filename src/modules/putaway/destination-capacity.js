@@ -48,7 +48,7 @@ export async function storageBins(warehouseId, session, { strict = true, exclude
     if (!measurable || load?.reservedVolumeMm3 == null) { unknown.push(slot); continue; }
     free = free.minus(load.reservedVolumeMm3);
     const freeLoadKg = enforced ? exact(load.remainingKg ?? 0) : undefined;
-    bins.push({ id: String(slot._id), code: slot.code, rackCode: slot.rack?.code, level: slot.rack?.level, bay: slot.rack?.bay,
+    bins.push({ id: String(slot._id), code: slot.code, name: slot.name || slot.code, rackCode: slot.rack?.code, level: slot.rack?.level, bay: slot.rack?.bay,
       freeVolume: free, freeLoadKg, load, productIds, batchIds, location: slot });
   }
   return { warehouse, bins, unknown, locked: slots.filter(slot => locked.has(String(slot._id))), enforced };

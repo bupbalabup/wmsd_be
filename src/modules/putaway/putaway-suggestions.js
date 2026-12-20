@@ -64,7 +64,7 @@ export async function putawaySuggestions(user, id, { receiptLineId } = {}) {
     const { candidates, unavailable, mismatchCount } = binCandidates({ warehouse, bins, unknown, locked, enforced },
       { product: productOf(row), unit, demand: { productId: base.productId, batchId: base.lotId }, remaining });
     return { ...base, ...(enforced && weightOf(row) == null && { reason: 'PRODUCT_WEIGHT_MISSING' }),
-      plan: plan.parts.map(part => ({ locationId: part.binId, locationCode: binById.get(part.binId)?.code, qtyBase: part.qtyBase,
+      plan: plan.parts.map(part => ({ locationId: part.binId, locationCode: binById.get(part.binId)?.code, locationName: binById.get(part.binId)?.name ?? binById.get(part.binId)?.code, qtyBase: part.qtyBase,
         priority: part.priority, priorityCode: PRIORITY_CODES[part.priority] })),
       unplacedQtyBase: plan.unplacedQtyBase, candidates, unavailable, dimensionMismatchCount: mismatchCount };
   });

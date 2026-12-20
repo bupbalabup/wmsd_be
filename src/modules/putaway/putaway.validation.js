@@ -31,7 +31,7 @@ export const releaseReservationBody = z.object({ idempotencyKey: key, expectedVe
 }).strict().refine(v => v.reasonCode !== 'OTHER' || !!v.note, { message: 'Nhập lý do khi chọn "Lý do khác"', path: ['note'] });
 
 export const putawayListQuery = z.object({
-  status: z.enum(['OPEN', 'PARTIAL', 'CONFIRMED', 'CANCELLED']).default('OPEN'),
+  status: z.enum(['OPEN', 'PARTIAL', 'CONFIRMED', 'CANCELLED', 'ALL']).default('OPEN'),
   page: z.coerce.number().int().min(1).max(100000).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
   q: movementListFields.q,

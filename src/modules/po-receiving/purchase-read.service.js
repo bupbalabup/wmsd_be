@@ -163,7 +163,7 @@ async function custodyMetadata(document, value) {
     _id: { $in: [...locationByLine.values()].filter(Boolean) },
     warehouseId,
   })
-    .select("code")
+    .select("code name")
     .lean();
   for (const item of value.items) {
     const movement = posting.movements.find((row) =>
@@ -211,9 +211,9 @@ async function custodyMetadata(document, value) {
     const location = locationByLine.get(item._id);
     if (!location) continue;
     item.holdingLocationId = String(location);
-    item.holdingLocationCode = locations.find((row) =>
-      same(row._id, location),
-    )?.code;
+    const holding = locations.find((row) => same(row._id, location));
+    item.holdingLocationCode = holding?.code;
+    item.holdingLocationName = holding?.name || holding?.code;
   }
 }
 function receiptDisplayStatus(inspection, receipts) {

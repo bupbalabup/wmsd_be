@@ -42,8 +42,10 @@ export async function listPutaways(user, { status, page, limit, q }) {
   requirePermission(user, 'stock_transfer:read');
   requirePermission(user, 'stock_transfer:receive');
   const warehouseScope = isOwner(user) ? {} : { 'header.warehouseId': { $in: user.warehouseIds ?? [] } };
+  // 20/12/2026: ALL lists every status, so a code typed into search is found whatever its status.
   const filter = {
-    'header.taskKind': 'PUTAWAY', 'header.requirementId': { $ne: null }, workflowStatus: status,
+    'header.taskKind': 'PUTAWAY', 'header.requirementId': { $ne: null },
+    ...(status !== 'ALL' && { workflowStatus: status }),
     ...warehouseScope,
   };
   if (q) {
@@ -56,10 +58,12 @@ export async function listPutaways(user, { status, page, limit, q }) {
         { items: { $elemMatch: { productId: { $in: productIds }, 'details.qualityCode': { $ne: 'DAMAGED' } } } },
       ],
     });
+    // Search also matches the putaway order (LCV) and its requirement (YCNB) codes (20/12/2026).
     const requirementIds = await InternalTransferRequirement.distinct('_id', {
-      ...warehouseScope, 'header.taskKind': 'PUTAWAY', 'header.sourceDocumentId': { $in: receiptIds },
+      ...warehouseScope, 'header.taskKind': 'PUTAWAY',
+      $or: [{ 'header.sourceDocumentId': { $in: receiptIds } }, { documentNo: code }],
     });
-    filter['header.requirementId'] = { $in: requirementIds };
+    filter.$or = [{ 'header.requirementId': { $in: requirementIds } }, { documentNo: code }];
   }
   const [tasks, total] = await Promise.all([
     TransferOrder.find(filter).select('documentNo workflowStatus header.requirementId header.warehouseId')
