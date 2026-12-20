@@ -45,6 +45,9 @@ test("UTC-HD-009 | UC-59 Normal | Summary query with one balance of 13.75 pieces
     view: "summary",
   });
   assert.equal(result.total, 1);
+  assert.equal(result.items[0].productId, String(balance.product._id));
+  assert.equal(result.items[0].location, location.code);
+  assert.equal(result.items[0].physicalQtyBase, "13.75");
   assert.equal(result.items[0].availableQtyBase, "13.75");
 });
 
