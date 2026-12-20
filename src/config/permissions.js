@@ -154,10 +154,7 @@ const permissions = [
   { code: 'stocktake:reconcile', description: 'Đối chiếu kết quả kiểm kê', uc: ['UC-125'], roles: [WAREHOUSE] },
   { code: 'stocktake:export', description: 'Xuất/in phiếu đếm', uc: ['UC-118'], roles: [OWNER, WAREHOUSE] },
 
-  { code: 'stock_adjustment:read', description: 'Xem đề xuất điều chỉnh tồn', uc: ['UC-123'], roles: [OWNER, WAREHOUSE] },
-  { code: 'stock_adjustment:create', description: '[Ngừng dùng từ 22/11/2026] Đề xuất phương án điều chỉnh B1 — quy trình phương án đã bị thay bằng duyệt chênh lệch', uc: [], roles: [WAREHOUSE] },
-  { code: 'stock_adjustment:update', description: '[Ngừng dùng từ 22/11/2026] Sửa đề xuất / xác nhận đã thực hiện phương án B1', uc: [], roles: [WAREHOUSE] },
-  { code: 'stock_adjustment:approve', description: '[Ngừng dùng từ 22/11/2026] Duyệt/trả lại phương án B1', uc: [], roles: [OWNER] },
+  { code: 'stock_adjustment:read', description: 'Xem phiếu điều chỉnh tồn sinh khi duyệt chênh lệch kiểm kê', uc: [], roles: [OWNER, WAREHOUSE] },
   { code: 'stock_adjustment:post', description: 'Duyệt và xóa chênh lệch kiểm kê (Clear Difference, UC-93): ghi tồn về số đã đếm và mở khóa phạm vi khi xử lý hết dòng', uc: ['UC-127'], roles: [OWNER] },
 
   // ---------- FE-08: Báo cáo, truy vết, tham chiếu ngoài, quản trị ----------

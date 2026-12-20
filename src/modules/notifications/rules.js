@@ -93,12 +93,6 @@ export const rules = {
       ...(doc.createdBy ? [send('Phiếu kiểm kê đã bị hủy', null, doc.createdBy, doc.header?.warehouseId, message)] : []),
     ];
   },
-  SUBMIT_STOCKTAKE_PLAN: () => [send('Phương án kiểm kê chờ duyệt', 'stock_adjustment:approve')],
-  REVIEW_STOCKTAKE_PLAN: async ({ op }) => {
-    const decision = await m.ApprovalHistory.findById(op.decisionId).select('requestedBy decision');
-    return decision?.requestedBy ? [send(decision.decision === 'APPROVE'
-      ? 'Phương án kiểm kê đã duyệt, có thể thực hiện' : 'Phương án kiểm kê đã có quyết định', null, decision.requestedBy)] : [];
-  },
   CREATE_CR: () => [send('Đề nghị khách trả chờ chủ cửa hàng duyệt', 'customer_return:review')],
   SUBMIT_DRAFT_CR: () => [send('Đề nghị khách trả chờ chủ cửa hàng duyệt', 'customer_return:review')],
   REVIEW_CR_REQUEST: ({ op, doc }) => op.resultCode === 'OPEN'

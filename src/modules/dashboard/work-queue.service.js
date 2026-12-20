@@ -101,7 +101,7 @@ const VIEWS = {
         href: "/returns?status=PENDING_APPROVAL", detail: (id) => `/returns/${id}`, read: sources.returns("customer-returns", { status: "PENDING_APPROVAL", compact: "true" }) },
       { key: "supplier-returns", label: "Đề nghị trả nhà cung cấp chờ duyệt", hint: "Kế toán đã lập, duyệt xong kho mới xuất trả", permission: "supplier_return:review",
         href: "/supplier-returns?status=PENDING_APPROVAL", detail: (id) => `/supplier-returns/${id}`, read: sources.returns("supplier-returns", { status: "PENDING_APPROVAL" }) },
-      { key: "stocktakes", label: "Phiếu kiểm kê chờ xử lý chênh lệch", hint: "Kho đã gửi kết quả đếm, cần đếm lại hoặc chốt", permission: "stock_adjustment:approve",
+      { key: "stocktakes", label: "Phiếu kiểm kê chờ xử lý chênh lệch", hint: "Kho đã gửi kết quả đếm, cần đếm lại hoặc chốt", permission: "stock_adjustment:post",
         href: "/stocktakes?status=RECONCILING", detail: (id) => `/stocktakes/${id}`, read: sources.stocktakes({ status: "RECONCILING" }) },
     ],
   },
