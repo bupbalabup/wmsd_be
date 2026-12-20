@@ -32,6 +32,37 @@ import {
 } from "../../shared/utils/stock.js";
 import { findPurchase } from "../../shared/utils/purchase-core.js";
 
+export async function custodyResolutionTotals(receipts, session, { includeCurrentDecision = false } = {}) {
+  const totals = new Map();
+  if (!receipts.length) return totals;
+  const receiptIds = receipts.map(receipt => receipt._id);
+  const filter = {
+    workflowStatus: { $nin: ["CANCELLED", "REVERSED"] },
+    "items.sources.documentId": { $in: receiptIds },
+  };
+  const purchases = await PurchaseReceipt.find(filter).select("items").session(session).lean();
+  const releases = await CustodyRelease.find(filter).select("items").session(session).lean();
+  const approvals = includeCurrentDecision ? await ApprovalHistory.find({
+    subjectType: "custody_receipts", decisionScope: "PURCHASE_CUSTODY", decision: "APPROVE",
+    $or: receipts.map(receipt => ({ subjectId: receipt._id, subjectRevision: receipt.version - 1 })),
+  }).select("subjectId itemDecisions").session(session).lean() : [];
+  const sources = new Map(receipts.map(doc => [String(doc._id), new Set(doc.items.map(i => String(i._id)))]));
+  const add = (key, qty) => totals.set(key, (totals.get(key) ?? exact(0)).plus(String(qty)));
+  for (const doc of [...purchases, ...releases]) for (const item of doc.items) {
+    const counted = new Set();
+    for (const link of item.sources ?? []) {
+      const key = String(link.itemId);
+      if (counted.has(key) || !sources.get(String(link.documentId))?.has(key)) continue;
+      counted.add(key);
+      add(key, item.qtyBase);
+    }
+  }
+  for (const approval of approvals) for (const row of approval.itemDecisions ?? []) {
+    if (sources.get(String(approval.subjectId))?.has(String(row.itemId))) add(String(row.itemId), row.approvedQtyBase);
+  }
+  return totals;
+}
+
 export async function custodyResolutionQuantity(receipt, itemId, session, { includeCurrentDecision = false } = {}) {
   const filter = {
     workflowStatus: { $nin: ["CANCELLED", "REVERSED"] },
