@@ -13,6 +13,10 @@
 3. Khi đổi vai trò, gỡ phân công kho hoặc vô hiệu hóa tài khoản, kiểm tra công việc thuộc phạm vi bị mất trước khi lưu thay đổi.
 4. Nếu còn đồng nghiệp đủ quyền, nhóm tiếp tục trên chứng từ cũ. Nếu bị chặn, Administrator xem mã chứng từ, phân công người phù hợp hoặc chờ hoàn tất rồi thử lại.
 
+## Liên kết trong email
+
+Thư tạo tài khoản và cấp lại mật khẩu mở trang đăng nhập. Thư thông báo mở đúng chứng từ và giữ tham số của thao tác cần xử lý. Đặt `APP_URL` thành địa chỉ HTTPS của giao diện trên cả máy chủ API và tiến trình gửi thư nền. Nếu địa chỉ bị thiếu, sai định dạng, dùng HTTP hoặc trỏ về localhost, thư gửi qua SMTP dùng `https://wmsd.tanthuong.workers.dev`. Chỉ bản xem trước bằng `MAIL_TRANSPORT=console` ngoài môi trường production mới dùng được localhost.
+
 ## Quy tắc nghiệp vụ
 
 | Mã | Trường hợp | Quyết định |

@@ -1,5 +1,5 @@
 import { Notification, User } from "../../models/runtime.js";
-import { sendMail } from "../../shared/utils/mailer.js";
+import { mailAppUrl, sendMail } from "../../shared/utils/mailer.js";
 import { notificationHref } from "./sources.js";
 
 // Email copies of in-app notifications (user decision 23/11/2026).
@@ -19,22 +19,19 @@ export const initialEmailDelivery = (user) => ({
   attempts: 0,
 });
 
-const linkFor = (notification) => {
-  const base = process.env.APP_URL?.replace(/\/$/, "");
-  const path = notificationHref(notification);
-  return base && path ? `${base}${path}` : null;
-};
-
-export const notificationMail = (notification, user) => ({
-  subject: `[Tân Thương] ${notification.title}`,
-  text: [
-    `Xin chào ${user.fullName},`, "",
-    notification.title,
-    notification.message !== notification.title ? notification.message : "",
-    linkFor(notification) ? `Xem chi tiết: ${linkFor(notification)}` : "Đăng nhập hệ thống Tân Thương để xem chi tiết.", "",
-    "Thư này được gửi tự động từ thông báo trong hệ thống; vui lòng không trả lời.",
-  ].filter((line, index, all) => line !== "" || all[index - 1] !== "").join("\n"),
-});
+export function notificationMail(notification, user) {
+  const link = mailAppUrl(notificationHref(notification));
+  return {
+    subject: `[Tân Thương] ${notification.title}`,
+    text: [
+      `Xin chào ${user.fullName},`, "",
+      notification.title,
+      notification.message !== notification.title ? notification.message : "",
+      link ? `Xem chi tiết: ${link}` : "Đăng nhập hệ thống Tân Thương để xem chi tiết.", "",
+      "Thư này được gửi tự động từ thông báo trong hệ thống; vui lòng không trả lời.",
+    ].filter((line, index, all) => line !== "" || all[index - 1] !== "").join("\n"),
+  };
+}
 
 /** Sends up to `limit` pending notification emails. Returns how many were attempted. */
 export async function processNotificationEmails(limit = 20) {
