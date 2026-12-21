@@ -38,7 +38,7 @@ const canIssue = (order) => COMMITTED_CUSTOMER_REQUEST_STATUSES.includes(order.w
 export const canEditDraft = (user, issue) =>
   role(user) === 'SALES' && issue.workflowStatus === 'DRAFT' && canViewCustomerRequestIssue(user, issue) && hasPermission(user, 'goods_issue:update');
 export const canWorkIssue = (user, issue, permission) =>
-  role(user) !== 'SALES' && WAREHOUSE_SALES_ISSUE_STATUSES.includes(issue.workflowStatus)
+  role(user) === 'WAREHOUSE' && WAREHOUSE_SALES_ISSUE_STATUSES.includes(issue.workflowStatus)
   && canAccessWarehouse(user, issue.header.warehouseId) && hasPermission(user, permission);
 
 export function canCancel(user, issue) {

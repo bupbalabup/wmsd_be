@@ -275,6 +275,11 @@ describe('Lệnh xuất kho cho yêu cầu khách hàng SIMPLE (PLAN_xuat_kho_ba
     assert.equal((await search('.*')).total, 0, 'Ký tự đặc biệt được tìm theo nghĩa đen');
     const seen = expectStatus(await api('GET', `/goods-issues/${enc(issue._id)}`, undefined, fx.worker));
     assert.deepEqual([seen.workflowStatus, seen.capabilities.canPost, seen.capabilities.canEdit], ['RELEASED', true, true]);
+    const ownerView = expectStatus(await api('GET', `/goods-issues/${enc(issue._id)}`, undefined, fx.owner));
+    assert.deepEqual([ownerView.capabilities.canPost, ownerView.capabilities.canEdit, ownerView.capabilities.canCancel], [false, false, false]);
+    expectStatus(await issueAction(issue._id, 'post', {}, fx.owner), 403);
+    expectStatus(await issueAction(issue._id, 'cancel', { reason: 'Dừng giao' }, fx.owner), 403);
+    assert.equal((await issueDoc(issue._id)).workflowStatus, 'RELEASED');
     expectStatus(await issueAction(issue._id, 'release', {}, fx.sales), 400);
     assert.equal(openQty(await holdsOn(balance)), 6, 'phát hành không đổi phần đã giữ');
   });
