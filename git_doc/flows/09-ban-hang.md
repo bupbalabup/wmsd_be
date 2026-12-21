@@ -14,7 +14,7 @@ Khách đặt hàng. Sales Staff kiểm tra xem có đủ hàng để bán. Sale
 |---|---|---|
 | 1. Create Customer Request | Sales Staff | Nhập tên, số điện thoại khách, ngày giao dự kiến, sản phẩm, đơn vị và số lượng. Lưu yêu cầu nháp chưa giữ hàng. |
 | 2. Check Availability | Sales Staff | So sánh nhu cầu với [lượng có thể bán](03-ton-kho.md) trên kệ và ở ô tập kết. Đủ hàng sang bước 3. Thiếu hàng sang bước 8. |
-| 3. Confirm Customer Request | Sales Staff | Xác nhận trực tiếp đơn mới chưa sửa khi đủ hàng. Với đơn đã sửa hoặc mở lại, gửi phiên bản hiện tại cho Store Owner duyệt theo [quy tắc duyệt bản sửa](#duyệt-yêu-cầu-khách-hàng-đã-sửa). Chỉ sang bước 4 khi đơn ở trạng thái Đã xác nhận. |
+| 3. Confirm Customer Request | Sales Staff | Bấm **Xác nhận yêu cầu**. Hệ thống kiểm tra tồn khả dụng của từng sản phẩm và xác nhận ngay khi đủ hàng, kể cả với đơn đã sửa hoặc mở lại. Chuyển sang bước 4 khi đơn đã xác nhận. |
 | 4. Create Goods Issue | Sales Staff | Nhập lượng cần xuất đợt này và ngày giao lần này. Ngày giao mặc định là ngày giao dự kiến của yêu cầu và không được trước hôm nay. WMSD lập phiếu `DRAFT`, phân bổ lô và ô rồi giữ hàng cho phiếu. Sales Staff được gán kho của phiếu có thể tiếp tục sửa bản nháp do đồng nghiệp lập. Bấm **Phát hành** (hoặc **Lưu và phát hành** ngay khi lập) để chuyển phiếu sang `RELEASED`, hiển thị là Chờ xuất. |
 | 5. View Goods Issue | Warehouse Staff | Mở tab **Cần xuất** của danh sách phiếu xuất, ô Phiếu chờ xuất trên Tổng quan kho hoặc **Công việc trong ngày**. Đối chiếu sản phẩm, lô, ô, đơn vị, số lượng và ngày giao. Kho không thấy phiếu nháp. |
 | 6. Picking | Warehouse Staff | Lấy hàng tại các ô trên phiếu. Nếu lô, vị trí hoặc số thực lấy thay đổi, lưu sửa trên phiếu trước khi ghi sổ. Lần lưu đầu chuyển phiếu sang `IN_PROGRESS`, hiển thị là Đang xuất. Kho không đổi ngày giao. |
@@ -24,7 +24,7 @@ Khách đặt hàng. Sales Staff kiểm tra xem có đủ hàng để bán. Sale
 
 | Bước | Người thực hiện | Thao tác và kết quả |
 |---|---|---|
-| 8. Create Purchase Request | Sales Staff | Kiểm tra nguồn hàng đang về rồi bấm **Tạo yêu cầu mua hàng**. Nếu đang sửa đơn, WMSD lưu nội dung mới và gửi bản sửa cho Store Owner. Màn lập đề nghị mở sẵn ghi chú và lượng thiếu theo đơn vừa lưu. Kiểm tra đề nghị rồi gửi duyệt riêng ở bước 9. |
+| 8. Create Purchase Request | Sales Staff | Kiểm tra nguồn hàng đang về rồi bấm **Tạo yêu cầu mua hàng**. Nếu đang sửa đơn, WMSD lưu nội dung mới vào bản nháp. Màn lập đề nghị mở sẵn ghi chú và lượng thiếu theo đơn vừa lưu. Kiểm tra đề nghị rồi gửi duyệt riêng ở bước 9. |
 | 9. Review Purchase Request | Store Owner | Duyệt thì sang bước 10. Nếu từ chối, Sales Staff chọn sửa yêu cầu ở bước 11 hoặc hủy ở bước 12. |
 | 10. Purchase Process | Accountant | Chuyển sang [Hình 4a, bước 5](04-mua-hang.md) với đề nghị đã duyệt. Nhánh này kết thúc tại quy trình mua. Duyệt mua chưa tạo tồn để xuất. |
 | 11. Update Customer Request | Sales Staff | Sửa sản phẩm hoặc số lượng của yêu cầu nháp. Quay lại bước 2 để kiểm tra lại. |
@@ -32,20 +32,13 @@ Khách đặt hàng. Sales Staff kiểm tra xem có đủ hàng để bán. Sale
 
 **Điều kiện bổ sung.** Yêu cầu sửa đề nghị ở bước 9 đi theo Hình 4a, bước 3 rồi gửi duyệt lại. Thao tác này khác với sửa yêu cầu khách hàng ở bước 11. Chỉ Warehouse Staff được ghi sổ ở bước 7. Nếu ngừng giao phần dư, áp dụng BAN-02.
 
-### Duyệt yêu cầu khách hàng đã sửa
+### Xác nhận yêu cầu khách hàng đã sửa
 
-Sales Staff có thể **Lưu nháp** để làm tiếp. Khi gửi ở bước 3 hoặc 8, bản đã sửa cần được Store Owner duyệt, kể cả khi đã lưu nháp trước đó hoặc mở lại đơn đã xác nhận. Ở bước 3, bấm **Xác nhận yêu cầu** để hệ thống kiểm tra đủ hàng trước khi gửi. Ở bước 8, có thể gửi ngay khi thiếu hàng.
+Sales Staff có thể **Lưu nháp** để làm tiếp hoặc bấm **Xác nhận yêu cầu** ngay sau khi sửa. Đơn đủ hàng chuyển sang `CONFIRMED` và cam kết số lượng ngay. Nếu thiếu hàng, hệ thống giữ nguyên bản đã lưu.
 
-Khi chờ duyệt (`PENDING_APPROVAL`), đơn chưa cam kết hay giữ hàng và chưa thể lập phiếu xuất. Store Owner mở yêu cầu, xem **Lịch sử** để đối chiếu thay đổi rồi chọn **Duyệt yêu cầu** hoặc **Yêu cầu sửa**. Người duyệt phải khác cả người lập và người gửi duyệt.
+Đơn khách hàng trước đây chờ duyệt xuất hiện trong **Nháp**. Sales Staff cùng kho có thể sửa, xác nhận hoặc hủy. Hệ thống chỉ cam kết hàng khi xác nhận thành công. Lịch sử các lần duyệt trước đây vẫn được lưu.
 
-| Mục đích gửi duyệt | Khi Store Owner duyệt |
-|---|---|
-| Xác nhận để giao hàng (`CONFIRM`) | Hệ thống kiểm tra lại tồn khả dụng của các dòng ở phiên bản đang duyệt. Đủ hàng thì đơn chuyển sang `CONFIRMED`. Nếu thiếu hàng, đơn chưa được xác nhận. |
-| Mua bổ sung phần thiếu (`PURCHASE`) | Đơn trở về `DRAFT` với nội dung đã duyệt. Khi đủ hàng, Sales Staff có thể xác nhận bản này. Nếu sửa tiếp, phải gửi duyệt lại. [Đề nghị bổ sung](04-mua-hang.md) có quyết định duyệt riêng. |
-
-Khi chọn **Yêu cầu sửa**, Store Owner nhập lý do. Đơn về `DRAFT` để Sales Staff xem lý do, sửa rồi gửi lại. Quyết định trước chỉ áp dụng cho bản đã duyệt.
-
-Mỗi lần gửi hoặc gửi lại bản sửa, Store Owner nhận thông báo qua chuông **Thông báo**. Khi Store Owner duyệt hoặc yêu cầu sửa, kết quả gửi đến người đã gửi phiên bản đó, kể cả khi một Sales Staff cùng kho gửi thay người lập. Thông báo có mã yêu cầu, kèm lý do nếu cần sửa. Chọn thông báo để mở chi tiết. Lưu nháp hoặc xác nhận trực tiếp không phát thông báo duyệt.
+Khi thiếu hàng, bước 8 lưu đơn khách hàng ở trạng thái nháp và mở màn tạo [đề nghị bổ sung](04-mua-hang.md). Store Owner nhận thông báo khi Sales Staff gửi đề nghị mua ở bước 9.
 
 ## Quy tắc nghiệp vụ
 
@@ -83,9 +76,7 @@ Trên trang **Phiếu xuất kho**, nhập một phần số phiếu, mã tham c
 
 ## Đối chiếu với ứng dụng
 
-**Gửi và duyệt bản sửa** dùng phiên bản hiện tại của yêu cầu. Khi có thay đổi chưa lưu, `POST /customer-requests/:id/confirm` nhận thêm `draft` để lưu và gửi duyệt cùng lúc. Nếu thiếu hàng hoặc phiên bản đã thay đổi, hệ thống giữ nguyên bản đã lưu. Khi mở đề nghị mua từ bản sửa, `POST /customer-requests/:id/update` nhận `submitForPurchase: true`. Sau khi lưu thành công, FE mở `/replenishments/create`. Chỉ mở màn này chưa tạo hoặc gửi đề nghị. Store Owner dùng quyền `customer_request:approve` để duyệt qua `POST /customer-requests/:id/approve` hoặc trả về kèm lý do qua `POST /customer-requests/:id/request-revision`.
-
-Trường `requiresApproval` cho biết đơn có cần duyệt. `reviewPurpose` phân biệt `CONFIRM` và `PURCHASE`. `reviewStatus` cho biết tình trạng xét duyệt (`PENDING`, `APPROVED`, `REVISION_REQUIRED` hoặc `null`). `reviewReason` lưu lý do yêu cầu sửa. Đọc `workflowStatus` để biết đơn đã được xác nhận giao hàng hay chưa.
+**Xác nhận cùng lúc với lưu thay đổi** dùng `POST /customer-requests/:id/confirm` với phiên bản hiện tại và trường `draft` nếu có thay đổi chưa lưu. Nếu thiếu hàng hoặc phiên bản đã thay đổi, hệ thống giữ nguyên bản đã lưu. Khi mở đề nghị mua từ bản sửa, FE lưu qua `POST /customer-requests/:id/update` rồi mở `/replenishments/create`. Mở màn này chưa tạo hoặc gửi đề nghị.
 
 **Lịch sử từng yêu cầu** dùng `GET /customer-requests/:id/activity` với quyền `customer_request:read` và cùng phạm vi xem chi tiết. Các sự kiện xếp từ mới đến cũ, kèm thời gian, người thao tác, kết quả, lý do, trạng thái và phiên bản nếu có. Lịch sử chỉ hiện sự kiện của những phiếu xuất liên kết mà người xem được phép đọc. Phiên bản của phiếu xuất được phân biệt với phiên bản yêu cầu.
 
