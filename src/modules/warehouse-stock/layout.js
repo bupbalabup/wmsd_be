@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { Warehouse, WarehouseLocation } from '../../models/runtime.js';
-import { isOwner, requirePermission, requireWarehouseAccess } from '../../shared/utils/access.js';
-import { validationError } from '../../shared/utils/ApiError.js';
+import { requirePermission, requireWarehouseAccess } from '../../shared/utils/access.js';
+import { forbiddenError, validationError, versionConflict } from '../../shared/utils/ApiError.js';
 import { transaction } from '../../shared/utils/persistence.js';
 import { appendAudit } from '../../shared/utils/audit.js';
 import { rectanglesOverlap, applicationIssues, palletIssues, heightWarnings } from './layout-geometry.js';
@@ -10,6 +10,11 @@ import { locationTypeForFunction, createLocationsForNewSlots, syncLocationSizesF
 
 const point = z.object({ x: z.number().finite().min(0).max(1000), y: z.number().finite().min(0).max(1000) }).strict();
 const id=z.string().trim().min(1).max(80),name=z.string().trim().min(1).max(120),size=z.number().finite().min(0.01).max(1000);
+const functionList = z.array(z.object({ id, name }).strict()).max(100).refine(
+  rows => new Set(rows.map(row => row.id)).size === rows.length
+    && new Set(rows.map(row => row.name.normalize().toLocaleLowerCase('vi'))).size === rows.length,
+  'Chức năng bị trùng mã hoặc tên',
+);
 const palletPlan=z.object({rows:z.number().int().min(1).max(100),columns:z.number().int().min(1).max(100),palletWidth:size,palletLength:size,gap:z.number().min(0).max(100),margin:z.number().min(0).max(100)}).strict();
 const layerItem=z.object({id,productCode:name,lotCode:name,cartons:z.number().int().positive().max(Number.MAX_SAFE_INTEGER)}).strict();
 const palletLayer=z.object({id,height:z.number().finite().min(0.01).max(100),items:z.array(layerItem).min(1).max(100)}).strict();
@@ -21,7 +26,7 @@ export const layoutSchema = z.object({
   height: z.number().positive().max(100),
   doors: z.array(z.object({ edge: z.number().int().min(0), offset: z.number().min(0), width: z.number().positive(), height: z.number().positive() }).strict()).max(100),
   maxStackHeight:z.number().positive().max(100).optional(),
-  functions:z.array(z.object({id,name}).strict()).max(100).optional(),
+  functions:functionList.optional(),
   zones:z.array(zoneSchema).max(100).optional(),
 }).strict().superRefine((layout, context) => {
   const points = layout.points;
@@ -35,7 +40,6 @@ export const layoutSchema = z.object({
   palletIssues(layout).forEach(fail);
   const functions=layout.functions||[],zones=layout.zones||[],limit=layout.maxStackHeight??layout.height;
   if(limit>layout.height)fail('Giới hạn xếp hàng không được cao hơn tường kho');
-  if(new Set(functions.map(f=>f.id)).size!==functions.length||new Set(functions.map(f=>f.name.toLocaleLowerCase('vi'))).size!==functions.length)fail('Chức năng bị trùng mã hoặc tên');
   if(new Set(zones.map(zone=>zone.id)).size!==zones.length)fail('Mã khu vực bị trùng');
   const allSlots=zones.flatMap(zone=>zone.slots);
   const allPallets=allSlots.flatMap(slot=>slot.pallets||[]);
@@ -67,6 +71,59 @@ export const layoutSchema = z.object({
     if(layout.doors.some((other,j)=>j<index&&other.edge===door.edge&&door.offset<other.offset+other.width&&other.offset<door.offset+door.width)) fail('Các cửa không được chồng nhau');
   });
 });
+export const saveLayoutFunctionsSchema = z.object({
+  warehouseId: oid,
+  expectedUpdatedAt: z.iso.datetime(),
+  functions: functionList,
+}).strict();
+
+const activeDraft = { isActive: true, layout3d: { $type: 'object' } };
+const catalogueFields = 'name updatedAt layout3d.functions layout3d.zones.functionId layout3dApplied.zones.functionId';
+function catalogue(warehouse) {
+  const zones = [...(warehouse.layout3d?.zones ?? []), ...(warehouse.layout3dApplied?.zones ?? [])];
+  return {
+    warehouseId: String(warehouse._id),
+    warehouseName: warehouse.name,
+    updatedAt: warehouse.updatedAt,
+    functions: (warehouse.layout3d?.functions ?? []).map(({ id, name }) => ({ id, name })),
+    usedIds: [...new Set(zones.map(zone => zone.functionId).filter(Boolean))],
+  };
+}
+
+export async function getLayoutFunctions(user) {
+  requirePermission(user, 'warehouse_layout_function:update');
+  const warehouse = await Warehouse.findOne({ ...activeDraft, _id: { $in: user.warehouseIds ?? [] } })
+    .select(catalogueFields).lean();
+  return warehouse ? catalogue(warehouse) : null;
+}
+
+export async function saveLayoutFunctions(user, { warehouseId, expectedUpdatedAt, functions }) {
+  requirePermission(user, 'warehouse_layout_function:update');
+  requireWarehouseAccess(user, warehouseId);
+  const filter = { ...activeDraft, _id: warehouseId, updatedAt: new Date(expectedUpdatedAt) };
+  const conflict = () => versionConflict('Thiết kế kho đã thay đổi hoặc không còn khả dụng. Hãy tải lại trước khi lưu.');
+  return transaction(async session => {
+    const warehouse = await Warehouse.findOne(filter).select(catalogueFields).session(session).lean();
+    if (!warehouse) throw conflict();
+    const before = catalogue(warehouse);
+    const previousNames = new Map(before.functions.map(row => [row.id, row.name]));
+    const nextNames = new Map(functions.map(row => [row.id, row.name]));
+    if (before.usedIds.some(id => previousNames.get(id) !== nextNames.get(id))) {
+      throw validationError('Không thể đổi hoặc xóa chức năng đang dùng trong bản nháp hoặc sơ đồ đã áp dụng.');
+    }
+    const updatedAt = new Date(Math.max(Date.now(), filter.updatedAt.getTime() + 1));
+    const result = await Warehouse.updateOne(filter, { $set: { 'layout3d.functions': functions, updatedAt } },
+      { session, timestamps: false, runValidators: true });
+    if (!result.matchedCount) throw conflict();
+    await appendAudit({
+      actorId: user._id, action: 'UPDATE_WAREHOUSE_LAYOUT_FUNCTIONS', entityType: 'warehouses',
+      entityId: warehouseId, warehouseIds: [warehouseId], session,
+      changes: [{ field: 'layout3d.functions', before: before.functions, after: functions }],
+    });
+    return { ...before, functions, updatedAt };
+  });
+}
+
 export const saveLayoutSchema=z.object({layout:layoutSchema,expectedUpdatedAt:z.string().datetime(),apply:z.boolean().optional(),createLocationForSlots:z.array(id).max(2000).optional()}).strict();
 export async function saveLayout(user,id,input) {
   requirePermission(user,'warehouse_location:update'); requireWarehouseAccess(user,id);
@@ -78,7 +135,10 @@ export async function saveLayout(user,id,input) {
   return transaction(async session => {
     const previous=await Warehouse.findOne({_id:id,updatedAt:new Date(input.expectedUpdatedAt)}).session(session);
     if(!previous)throw validationError('Kho đã thay đổi hoặc không tồn tại. Hãy tải lại trước khi lưu.');
-    if(!isOwner(user)&&JSON.stringify(previous.layout3d?.functions||[])!==JSON.stringify(input.layout.functions||[]))requirePermission(user,'warehouse_layout_function:update');
+    const saved = previous.layout3d?.functions ?? [], submitted = input.layout.functions ?? [];
+    if (saved.length !== submitted.length || saved.some((row, i) => row.id !== submitted[i].id || row.name !== submitted[i].name)) {
+      throw forbiddenError('Chỉ quản trị viên được sửa danh mục chức năng khu vực trong phần cài đặt.');
+    }
     const issues=applicationIssues(input.layout);
     if(input.apply&&issues.length)throw validationError(issues.join(' '));
     const linkedSlots=(input.layout.zones||[]).flatMap(zone=>zone.slots).filter(slot=>slot.locationId);

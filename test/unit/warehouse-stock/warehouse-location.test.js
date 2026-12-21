@@ -7,10 +7,13 @@ warehouseCreateBody,
 warehouseEditBody,
 createBody as createLocation,
 } from "../../../src/modules/warehouse-stock/validation.js";
-import { layoutSchema } from "../../../src/modules/warehouse-stock/layout.js";
+import {
+  getLayoutFunctions, layoutSchema, saveLayout, saveLayoutFunctions, saveLayoutFunctionsSchema,
+} from "../../../src/modules/warehouse-stock/layout.js";
 import { saveWarehouse, saveLocation } from "../../../src/modules/warehouse-stock/service.js";
 import { applicationIssues } from "../../../src/modules/warehouse-stock/layout-geometry.js";
 import { id, user, setup, rejectedWith, query, read, commandActor, captureSaves } from "../../helpers/warehouse-unit.js";
+import { mockTransaction } from "../../helpers/unit-persistence.js";
 
 function noLocationContents() {
   for (const model of [m.StockHoldingPoint, m.InventoryBalance, m.ProductBatch, m.Product, m.TransferOrder]) {
@@ -250,6 +253,67 @@ test("UTC-HD-007 | UC-50 Boundary | Valid rectangular floor then collinear floor
     }).success,
     false,
   );
+});
+
+test("Warehouse layout | getLayoutFunctions | Admin sees only the assigned draft catalogue and both sets of references", async () => {
+  const updatedAt = new Date();
+  const functions = [{ id: "a", name: "Storage" }, { id: "b", name: "Staging" }];
+  const lookup = read(m.Warehouse, "findOne", {
+    _id: id(1), name: "West", updatedAt,
+    layout3d: { functions, zones: [{ functionId: "a" }, { functionId: "" }] },
+    layout3dApplied: { zones: [{ functionId: "b" }, { functionId: "a" }] },
+  });
+  assert.deepEqual(await getLayoutFunctions(user("ADMIN")), {
+    warehouseId: id(1), warehouseName: "West", updatedAt, functions, usedIds: ["a", "b"],
+  });
+  assert.deepEqual(lookup.mock.calls[0].arguments[0]._id, { $in: [id(1)] });
+  assert.equal(lookup.mock.calls[0].arguments[0].isActive, true);
+});
+
+test("Warehouse layout | saveLayoutFunctions | Admin updates only the draft catalogue and records the change", async (t) => {
+  mockTransaction(t);
+  const admin = { ...user("ADMIN"), _id: id(10), username: "admin" };
+  const stamp = new Date();
+  const functions = [{ id: "a", name: "Storage" }];
+  read(m.User, "findById", admin);
+  read(m.Warehouse, "findOne", { _id: id(1), name: "West", updatedAt: stamp, layout3d: {} });
+  const write = read(m.Warehouse, "updateOne", { matchedCount: 1 });
+  const audits = captureSaves(m.AuditLog);
+  const result = await saveLayoutFunctions(admin, { warehouseId: id(1), expectedUpdatedAt: stamp.toISOString(), functions });
+  assert.ok(result.updatedAt > stamp);
+  assert.deepEqual(result.functions, functions);
+  const [filter, update] = write.mock.calls[0].arguments;
+  assert.deepEqual(filter.updatedAt, stamp);
+  assert.deepEqual(update, { $set: { "layout3d.functions": functions, updatedAt: result.updatedAt } });
+  assert.equal(audits[0].action, "UPDATE_WAREHOUSE_LAYOUT_FUNCTIONS");
+  assert.equal(String(audits[0].actorId), admin._id);
+});
+
+test("Warehouse layout | saveLayout | Owner cannot replace the catalogue inside a drawing", async (t) => {
+  mockTransaction(t);
+  read(m.Warehouse, "findOne", { layout3d: { functions: [{ id: "a", name: "Storage" }] } });
+  await assert.rejects(saveLayout(user("OWNER"), id(1), {
+    expectedUpdatedAt: new Date().toISOString(),
+    layout: { height: 4, doors: [], points: [{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 0, y: 5 }], functions: [] },
+  }), rejectedWith(403));
+});
+
+test("Warehouse layout | saveLayoutFunctions | Assigned admin cannot remove a function still in the applied drawing", async (t) => {
+  mockTransaction(t);
+  read(m.Warehouse, "findOne", {
+    _id: id(1), layout3d: { functions: [{ id: "a", name: "Storage" }] },
+    layout3dApplied: { zones: [{ functionId: "a" }] },
+  });
+  await assert.rejects(saveLayoutFunctions(user("ADMIN"), {
+    warehouseId: id(1), expectedUpdatedAt: new Date().toISOString(), functions: [],
+  }), rejectedWith(400));
+});
+
+test("Warehouse layout | saveLayoutFunctionsSchema | Reject duplicate names and unrelated changes", () => {
+  const body = { warehouseId: id(1), expectedUpdatedAt: new Date().toISOString(), functions: [{ id: "a", name: "Storage" }] };
+  assert.equal(saveLayoutFunctionsSchema.safeParse(body).success, true);
+  assert.equal(saveLayoutFunctionsSchema.safeParse({ ...body, functions: [...body.functions, { id: "b", name: " storage " }] }).success, false);
+  assert.equal(saveLayoutFunctionsSchema.safeParse({ ...body, zones: [] }).success, false);
 });
 
 test("UTC-HD-008 | UC-51 Abnormal | Pickable STORAGE then QUARANTINE location | Validation accepts STORAGE and rejects pickable QUARANTINE", () => {

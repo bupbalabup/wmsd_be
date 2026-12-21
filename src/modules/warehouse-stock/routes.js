@@ -1,11 +1,12 @@
 import { Router } from 'express';
 import { authenticate } from '../../middlewares/auth.js';
+import checkPermission from '../../middlewares/permission.js';
 import { catchAsync } from '../../shared/utils/catchAsync.js';
 import { formatApiResponse } from '../../shared/utils/ApiResponse.js';
 import { validationError } from '../../shared/utils/ApiError.js';
 import * as v from './validation.js';
 import * as service from './service.js';
-import { saveLayout, saveLayoutSchema } from './layout.js';
+import { getLayoutFunctions, saveLayoutFunctions, saveLayoutFunctionsSchema, saveLayout, saveLayoutSchema } from './layout.js';
 const router=Router();
 const parse=(schema,data)=>{const result=schema.safeParse(data);if(!result.success)throw validationError('Thông tin hoặc bộ lọc không hợp lệ');return result.data;};
 const get = (path, action, schema = v.listQuery) => router.get(path, authenticate, catchAsync(async (req, res) => {
@@ -20,7 +21,16 @@ get('/warehouse-catalogue/:id',(user,q,params)=>service.warehouseDetail(user,par
 get('/warehouse-catalogue/:id/weight-readiness',(user,q,params)=>service.warehouseWeightReadiness(user,parse(v.oid,params.id)));
 router.post('/warehouse-catalogue/:id/weight-enforcement',authenticate,catchAsync(async(req,res)=>formatApiResponse(res,{data:await service.setWeightEnforcement(req.user,parse(v.oid,req.params.id),parse(v.weightEnforcementBody,req.body))})));
 get('/warehouse-catalogue/:id/products',(user,query,params)=>service.warehouseProducts(user,parse(v.oid,params.id),query));
-router.put('/warehouse-catalogue/:id/layout',authenticate,catchAsync(async(req,res)=>{
+router.get('/warehouse-layout-functions', authenticate, catchAsync(async (req, res) => {
+  // Keep data:null explicit when no assigned warehouse has a draft.
+  res.json({ success: true, message: 'Success', data: await getLayoutFunctions(req.user) });
+}));
+router.put('/warehouse-layout-functions', authenticate, checkPermission('warehouse_layout_function:update'), catchAsync(async (req, res) => {
+  const body = saveLayoutFunctionsSchema.safeParse(req.body);
+  if (!body.success) throw validationError(body.error.issues[0]?.message || 'Danh mục chức năng không hợp lệ');
+  formatApiResponse(res, { data: await saveLayoutFunctions(req.user, body.data) });
+}));
+router.put('/warehouse-catalogue/:id/layout',authenticate,checkPermission('warehouse_location:update'),catchAsync(async(req,res)=>{
   const body=saveLayoutSchema.safeParse(req.body);
   if(!body.success)throw validationError(body.error.issues[0]?.message||'Thiết kế không hợp lệ');
   formatApiResponse(res,{data:await saveLayout(req.user,parse(v.oid,req.params.id),body.data)});
