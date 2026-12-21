@@ -32,7 +32,7 @@ Bảng liệt kê từng collection trong ứng dụng. Nhấn tên model để 
 | `stocktake_snapshots` | [StocktakeSnapshot](../src/models/stocktake-snapshot.model.js) | Số sổ của dòng tại thời điểm kiểm kê. |
 | `stocktake_counts` | [StocktakeCount](../src/models/stocktake-count.model.js) | Từng lần kiểm đếm gắn với dòng, người đếm và thời gian. |
 | `stocktake_location_locks` | [StocktakeLocationLock](../src/models/stocktake-location-lock.model.js) | Các ô đang bị khóa bởi phiên kiểm kê. |
-| `notifications` | [Notification](../src/models/notification.model.js) | Thông báo theo người nhận và trạng thái đọc. |
+| `notifications` | [Notification](../src/models/notification.model.js) | Thông báo theo người nhận và trạng thái đọc. `emailDelivery` hỗ trợ `PROCESSING`, `leaseToken`, `leaseUntil` và `nextAttemptAt` để gửi email an toàn chống gửi trùng và thử lại giãn cách; kèm chỉ mục hàng đợi email (`emailDelivery.status`, `archivedAt`, `emailDelivery.nextAttemptAt`, `occurredAt`) và chỉ mục cảnh báo tồn thấp (`conditionKey`, `conditionState`, `recipientId`). |
 | `audit_logs` | [AuditLog](../src/models/audit-log.model.js) | Nhật ký thao tác và nội dung phiên bản phiếu OTHER đã lưu. |
 | `system_events` | [SystemEvent](../src/models/system-event.model.js) | Sự kiện nghiệp vụ dùng cho xử lý sau giao dịch. |
 | `operation_records` | [OperationRecord](../src/models/operation-record.model.js) | Dấu vết thực thi để nhận diện yêu cầu gửi lại. |

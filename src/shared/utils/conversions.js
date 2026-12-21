@@ -3,7 +3,13 @@ import {
   OperationRecord,
   ProductBatch,
 } from "../../models/runtime.js";
-import { AREA_UNITS, CARTON_CODES, UNITS, findUnit, cartonFactorError } from "./units.js";
+import {
+  AREA_UNITS,
+  CARTON_CODES,
+  UNITS,
+  findUnit,
+  cartonFactorError,
+} from "./units.js";
 import { exact, ExactDecimal, sameId } from "../../models/model-utils.js";
 import {
   duplicateError,
@@ -23,11 +29,7 @@ export const lotPackaging = (batch, packageUnit) => ({
 });
 
 // The one unit lookup by code (plan "Đơn vị tính lấy từ danh mục", 06/12/2026). required: false returns null for a saved line whose code left the catalogue.
-export async function findUom(
-  code,
-  session,
-  { required = true } = {},
-) {
+export async function findUom(code, session, { required = true } = {}) {
   const uom = findUnit(code);
   if (!uom && required)
     throw validationError(
@@ -47,7 +49,8 @@ export async function cartonUnitCode(
 ) {
   if (enteredUom?.isCarton) return enteredUom.code;
   const fromConversion = async (productBatchId) => {
-    if (cartonConversions) return cartonConversions(product._id, productBatchId)?.uomId;
+    if (cartonConversions)
+      return cartonConversions(product._id, productBatchId)?.uomId;
     const conversion = await Conversion.findOne({
       productId: product._id,
       productBatchId,
@@ -70,22 +73,29 @@ export const loadCartonCodes = async () => new Set(CARTON_CODES);
 
 // Load the latest active carton conversions for an import in one read.
 export async function preloadCartonConversions(productIds, batchIds, session) {
-  const rows = productIds.length ? await Conversion.find({
-    productId: { $in: productIds },
-    productBatchId: { $in: [null, ...batchIds] },
-    uomId: { $in: CARTON_CODES },
-    validFrom: { $lte: new Date() },
-  }).select('productId productBatchId uomId basePerUnit').sort({ validFrom: -1, _id: -1 })
-    .session(session ?? null).lean() : [];
+  const rows = productIds.length
+    ? await Conversion.find({
+        productId: { $in: productIds },
+        productBatchId: { $in: [null, ...batchIds] },
+        uomId: { $in: CARTON_CODES },
+        validFrom: { $lte: new Date() },
+      })
+        .select("productId productBatchId uomId basePerUnit")
+        .sort({ validFrom: -1, _id: -1 })
+        .session(session ?? null)
+        .lean()
+    : [];
   const latest = new Map();
-  const key = (productId, batchId, unit) => `${productId}|${batchId ?? ''}|${unit ?? ''}`;
+  const key = (productId, batchId, unit) =>
+    `${productId}|${batchId ?? ""}|${unit ?? ""}`;
   for (const row of rows) {
     for (const unit of [row.uomId, undefined]) {
       const scope = key(row.productId, row.productBatchId, unit);
       if (!latest.has(scope)) latest.set(scope, row);
     }
   }
-  return (productId, batchId, unit) => latest.get(key(productId, batchId, unit));
+  return (productId, batchId, unit) =>
+    latest.get(key(productId, batchId, unit));
 }
 
 export async function productCartonFactors(productIds, session = null) {
@@ -115,13 +125,20 @@ export async function productCartonFactors(productIds, session = null) {
 }
 
 export function isCartonLine(item, cartonCodes) {
-  const { enteredUnit, baseUnitSnapshot, packagingSnapshot, baseUnitsPerUnit } = item;
+  const { enteredUnit, baseUnitSnapshot, packagingSnapshot, baseUnitsPerUnit } =
+    item;
   if (!enteredUnit?.trim()) return false;
   if (cartonCodes?.has(enteredUnit)) return true;
-  if (enteredUnit === baseUnitSnapshot || enteredUnit !== packagingSnapshot?.packageUnit)
+  if (
+    enteredUnit === baseUnitSnapshot ||
+    enteredUnit !== packagingSnapshot?.packageUnit
+  )
     return false;
   const perPackage = packagingSnapshot.baseUnitsPerPackage;
-  if (!String(perPackage ?? "").trim() || !String(baseUnitsPerUnit ?? "").trim())
+  if (
+    !String(perPackage ?? "").trim() ||
+    !String(baseUnitsPerUnit ?? "").trim()
+  )
     return false;
   const factor = exact(baseUnitsPerUnit);
   return factor.gt(0) && factor.eq(exact(perPackage));
@@ -168,8 +185,13 @@ export async function resolvePurchaseConversion(
   const sourceBatch =
     source.productBatchId &&
     (await ProductBatch.findById(source.productBatchId).session(session));
-  if (source.productBatchId && (!sourceBatch || !sameId(sourceBatch.productId, product._id) ||
-      sourceBatch.identificationStatus !== "VERIFIED" || !factor.eq(sourceBatch.piecesPerCarton)))
+  if (
+    source.productBatchId &&
+    (!sourceBatch ||
+      !sameId(sourceBatch.productId, product._id) ||
+      sourceBatch.identificationStatus !== "VERIFIED" ||
+      !factor.eq(sourceBatch.piecesPerCarton))
+  )
     throw validationError("Quy đổi hộp không khớp lô đã xác minh");
   return {
     factor,
@@ -182,25 +204,43 @@ export async function resolvePurchaseConversion(
 // A lot may have been withdrawn or removed after its last conversion was recorded.
 // Apply the same eligibility check in the option list and when resolving an unassigned line.
 export const eligibleConversionStages = () => [
-  { $lookup: {
-    from: ProductBatch.collection.name,
-    localField: "productBatchId", foreignField: "_id",
-    pipeline: [
-      { $match: { identificationStatus: "VERIFIED" } },
-      { $project: { productId: 1, piecesPerCarton: 1 } },
-    ],
-    as: "verifiedBatch",
-  } },
-  { $match: { $or: [
-    { productBatchId: null },
-    { $expr: { $and: [
-      { $eq: ["$productId", { $first: "$verifiedBatch.productId" }] },
-      { $or: [
-        { $not: [{ $in: ["$uomId", CARTON_CODES] }] },
-        { $eq: ["$basePerUnit", { $first: "$verifiedBatch.piecesPerCarton" }] },
-      ] },
-    ] } },
-  ] } },
+  {
+    $lookup: {
+      from: ProductBatch.collection.name,
+      localField: "productBatchId",
+      foreignField: "_id",
+      pipeline: [
+        { $match: { identificationStatus: "VERIFIED" } },
+        { $project: { productId: 1, piecesPerCarton: 1 } },
+      ],
+      as: "verifiedBatch",
+    },
+  },
+  {
+    $match: {
+      $or: [
+        { productBatchId: null },
+        {
+          $expr: {
+            $and: [
+              { $eq: ["$productId", { $first: "$verifiedBatch.productId" }] },
+              {
+                $or: [
+                  { $not: [{ $in: ["$uomId", CARTON_CODES] }] },
+                  {
+                    $eq: [
+                      "$basePerUnit",
+                      { $first: "$verifiedBatch.piecesPerCarton" },
+                    ],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    },
+  },
   { $unset: "verifiedBatch" },
 ];
 
@@ -211,9 +251,11 @@ async function findConversion(
   session,
   { lotFirstCarton = false, enteredUom, cartonConversions } = {},
 ) {
-  const uom = enteredUom ?? await findUom(enteredUnit, session);
-  if (uom.code !== enteredUnit) throw validationError("Đơn vị quy đổi không khớp");
-  if (batch && !sameId(batch.productId, product._id)) throw validationError("Lô không thuộc sản phẩm");
+  const uom = enteredUom ?? (await findUom(enteredUnit, session));
+  if (uom.code !== enteredUnit)
+    throw validationError("Đơn vị quy đổi không khớp");
+  if (batch && !sameId(batch.productId, product._id))
+    throw validationError("Lô không thuộc sản phẩm");
   if (enteredUnit === product.baseUnit) return { factor: exact("1"), uom };
 
   const scope = {
@@ -221,12 +263,21 @@ async function findConversion(
     uomId: uom.code,
     validFrom: { $lte: new Date() },
   };
-  const latest = (productBatchId) => cartonConversions && uom.isCarton
-    ? cartonConversions(product._id, productBatchId, uom.code)
-    : Conversion.findOne({ ...scope, productBatchId }).sort({ validFrom: -1, _id: -1 }).session(session);
+  const latest = (productBatchId) =>
+    cartonConversions && uom.isCarton
+      ? cartonConversions(product._id, productBatchId, uom.code)
+      : Conversion.findOne({ ...scope, productBatchId })
+          .sort({ validFrom: -1, _id: -1 })
+          .session(session);
   const latestVerified = async () => {
     const [row] = await Conversion.aggregate([
-      { $match: { ...scope, productId: Conversion.schema.path("productId").cast(product._id), productBatchId: { $ne: null } } },
+      {
+        $match: {
+          ...scope,
+          productId: Conversion.schema.path("productId").cast(product._id),
+          productBatchId: { $ne: null },
+        },
+      },
       { $sort: { validFrom: -1, _id: -1 } },
       ...eligibleConversionStages(),
       { $limit: 1 },
@@ -234,10 +285,10 @@ async function findConversion(
     return row;
   };
   const conversion = batch
-    ? (await latest(batch._id)) ?? (await latest(null))
+    ? ((await latest(batch._id)) ?? (await latest(null)))
     : lotFirstCarton && uom.isCarton
-      ? (await latestVerified()) ?? (await latest(null))
-      : (await latest(null)) ?? (await latestVerified());
+      ? ((await latestVerified()) ?? (await latest(null)))
+      : ((await latest(null)) ?? (await latestVerified()));
   // A lot's cartons hold its verified piecesPerCarton; a different product-level factor would break the sealed-carton quantity.
   if (
     batch &&
@@ -268,11 +319,7 @@ export async function areaFactor(uom, product, session) {
     uom.code === product.baseUnit
   )
     return null;
-  return areaFactorFor(
-    uom,
-    product,
-    findUnit(product.baseUnit),
-  );
+  return areaFactorFor(uom, product, findUnit(product.baseUnit));
 }
 
 // Same factor with the product's base Uom already loaded (bulk catalogue import).
@@ -582,7 +629,9 @@ export async function syncLotConversions(batch, product, user, session) {
   const error = cartonFactorError(product.baseUnit, batch.piecesPerCarton);
   if (error) throw validationError(error);
   if (batch.identificationStatus !== "VERIFIED") return;
-  for (const uom of UNITS.filter((row) => row.isCarton && row.code !== product.baseUnit)) {
+  for (const uom of UNITS.filter(
+    (row) => row.isCarton && row.code !== product.baseUnit,
+  )) {
     const scope = {
       productId: product._id,
       productBatchId: batch._id,

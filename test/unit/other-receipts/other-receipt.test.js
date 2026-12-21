@@ -210,6 +210,27 @@ for (const approvedVersion of [3, 2]) {
   });
 }
 
+test('ghi sổ phiếu nhập khác trả resultRefs chứa transfer_orders khi mở lệnh cất hàng', async (t) => {
+  const worker = actor();
+  const receipt = otherReceipt(worker, { workflowStatus: 'APPROVED', version: 3, approvedVersion: 3, evidenceIds: [] });
+  mockOther(t, worker, receipt);
+  mockIntakeCatalogue(t);
+  mockStockBalance(t);
+  mockDocumentNumbers(t, warehouse, [InternalTransferRequirement, TransferOrder]);
+  read(t, InternalTransferRequirement, 'findOne', null);
+  t.mock.method(User, 'updateMany', async () => ({ matchedCount: 1 }));
+  captureSaves(t, InternalTransferRequirement);
+  const tasks = captureSaves(t, TransferOrder);
+
+  const receiptResult = await postOtherReceipt(worker, receipt._id, command(receipt, { packaging: [] }));
+  assert.equal(tasks.length, 1);
+  assert.ok(Array.isArray(receiptResult.resultRefs));
+  assert.deepEqual(
+    receiptResult.resultRefs.find((row) => row.documentType === 'transfer_orders'),
+    { documentType: 'transfer_orders', documentId: String(tasks[0]._id), revision: tasks[0].version },
+  );
+});
+
 test('UT-MTD-OTHER-13 putawayRows chỉ lấy các dòng hàng đạt (GOOD) từ phiếu nhập khác', () => {
   const user = actor();
   const receipt = otherReceipt(user, {

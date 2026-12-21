@@ -28,5 +28,12 @@ export function createNotificationSchema() {
   );
   notifications.index({ recipientId: 1, readAt: 1, createdAt: -1 });
   notifications.index({ recipientId: 1, archivedAt: 1, occurredAt: -1, _id: -1 });
+  notifications.index({
+    "emailDelivery.status": 1,
+    archivedAt: 1,
+    "emailDelivery.nextAttemptAt": 1,
+    occurredAt: 1,
+  });
+  notifications.index({ conditionKey: 1, conditionState: 1, recipientId: 1 });
   return notifications;
 }

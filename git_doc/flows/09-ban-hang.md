@@ -45,7 +45,9 @@ Khi chờ duyệt (`PENDING_APPROVAL`), đơn chưa cam kết hay giữ hàng v�
 
 Khi chọn **Yêu cầu sửa**, Store Owner nhập lý do. Đơn về `DRAFT` để Sales Staff xem lý do, sửa rồi gửi lại. Quyết định trước chỉ áp dụng cho bản đã duyệt.
 
-Mỗi lần gửi hoặc gửi lại bản sửa, Store Owner nhận thông báo qua chuông **Thông báo**. Khi Store Owner duyệt hoặc yêu cầu sửa, kết quả gửi đến người đã gửi phiên bản đó, kể cả khi một Sales Staff cùng kho gửi thay người lập. Thông báo có mã yêu cầu, kèm lý do nếu cần sửa. Chọn thông báo để mở chi tiết. Lưu nháp hoặc xác nhận trực tiếp không phát thông báo duyệt.
+Mỗi lần gửi hoặc gửi lại bản sửa, Store Owner nhận thông báo in-app (`emailDelivery.status = SKIPPED`) qua chuông **Thông báo**. Khi Store Owner duyệt hoặc yêu cầu sửa, kết quả gửi đến người đã gửi phiên bản đó, kể cả khi một Sales Staff cùng kho gửi thay người lập. Thông báo có mã yêu cầu, kèm lý do nếu cần sửa. Chọn thông báo để mở chi tiết. Lưu nháp hoặc xác nhận trực tiếp không phát thông báo duyệt.
+
+Với phiếu xuất bán trực tiếp (`DIRECT`), khi Sales Staff phát hành (`RELEASE_GOODS_ISSUE`), Warehouse Staff thuộc kho nhận thông báo phiếu chờ xuất. Khi phiếu bị hủy (`CANCEL_GOODS_ISSUE`) hoặc hoàn tất ghi sổ xuất (`POST_GOODS_ISSUE`), người lập phiếu và người lập yêu cầu khách hàng nhận thông báo (trừ chính người thực hiện thao tác). Khi ghi sổ phiếu nhập khác (`POST_OTHER_RECEIPT`) hoặc nhận hàng khách trả vào khu tập kết (`RECEIVE_CR`, `INSPECT_AND_RECEIVE_CR`) sinh lệnh cất `PUTAWAY`, Warehouse Staff nhận thêm thông báo yêu cầu cất hàng mới.
 
 ## Quy tắc nghiệp vụ
 
