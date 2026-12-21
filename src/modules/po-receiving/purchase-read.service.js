@@ -72,7 +72,7 @@ async function custodyContext(documents, inspections) {
     InventoryBalance.find({ _id: { $in: balanceIds } }).lean(),
     SupplierReturn.find({
       "items.details.originLineId": { $in: documents.flatMap(doc => doc.items.map(i => i._id)) },
-      workflowStatus: { $nin: ["CANCELLED", "REJECTED", "REFUSED", "DRAFT", "REVISION_REQUIRED"] },
+      workflowStatus: { $nin: ["CANCELLED", "REJECTED", "REFUSED", "DRAFT"] },
     }).lean(),
     postings.length ? StockTransaction.find({
       operation: "STOCKTAKE_CLOSE",

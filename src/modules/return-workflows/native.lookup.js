@@ -70,7 +70,7 @@ async function sourceContextForPage(rows, Model, purpose) {
     supplier ? [] : m.ReturnQuantityClaim.find({ sourceLineId: { $in: ids }, claimKind: { $in: ['CR', 'FD'] } }),
     customer ? m.CustomerReturn.find({ 'items.details.originalIssueLineId': { $in: ids } }).select('items._id items.details.originalIssueLineId items.lotId').lean() : [],
     supplier ? m.SupplierReturn.find({ 'items.details.originLineId': { $in: ids },
-      workflowStatus: { $nin: ['CANCELLED', 'REJECTED', 'REFUSED', 'DRAFT', 'REVISION_REQUIRED'] } }) : [],
+      workflowStatus: { $nin: ['CANCELLED', 'REJECTED', 'REFUSED', 'DRAFT'] } }) : [],
     customer ? m.FailedDeliveryReceipt.find({ workflowStatus: 'POSTED', 'items.details.salesIssueLineId': { $in: ids } }).select('items._id items.details.salesIssueLineId').lean() : [],
     custodyResolutionTotals([...documents.get(m.CustodyReceipt)?.values() ?? []], null, { includeCurrentDecision: true }),
   ]);

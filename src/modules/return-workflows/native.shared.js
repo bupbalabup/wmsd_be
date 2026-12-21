@@ -83,6 +83,7 @@ export async function scoped(Model,id,user,session,permission) {
  if(!warehouse&&Model===m.CustomerRequest){const requests=await m.WarehouseIssueRequest.find({'header.customerRequestId':doc._id}).session(session);warehouse=requests.find(r=>canAccessWarehouse(user,r.header.requestedWarehouseId))?.header.requestedWarehouseId;}
  if(!warehouse)throw notFoundError('Không xác định được kho của hồ sơ');
  requireWarehouseAccess(user,warehouse);
+ if((Model===m.CustomerReturn||Model===m.SupplierReturn)&&doc.workflowStatus==='DRAFT'&&!doc.header.wasSubmitted&&!same(doc.createdBy,user._id))throw notFoundError();
  if(Model===m.CustomerReturn && hasPermission(user,'customer_return:create')&&!hasPermission(user,'customer_return:inspect')&&!same(doc.createdBy,user._id))throw notFoundError();
  return doc;
 }

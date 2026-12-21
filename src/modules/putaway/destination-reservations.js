@@ -31,6 +31,14 @@ async function taskReplay(id, user, session) {
 
 const close = (row, status, reason, now) => Object.assign(row, { status, closeReason: reason, closedAt: now });
 
+export async function putawaySourceForWrite(task, actor, session) {
+  const requirement = await InternalTransferRequirement.findById(task.header.requirementId).session(session);
+  const receipt = requirement && await GoodsReceipt.findById(requirement.header.sourceDocumentId).session(session);
+  if (!receipt || !same(receipt.header.warehouseId, task.header.warehouseId)) throw notFoundError();
+  if (receipt.documentKind === 'CUSTOMER_RETURN') requirePermission(actor, 'customer_return:post');
+  return { requirement, receipt };
+}
+
 /** Volume check of a planned reservation; the same occupied/reserved rows as the load check. */
 function assertVolume(location, warehouse, { occupied, reserved }, requested) {
   for (const row of requested) assertStorageDimensions(row.product, location, warehouse);
@@ -56,9 +64,7 @@ export function reserveDestinations(user, id, input) {
     if (task.header.taskKind !== 'PUTAWAY' || !task.header.requirementId) throw notFoundError();
     checkVersion(task, input.expectedVersion);
     if (!['OPEN', 'PARTIAL'].includes(task.workflowStatus)) throw validationError('Lệnh cất hàng không còn mở');
-    const requirement = await InternalTransferRequirement.findById(task.header.requirementId).session(session);
-    const receipt = requirement && await GoodsReceipt.findById(requirement.header.sourceDocumentId).session(session);
-    if (!receipt || !same(receipt.header.warehouseId, task.header.warehouseId)) throw notFoundError();
+    const { receipt } = await putawaySourceForWrite(task, actor, session);
     const rows = putawayRows(receipt);
     const remaining = new Map((await stagingProgress(task, receipt, await taskPostings(task._id, session), session)).map(row => [row.receiptLineId, exact(row.remainingQtyBase)]));
     const products = await Product.find({ _id: { $in: rows.map(row => row.productId) } })
@@ -169,6 +175,7 @@ export function releaseDestinationReservation(user, id, reservationId, input) {
     const task = await taskReplay(id, actor, session);
     if (task.header.taskKind !== 'PUTAWAY' || !task.header.requirementId) throw notFoundError();
     checkVersion(task, input.expectedVersion);
+    await putawaySourceForWrite(task, actor, session);
     const row = (task.destinationReservations ?? []).find(item => same(item._id, reservationId));
     if (!row) throw notFoundError();
     const now = new Date(), status = row.status === 'ACTIVE' && row.expiresAt <= now ? 'EXPIRED' : row.status;

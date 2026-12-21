@@ -27,7 +27,7 @@ const DOCUMENT_GROUPS = [
 // Vietnamese labels are derived on read; documents store only the status code.
 const STATUS_LABELS = {
   DRAFT: "Nháp", OPEN: "Đang mở", CREATED: "Đã tạo", SUBMITTED: "Chờ duyệt", PENDING_APPROVAL: "Chờ duyệt",
-  APPROVED: "Đã duyệt", ACCEPTED: "Đã chấp nhận", REJECTED: "Đã từ chối", REVISION_REQUIRED: "Cần chỉnh sửa",
+  APPROVED: "Đã duyệt", ACCEPTED: "Đã chấp nhận", REJECTED: "Đã từ chối",
   RETURNED: "Trả lại bổ sung", RELEASED: "Đã giao kho", READY: "Sẵn sàng xuất", PARTIAL: "Đang thực hiện",
   PICKED: "Đã soạn", ISSUED: "Đã xuất kho", HANDED_OVER: "Đã bàn giao vận chuyển", DISPATCHED: "Đã xuất trả",
   DELIVERED: "Đã giao", CONFIRMED: "Đã xác nhận", POSTED: "Đã ghi sổ", REVERSED: "Đã đảo",
@@ -79,8 +79,12 @@ export async function quickSearch(user, { q, limit }) {
     (await m.CustomerRequest.find({ documentNo: pattern, ...await customerRequestScopeFilter(user) }).sort({ createdAt: -1 }).limit(limit).select("documentNo workflowStatus createdAt").lean())
       .map((d) => item(d._id, d.documentNo, STATUS_LABELS[d.workflowStatus] || d.workflowStatus, `/customer-requests/${encodeURIComponent(String(d._id))}`)));
   for (const group of DOCUMENT_GROUPS) {
+    const returns = group.model === "CustomerReturn" || group.model === "SupplierReturn";
+    const returnScope = group.model === "CustomerReturn" && hasPermission(user, "customer_return:create")
+      ? { createdBy: user._id }
+      : { $or: [{ workflowStatus: { $ne: "DRAFT" } }, { createdBy: user._id }, { "header.wasSubmitted": true }] };
     add(group.key, group.label, group.permission, async () =>
-      (await m[group.model].find({ documentNo: pattern, ...scope, ...(group.privateDrafts && draftScope(group)) }).sort({ createdAt: -1 }).limit(limit).select("documentNo workflowStatus createdAt").lean())
+      (await m[group.model].find({ documentNo: pattern, ...scope, ...(returns && returnScope), ...(group.privateDrafts && draftScope(group)) }).sort({ createdAt: -1 }).limit(limit).select("documentNo workflowStatus createdAt").lean())
         .map((d) => item(d._id, d.documentNo, group.labels?.[d.workflowStatus] || STATUS_LABELS[d.workflowStatus] || d.workflowStatus, `${group.path}/${encodeURIComponent(String(d._id))}`)));
   }
 

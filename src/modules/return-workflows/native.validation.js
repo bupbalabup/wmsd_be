@@ -19,9 +19,10 @@ export const portions=z.array(z.object({packagingState:z.enum(['SEALED','OPEN','
 export const params=z.object({id:documentIdentifier});
 export const listSchema=z.object({query:z.object({
  plannedFrom:z.string().date().optional(),plannedTo:z.string().date().optional(),
- compact:z.enum(['true','false']).optional(),page:z.coerce.number().int().min(1).default(1),limit:z.coerce.number().int().min(1).max(100).default(25),search:z.string().trim().max(100).optional(),status:z.string().max(180).regex(/^[A-Z_]+(?:,[A-Z_]+)*$/).transform(value=>value.split(',')).optional(),receivable:z.enum(['true','false']).optional(),supplierId:id.optional(),warehouseId:id.optional(),lotId:id.optional(),locationId:id.optional(),ownerPartyId:id.optional(),hasEvidence:z.enum(['yes','no']).optional(),unresolvedOnly:z.enum(['yes','no']).optional(),sourceKind:z.string().max(30).optional()}).strict()
+ compact:z.enum(['true','false']).optional(),page:z.coerce.number().int().min(1).default(1),limit:z.coerce.number().int().min(1).max(100).default(25),search:z.string().trim().max(100).optional(),status:z.string().max(180).regex(/^[A-Z_]+(?:,[A-Z_]+)*$/).transform(value=>value.split(',')).optional(),receivable:z.enum(['true','false']).optional(),stockOrder:z.literal('true').optional(),supplierId:id.optional(),warehouseId:id.optional(),lotId:id.optional(),locationId:id.optional(),ownerPartyId:id.optional(),hasEvidence:z.enum(['yes','no']).optional(),unresolvedOnly:z.enum(['yes','no']).optional(),sourceKind:z.string().max(30).optional()}).strict()
  .refine(q=>!q.plannedFrom||!q.plannedTo||q.plannedFrom<=q.plannedTo,'Ngày kết thúc phải từ ngày bắt đầu')});
 export const idSchema=z.object({params});
+export const activitySchema=z.object({params,query:z.object({documentId:documentIdentifier.optional()}).strict()});
 export const optionsSchema=z.object({query:z.object({compact:z.enum(['true','false']).optional()}).strict()});
 export const returnInspectionListSchema = z.object({ query: z.object({
  page: z.coerce.number().int().min(1).max(10000).default(1),
@@ -67,7 +68,7 @@ export const agreementSchema=mutation({...base,evidenceIds:optionalEvidenceIds,r
 export const dispatchSchema=mutation({...base,evidenceIds:optionalEvidenceIds,recipientName:note,postingDraftId:documentIdentifier.optional(),lines:unique({lineId:id,qtyBase:qty})});
 export const ackSchema=mutation({...base,evidenceIds:optionalEvidenceIds,supersedesAcknowledgementId:documentIdentifier.optional(),lines:unique({lineId:id,qtyBase:qty,outcome:z.enum(['ACCEPTED','REJECTED','DAMAGED'])})});
 export const replaceCustomerInspectionSchema=mutation({...base,inspectionVersion:z.number().int().positive()});
-export const requestReviewSchema=mutation({expectedVersion:base.expectedVersion,idempotencyKey:key,decision:z.enum(['APPROVE','REVISE']),reason:note.optional()});
+export const requestReviewSchema=mutation({expectedVersion:base.expectedVersion,idempotencyKey:key,decision:z.enum(['APPROVE','REJECT','REVISE']),reason:note.optional()});
 export const closeSchema=mutation({...base,shortClose:z.literal(true).optional()});
 const receiptFields={...base,note:note.optional(),lines:unique({lineId:id,qtyBase:qty,locationId:id,qualityCode:z.enum(['GOOD','DAMAGED','BLOCKED']),portions})};
 export const receiptSchema=mutation({...receiptFields,evidenceIds:optionalEvidenceIds});

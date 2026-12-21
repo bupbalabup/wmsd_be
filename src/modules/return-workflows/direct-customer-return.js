@@ -1,3 +1,4 @@
+import { voucherResult } from './return-activity.js';
 import { defaultStagingLocation } from '../../shared/utils/stock.js';
 import { automaticPutaway } from '../putaway/putaway.service.js';
 import * as s from './native.shared.js';
@@ -167,5 +168,5 @@ export async function receiveDirect(doc, actor, input, session, operationId, app
     const claims = await m.ReturnQuantityClaim.find({ requestLineId: { $in: doc.items.map(i => i._id) } }).session(session);
     doc.workflowStatus = claims.every(c => s.remainingClaim(c).isZero()) ? 'COMPLETED' : 'PARTIAL';
   }
-  return { stockTransactionId: posting._id, resultRefs: [s.ref(receipt)] };
+  return { stockTransactionId: posting._id, ...voucherResult([receipt]) };
 }

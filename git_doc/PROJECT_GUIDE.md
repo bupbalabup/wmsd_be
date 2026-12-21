@@ -14,7 +14,7 @@ Các [tuyến đọc lịch sử](../src/modules/document-activity/activity.rout
 |---|---|---|
 | Store Owner | Chính sách, danh mục, tồn đầu kỳ, duyệt chứng từ và chốt kiểm kê | Duyệt riêng từng [bản sửa yêu cầu khách hàng](flows/09-ban-hang.md) và [đề nghị bổ sung](flows/04-mua-hang.md). Không đếm thay nhân viên, không tự duyệt dòng mình đếm. Không thay Warehouse Staff ghi sổ OTHER. |
 | Warehouse Staff | Nhập, cất, chuyển, xuất, kiểm đếm và xử lý hàng | Kiểm tra kho, trạng thái và quyền của từng hành động. Không lập phiếu xuất bán (Sales Staff lập từ yêu cầu khách hàng); lập phiếu xuất khác và phiếu xuất trả từ đơn trả nhà cung cấp đã duyệt. |
-| Sales Staff | Đề nghị bổ sung, yêu cầu khách hàng, lập phiếu xuất liên kết (chọn ngày giao, lưu nháp rồi phát hành) và đề nghị khách trả | Chỉ xem và xử lý yêu cầu khách hàng cùng phiếu xuất liên kết trong kho được gán, kể cả bản nháp do đồng nghiệp cùng kho lập. Đề nghị bổ sung chưa gửi chỉ người lập thấy. Không tự ghi sổ xuất. |
+| Sales Staff | Đề nghị bổ sung, yêu cầu khách hàng, lập phiếu xuất liên kết (chọn ngày giao, lưu nháp rồi phát hành) và đề nghị khách trả | Chỉ xem và xử lý yêu cầu khách hàng cùng phiếu xuất liên kết trong kho được gán, kể cả bản nháp do đồng nghiệp cùng kho lập. Đề nghị bổ sung chưa gửi chỉ người lập thấy. Chỉ người lập sửa và gửi lại đề nghị trả hàng khi chủ cửa hàng yêu cầu sửa. Không tự ghi sổ xuất. |
 | Accountant | Đơn mua, nhà cung cấp, đề nghị trả nhà cung cấp và xác minh tham chiếu | Không trực tiếp điều chỉnh số đếm. |
 | Administrator | Tài khoản, gán vai trò, phạm vi kho và theo dõi kỹ thuật | Quyền quản trị không cấp quyền nghiệp vụ kho. |
 

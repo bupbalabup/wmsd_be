@@ -1,3 +1,4 @@
+import { returnSnapshot, voucherResult } from './return-activity.js';
 import { UNIT } from '../../shared/utils/units.js';
 import { effectiveQuantities } from '../../shared/utils/stock-ledger-read.js';
 import { defaultStagingLocation, freeQuantity, freeQuantities, moveStock, stocktakeLockedLocations } from '../../shared/utils/stock.js';
@@ -72,7 +73,7 @@ async function returnedAndCommitted(supplierId, productIds, session) {
   const rows = await m.SupplierReturn.find({
     'header.supplierId': supplierId,
     'items.productId': { $in: productIds },
-    workflowStatus: { $nin: ['DRAFT', 'REVISION_REQUIRED', 'REJECTED', 'CANCELLED', 'REFUSED'] },
+    workflowStatus: { $nin: ['DRAFT', 'REJECTED', 'CANCELLED', 'REFUSED'] },
   }).session(session);
   const issues = await m.SupplierReturnIssue.find({
     'header.supplierReturnId': { $in: rows.map(row => row._id) }, workflowStatus: 'POSTED',
@@ -176,6 +177,7 @@ export async function buildSupplierStockOrder(input, doc, actor, session) {
     [], input.saveDraft ? 'DRAFT' : 'PENDING_APPROVAL', input.note);
   if (!same(order.header.warehouseId, warehouseId)) throw validationError('Không thể đổi kho của đơn trả hàng');
   s.applyPlannedDate(order, input.plannedDate);
+  if (!input.saveDraft) order.header.wasSubmitted = true;
   order.header.supplierId = supplierId;
   order.note = input.note;
   order.items = [];
@@ -192,7 +194,7 @@ export async function buildSupplierStockOrder(input, doc, actor, session) {
       details: { phase: 'STOCK_ORDER', ownerType: 'STORE', unitReturnPrice: row.unitReturnPrice } });
   }
   if (!doc) await order.save({ session });
-  return { document: order };
+  return { document: order, auditChanges: [{ field: 'returnRequest', after: returnSnapshot(order) }] };
 }
 
 async function draftIssue(doc, session) {
@@ -235,7 +237,7 @@ async function cancelStockIssue(doc, issue, actor, session, input) {
   issue.cancelReason = packed ? 'Hoàn hàng từ khu tập kết về vị trí lấy ban đầu' : 'Hủy phiếu trước khi tập kết';
   await saveVersion(issue, issue.version, session);
   doc.workflowStatus = 'READY';
-  return { resultRefs: [ref(issue)], stockTransactionId: posting?._id };
+  return { ...voucherResult([issue]), stockTransactionId: posting?._id };
 }
 
 export async function executeStockOrder(step, doc, actor, session, input) {
@@ -255,7 +257,7 @@ export async function executeStockOrder(step, doc, actor, session, input) {
     issue.sources = [source(doc, null, 'SUPPLIER_RETURN')];
     await issue.save({ session });
     doc.workflowStatus = 'ISSUE_DRAFT';
-    return { resultRefs: [ref(issue)] };
+    return voucherResult([issue]);
   }
 
   const issue = await draftIssue(doc, session);
@@ -294,7 +296,7 @@ export async function executeStockOrder(step, doc, actor, session, input) {
     }
     doc.workflowStatus = 'PICKED';
     await saveVersion(issue, issue.version, session);
-    return { resultRefs: [ref(issue)] };
+    return voucherResult([issue]);
   }
 
   if (step === 'pack') {
@@ -318,7 +320,7 @@ export async function executeStockOrder(step, doc, actor, session, input) {
     doc.workflowStatus = 'PACKED';
     issue.header.stagingLocationId = staging._id;
     await saveVersion(issue, issue.version, session);
-    return { resultRefs: [ref(issue)], stockTransactionId: posting._id };
+    return { ...voucherResult([issue]), stockTransactionId: posting._id };
   }
 
   const posting = beginStock(issue, actor, 'GI_SR', input);
@@ -338,7 +340,7 @@ export async function executeStockOrder(step, doc, actor, session, input) {
   await savePosted(issue, posting, actor, session);
   doc.workflowStatus = 'COMPLETED';
   doc.closure = { closedBy: actor._id, closedAt: now, reason: 'Đã xuất trả nhà cung cấp' };
-  return { resultRefs: [ref(issue)], stockTransactionId: posting._id };
+  return { ...voucherResult([issue]), stockTransactionId: posting._id };
 }
 
 const reservationKey = (issue, line, phase) => 'SR-' + phase + ':' + issue._id + ':' + line._id;

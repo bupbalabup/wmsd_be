@@ -34,7 +34,7 @@ async function consumed(d, item, session) {
   // Supplier returns commit the same held goods; their releases source the return, not this receipt, so nothing counts twice.
   const returns = await SupplierReturn.find({
     'items.details.originLineId': item._id,
-    workflowStatus: { $nin: ['CANCELLED', 'REJECTED', 'REFUSED', 'DRAFT', 'REVISION_REQUIRED'] },
+    workflowStatus: { $nin: ['CANCELLED', 'REJECTED', 'REFUSED', 'DRAFT'] },
   }).session(session);
   for (const doc of returns) {
     for (const row of doc.items) {
