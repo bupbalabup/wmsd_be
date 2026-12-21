@@ -9,6 +9,13 @@ export const stockLookupQuery = z.object({
 const text = max => z.string().trim().min(1).max(max);
 const dimension = z.string().regex(/^\d{1,14}(\.\d{1,6})?$/).refine(v => Number(v) > 0);
 export const listQuery = z.object({ page: z.coerce.number().int().min(1).max(100000).default(1), limit: z.coerce.number().int().min(1).max(100).default(20), q: text(100).optional(), inStockOnly: z.literal('true').optional(), availableOnly: z.literal('true').optional(), view: z.enum(['summary','full']).optional(), balanceId: oid.optional(), warehouseId: oid.optional(), locationId: oid.optional(), productId: oid.optional(), batchId: oid.optional(), quality: text(30).optional(), ownerType: z.enum(['STORE','CUSTOMER','SUPPLIER']).optional(), active: z.enum(['true','false']).optional(), type: z.enum(['RECEIVING','STORAGE','STAGING','QUARANTINE','CUSTODY']).optional(), operation: text(40).optional(), from: z.iso.datetime({offset:true}).optional(), to: z.iso.datetime({offset:true}).optional() }).strict().refine(q => !q.from || !q.to || new Date(q.from) <= new Date(q.to));
+
+// Availability is computed across all matches before paging. Batch only the Excel reads.
+export const inventoryExportQuery = listQuery.safeExtend({
+  availableOnly: z.literal('true').default('true'),
+  limit: z.coerce.number().int().min(1).max(10_000).default(10_000),
+});
+
 const locationDimension = z.union([dimension, z.number().positive().transform(value => String(value))]);
 // 09/12/2026 (Phase 5D): maximum load in kg, positive, at most 3 decimals; null removes the limit.
 const loadKg = /^\d{1,14}(\.\d{1,3})?$/;

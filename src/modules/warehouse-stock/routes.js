@@ -8,7 +8,10 @@ import * as service from './service.js';
 import { saveLayout, saveLayoutSchema } from './layout.js';
 const router=Router();
 const parse=(schema,data)=>{const result=schema.safeParse(data);if(!result.success)throw validationError('Thông tin hoặc bộ lọc không hợp lệ');return result.data;};
-const get=(path,action)=>router.get(path,authenticate,catchAsync(async(req,res)=>formatApiResponse(res,{data:await action(req.user,parse(v.listQuery,req.query),req.params)})));
+const get = (path, action, schema = v.listQuery) => router.get(path, authenticate, catchAsync(async (req, res) => {
+  const query = parse(schema, req.query);
+  formatApiResponse(res, { data: await action(req.user, query, req.params) });
+}));
 get('/warehouse-overview',user=>service.overview(user));
 get('/warehouses',user=>service.options(user,'warehouse_location:read'));
 get('/warehouse-catalogue',(user)=>service.warehouseList(user));
@@ -46,7 +49,8 @@ router.patch('/warehouse-locations/:id',authenticate,catchAsync(async(req,res)=>
 router.post('/warehouse-catalogue',authenticate,catchAsync(async(req,res)=>formatApiResponse(res,{data:await service.saveWarehouse(req.user,null,parse(v.warehouseCreateBody,req.body))})));
 router.patch('/warehouse-catalogue/:id',authenticate,catchAsync(async(req,res)=>formatApiResponse(res,{data:await service.saveWarehouse(req.user,parse(v.oid,req.params.id),parse(v.warehouseEditBody,req.body))})));
 get('/inventory/options',user=>service.options(user,'inventory:read'));
-get('/inventory',(user,query)=>service.inventory(user,query));
+get('/inventory', service.inventory);
+get('/inventory/export', service.inventory, v.inventoryExportQuery);
 router.get('/inventory/lookup', authenticate, catchAsync(async (req, res) => {
   const { productIds } = parse(v.stockLookupQuery, req.query);
   formatApiResponse(res, { data: await service.stockLookup(req.user, productIds) });
