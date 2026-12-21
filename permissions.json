@@ -899,7 +899,7 @@
   },
   {
     "code": "stock_adjustment:read",
-    "description": "Xem đề xuất điều chỉnh tồn",
+    "description": "Xem phiếu điều chỉnh tồn sinh khi duyệt chênh lệch kiểm kê",
     "uc": [
       "UC-89",
       "UC-90"
@@ -907,36 +907,6 @@
     "roles": [
       "OWNER",
       "WAREHOUSE"
-    ]
-  },
-  {
-    "code": "stock_adjustment:create",
-    "description": "[Ngừng dùng từ 22/11/2026] Đề xuất phương án điều chỉnh B1 — quy trình phương án đã bị thay bằng duyệt chênh lệch",
-    "uc": [
-      "UC-91"
-    ],
-    "roles": [
-      "WAREHOUSE"
-    ]
-  },
-  {
-    "code": "stock_adjustment:update",
-    "description": "[Ngừng dùng từ 22/11/2026] Sửa đề xuất / xác nhận đã thực hiện phương án B1",
-    "uc": [
-      "UC-91"
-    ],
-    "roles": [
-      "WAREHOUSE"
-    ]
-  },
-  {
-    "code": "stock_adjustment:approve",
-    "description": "[Ngừng dùng từ 22/11/2026] Duyệt/trả lại phương án B1",
-    "uc": [
-      "UC-92"
-    ],
-    "roles": [
-      "OWNER"
     ]
   },
   {

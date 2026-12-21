@@ -237,7 +237,10 @@ function mockDetails(t, docs, postings, staged) {
   read(t, Product, "find", [product]);
   // Remaining putaway is capped at the free stock left on the receipt line's staging balance.
   const source = stock({ _id: docs.task.createdBy }, stagePoint, staged);
-  byId(t, InventoryBalance, source);
+  t.mock.method(InventoryBalance, "find", filter => {
+    assert.deepEqual(filter._id.$in.map(String), [String(source._id)]);
+    return query([source]);
+  });
   byId(t, StockTransaction, {
     _id: docs.receipt.stockTransactionId,
     movements: [{ sourceLineId: docs.receipt.items[0]._id, toBalanceId: source._id }],
@@ -353,7 +356,7 @@ function mockStorage(
   });
   t.mock.method(InventoryBalance, "find", (f) =>
     query(
-      balances.filter(
+      f._id ? balances.filter(b => matches(f._id.$in, b._id)) : balances.filter(
         (b) =>
           matches(f.holdingPointId.$in, b.holdingPointId) &&
           Number(b.quantityBase) > 0,
@@ -531,6 +534,23 @@ test("UTC-HD-PA-072 | UC-72 | createRequirement | Normal: posted purchase receip
   assert.equal(calls.postings.length, 0);
   assert.equal(result.resultRefs[0].documentId, requirement._id);
 });
+
+for (const action of ["reserve", "release", "confirm"]) {
+  test(`Owner cannot ${action} customer return putaway`, async (t) => {
+    const user = actor("OWNER");
+    const docs = openPutaway(actor());
+    docs.receipt = { ...docs.receipt.toObject(), documentKind: "CUSTOMER_RETURN" };
+    const hold = holdSpace(docs, "6");
+    mockStorage(t, user, docs);
+    const input = { expectedVersion: 2, idempotencyKey: "return-" + action };
+    const command = action === "release"
+      ? releaseDestinationReservation(user, taskId, hold._id, { ...input, reasonCode: "PLAN_CHANGED" })
+      : action === "reserve"
+        ? reserveDestinations(user, taskId, { ...input, destinations: [] })
+        : confirmTask(user, taskId, { ...input, destinations: [destination(docs.receipt, "6")] });
+    await assert.rejects(command, { statusCode: 403 });
+  });
+}
 
 test("UTC-HD-PA-073 | UC-73 | confirmTask | Normal: store all six tiles", async (t) => {
   const user = actor();

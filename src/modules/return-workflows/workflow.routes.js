@@ -16,6 +16,8 @@ router.get('/return-workflows/lookup',authenticate,validate(v.lookupSchema),cont
 router.get('/return-workflows/:id/context',authenticate,checkPermission('external_reference:create'),validate(v.idSchema),controller.context);
 for(const [resource,[,permission]] of Object.entries(resources)){
  router.get(`/${resource}`,authenticate,checkPermission(permission),validate(v.listSchema),controller.list(resource));
+ if(resource==='customer-returns'||resource==='supplier-returns')
+  router.get(`/${resource}/:id/activity`,authenticate,checkPermission(permission),validate(v.activitySchema),controller.activity(resource));
  router.get(`/${resource}/:id`,authenticate,checkPermission(permission),validate(v.idSchema),controller.detail(resource));
 }
 for(const [resource,permission,schema,handler,file] of [
@@ -34,6 +36,7 @@ for(const [path,permission,schema,handler] of [
 ])router.post(`/${path}`,authenticate,checkPermission(permission),validate(schema),handler);
 router.post('/return-workflows/:id/evidence',authenticate,validate(v.idSchema),uploadSingleImage,controller.uploadEvidence);
 router.get('/return-workflows/:id/evidence/:evidenceId',authenticate,validate(v.idSchema),controller.downloadEvidence);
+router.get('/return-workflows/:id/evidence/:evidenceId/thumbnail',authenticate,validate(v.idSchema),controller.evidenceThumbnail);
 router.get('/lots/:id/trace',authenticate,validate(v.idSchema),controller.traceLot);
 router.get('/lots/:id/trace/records',authenticate,validate(v.traceRecordsSchema),controller.lotRecords);
 router.get('/lots/:id/trace/evidence/:evidenceId',authenticate,validate(v.idSchema),controller.lotEvidence);

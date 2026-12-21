@@ -28,7 +28,7 @@ const readPermissions = new Map(Object.entries({
 const sourceKey = (id) => `${typeof id}:${id}`;
 const objectIdText = /^[a-f\d]{24}$/i;
 
-export async function lotMovementDocuments(user, rows) {
+export async function lotMovementDocuments(user, rows, { includeReason = false } = {}) {
   const groups = new Map();
   for (const { sourceType, sourceId } of rows) {
     if (sourceId == null) continue;
@@ -52,7 +52,8 @@ export async function lotMovementDocuments(user, rows) {
       $or: [{ _id: { $in: [...sourceIds, ...objectIds] } }, { documentNo: { $in: codes } }],
     }, { projection: { documentNo: 1, documentKind: 1, 'header.warehouseId': 1,
       'header.sourceWarehouseId': 1, 'header.destinationWarehouseId': 1,
-      'header.requestId': 1, 'header.warehouseIds': 1, 'header.taskKind': 1 } }).toArray();
+      'header.requestId': 1, 'header.warehouseIds': 1, 'header.taskKind': 1,
+      ...(includeReason && { 'header.reason': 1, note: 1 }) } }).toArray();
 
     const owner = isOwner(user);
     const byId = new Map(matches.map((doc) => [sourceKey(doc._id), doc]));
@@ -80,7 +81,10 @@ export async function lotMovementDocuments(user, rows) {
           inScope = Array.isArray(warehouseIds) && warehouseIds.length > 0 && warehouseIds.every(canAccess);
         } else inScope = canAccess(header?.warehouseId);
       }
-      if (inScope) readable.set(key, { id: String(doc._id), documentNo: doc.documentNo, documentKind: doc.documentKind ?? type });
+      if (inScope) readable.set(key, {
+        id: String(doc._id), documentNo: doc.documentNo, documentKind: doc.documentKind ?? type,
+        ...(includeReason && { reason: header?.reason ?? doc.note ?? null }),
+      });
     }
     return [sourceType, readable];
   })));

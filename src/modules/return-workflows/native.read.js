@@ -10,7 +10,7 @@ import * as s from './native.shared.js';
 import { inspectFile, evidenceStorage } from '../../shared/utils/evidence-storage.js';
 import { currentRole, rolePermissions } from '../../shared/utils/userRole.js';
 import { stocktakeLockedLocations } from '../../shared/utils/stock.js';
-import { cartonUnitCode } from '../../shared/utils/conversions.js';
+import { cartonUnitCode, preloadCartonConversions } from '../../shared/utils/conversions.js';
 const {m,serialize,scoped,hasPermission,requirePermission,requireWarehouseAccess,canAccessWarehouse,notFoundError,validationError,same,exact,newId,source,ref,command,saveVersion,checkVersion}=s;
 const rootEntries=[[m.SalesGoodsIssue,'goods_issue:read'],...Object.values(s.resources),[m.SupplierReturnIssue,'supplier_return:read'],[m.CustodyRelease,'supplier_return:read'],[m.PurchaseOrder,'external_reference:create'],[m.PurchaseReceipt,'goods_receipt_inspection:read'],[m.CustomerReturnReceipt,'customer_return:read'],[m.FailedDeliveryReceipt,'failed_delivery:read'],[m.OtherGoodsReceipt,'goods_receipt_other:read'],[m.CustomerRequest,'external_reference:create']];
 const scope=user=>currentRole(user)?.code==='OWNER'?{}:{'header.warehouseId':{$in:user.warehouseIds??[]}};
@@ -31,6 +31,9 @@ const presentReturn=(user,resource,doc)=>canSeeReturnPrices(user,resource)?doc:r
 export async function list(user,resource,query){
  const [Model,permission]=s.resources[resource];requirePermission(user,permission);const filter={...scope(user)};
  if(resource==='customer-returns'&&hasPermission(user,'customer_return:create')&&!hasPermission(user,'customer_return:inspect'))filter.createdBy=user._id;
+ if(resource==='customer-returns'||resource==='supplier-returns'){
+  filter.$and=[{$or:[{workflowStatus:{$ne:'DRAFT'}},{createdBy:user._id},{'header.wasSubmitted':true}]}];
+ }
  if(query.warehouseId){requireWarehouseAccess(user,query.warehouseId);filter['header.warehouseId']=query.warehouseId;}
  if((query.plannedFrom||query.plannedTo)&&['customer-returns','supplier-returns'].includes(resource)){
   filter['header.plannedDate']={
@@ -38,27 +41,37 @@ export async function list(user,resource,query){
   };
  }
  if(query.status)filter.workflowStatus={$in:query.status};if(query.supplierId)filter['header.supplierId']=query.supplierId;
+ if(resource==='supplier-returns'&&query.stockOrder==='true')filter['header.stockOrder']=true;
  if(query.search){
   const match={$regex:query.search.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),$options:'i'};
   filter.$or=[{documentNo:match},{note:match},{'header.agreementReference':match}];
   if(resource==='customer-returns')filter.$or.push(
+   {'header.customerName':match},{'header.customerPhone':match},
    {'items.sources':{$elemMatch:{subjectCollection:'sales_goods_issues',relationCode:'RETURN_SOURCE',documentId:match}}},
    {'items.details.reason':match},
   );
  }
  if(query.lotId)filter['items.lotId']=query.lotId;if(query.hasEvidence)filter['evidenceIds.0']={$exists:query.hasEvidence==='yes'};
  if(query.unresolvedOnly){
-  const ended=resource==='supplier-returns'?['CLOSED','COMPLETED','REFUSED']:['CLOSED','COMPLETED'];
-  filter.workflowStatus=query.unresolvedOnly==='yes'?{...filter.workflowStatus,$nin:ended}
-   :{$in:query.status?.filter(status=>ended.includes(status))??ended};
+  const ended=resource==='supplier-returns'?['CLOSED','COMPLETED','REFUSED','REJECTED']:['CLOSED','COMPLETED'];
+  const resolved=[{workflowStatus:{$in:ended}}];
+  // A rejected inspection can still require handback. A rejected request has no inspection.
+  if(resource==='customer-returns')resolved.push({workflowStatus:'REJECTED','inspections.0':{$exists:false}});
+  if(query.unresolvedOnly==='yes')filter.$nor=resolved;
+  else (filter.$and??=[]).push({$or:resolved});
  }
  if(query.locationId){const points=await m.StockHoldingPoint.find({locationId:query.locationId});const balances=await m.InventoryBalance.find({holdingPointId:{$in:points.map(p=>p._id)}});filter['items.balanceId']={$in:balances.map(b=>b._id)};}
  if(query.ownerPartyId)filter.items={$elemMatch:{ownerId:query.ownerPartyId}};
  if (query.receivable === 'true' && ['customer-returns', 'failed-deliveries'].includes(resource)) {
-  if (resource === 'customer-returns') filter['decisions.decisionId'] = { $exists: true };
   const eligible = resource === 'customer-returns' ? ['ACCEPTED', 'PARTIAL'] : ['INSPECTED', 'PARTIAL'];
   const states = query.status?.filter(status => eligible.includes(status)) ?? eligible;
-  filter.workflowStatus = { $in: states };
+  if (resource === 'customer-returns') {
+   const sources = [{ workflowStatus: { $in: states }, 'decisions.decisionId': { $exists: true } }];
+   if (query.status?.includes('OPEN') && hasPermission(user,'customer_return:inspect') && hasPermission(user,'customer_return:post')) {
+    sources.push({ workflowStatus:'OPEN', 'header.intakeMode':'DIRECT', 'header.arrivalMode':'MULTIPLE', 'header.inspectionMode':'ACCEPTED_ONLY' });
+   }
+   filter.$and.push({ $or: sources });
+  } else filter.workflowStatus = { $in: states };
  }
  const page=query.page??1,limit=query.limit??25;
  const compact=['customer-returns','supplier-returns'].includes(resource)&&query.compact==='true';
@@ -156,7 +169,7 @@ async function supplierReturnReferences(user, doc) {
 export async function detail(user,resource,id){
  const [Model,permission]=s.resources[resource],doc=await scoped(Model,id,user,undefined,permission);
  const isReturnRequest=resource==='customer-returns'||resource==='supplier-returns';
- const relatedFilter={...scope(user),$or:[{'items.sources.documentId':doc._id},{'sources.documentId':doc._id},{'header.returnId':doc._id},{'header.supplierReturnId':doc._id},{'header.planId':{$in:(doc.resolutionPlans??[]).map(p=>p._id)}}]};
+ const relatedFilter={...scope(user),$or:[{'items.sources.documentId':doc._id},{'sources.documentId':doc._id},{'header.returnId':doc._id},{'header.supplierReturnId':doc._id}]};
  const load=()=>Promise.all([
   Promise.all([m.StockScrapRecord,m.StockQualityChange,m.CustomerReturnReceipt,m.FailedDeliveryReceipt,m.SupplierReturnIssue,m.CustodyReceipt,m.CustodyRelease,m.GoodsInspection].map(Related=>Related.find(relatedFilter))),
   isReturnRequest ? m.StockReversal.find({'sources.documentId':doc._id,'header.warehouseIds':doc.header.warehouseId}) : [],
@@ -166,7 +179,7 @@ export async function detail(user,resource,id){
   }).sort({subjectRevision:-1}).select('decision reason decidedAt').lean(),
   m.Attachment.find({ownerDocumentId:doc._id,status:'ATTACHED',accessCategory:'BUSINESS'}).select('-storageKey -checksum -uploadSessionId'),
   m.AuditLog.find({subjectId:doc._id}).sort({createdAt:1}).select('-changes'),
-  ['customer-returns','failed-deliveries'].includes(resource) && m.Warehouse.findById(doc.header.warehouseId).select('name').lean(),
+  (isReturnRequest || resource==='failed-deliveries') && m.Warehouse.findById(doc.header.warehouseId).select('name').lean(),
  ]);
  const customerLinks=()=>currentRole(user)?.code==='WAREHOUSE'
   ? shareRead(['warehouse-return-links',doc._id,doc.version,scope(user)],()=>customerReturnLinks(user,doc))
@@ -200,10 +213,12 @@ export async function detail(user,resource,id){
    correctionInProgress:Boolean(pendingCorrection(doc)),
    inspectionCorrection:hasPermission(user,'customer_return:inspect') ? correctionState(doc,related.filter(row=>row.documentKind==='CUSTOMER_RETURN')) : undefined,
    canShortClose:doc.workflowStatus==='OPEN'&&!doc.pendingInspection&&!pendingCorrection(doc)&&unarrivedLines(doc).length>0&&hasPermission(user,'customer_return:accept')}),
-  canReassess: !multiArrival(doc)&&hasPermission(user, 'customer_return:inspect') &&
+  canReassess: requestReview?.decision!=='REJECT'&&!multiArrival(doc)&&hasPermission(user, 'customer_return:inspect') &&
    ['INSPECTED', ...(doc.header.intakeMode === 'DIRECT' ? ['ACCEPTED', 'PARTIAL', 'REJECTED'] : [])].includes(doc.workflowStatus) &&
    (doc.header.intakeMode !== 'DIRECT' || (!doc.handbacks?.length && !related.some(row => row.documentKind === 'CUSTOMER_RETURN' && row.workflowStatus === 'POSTED'))),
  } : {};
+ const canReview=isReturnRequest&&doc.workflowStatus==='PENDING_APPROVAL'&&s.isOwner(user)&&!same(doc.createdBy,user._id)
+  &&hasPermission(user,resource==='supplier-returns'?'supplier_return:review':'customer_return:review');
  const canWithdraw=s.canWithdrawReturn(doc,user);
  const withdrawBlock=same(doc.createdBy,user._id)&&!canWithdraw
   ? resource==='customer-returns'&&['OPEN','INSPECTED','ACCEPTED','PARTIAL'].includes(doc.workflowStatus)&&
@@ -220,9 +235,11 @@ export async function detail(user,resource,id){
    m.ProductBatch.find({_id:{$in:lotIds}}).select('productId manufacturerLot piecesPerCarton'),
    m.Product.find({_id:{$in:productIds}}).select('wholeBaseUnits sku imageUrls'),
   ]);
-  const lotPackageUnits=new Map();
-  for(const lot of lots) if(displayItems.some(item=>same(item.lotId,lot._id)&&!item.packagingSnapshot?.packageUnit))
-   lotPackageUnits.set(String(lot._id),await cartonUnitCode({_id:lot.productId},lot,null,null,{required:false}));
+  const lotPackageUnits = new Map();
+  const needed = lots.filter(lot => displayItems.some(item => same(item.lotId, lot._id) && !item.packagingSnapshot?.packageUnit));
+  const cartonConversions = await preloadCartonConversions(needed.map(lot => lot.productId), needed.map(lot => lot._id), null);
+  for (const lot of needed) lotPackageUnits.set(String(lot._id),
+    await cartonUnitCode({ _id: lot.productId }, lot, null, null, { required: false, cartonConversions }));
   return {lots,products,lotPackageUnits};
  };
  // Warehouse links depend on assigned warehouses. Sales also requires individual ownership.
@@ -240,12 +257,12 @@ export async function detail(user,resource,id){
     packageUnit:item.packagingSnapshot?.packageUnit??lotPackageUnits.get(String(item.lotId))};
  };
  for(const document of related) for(const item of document.items??[]) Object.assign(item,itemDisplay(item));
- const result={...serialize(doc),...references,requestReview:requestReview||undefined,canEditDraft:(doc.workflowStatus==='DRAFT'||isReturnRequest&&doc.workflowStatus==='REVISION_REQUIRED')&&same(doc.createdBy,user._id)&&hasPermission(user,resource==='supplier-returns'?'supplier_return:create':'customer_return:create'),warehouseName:warehouse?.name,counterpartyName:doc.header.customerName || supplier?.name,items:doc.items.map(item=>{
+ const result={...serialize(doc),...references,requestReview:requestReview||undefined,canEditDraft:doc.workflowStatus==='DRAFT'&&same(doc.createdBy,user._id)&&hasPermission(user,resource==='supplier-returns'?'supplier_return:create':'customer_return:create'),warehouseName:warehouse?.name,counterpartyName:doc.header.customerName || supplier?.name,items:doc.items.map(item=>{
   const product=productById.get(String(item.productId));
   return {...serialize(item),...itemDisplay(item),sourceBinCode:supplierBins.get(String(item.details?.sourceBalanceId)),
     ...(resource==='supplier-returns'&&{sourcePhysicalQty:supplierPhysical.get(String(item.details?.sourceBalanceId))??'0'}),
     progress:progress.find(row=>row.lineId===String(item._id)),wholeBaseUnits:product?.wholeBaseUnits};
- }),...customerInspectionState,...(relatedStocktake&&{relatedStocktake:{id:String(relatedStocktake._id),documentNo:relatedStocktake.documentNo}}),canWithdraw,withdrawBlock,relatedDocuments:related,receivableLines:await receivableLines(resource,doc,related),evidence:attachments.map(serialize),history:history.map(serialize)};if(activeLineIds){
+ }),...customerInspectionState,...(relatedStocktake&&{relatedStocktake:{id:String(relatedStocktake._id),documentNo:relatedStocktake.documentNo}}),canReview,canWithdraw,withdrawBlock,relatedDocuments:related,receivableLines:await receivableLines(resource,doc,related),evidence:attachments.map(serialize),history:history.map(serialize)};if(activeLineIds){
   const retired=result.items.filter(item=>!activeLineIds.has(String(item._id)));
   result.items=result.items.filter(item=>activeLineIds.has(String(item._id)));
   if(retired.length)result.retiredInspectionLines=retired;
@@ -259,6 +276,27 @@ export async function listExternal(user,query){
  const [items,total]=await Promise.all([m.ExternalReference.find(filter).select('-items -evidenceIds').sort({createdAt:-1,_id:-1}).skip((page-1)*limit).limit(limit),m.ExternalReference.countDocuments(filter)]);
  return {items:items.map(serialize),total,page,limit};
 }
+// Link historical issue lines to the original order without one round trip per line.
+async function deliverySources(lineIds, directIds = []) {
+  const lines = lineIds.filter(Boolean);
+  const deliveries = lines.length ? await m.DeliveryOrder.find({ 'items._id': { $in: lines } }) : [];
+  const requests = deliveries.length ? await m.WarehouseIssueRequest.find({ _id: { $in: deliveries.map(d => d.header.issueRequestId) } }) : [];
+  const ids = [...directIds, ...requests.map(r => r.header.customerRequestId)].filter(Boolean);
+  const orders = ids.length ? await m.CustomerRequest.find({ _id: { $in: ids } }) : [];
+  const byLine = new Map();
+  for (const delivery of deliveries) for (const item of delivery.items) byLine.set(String(item._id), delivery);
+  const byRequest = new Map(requests.map(d => [String(d._id), d]));
+  const byOrder = new Map(orders.map(d => [String(d._id), d]));
+  return {
+    order: id => byOrder.get(String(id)),
+    chain: id => {
+      const delivery = byLine.get(String(id));
+      const request = delivery && byRequest.get(String(delivery.header.issueRequestId));
+      return [delivery, request, request && byOrder.get(String(request.header.customerRequestId))];
+    },
+  };
+}
+
 export async function options(user,{compact=false}={}){
  if(!Object.values(s.resources).some(([,p])=>hasPermission(user,p))&&!hasPermission(user,'external_reference:create'))throw new s.ApiError(403,'Không có quyền');
  const warehouseFilter={isActive:true,...(currentRole(user)?.code!=='OWNER'&&{_id:{$in:user.warehouseIds??[]}})};
@@ -270,7 +308,17 @@ export async function options(user,{compact=false}={}){
  const [lots,customers,suppliers]=await Promise.all([m.ProductBatch.find({identificationStatus:'VERIFIED'}).select('-calibre'),Promise.resolve([]),m.Supplier.find({status:'ACTIVE'}).select('code name')]);
  const sourceDocuments=[];
  if(hasPermission(user,'supplier_return:create')||hasPermission(user,'external_reference:create')){for(const Model of [m.PurchaseReceipt,m.CustodyReceipt,m.PurchaseOrder,m.SupplierReturnIssue])sourceDocuments.push(...await Model.find(scope(user)).select('-header.unitPurchasePrice'));}
- if(hasPermission(user,'customer_return:create')||hasPermission(user,'customer_return:inspect')||hasPermission(user,'failed_delivery:inspect')){const issues=await m.SalesGoodsIssue.find({...scope(user),workflowStatus:'POSTED'});for(const issue of issues){if(hasPermission(user,'customer_return:create')&&!hasPermission(user,'customer_return:inspect')&&!hasPermission(user,'failed_delivery:inspect')){const item=issue.items[0];if(!item)continue;const od=await m.DeliveryOrder.findOne({'items._id':item.details.outboundDeliveryLineId}),wir=od&&await m.WarehouseIssueRequest.findById(od.header.issueRequestId),crq=wir&&await m.CustomerRequest.findById(wir.header.customerRequestId);if(!crq||!same(crq.createdBy,user._id))continue;}sourceDocuments.push(issue);}}
+ if (hasPermission(user,'customer_return:create') || hasPermission(user,'customer_return:inspect') || hasPermission(user,'failed_delivery:inspect')) {
+  const issues = await m.SalesGoodsIssue.find({ ...scope(user), workflowStatus: 'POSTED' });
+  if (!hasPermission(user,'customer_return:inspect') && !hasPermission(user,'failed_delivery:inspect')) {
+    const lineId = issue => issue.items[0]?.details?.outboundDeliveryLineId;
+    const links = await deliverySources(issues.map(lineId));
+    for (const issue of issues) {
+      const order = links.chain(lineId(issue))[2];
+      if (order && same(order.createdBy, user._id)) sourceDocuments.push(issue);
+    }
+  } else sourceDocuments.push(...issues);
+ }
  const historical=hasPermission(user,'customer_return:create')?await m.ExternalReference.find({referenceKind:'HISTORICAL_DELIVERY',status:'VERIFIED',warehouseId:{$in:warehouses.map(w=>w._id)}}):[];
  const historicalLines=historical.flatMap(d=>d.items.map(i=>({...serialize(i),documentId:String(d._id),qtyBase:String(i.eligibleQty),details:{historicalExternalLineId:String(i._id)}})));
  const sourceLines=sourceDocuments.flatMap(d=>d.items.map(i=>({...serialize(i),documentId:String(d._id)})));
@@ -301,18 +349,47 @@ export async function uploadEvidence(user,id,file){
          versionAfter: saved.version, changes: receiptChanges(saved), session,
        });
      }
+     if (saved.constructor === m.CustomerReturn || saved.constructor === m.SupplierReturn) {
+       await appendAudit({
+         actorId: user._id, action: 'ATTACH_RETURN_EVIDENCE', entityType: saved.constructor.collection.name,
+         entityId: saved._id, warehouseIds: [saved.header.warehouseId], versionBefore, versionAfter: saved.version, session,
+       });
+     }
      return serialize(attachment);
    });
  } catch(error){// A network/unknown-commit error can follow a committed attachment; retain that asset.
  if([400,403,404,409,422].includes(error.statusCode))await evidenceStorage.destroy(stored.storageKey,stored.mediaType==='application/pdf'?'raw':'image').catch(()=>{});throw error;}
 }
-export async function downloadEvidence(user,id,evidenceId){const doc=await parent(user,id);const attachment=await m.Attachment.findOne({_id:evidenceId,ownerDocumentId:doc._id,status:'ATTACHED',accessCategory:'BUSINESS'});if(!attachment)throw notFoundError();return {url:await evidenceStorage.download(attachment.storageKey,attachment.mediaType==='application/pdf'?'pdf':attachment.mediaType==='image/png'?'png':'jpg',attachment.mediaType==='application/pdf'?'raw':'image',Math.floor(Date.now()/1000)+60)};}
+export async function downloadEvidence(user,id,evidenceId,thumbnail=false){
+ const doc=await parent(user,id);
+ const attachment=await m.Attachment.findOne({_id:evidenceId,ownerDocumentId:doc._id,status:'ATTACHED',accessCategory:'BUSINESS'});
+ if(!attachment)throw notFoundError();
+ const format=attachment.mediaType==='application/pdf'?'pdf':attachment.mediaType==='image/png'?'png':'jpg';
+ if(thumbnail){
+  if(format==='pdf')throw validationError('Chỉ tạo ảnh thu nhỏ cho tệp ảnh');
+  return {url:await evidenceStorage.thumbnail(attachment.storageKey,format)};
+ }
+ return {url:await evidenceStorage.download(attachment.storageKey,format,format==='pdf'?'raw':'image',Math.floor(Date.now()/1000)+60)};
+}
 export async function traceLot(user,id){
  requirePermission(user,'stock_movement:read');const lot=await m.ProductBatch.findById(id).select('-calibre');if(!lot)throw notFoundError();const purchasingOnly=currentRole(user)?.code==='ACCOUNTANT';
  const Models=purchasingOnly?[m.PurchaseOrder,m.GoodsArrival,m.GoodsInspection,m.PurchaseReceipt,m.SupplierReturn,m.SupplierReturnIssue,m.CustodyReceipt,m.CustodyRelease]:[m.PurchaseOrder,m.GoodsArrival,m.GoodsInspection,m.PurchaseReceipt,m.OtherGoodsReceipt,m.SupplierReturn,m.SupplierReturnIssue,m.CustodyReceipt,m.CustodyRelease,m.CustomerReturn,m.CustomerReturnReceipt,m.FailedDelivery,m.FailedDeliveryReceipt,m.SalesGoodsIssue,m.TransferOrder,m.StockQualityChange,m.StockScrapRecord];
- const documents=[];for(const Model of Models)documents.push(...await Model.find({...scope(user),'items.lotId':id}));if(!purchasingOnly){for(const issue of documents.filter(d=>d.constructor===m.SalesGoodsIssue)){
-  if(issue.header.customerRequestId){const order=await m.CustomerRequest.findById(issue.header.customerRequestId);if(order&&!documents.some(d=>same(d._id,order._id)))documents.push(order);}
-  for(const item of issue.items.filter(i=>same(i.lotId,id))){if(!item.details?.outboundDeliveryLineId)continue;const od=await m.DeliveryOrder.findOne({'items._id':item.details.outboundDeliveryLineId});const wir=od&&await m.WarehouseIssueRequest.findById(od.header.issueRequestId);const crq=wir&&await m.CustomerRequest.findById(wir.header.customerRequestId);for(const doc of [od,wir,crq])if(doc&&!documents.some(d=>same(d._id,doc._id)))documents.push(doc);}}}
+ const documents = (await Promise.all(Models.map(Model => Model.find({ ...scope(user), 'items.lotId': id })))).flat();
+ if (!purchasingOnly) {
+  const issues = documents.filter(d => d.constructor === m.SalesGoodsIssue);
+  const lineIds = issue => issue.items.filter(item => same(item.lotId,id)).map(i => i.details?.outboundDeliveryLineId).filter(Boolean);
+  const links = await deliverySources(issues.flatMap(lineIds), issues.map(d => d.header.customerRequestId));
+  const seen = new Set(documents.map(d => String(d._id)));
+  const add = doc => {
+    if (!doc || seen.has(String(doc._id))) return;
+    seen.add(String(doc._id));
+    documents.push(doc);
+  };
+  for (const issue of issues) {
+    if (issue.header.customerRequestId) add(links.order(issue.header.customerRequestId));
+    for (const line of lineIds(issue)) links.chain(line).forEach(add);
+  }
+ }
  const ids=documents.map(d=>d._id),itemIds=documents.flatMap(d=>d.items.filter(i=>same(i.lotId,id)).map(i=>i._id));
  const transactions=await m.StockTransaction.find({sourceId:{$in:ids}});const attachments=await m.Attachment.find({ownerDocumentId:{$in:ids},status:'ATTACHED',accessCategory:'BUSINESS'}).select('-storageKey -checksum -uploadSessionId');
  const history=await m.AuditLog.find({subjectId:{$in:ids}}).select('-changes');const reservations=await m.StockReservation.find({'demandRef.documentId':{$in:ids}});

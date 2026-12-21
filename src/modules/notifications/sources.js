@@ -30,8 +30,8 @@ export const sources = {
   // Shortage alerts on customer purchase requests (26/11/2026) for Owner and Accountant.
   customer_requests: ['/customer-requests', async (user, id) => {
     if (!hasPermission(user, 'customer_request:read')) return false;
-    const order = await m.CustomerRequest.findById(id).select('createdBy').lean();
-    return Boolean(order && inCustomerRequestScope(user, order));
+    const order = await m.CustomerRequest.findById(id).select('createdBy header.warehouseId header.externalReferenceId').lean();
+    return Boolean(order && await inCustomerRequestScope(user, order));
   }],
   products: ['/products', async (user, id) => hasPermission(user, 'inventory:read') && Boolean(await m.Product.exists({ _id: id }))],
 };

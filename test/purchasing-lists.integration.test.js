@@ -1,4 +1,5 @@
 // PLAN_tim_theo_ma_hoac_ten_san_pham_va_tab_RR_2026-12-11.md
+// PLAN_tim_kiem_po_rr_nhap_kho_va_ui_san_pham_2026-12-20.md
 // RUN_NATIVE_API_TESTS=1 node --test test/purchasing-lists.integration.test.js
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -102,6 +103,14 @@ describe('Mua & nhập hàng — tìm theo sản phẩm và theo dõi RR', {
     const fx = await createFixture();
     const productFilters = [fx.product.sku, fx.product.name].map(skuOrName => ({ ...scope(fx), skuOrName }));
     const rr = await approve(fx);
+    const activity = await api('GET', path(RR, rr, 'activity'), undefined, fx.sales);
+    assert.ok(okStatus(activity), JSON.stringify(activity.body));
+    const [review] = activity.body.data.events;
+    assert.equal(review.actor.id, String(fx.owner._id));
+    assert.equal(review.decision, 'APPROVE');
+    assert.equal(review.reason, 'Duyệt đề nghị nhập hàng');
+    assert.equal(review.statusBefore, 'SUBMITTED');
+    assert.equal(review.statusAfter, 'APPROVED');
     await tabs(fx, rr, true, false);
     for (const filters of productFilters) {
       await expectRows(fx.accountant, RR, { ...filters, ...remaining }, [rr]);
@@ -151,6 +160,7 @@ describe('Mua & nhập hàng — tìm theo sản phẩm và theo dõi RR', {
     await tabs(fx, rr, true, true);
     await post(fx.accountant, path(PO, second, 'cancel'), command(second, { reason }));
     await tabs(fx, rr, true, false);
+    await expectRows(fx.accountant, PO, { search: rr.documentNo, status: 'CANCELLED' }, [first, second]);
   });
 
   test('T02 đóng RR loại khỏi Lập đơn mua và giữ các PO đã mở', async () => {
@@ -327,6 +337,15 @@ describe('Mua & nhập hàng — tìm theo sản phẩm và theo dõi RR', {
         await expectRows(actor, url, { ...scope(fx), ...withDraftsFor(url), [param]: row.documentNo }, [row]);
       }
       for (const q of ['GH-TEST-11', 'Anh Tài']) await expectRows(fx.worker, GR, { ...withDrafts, q }, [draft]);
+      const poFilters = { ...scope(fx), ...docs[PO].filters };
+      for (const search of [po.documentNo.toLowerCase(), rr.documentNo.toLowerCase()]) {
+        await expectRows(fx.worker, PO, { ...poFilters, search }, [po]);
+      }
+      for (const search of ['ga.[+]', nameQuery, title]) {
+        await expectRows(fx.worker, PO, { ...poFilters, search }, docs[PO].expected);
+      }
+      await expectRows(fx.worker, PO, { ...poFilters, search: rr.documentNo, supplierId: id(outside.supplier) }, []);
+      await expectRows(outside.worker, PO, { search: rr.documentNo }, []);
     });
 
     function withDraftsFor(url) {
@@ -334,6 +353,43 @@ describe('Mua & nhập hàng — tìm theo sản phẩm và theo dõi RR', {
     }
 
     for (const url of [RR, PO, GR]) {
+      const param = url === GR ? 'q' : 'search';
+
+      test(`${param} tìm theo mã phiếu dù không có sản phẩm trùng mã (${url})`, async () => {
+        const { actor, expected: [row], filters } = docs[url];
+        const keyword = row.documentNo.toLowerCase();
+        await expectRows(fx.owner, '/products', { skuOrName: keyword }, []);
+        await expectRows(actor, url, { ...scope(fx), ...filters, [param]: `  ${keyword}  ` }, [row]);
+        await expectRows(actor, url, { ...scope(fx), ...filters, [param]: '.*' }, []);
+      });
+
+      test(`${param} tìm mã một phần có ký tự đặc biệt của sản phẩm đã ngừng (${url})`, async () => {
+        const { actor, expected, filters } = docs[url];
+        await expectRows(actor, url, { ...scope(fx), ...filters, [param]: 'ga.[+]' }, expected);
+        await expectRows(actor, url, { ...scope(fx), ...filters, [param]: 'gaZ[+]' }, []);
+      });
+
+      test(`${param} tìm tên không dấu và bỏ khoảng trắng thừa (${url})`, async () => {
+        const { actor, expected, filters } = docs[url];
+        await expectRows(actor, url, { ...scope(fx), ...filters, [param]: nameQuery }, expected);
+      });
+
+      test(`${param} chấp nhận tên đủ 200 ký tự, từ chối ký tự thứ 201 (${url})`, async () => {
+        const { actor, expected, filters } = docs[url];
+        const invalid = await api('GET', url + '?' + new URLSearchParams({ [param]: title + 'x' }), undefined, actor);
+        assert.equal(invalid.status, 400, JSON.stringify(invalid.body));
+        assert.ok(invalid.body.fieldErrors?.some(error => error.path.split('.').at(-1) === param), JSON.stringify(invalid.body));
+        await expectRows(actor, url, { ...scope(fx), ...filters, [param]: title }, expected);
+      });
+
+      test(`${param} kết hợp AND với skuOrName (${url})`, async () => {
+        const { actor, expected, excluded, filters } = docs[url];
+        const combined = { ...scope(fx), ...filters, skuOrName: sku };
+        await expectRows(actor, url, { ...combined, [param]: expected[0].documentNo }, [expected[0]]);
+        await expectRows(actor, url, { ...combined, [param]: excluded.documentNo }, []);
+        await expectRows(actor, url, { ...combined, [param]: 'ga.[+]' }, expected);
+      });
+
       test('T01/T03/T04 mã một phần, tên không dấu và sản phẩm ngừng hoạt động ' + url, async () => {
         const { actor, expected, filters } = docs[url];
         for (const skuOrName of ['ga.[+]', nameQuery, title]) {
@@ -374,6 +430,15 @@ describe('Mua & nhập hàng — tìm theo sản phẩm và theo dõi RR', {
     });
 
     test('T06 lọc nháp, đã hủy, đã nhập và nhập khác theo hàng trên phiếu, không suy từ PO', async () => {
+      for (const q of [sku.toLowerCase(), nameQuery, title]) {
+        await expectRows(fx.worker, GR, { ...withDrafts, q }, [draft, cancelled, posted, other]);
+      }
+      for (const q of [draft.documentNo, po.documentNo, 'gh-test-11']) {
+        await expectRows(fx.worker, GR, { ...withDrafts, q }, [draft]);
+      }
+      await expectRows(fx.worker, GR, { q: sku, kind: 'OTHER' }, [other]);
+      await expectRows(outside.worker, GR, { ...withDrafts, q: sku }, []);
+      await expectRows(fx.worker, GR, { ...withDrafts, purchaseOrderId: id(po), q: outside.product.sku }, []);
       const filters = { ...withDrafts, skuOrName: nameQuery };
       await expectRows(fx.worker, GR, filters, [draft, cancelled, posted, other]);
       await expectRows(fx.worker, GR, { skuOrName: sku }, [posted, other]);
@@ -385,12 +450,98 @@ describe('Mua & nhập hàng — tìm theo sản phẩm và theo dõi RR', {
     });
 
     test('T07/T08 đếm và phân trang sau lọc, không trùng phiếu, kết hợp khoảng thời gian', async () => {
-      const filters = { ...withDrafts, skuOrName: sku, limit: 2 };
+      const filters = { ...withDrafts, q: sku, limit: 2 };
       const pages = await Promise.all([1, 2].map(page => list(fx.worker, GR, { ...filters, page })));
       assert.deepEqual(pages.map(page => page.total), [4, 4]);
       assert.deepEqual(pages.flatMap(page => page.items.map(id)).sort(), [draft, cancelled, posted, other].map(id).sort());
       await expectRows(fx.worker, GR, { ...filters, to: '2000-01-01T00:00:00.000Z' }, []);
     });
+
+    test('cùng một từ khóa trả cả chứng từ khớp theo mã và chứng từ khác khớp theo tên hàng', async () => {
+      const original = fx.product.name;
+      try {
+        for (const [url, { actor, expected, excluded, filters }] of Object.entries(docs)) {
+          const keyword = excluded.documentNo;
+          await m.Product.updateOne({ _id: fx.product._id }, { name: `Gạch ${keyword}` });
+          const param = url === GR ? 'q' : 'search';
+          await expectRows(actor, url, { ...scope(fx), ...filters, [param]: keyword }, [...expected, excluded]);
+        }
+      } finally {
+        await m.Product.updateOne({ _id: fx.product._id }, { name: original });
+      }
+    });
+
+    test('q gộp phiếu kiểm nháp, đã hủy, đã ghi sổ và nhập khác, đồng nhất với xuất danh sách', async () => {
+      const filters = { ...withDrafts, q: nameQuery };
+      const expected = [draft, cancelled, posted, other];
+      await expectRows(fx.worker, GR, filters, expected);
+      await expectRows(fx.worker, GR, { ...filters, kind: 'OTHER' }, [other]);
+      await expectRows(fx.worker, GR, { ...filters, status: 'CANCELLED' }, [cancelled]);
+      await expectRows(fx.worker, GR, { ...filters, purchaseOrderId: id(po), q: outside.product.sku }, []);
+      await expectRows(fx.worker, GR + '/export', filters, expected);
+    });
+
+    test('q không gộp nháp vẫn tìm theo mã phiếu hoặc sản phẩm', async () => {
+      const filters = { includePurchaseDrafts: false };
+      await expectRows(fx.worker, GR, { ...filters, q: posted.documentNo.toLowerCase() }, [posted]);
+      await expectRows(fx.worker, GR, { ...filters, q: draft.documentNo }, []);
+      await expectRows(outside.worker, GR, { ...filters, q: posted.documentNo }, []);
+      await expectRows(outside.worker, GR, { ...filters, q: 'ga.[+]' }, []);
+      await expectRows(fx.worker, GR, { ...filters, q: 'ga.[+]' }, [posted, other]);
+      await expectRows(fx.worker, GR + '/export', { ...filters, q: 'ga.[+]' }, [posted, other]);
+    });
+
+    test('q giữ quyền xem phiếu khách trả của từng Sales trong cùng kho', async () => {
+      const otherSales = await m.User.create({
+        username: `sales-${key()}`, fullName: 'Sales khác', passwordHash: 'test-only-unused',
+        roleId: fx.sales.roleId._id, warehouseIds: [fx.warehouse._id],
+      });
+      const items = [{
+        lineNo: 1, productId: fx.product._id, lotId: fx.lot._id, productNameSnapshot: fx.product.name,
+        enteredUnit: 'Viên', baseUnitSnapshot: 'Viên', baseUnitsPerUnit: '1', enteredQty: '1', qtyBase: '1',
+      }];
+      async function customerReceipt(sales) {
+        const customerReturn = await m.CustomerReturn.create({
+          documentNo: `CR-TEST-${key()}`, workflowStatus: 'OPEN', version: 1, createdBy: sales._id,
+          header: { warehouseId: fx.warehouse._id },
+          items: [{
+            ...items[0], lineKind: 'CUSTOMER_RETURN',
+            details: { originalIssueLineId: new Types.ObjectId(), reason: 'Khách trả một viên' },
+          }],
+        });
+        return m.CustomerReturnReceipt.create({
+          documentNo: `PNK-TEST-${key()}`, workflowStatus: 'POSTED', version: 1, createdBy: fx.worker._id,
+          header: { warehouseId: fx.warehouse._id, returnId: customerReturn._id },
+          items: [{ ...items[0], lineKind: 'STANDARD' }],
+        });
+      }
+      const own = await customerReceipt(fx.sales);
+      const hidden = await customerReceipt(otherSales);
+      const filters = { includePurchaseDrafts: false };
+      await expectRows(fx.sales, GR, { ...filters, q: own.documentNo }, [own]);
+      await expectRows(fx.sales, GR, { ...filters, q: hidden.documentNo }, []);
+      await expectRows(fx.sales, GR, { ...filters, q: posted.documentNo }, []);
+      await expectRows(fx.sales, GR, { ...filters, q: 'ga.[+]' }, [own]);
+    });
+  });
+
+  test('search chỉ trả đề nghị cùng sản phẩm đã gửi duyệt cho Owner và Accountant', async () => {
+    const fx = await createFixture();
+    const visible = await approve(fx);
+    const saved = await post(fx.sales, RR, {
+      ...scope(fx), neededOn: saigonDateOnly(), triggerReason: 'Bổ sung hàng', action: 'SAVE_DRAFT', creationKey: key(),
+      lines: [{
+        productId: id(fx.product), enteredUnit: 'Viên', enteredQty: '40',
+        independentNeedConfirmed: true, independentNeedReason: 'Nhu cầu riêng của khách hàng',
+      }],
+    });
+    const draft = await m.ReplenishmentRequest.findById(saved.id).orFail();
+    assert.equal(draft.workflowStatus, 'DRAFT');
+    await expectRows(fx.sales, RR, { ...scope(fx), search: draft.documentNo }, [draft]);
+    for (const actor of [fx.owner, fx.accountant]) {
+      await expectRows(actor, RR, { ...scope(fx), search: draft.documentNo }, []);
+      await expectRows(actor, RR, { ...scope(fx), search: fx.product.sku }, [visible]);
+    }
   });
 
   test('T04/T08 hai sản phẩm trùng mã khác hãng, lọc tiếp theo NCC và phân trang', async () => {

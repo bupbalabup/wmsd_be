@@ -52,7 +52,7 @@ router.get('/inventory/lookup', authenticate, catchAsync(async (req, res) => {
   formatApiResponse(res, { data: await service.stockLookup(req.user, productIds) });
 }));
 get('/inventory/:id',(user,q,params)=>service.inventoryDetail(user,parse(v.oid,params.id)));
-get('/stock-movements/options',user=>service.options(user,'stock_movement:read'));
+get('/stock-movements/options',(user,query)=>service.options(user,'stock_movement:read',query.view));
 get('/stock-movements',(user,query)=>service.movements(user,query));
 get('/stock-movements/:id',(user,q,params)=>service.movements(user,q,parse(v.oid,params.id)));
 export default router;

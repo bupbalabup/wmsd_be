@@ -1,6 +1,6 @@
 # Kiểm kê
 
-[Sổ tay nghiệp vụ](../README.md) · [Tra cứu UC](../USE_CASES.md) · UC-113–UC-123, UC-125–UC-134
+[Sổ tay nghiệp vụ](../README.md) · [Tra cứu UC](../USE_CASES.md) · UC-113–UC-122, UC-125–UC-134
 
 [Report 1 · IV.3 · Hình 2 · Stocktake](https://docs.google.com/document/d/1NkInRSYMBba8Ra-CYzVD7hbh35DRsaz35CrSIqytg4U/edit#heading=h.dcd8ct8jr6ns)
 
@@ -30,7 +30,7 @@ Store Owner xác định những vị trí cần kiểm kê. Nhân viên kho đ�
 - **KK-03 · Bước 3–4.** Vị trí phải hợp lệ khi kích hoạt. Không cho xuất hoặc chuyển khỏi ô đang bị khóa. Số 0 là kết quả đếm, còn bỏ trống là chưa đếm. Không dùng số dư hiện tại để thay số sổ đã ghi nhận.
 - **KK-04 · Bước 4 và 7.** Nếu phát hiện hàng ngoài sổ, đối chiếu sản phẩm, lô và phạm vi rồi ghi dòng có số sổ 0. Nếu vị trí đã xác nhận trống, sửa xác nhận có lý do và giữ lịch sử. Không nhân đôi dòng đã có.
 - **KK-05 · Bước 5–6.** Chênh lệch = lượng thực đếm mới nhất − lượng sổ khi kích hoạt. Gửi kết quả không bắt buộc người đếm nhập lý do cho mọi chênh lệch. Chưa hoàn tất chỉ vì tất cả dòng đều khớp.
-- **KK-06 · Bước 6–8.** Không đếm lại dòng đã chốt. Dòng khớp không sinh điều chỉnh. Dòng lệch đã duyệt chỉ ghi một lần. Có thể tra cứu phương án xử lý cũ qua UC-123. Không bắt lập phương án đó trong luồng hiện hành.
+- **KK-06 · Bước 6–8.** Không đếm lại dòng đã chốt. Dòng khớp không sinh điều chỉnh. Dòng lệch đã duyệt chỉ ghi một lần. Không có bước lập hay duyệt phương án xử lý chênh lệch.
 - **KK-07 · Bước 2–8.** Khi còn PLANNED, COUNTING hoặc RECONCILING, không thu hồi quyền của nhân viên kho cuối cùng. Xem [quyền truy cập](14-tai-khoan.md).
 - **KK-08 · Bước 4–8.** Kiểm kê chỉ xử lý chênh lệch số lượng. Không lập phiếu hàng lỗi trong lúc đếm và không có phần hàng bị chặn chờ bàn giao khi chốt hoặc hủy phiếu. Hàng nghi lỗi vẫn được đếm vào lượng thực tế. Nếu cần trả nhà cung cấp, lập đề nghị theo [trả nhà cung cấp](11-tra-nha-cung-cap.md) và có thể liên kết mã kiểm kê.
 

@@ -2,13 +2,19 @@
 
 [Sổ tay nghiệp vụ](README.md) · [Bảng UC](USE_CASES.md) · [Mô hình dữ liệu](MODEL_MAP.md)
 
+## Lịch sử chứng từ
+
+Tại chi tiết đơn hoặc phiếu, người có quyền xem bấm **Lịch sử** để xem các thao tác mới nhất trước. Quyền đọc, giới hạn kho, quyền xem bản nháp và điều kiện người lập giữ nguyên như khi mở chi tiết. Chủ cửa hàng có thể mở hồ sơ người thao tác.
+
+Các [tuyến đọc lịch sử](../src/modules/document-activity/activity.routes.js) nhận `GET /<loại chứng từ>/:id/activity`. Máy chủ xác định chứng từ và kiểm tra quyền trước khi đọc nhật ký theo đúng loại và mã. [Dịch vụ lịch sử](../src/modules/document-activity/activity.service.js) chỉ trả về các trường phục vụ hiển thị. Các mốc tạo, ghi sổ, hủy có thể lấy từ chứng từ khi thiếu sự kiện tương ứng. Chỉ hiển thị thay đổi đã ghi nhận. Lịch sử chi tiết của lệnh chuyển vị trí, cất hàng và yêu cầu khách hàng vẫn dùng các API riêng.
+
 ## Trách nhiệm
 
 | Vai trò | Việc chính | Giới hạn cần nhớ |
 |---|---|---|
-| Store Owner | Chính sách, danh mục, tồn đầu kỳ, duyệt chứng từ và chốt kiểm kê | Không đếm thay nhân viên, không tự duyệt dòng mình đếm. Không thay Warehouse Staff ghi sổ OTHER. |
+| Store Owner | Chính sách, danh mục, tồn đầu kỳ, duyệt chứng từ và chốt kiểm kê | Duyệt riêng từng [bản sửa yêu cầu khách hàng](flows/09-ban-hang.md) và [đề nghị bổ sung](flows/04-mua-hang.md). Không đếm thay nhân viên, không tự duyệt dòng mình đếm. Không thay Warehouse Staff ghi sổ OTHER. |
 | Warehouse Staff | Nhập, cất, chuyển, xuất, kiểm đếm và xử lý hàng | Kiểm tra kho, trạng thái và quyền của từng hành động. Không lập phiếu xuất bán (Sales Staff lập từ yêu cầu khách hàng); lập phiếu xuất khác và phiếu xuất trả từ đơn trả nhà cung cấp đã duyệt. |
-| Sales Staff | Đề nghị bổ sung, yêu cầu khách hàng, lập phiếu xuất liên kết (chọn ngày giao, lưu nháp rồi phát hành) và đề nghị khách trả | Dùng đúng chứng từ thuộc phạm vi của mình. Bản nháp chỉ người lập thấy. Không tự ghi sổ xuất. |
+| Sales Staff | Đề nghị bổ sung, yêu cầu khách hàng, lập phiếu xuất liên kết (chọn ngày giao, lưu nháp rồi phát hành) và đề nghị khách trả | Chỉ xem và xử lý yêu cầu khách hàng cùng phiếu xuất liên kết trong kho được gán, kể cả bản nháp do đồng nghiệp cùng kho lập. Đề nghị bổ sung chưa gửi chỉ người lập thấy. Chỉ người lập sửa và gửi lại đề nghị trả hàng khi chủ cửa hàng yêu cầu sửa. Không tự ghi sổ xuất. |
 | Accountant | Đơn mua, nhà cung cấp, đề nghị trả nhà cung cấp và xác minh tham chiếu | Không trực tiếp điều chỉnh số đếm. |
 | Administrator | Tài khoản, gán vai trò, phạm vi kho và theo dõi kỹ thuật | Quyền quản trị không cấp quyền nghiệp vụ kho. |
 

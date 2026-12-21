@@ -19,7 +19,11 @@ import {
   toBaseQuantity,
 } from "../../shared/utils/conversions.js";
 import { sellableBalances } from "../../shared/utils/sellable-stock.js";
-import { orderSideBase, orderSideCount, receivedCount } from "../../shared/utils/po-line-count.js";
+import {
+  orderSideBase,
+  orderSideCount,
+  receivedCount,
+} from "../../shared/utils/po-line-count.js";
 import {
   canReadRelated,
   canAccessWarehouse,
@@ -194,7 +198,9 @@ async function incomingPurchaseOrders(
   }
   // A carton line is counted in cartons (user decision 10/12/2026); the cartons still due are
   // estimated in base units at the PO factor, since their lot is not known yet.
-  const cartonCodes = orders.length ? await loadCartonCodes(session) : new Set();
+  const cartonCodes = orders.length
+    ? await loadCartonCodes(session)
+    : new Set();
   const incoming = [];
   for (const po of orders) {
     const outstanding = sum(
@@ -205,8 +211,20 @@ async function incomingPurchaseOrders(
             item,
             positive(
               orderSideCount(item, item.qtyBase, cartonCodes)
-                .minus(orderSideCount(item, item.cancelledRemainderQtyBase, cartonCodes))
-                .minus(receivedCount(item, receivedByLine.get(String(po._id) + ":" + item._id) ?? [], cartonCodes)),
+                .minus(
+                  orderSideCount(
+                    item,
+                    item.cancelledRemainderQtyBase,
+                    cartonCodes,
+                  ),
+                )
+                .minus(
+                  receivedCount(
+                    item,
+                    receivedByLine.get(String(po._id) + ":" + item._id) ?? [],
+                    cartonCodes,
+                  ),
+                ),
             ),
             cartonCodes,
           ),
@@ -225,21 +243,45 @@ async function incomingPurchaseOrders(
 }
 
 export async function availableStock(productId, warehouseId, lotId, session) {
-  const balances = await sellableBalances({ productIds: [productId], warehouseIds: [warehouseId], lotId, includeInbound: true }, session);
-  return balances.reduce((total, { free }) => free.gt(0) ? total.plus(free) : total, exact("0"));
+  const balances = await sellableBalances(
+    {
+      productIds: [productId],
+      warehouseIds: [warehouseId],
+      lotId,
+      includeInbound: true,
+    },
+    session,
+  );
+  return balances.reduce(
+    (total, { free }) => (free.gt(0) ? total.plus(free) : total),
+    exact("0"),
+  );
 }
 
 /** Returns a Decimal for every requested product and warehouse pair, including zero. */
 export async function availableStocks(pairs, session) {
   const key = (productId, warehouseId) =>
     `${idString(productId)}:${idString(warehouseId)}`;
-  const result = new Map(pairs.map(({ productId, warehouseId }) => [key(productId, warehouseId), exact("0")]));
-  const productIds = [...new Set(pairs.map(({ productId }) => String(productId)))];
-  const warehouseIds = [...new Set(pairs.map(({ warehouseId }) => String(warehouseId)))];
-  const balances = await sellableBalances({ productIds, warehouseIds, includeInbound: true }, session);
+  const result = new Map(
+    pairs.map(({ productId, warehouseId }) => [
+      key(productId, warehouseId),
+      exact("0"),
+    ]),
+  );
+  const productIds = [
+    ...new Set(pairs.map(({ productId }) => String(productId))),
+  ];
+  const warehouseIds = [
+    ...new Set(pairs.map(({ warehouseId }) => String(warehouseId))),
+  ];
+  const balances = await sellableBalances(
+    { productIds, warehouseIds, includeInbound: true },
+    session,
+  );
   for (const { productId, warehouseId, free } of balances) {
     const pairKey = key(productId, warehouseId);
-    if (free.gt(0) && result.has(pairKey)) result.set(pairKey, result.get(pairKey).plus(free));
+    if (free.gt(0) && result.has(pairKey))
+      result.set(pairKey, result.get(pairKey).plus(free));
   }
   return result;
 }
@@ -298,7 +340,9 @@ async function previewQuantity(line, product, previous, session) {
     String(previous.lotId ?? "") === String(batch?._id ?? "");
   const factor = reuseSnapshot
     ? number(previous.baseUnitsPerUnit)
-    : await resolveConversion(product, batch, enteredUnit, session, { lotFirstCarton: true });
+    : await resolveConversion(product, batch, enteredUnit, session, {
+        lotFirstCarton: true,
+      });
   const uom = await findUom(enteredUnit, session, {
     required: !reuseSnapshot,
   });
@@ -373,6 +417,7 @@ export async function evaluateLines(user, input, session, options = {}) {
           },
         ],
       );
+    //đánh giá qua số lượng hàng tồn kho khả dụng, số lượng tồn tối thiểu, các yêu cầu đang mở và các đơn đặt hàng đang đến.
     const available = await availableStock(
       product._id,
       warehouseId,

@@ -17,14 +17,24 @@ import { dto, serialize } from "../../shared/utils/persistence.js";
 import { notFoundError } from "../../shared/utils/ApiError.js";
 import { escapeRegex } from "../../shared/utils/domain.js";
 import { findProductIdsBySkuOrName } from "../../shared/utils/product-search.js";
-import { isCartonLine, loadCartonCodes } from "../../shared/utils/conversions.js";
-import { countsInCartons, orderSideBase, receivedCount } from "../../shared/utils/po-line-count.js";
+import {
+  isCartonLine,
+  loadCartonCodes,
+} from "../../shared/utils/conversions.js";
+import {
+  countsInCartons,
+  orderSideBase,
+  receivedCount,
+} from "../../shared/utils/po-line-count.js";
 import { replenishmentScope } from "./replenishment.access.js";
 import { readRequest } from "./replenishment.commands.js";
 import { creationDateRange } from "./replenishment.validation.js";
-import { addFallbackPiecesPerCarton, enrichLineItems } from "../../shared/utils/document-items.js";
-import { inCustomerRequestScope } from "../customer-requests/customer-request.access.js";
-import { AREA_UNITS } from '../../shared/utils/units.js';
+import {
+  addFallbackPiecesPerCarton,
+  enrichLineItems,
+} from "../../shared/utils/document-items.js";
+import { customerRequestScopeFilter } from "../customer-requests/customer-request.access.js";
+import { AREA_UNITS } from "../../shared/utils/units.js";
 
 function rrLineIdOf(item) {
   return (
@@ -83,10 +93,12 @@ async function pageWithPurchaseOrders(
       foreignField: "replenishmentRequestId",
       pipeline: [
         // Match the partial index predicate for both current IDs and historical ObjectIds.
-        { $match: {
-          replenishmentRequestId: { $type: ["objectId", "string"] },
-          workflowStatus: { $ne: "CANCELLED" },
-        } },
+        {
+          $match: {
+            replenishmentRequestId: { $type: ["objectId", "string"] },
+            workflowStatus: { $ne: "CANCELLED" },
+          },
+        },
         {
           $project: {
             documentNo: 1,
@@ -115,10 +127,14 @@ async function pageWithPurchaseOrders(
     ]);
     const matched = rows
       .map((row) => ({ row, remainingLines: remainingApprovedLines(row) }))
-      .filter(({ remainingLines }) => (remainingLines.length > 0) === hasRemainingForPo);
+      .filter(
+        ({ remainingLines }) => remainingLines.length > 0 === hasRemainingForPo,
+      );
     const pagedRows = matched.slice((page - 1) * limit, page * limit);
     return {
-      items: pagedRows.map(({ row, remainingLines }) => stripPoItems(row, remainingLines)),
+      items: pagedRows.map(({ row, remainingLines }) =>
+        stripPoItems(row, remainingLines),
+      ),
       total: matched.length,
       page,
       limit,
@@ -159,8 +175,14 @@ export async function listReplenishments(user, query) {
   if (query.warehouseId) and.push({ "header.warehouseId": query.warehouseId });
   if (query.createdBy) and.push({ createdBy: query.createdBy });
   if (query.status) filter.workflowStatus = query.status;
-  if (query.search)
-    filter.documentNo = new RegExp(escapeRegex(query.search), "i");
+  if (query.search) {
+    const productIds = await findProductIdsBySkuOrName(query.search);
+    const searchClauses = [{ documentNo: new RegExp(escapeRegex(query.search), "i") }];
+    if (productIds.length) {
+      searchClauses.push({ "items.productId": { $in: productIds } });
+    }
+    and.push({ $or: searchClauses });
+  }
   const dateRange = creationDateRange(query);
   if (dateRange) filter.createdAt = dateRange;
   const hasPo = query.hasPurchaseOrder ?? query.poCreated;
@@ -183,7 +205,13 @@ export async function listReplenishments(user, query) {
   if (and.length) filter.$and = and;
   if (query.skuOrName) {
     const productIds = await findProductIdsBySkuOrName(query.skuOrName);
-    if (!productIds.length) return { items: [], total: 0, page: query.page ?? 1, limit: query.limit ?? 10 };
+    if (!productIds.length)
+      return {
+        items: [],
+        total: 0,
+        page: query.page ?? 1,
+        limit: query.limit ?? 10,
+      };
     filter["items.productId"] = { $in: productIds };
   }
   const paged = await pageWithPurchaseOrders(
@@ -265,7 +293,8 @@ export async function listReplenishments(user, query) {
       ...item,
       items,
       hasRemainingForPo: remainingLines.length > 0,
-      hasOrderableRemainingForPo: remainingLines.length > blockedRemainingLines.length,
+      hasOrderableRemainingForPo:
+        remainingLines.length > blockedRemainingLines.length,
       blockedRemainingLines,
       ...(w && {
         warehouse: { id: String(w._id), code: w.code, name: w.name },
@@ -287,7 +316,9 @@ export async function listReplenishments(user, query) {
   });
   for (const warehouseId of warehouseIds.map(String)) {
     await addFallbackPiecesPerCarton(
-      paged.items.filter((row) => String(row.header?.warehouseId) === warehouseId).flatMap((row) => row.items),
+      paged.items
+        .filter((row) => String(row.header?.warehouseId) === warehouseId)
+        .flatMap((row) => row.items),
       warehouseId,
     );
   }
@@ -308,12 +339,17 @@ export async function getReplenishment(user, id) {
       action: "UPDATE_REPLENISHMENT",
       changes: { $elemMatch: { field: "workflowStatus", before: "APPROVED" } },
     })
-      .select("occurredAt actorId actorSnapshot.username versionBefore versionAfter")
+      .select(
+        "occurredAt actorId actorSnapshot.username versionBefore versionAfter",
+      )
       .sort({ occurredAt: -1 })
       .lean(),
   ]);
   // Cancelled POs no longer hold replenishmentRequestId; keep them visible as history.
-  const rrSource = { subjectCollection: "replenishment_requests", documentId: document._id };
+  const rrSource = {
+    subjectCollection: "replenishment_requests",
+    documentId: document._id,
+  };
   const purchaseOrders = await PurchaseOrder.find({
     $or: [
       { replenishmentRequestId: document._id },
@@ -322,7 +358,11 @@ export async function getReplenishment(user, id) {
         $or: [
           { sources: { $elemMatch: rrSource } },
           { "items.sources": { $elemMatch: rrSource } },
-          { "items.requestItemId": { $in: document.items.map((item) => item._id) } },
+          {
+            "items.requestItemId": {
+              $in: document.items.map((item) => item._id),
+            },
+          },
         ],
       },
     ],
@@ -341,7 +381,9 @@ export async function getReplenishment(user, id) {
         "header.purchaseOrderId": { $in: activePoIds },
         workflowStatus: "POSTED",
       })
-        .select("header.purchaseOrderId items.purchaseOrderItemId items.qtyBase items.packagingSnapshot")
+        .select(
+          "header.purchaseOrderId items.purchaseOrderItemId items.qtyBase items.packagingSnapshot",
+        )
         .lean()
     : [];
   const receivedByPoLine = new Map();
@@ -366,7 +408,11 @@ export async function getReplenishment(user, id) {
       const poLineId = String(row._id);
       // A carton PO line is counted in cartons (user decision 10/12/2026): received cartons (each lot by its own
       // carton size) are expressed at the PO factor, the same scale as linkedQtyBase and the approved quantity.
-      const counted = receivedCount(row, receivedByPoLine.get(`${poId}:${poLineId}`) ?? [], cartonCodes);
+      const counted = receivedCount(
+        row,
+        receivedByPoLine.get(`${poId}:${poLineId}`) ?? [],
+        cartonCodes,
+      );
       const received = orderSideBase(row, counted, cartonCodes);
       purchaseLineLinks.push({
         id: `${poId}:${poLineId}`,
@@ -378,7 +424,8 @@ export async function getReplenishment(user, id) {
         receivedCount: counted.toFixed(),
         // BR-08: a whole-carton line lets the RR line total pass its approval by strictly less than one carton.
         roundingAllowanceQtyBase:
-          isCartonLine(row, cartonCodes) && exact(String(row.enteredQty ?? "0")).isInteger()
+          isCartonLine(row, cartonCodes) &&
+          exact(String(row.enteredQty ?? "0")).isInteger()
             ? exact(String(row.baseUnitsPerUnit ?? "0")).toFixed()
             : "0",
         purchaseOrder: {
@@ -418,9 +465,12 @@ export async function getReplenishment(user, id) {
     ),
   ];
   const customerRequestId = document.header?.customerRequestId;
-  const customerRequestSourceIds = customerRequestId && hasPermission(user, "customer_request:read")
-    ? [...sourceDocIds, customerRequestId]
-    : sourceDocIds;
+  const customerRequestSourceIds = hasPermission(user, "customer_request:read")
+    ? [...sourceDocIds, customerRequestId].filter(Boolean)
+    : [];
+  const requestScope = customerRequestSourceIds.length
+    ? await customerRequestScopeFilter(user)
+    : {};
 
   const userIds = [
     document.createdBy,
@@ -431,29 +481,35 @@ export async function getReplenishment(user, id) {
     ...approvals.map((a) => a.decidedBy),
     ...approvalEditLogs.map((log) => log.actorId),
   ].filter(Boolean);
-  const [users, products, customerRequests, stocktakes, lots] = await Promise.all([
-    User.find({ _id: { $in: userIds } })
-      .select("_id fullName")
-      .lean(),
-    productIds.length
-      ? Product.find({ _id: { $in: productIds } })
-          .select("_id sku name isActive imageUrls wholeBaseUnits")
-          .lean()
-      : [],
-    customerRequestSourceIds.length
-      ? CustomerRequest.find({ _id: { $in: customerRequestSourceIds } })
-          .select("_id documentNo workflowStatus version createdBy")
-          .lean()
-      : [],
-    sourceDocIds.length
-      ? Stocktake.find({ _id: { $in: sourceDocIds } })
-          .select("_id documentNo workflowStatus version")
-          .lean()
-      : [],
-    ProductBatch.find({ _id: { $in: document.items.map(item => item.lotId).filter(Boolean) } })
-      .select("productId manufacturerLot piecesPerCarton identificationStatus").lean(),
-  ]);
-  const lotById = new Map(lots.map(lot => [String(lot._id), lot]));
+  const [users, products, customerRequests, stocktakes, lots] =
+    await Promise.all([
+      User.find({ _id: { $in: userIds } })
+        .select("_id fullName")
+        .lean(),
+      productIds.length
+        ? Product.find({ _id: { $in: productIds } })
+            .select("_id sku name isActive imageUrls wholeBaseUnits")
+            .lean()
+        : [],
+      customerRequestSourceIds.length
+        ? CustomerRequest.find({ ...requestScope, _id: { $in: customerRequestSourceIds } })
+            .select("_id documentNo workflowStatus version createdBy")
+            .lean()
+        : [],
+      sourceDocIds.length
+        ? Stocktake.find({ _id: { $in: sourceDocIds } })
+            .select("_id documentNo workflowStatus version")
+            .lean()
+        : [],
+      ProductBatch.find({
+        _id: { $in: document.items.map((item) => item.lotId).filter(Boolean) },
+      })
+        .select(
+          "productId manufacturerLot piecesPerCarton identificationStatus",
+        )
+        .lean(),
+    ]);
+  const lotById = new Map(lots.map((lot) => [String(lot._id), lot]));
   const userMap = new Map(users.map((u) => [String(u._id), u]));
   const productMap = new Map(products.map((p) => [String(p._id), p]));
   const sourceDocMap = new Map(
@@ -505,9 +561,9 @@ export async function getReplenishment(user, id) {
 
   const baseDoc = dto(document);
   delete baseDoc.header.customerRequestId;
-  const customerRequest = customerRequests.find((order) => String(order._id) === String(customerRequestId));
-  const canReadCustomerRequest = Boolean(customerRequest) &&
-    hasPermission(user, "customer_request:read") && inCustomerRequestScope(user, customerRequest);
+  const customerRequest = customerRequests.find(
+    (order) => String(order._id) === String(customerRequestId),
+  );
   const areaByCode = new Map(AREA_UNITS.map((u) => [u.code, u.areaMm2]));
   if (baseDoc.items) {
     baseDoc.items = baseDoc.items.map((item) => {
@@ -529,6 +585,8 @@ export async function getReplenishment(user, id) {
             }),
           }
         : item.details;
+      if (details?.source?.documentType === "customer_requests" && !sourceDoc)
+        delete details.source;
 
       return {
         ...item,
@@ -550,7 +608,7 @@ export async function getReplenishment(user, id) {
 
   return {
     ...baseDoc,
-    ...(canReadCustomerRequest && {
+    ...(customerRequest && {
       customerRequest: {
         id: String(customerRequest._id),
         documentNo: customerRequest.documentNo,

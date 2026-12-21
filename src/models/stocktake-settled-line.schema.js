@@ -1,7 +1,7 @@
 import { UNIT_CODES } from '../shared/utils/units.js';
 import { Schema, embeddedOptions, ref, code, decimal, date } from "./model-utils.js";
 import { documentId, str } from "./schema-helpers.js";
-import { DISCREPANCY_REASONS } from "./stocktake-resolution-details.schema.js";
+import { DISCREPANCY_REASONS } from "./stocktake-discrepancy-reasons.js";
 
 // Embedded schema; no standalone collection.
 // One entry per snapshot line the Owner has settled (22 Nov 2026). Snapshots and counts are append-only,

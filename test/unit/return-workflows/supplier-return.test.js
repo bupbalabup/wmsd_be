@@ -3,10 +3,10 @@ import test from 'node:test';
 import { hasPermission } from '../../../src/shared/utils/access.js';
 import * as models from '../../../src/models/runtime.js';
 import { commonLotPackaging, issueQuantities } from '../../../src/modules/return-workflows/native.shared.js';
-import { cancelReturnPostingDraft, createSupplierReturn } from '../../../src/modules/return-workflows/native.service.js';
+import { cancelReturnPostingDraft, changeReturnDraft, createSupplierReturn } from '../../../src/modules/return-workflows/native.service.js';
 import { lookupSchema, supplierCreateSchema, supplierDraftSchema, listSchema } from '../../../src/modules/return-workflows/native.validation.js';
 import { executeStockOrder, listSupplierProducts, stockDraftReview } from '../../../src/modules/return-workflows/supplier-stock-return.js';
-import { captureSaves, mockCommand, mockDocumentNumbers, query, read } from '../../helpers/unit-persistence.js';
+import { captureSaves, captureVersionWrites, mockCommand, mockDocumentNumbers, query, read } from '../../helpers/unit-persistence.js';
 import { actor, id, product, supplier, warehouse } from '../../helpers/unit-purchasing.js';
 import { lot } from '../../helpers/unit-stock.js';
 
@@ -23,6 +23,12 @@ test('Lịch trả hàng chấp nhận ngày biên, cho xóa hẹn và từ ch�
   assert.equal(listSchema.safeParse({ query: { ...query, plannedFrom: '2027-01-01' } }).success, false);
   assert.equal(supplierDraftSchema.parse({ params: { id: String(id()) },
     body: { ...input, expectedVersion: 1, plannedDate: null } }).body.plannedDate, null);
+});
+
+test('Bộ chọn phiếu xuất chỉ nhận bộ lọc đề nghị trả tồn kho đã duyệt', () => {
+  const query = { status: 'READY', stockOrder: 'true', compact: 'true' };
+  assert.deepEqual(listSchema.parse({ query }).query.status, ['READY']);
+  assert.equal(listSchema.safeParse({ query: { ...query, stockOrder: 'all' } }).success, false);
 });
 
 test('Không cho hẹn bàn giao mới trong quá khứ', async t => {
@@ -44,8 +50,8 @@ function mockPurchaseHistory(t, receivedQty, receivedLot = lot._id) {
   read(t, models.Supplier, 'exists', supplier);
   read(t, models.ReturnSourceLock, 'updateOne', { matchedCount: 1 });
   read(t, models.PurchaseReceipt, 'find', receipts);
-  read(t, models.StockTransaction, 'find', [{ _id: id(), movements: [{ sourceLineId: receiptLine, toBalanceId: balance._id, quantityBase: receivedQty }] }]);
-  read(t, models.StockTransaction, 'findOne', null);
+  const posting = { _id: id(), sourceId: receipt._id, movements: [{ sourceLineId: receiptLine, toBalanceId: balance._id, quantityBase: receivedQty }] };
+  t.mock.method(models.StockTransaction, 'find', filter => query(filter.sourceId?.$in?.includes(receipt._id) ? [posting] : []));
   read(t, models.Product, 'find', [product]);
   read(t, models.Product, 'findById', product);
   read(t, models.SupplierReturn, 'find', []);
@@ -99,15 +105,39 @@ test('Kho được xuất trả nhưng không được lập hoặc sửa đề 
   assert.equal(hasPermission(worker, 'supplier_return:update'), false);
 });
 
-test('Chủ cửa hàng được tra sản phẩm và gửi đề nghị trả tồn kho chờ duyệt', async t => {
+test('Chỉ đúng vai trò được lập, duyệt và thao tác kho cho hai luồng trả hàng', () => {
+  const grants = {
+    SALES: ['customer_return:create'],
+    ACCOUNTANT: ['supplier_return:create', 'supplier_return:update'],
+    OWNER: ['customer_return:review', 'supplier_return:review'],
+    WAREHOUSE: ['customer_return:inspect', 'customer_return:post', 'supplier_return:dispatch'],
+  };
+  for (const [role, allowed] of Object.entries(grants)) {
+    const user = actor(role);
+    for (const permission of Object.values(grants).flat()) {
+      assert.equal(hasPermission(user, permission), allowed.includes(permission), role + ' ' + permission);
+    }
+  }
+});
+
+test('Chủ cửa hàng không được lập đề nghị trả tồn kho', async t => {
   const owner = actor('OWNER');
-  const { requests } = mockPurchaseHistory(t, '3');
-  read(t, models.PurchaseOrder, 'find', []);
-  read(t, models.Product, 'countDocuments', 1);
-  const { items } = await listSupplierProducts(owner, { ...input, page: 1, limit: 10 });
-  assert.ok(items.length);
-  await createSupplierReturn(owner, input);
-  assert.equal(requests[0].workflowStatus, 'PENDING_APPROVAL');
+  mockCommand(t, owner);
+  await assert.rejects(listSupplierProducts(owner, { ...input, page: 1, limit: 10 }), { statusCode: 403 });
+  await assert.rejects(createSupplierReturn(owner, input), { statusCode: 403 });
+});
+
+test('accountant can resubmit a returned supplier draft after stock checks', async t => {
+  mockPurchaseHistory(t, '3');
+  const doc = new models.SupplierReturn({ _id: 'DTNCC-KTEST-261217-000001', documentNo: 'DTNCC-KTEST-261217-000001',
+    version: 2, workflowStatus: 'DRAFT', createdBy: accountant._id,
+    header: { stockOrder: true, wasSubmitted: true, warehouseId: warehouse._id, supplierId: supplier._id } });
+  read(t, models.SupplierReturn, 'findById', doc);
+  captureVersionWrites(t, models.SupplierReturn);
+  const result = await changeReturnDraft(models.SupplierReturn, accountant, doc._id,
+    { ...input, expectedVersion: doc.version }, 'submit');
+  assert.equal(result.workflowStatus, 'PENDING_APPROVAL');
+  assert.equal(result.version, 3);
 });
 
 test('UTC-SR-001 gửi yêu cầu trả NCC trong hạn mức và chờ duyệt', async (t) => {

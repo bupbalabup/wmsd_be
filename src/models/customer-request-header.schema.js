@@ -6,6 +6,8 @@ export function createCustomerRequestHeaderSchema() {
   const schema = new Schema(
     {
       externalReferenceId: ref("ExternalReference"),
+      // Optional for existing requests. New requests use the creator's assigned warehouse.
+      warehouseId: ref("Warehouse", false),
       customerName: opt(160),
       customerPhone: opt(30),
       neededOn: date(),

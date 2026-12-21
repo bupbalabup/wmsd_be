@@ -1,4 +1,5 @@
 import { nextDocumentFields } from "../../shared/utils/document-number.js";
+import { notifyApprovers, notifySubmitter } from "../notifications/request-approval.js";
 import {
   ReplenishmentRequest,
   Warehouse,
@@ -9,7 +10,10 @@ import {
   CustomerRequest,
 } from "../../models/runtime.js";
 import { exact } from "../../models/model-utils.js";
-import { CURRENT_SALES_REPLENISHMENT_INDEX, currentSalesReplenishmentFilter } from "../../models/replenishment-request.model.js";
+import {
+  CURRENT_SALES_REPLENISHMENT_INDEX,
+  currentSalesReplenishmentFilter,
+} from "../../models/replenishment-request.model.js";
 import {
   findUom,
   isCartonLine,
@@ -17,7 +21,10 @@ import {
   normalizedEnteredQty,
 } from "../../shared/utils/conversions.js";
 import { saigonDateOnly } from "../../shared/utils/domain.js";
-import { buildProductOptions, productOptionFields } from "../../shared/utils/product-options.js";
+import {
+  buildProductOptions,
+  productOptionFields,
+} from "../../shared/utils/product-options.js";
 import { UNITS } from "../../shared/utils/units.js";
 import {
   hasPermission,
@@ -43,15 +50,22 @@ import {
   same,
   hash,
 } from "../../shared/utils/document-command.js";
-import { keepsItemConversion, makeItem } from "../../shared/utils/document-items.js";
-import { authorizeOwnedCustomerRequest } from "../customer-requests/customer-request.access.js";
+import {
+  keepsItemConversion,
+  makeItem,
+} from "../../shared/utils/document-items.js";
+import { authorizeCustomerRequestWrite } from "../customer-requests/customer-request.access.js";
 import {
   evaluateLines,
   reviewRequired,
   suggestLines,
 } from "./replenishment.evaluation.js";
 import { transaction } from "../../shared/utils/persistence.js";
-import { CANCEL_PERMISSIONS, idString, visibleDraft } from "./replenishment.access.js";
+import {
+  CANCEL_PERMISSIONS,
+  idString,
+  visibleDraft,
+} from "./replenishment.access.js";
 
 export async function readRequest(id, user, session) {
   const document = await scopedDocument(
@@ -63,12 +77,15 @@ export async function readRequest(id, user, session) {
   const role = currentRole(user)?.code;
   if (
     (["SALES", "WAREHOUSE"].includes(role) &&
-    !same(document.createdBy, user._id)) || !visibleDraft(user, document)
+      !same(document.createdBy, user._id)) ||
+    !visibleDraft(user, document)
   )
     throw notFoundError();
   return document;
 }
+
 const replay = (id, user, session) => readRequest(id, user, session);
+
 async function header(input, user, session, saved) {
   requireWarehouseAccess(user, input.warehouseId);
   // The RR code embeds the warehouse code, so a saved request keeps its warehouse.
@@ -91,6 +108,7 @@ async function header(input, user, session, saved) {
     triggerReason: input.triggerReason,
   };
 }
+
 function evaluatedDetails(line, evaluation) {
   return {
     triggerType: evaluation.source.triggerType,
@@ -106,6 +124,7 @@ function evaluatedDetails(line, evaluation) {
     targetQtySnapshot: evaluation.targetQtyBase ?? undefined,
   };
 }
+
 function checkWarnings(lines, evaluated) {
   const invalidLines = [];
   for (const [index, line] of lines.entries()) {
@@ -122,13 +141,16 @@ function checkWarnings(lines, evaluated) {
   if (invalidLines.length)
     throw reviewRequired(evaluated, undefined, invalidLines);
 }
+
 async function items(input, actor, session, previous = [], requestId) {
   const staged = [],
     seen = new Set();
   const previousById = new Map(
     previous.map((item) => [String(item._id), item]),
   );
-  const cartonCodes = previous.length ? await loadCartonCodes(session) : undefined;
+  const cartonCodes = previous.length
+    ? await loadCartonCodes(session)
+    : undefined;
   for (const [index, line] of input.lines.entries()) {
     const lineId = idString(line.id);
     const old = previousById.get(lineId);
@@ -188,6 +210,7 @@ async function items(input, actor, session, previous = [], requestId) {
     ),
   }));
 }
+
 function savedAssessmentInput(document, overrides = []) {
   return {
     warehouseId: String(document.header.warehouseId),
@@ -225,6 +248,7 @@ function savedAssessmentInput(document, overrides = []) {
     }),
   };
 }
+
 async function assessSavedRequest(document, actor, session, evaluations) {
   const ids = (evaluations ?? []).map((row) => String(row.lineId));
   if (
@@ -243,6 +267,7 @@ async function assessSavedRequest(document, actor, session, evaluations) {
     item.details = evaluatedDetails(input.lines[index], evaluated[index]);
   });
 }
+
 export async function evaluateReplenishment(user, input) {
   requirePermission(
     user,
@@ -275,6 +300,7 @@ export async function suggestReplenishment(user, input) {
     });
   });
 }
+
 async function submission(document, user, session) {
   const warehouse = await Warehouse.findById(
     document.header.warehouseId,
@@ -324,6 +350,7 @@ async function submission(document, user, session) {
   document.workflowStatus = "SUBMITTED";
 }
 const editableStatuses = ["DRAFT", "SUBMITTED", "APPROVED"];
+
 function requireRequestCreator(document, actor) {
   if (!same(document.createdBy, actor._id))
     throw forbiddenError("Chỉ người lập được sửa");
@@ -410,19 +437,33 @@ const currentSalesReplenishmentConflict = () =>
 
 async function linkedCustomerRequest(id, actor, session) {
   requirePermission(actor, "customer_request:update");
-  return authorizeOwnedCustomerRequest(id, actor, session);
+  return authorizeCustomerRequestWrite(id, actor, session);
 }
 
-async function linkDraftCustomerRequest(id, actor, session) {
+async function linkDraftCustomerRequest(id, actor, session, warehouseId) {
   const order = await linkedCustomerRequest(id, actor, session);
-  if (order.workflowStatus !== "DRAFT")
-    throw validationError("Chỉ tạo yêu cầu mua hàng từ yêu cầu khách hàng Nháp");
-  if (await ReplenishmentRequest.exists(currentSalesReplenishmentFilter(order._id)).session(session))
+  if (order.header.warehouseId && !same(order.header.warehouseId, warehouseId))
+    throw forbiddenError("Kho nhận hàng phải trùng với kho của yêu cầu khách hàng");
+  if (!["DRAFT", "PENDING_APPROVAL"].includes(order.workflowStatus))
+    throw validationError(
+      "Chỉ tạo yêu cầu mua hàng từ yêu cầu khách hàng nháp hoặc chờ duyệt",
+    );
+  if (
+    await ReplenishmentRequest.exists(
+      currentSalesReplenishmentFilter(order._id),
+    ).session(session)
+  )
     throw currentSalesReplenishmentConflict();
 
   // Serialize RR creation with CRQ edits and status changes without advancing its public version.
-  const updatedAt = new Date(Math.max(Date.now(), (order.updatedAt?.getTime() ?? 0) + 1));
-  await CustomerRequest.updateOne({ _id: order._id }, { $set: { updatedAt } }, { session, timestamps: false });
+  const updatedAt = new Date(
+    Math.max(Date.now(), (order.updatedAt?.getTime() ?? 0) + 1),
+  );
+  await CustomerRequest.updateOne(
+    { _id: order._id },
+    { $set: { updatedAt } },
+    { session, timestamps: false },
+  );
   return order._id;
 }
 
@@ -436,11 +477,22 @@ export function createReplenishment(user, input) {
     async (id, actor, session) => {
       const request = await readRequest(id, actor, session);
       if (request.header.customerRequestId)
-        await linkedCustomerRequest(request.header.customerRequestId, actor, session);
+        await linkedCustomerRequest(
+          request.header.customerRequestId,
+          actor,
+          session,
+        );
     },
     async (session, actor) => {
       const requestHeader = await header(input, actor, session);
-      const customerRequestId = input.customerRequestId && await linkDraftCustomerRequest(input.customerRequestId, actor, session);
+      const customerRequestId =
+        input.customerRequestId &&
+        (await linkDraftCustomerRequest(
+          input.customerRequestId,
+          actor,
+          session,
+          requestHeader.warehouseId,
+        ));
       const document = new ReplenishmentRequest({
         ...(await nextDocumentFields(
           ReplenishmentRequest,
@@ -461,13 +513,15 @@ export function createReplenishment(user, input) {
       });
       if (input.action === "SUBMIT") await submission(document, actor, session);
       await document.save({ session });
-      return { document };
+      return { document, notify: document.workflowStatus === "SUBMITTED" ? notifyApprovers : undefined };
     },
   ).catch((error) => {
-    if (error.code === 11000 && (
-      error.keyPattern?.["header.customerRequestId"] === 1 ||
-      error.message?.includes(`index: ${CURRENT_SALES_REPLENISHMENT_INDEX} `)
-    )) throw currentSalesReplenishmentConflict();
+    if (
+      error.code === 11000 &&
+      (error.keyPattern?.["header.customerRequestId"] === 1 ||
+        error.message?.includes(`index: ${CURRENT_SALES_REPLENISHMENT_INDEX} `))
+    )
+      throw currentSalesReplenishmentConflict();
     throw error;
   });
 }
@@ -502,16 +556,18 @@ export function updateReplenishment(user, id, input) {
         document.header.latestDecisionId = undefined;
         for (const item of document.items) item.approvedQtyBase = undefined;
       }
-      if (statusBefore === "SUBMITTED" || statusBefore === "APPROVED") {
+      // A draft with a decision was returned for revision. Only an unsent draft stays private.
+      if (statusBefore !== "DRAFT" || document.header.latestDecisionId) {
         await assessSavedRequest(document, actor, session);
         document.version = input.expectedVersion + 1;
         await submission(document, actor, session);
       }
       return {
         document: await saveVersion(document, input.expectedVersion, session),
+        notify: document.workflowStatus === "SUBMITTED" ? notifyApprovers : undefined,
         versionBefore: input.expectedVersion,
         statusBefore,
-        ...(statusBefore === "APPROVED" && {
+        ...(statusBefore !== document.workflowStatus && {
           auditChanges: [
             {
               field: "workflowStatus",
@@ -544,6 +600,7 @@ export function submitReplenishment(user, id, input) {
       await submission(document, actor, session);
       return {
         document: await saveVersion(document, input.expectedVersion, session),
+        notify: notifyApprovers,
         versionBefore: input.expectedVersion,
       };
     },
@@ -583,7 +640,9 @@ export function reviewReplenishment(user, id, input) {
       const products = await Product.find({
         _id: { $in: document.items.map((item) => item.productId) },
       }).session(session);
-      const cartonCodes = new Set(UNITS.filter((row) => row.isCarton).map((row) => row.code));
+      const cartonCodes = new Set(
+        UNITS.filter((row) => row.isCarton).map((row) => row.code),
+      );
       const itemDecisions = (revise ? [] : document.items).map((item) => {
         const decision = input.lines.find((row) => same(row.lineId, item._id));
         const product = products.find((row) => same(row._id, item.productId));
@@ -654,6 +713,7 @@ export function reviewReplenishment(user, id, input) {
         document: await saveVersion(document, input.expectedVersion, session),
         versionBefore: input.expectedVersion,
         decisionId: approval._id,
+        notify: notifySubmitter(document.header.submittedBy ?? document.createdBy, approval.reason),
       };
     },
   );
@@ -664,7 +724,10 @@ function authorizeCancellation(actor, document, status) {
     requirePermission(actor, "replenishment_request:approve");
     return;
   }
-  if (!["DRAFT", "SUBMITTED"].includes(status) || !same(document.createdBy, actor._id))
+  if (
+    !["DRAFT", "SUBMITTED"].includes(status) ||
+    !same(document.createdBy, actor._id)
+  )
     throw forbiddenError("Chỉ người lập được rút yêu cầu chưa duyệt");
   requirePermission(actor, "replenishment_request:update");
 }
@@ -679,8 +742,10 @@ export function cancelReplenishment(user, id, input) {
     async (subjectId, actor, session, operation) => {
       const document = await readRequest(subjectId, actor, session);
       // Older cancellation receipts have no statusBefore. An approved RR keeps its approval revision when cancelled.
-      const statusBefore = operation.statusBefore ??
-        (document.header.approvedRevision != null || !same(document.createdBy, actor._id)
+      const statusBefore =
+        operation.statusBefore ??
+        (document.header.approvedRevision != null ||
+        !same(document.createdBy, actor._id)
           ? "APPROVED"
           : "DRAFT");
       authorizeCancellation(actor, document, statusBefore);

@@ -132,6 +132,12 @@ describe('Phase 5 — PO độc lập', { skip: !enabled && 'set RUN_NATIVE_API_
       assert.ok(okStatus(opened), JSON.stringify(opened.body));
       assert.equal((await load(po)).workflowStatus, 'OPEN');
 
+      const history = data(await api('GET', poPath(po) + '/activity', undefined, actor));
+      assert.deepEqual(history.events.map(event => event.action),
+        ['CONFIRM_PURCHASE_ORDER', 'UPDATE_PURCHASE_ORDER', 'UPDATE_PURCHASE_ORDER', 'CREATE_PURCHASE_ORDER']);
+      assert.equal(history.events[0].actor.id, String(actor._id));
+      assert.equal(history.events[0].statusAfter, 'OPEN');
+
       const list = await api('GET', `/purchase-orders?${new URLSearchParams({ search: po.documentNo })}`, undefined, actor);
       const row = rows(list.body).find((item) => item.documentNo === po.documentNo);
       assert.equal(row?.sourceMode, 'DIRECT');
@@ -150,6 +156,9 @@ describe('Phase 5 — PO độc lập', { skip: !enabled && 'set RUN_NATIVE_API_
     // Before Phase 5 returnToDraftBlocker always answered "Đề nghị nhập hàng nguồn không còn ở trạng thái Đã duyệt".
     const shown = data(await api('GET', poPath(po), undefined, fx.owner));
     assert.equal(shown.returnableToDraft, true);
+    const [change] = data(await api('GET', poPath(po) + '/activity', undefined, fx.owner)).events;
+    assert.equal(change.reason, reason);
+    assert.equal(change.expectedOnAfter, po.header.expectedOn.toISOString());
     const returned = await api('POST', `${poPath(po)}/return-to-draft`, cmd(po, { reason }), fx.owner);
     assert.ok(okStatus(returned), JSON.stringify(returned.body));
     po = await load(po);

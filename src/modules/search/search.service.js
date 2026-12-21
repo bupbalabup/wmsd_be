@@ -2,6 +2,7 @@ import { z } from "zod";
 import * as m from "../../models/runtime.js";
 import { hasPermission, isOwner } from "../../shared/utils/access.js";
 import { escapeRegex } from "../../shared/utils/domain.js";
+import { currentRole } from "../../shared/utils/userRole.js";
 import { customerRequestScopeFilter } from "../customer-requests/customer-request.access.js";
 
 // UC-146. Global quick search. Each group is searched only when the caller holds its read
@@ -26,7 +27,7 @@ const DOCUMENT_GROUPS = [
 // Vietnamese labels are derived on read; documents store only the status code.
 const STATUS_LABELS = {
   DRAFT: "Nháp", OPEN: "Đang mở", CREATED: "Đã tạo", SUBMITTED: "Chờ duyệt", PENDING_APPROVAL: "Chờ duyệt",
-  APPROVED: "Đã duyệt", ACCEPTED: "Đã chấp nhận", REJECTED: "Đã từ chối", REVISION_REQUIRED: "Cần chỉnh sửa",
+  APPROVED: "Đã duyệt", ACCEPTED: "Đã chấp nhận", REJECTED: "Đã từ chối",
   RETURNED: "Trả lại bổ sung", RELEASED: "Đã giao kho", READY: "Sẵn sàng xuất", PARTIAL: "Đang thực hiện",
   PICKED: "Đã soạn", ISSUED: "Đã xuất kho", HANDED_OVER: "Đã bàn giao vận chuyển", DISPATCHED: "Đã xuất trả",
   DELIVERED: "Đã giao", CONFIRMED: "Đã xác nhận", POSTED: "Đã ghi sổ", REVERSED: "Đã đảo",
@@ -41,8 +42,17 @@ const item = (id, title, subtitle, href) => ({ id: String(id), title, subtitle: 
 export async function quickSearch(user, { q, limit }) {
   const pattern = new RegExp(escapeRegex(q), "i");
   const scope = isOwner(user) ? {} : { "header.warehouseId": { $in: user.warehouseIds ?? [] } };
-  // 19/12/2026: an unsent draft (goods issue, purchase request) is visible only to its creator.
-  const draftScope = { $or: [{ workflowStatus: { $ne: "DRAFT" } }, { createdBy: user._id }, { "header.submittedAt": { $exists: true } }] };
+  const draftScope = (group) => {
+    const visible = [{ workflowStatus: { $ne: "DRAFT" } }, { createdBy: user._id }, { "header.submittedAt": { $exists: true } }];
+    if (group.model === "SalesGoodsIssue" && currentRole(user)?.code === "SALES") {
+      visible.push({
+        "header.warehouseId": { $in: user.warehouseIds ?? [] },
+        "header.fulfillmentMode": "DIRECT",
+        "header.customerRequestId": { $type: ["string", "objectId"] },
+      });
+    }
+    return { $or: visible };
+  };
   const tasks = [];
   const add = (key, label, permission, run) => {
     if (hasPermission(user, permission)) tasks.push(run().then((items) => ({ key, label, items })));
@@ -66,11 +76,15 @@ export async function quickSearch(user, { q, limit }) {
     (await m.User.find({ $or: [{ username: pattern }, { fullName: pattern }, { email: pattern }] }).limit(limit).select("username fullName").lean())
       .map((u) => item(u._id, u.fullName, u.username, `/accounts/${u._id}`)));
   add("customer_requests", "Yêu cầu khách hàng", "customer_request:read", async () =>
-    (await m.CustomerRequest.find({ documentNo: pattern, ...customerRequestScopeFilter(user) }).sort({ createdAt: -1 }).limit(limit).select("documentNo workflowStatus createdAt").lean())
+    (await m.CustomerRequest.find({ documentNo: pattern, ...await customerRequestScopeFilter(user) }).sort({ createdAt: -1 }).limit(limit).select("documentNo workflowStatus createdAt").lean())
       .map((d) => item(d._id, d.documentNo, STATUS_LABELS[d.workflowStatus] || d.workflowStatus, `/customer-requests/${encodeURIComponent(String(d._id))}`)));
   for (const group of DOCUMENT_GROUPS) {
+    const returns = group.model === "CustomerReturn" || group.model === "SupplierReturn";
+    const returnScope = group.model === "CustomerReturn" && hasPermission(user, "customer_return:create")
+      ? { createdBy: user._id }
+      : { $or: [{ workflowStatus: { $ne: "DRAFT" } }, { createdBy: user._id }, { "header.wasSubmitted": true }] };
     add(group.key, group.label, group.permission, async () =>
-      (await m[group.model].find({ documentNo: pattern, ...scope, ...(group.privateDrafts && draftScope) }).sort({ createdAt: -1 }).limit(limit).select("documentNo workflowStatus createdAt").lean())
+      (await m[group.model].find({ documentNo: pattern, ...scope, ...(returns && returnScope), ...(group.privateDrafts && draftScope(group)) }).sort({ createdAt: -1 }).limit(limit).select("documentNo workflowStatus createdAt").lean())
         .map((d) => item(d._id, d.documentNo, group.labels?.[d.workflowStatus] || STATUS_LABELS[d.workflowStatus] || d.workflowStatus, `${group.path}/${encodeURIComponent(String(d._id))}`)));
   }
 

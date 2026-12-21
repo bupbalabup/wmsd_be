@@ -1,5 +1,5 @@
-import { UNIT_CODES } from '../../shared/utils/units.js';
-import { documentIdentifier } from '../../shared/utils/document-id.validation.js';
+import { UNIT_CODES } from "../../shared/utils/units.js";
+import { documentIdentifier } from "../../shared/utils/document-id.validation.js";
 import { z } from "zod";
 import { decimalStringSchema } from "../../shared/utils/domain.js";
 
@@ -19,11 +19,7 @@ const integerFromPath = z
   .regex(/^[1-9]\d*$/, "Version phải là số nguyên dương")
   .transform(Number)
   .pipe(z.number().int().min(1).max(Number.MAX_SAFE_INTEGER));
-const expectedVersion = z
-  .number()
-  .int()
-  .min(1)
-  .max(Number.MAX_SAFE_INTEGER);
+const expectedVersion = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 const operationKey = z.string().trim().min(1).max(160);
 const creationKey = z.string().trim().min(1).max(160);
 const reasonNote = z.string().trim().min(1).max(2000);
@@ -78,12 +74,19 @@ export const listQuerySchema = z
   .object({
     page: positiveInteger(1),
     limit: positiveInteger(10, 100),
-    search: z.string().trim().max(100).optional(),
+    search: z.string().trim().max(200).optional(),
     skuOrName: z.string().trim().min(1).max(200).optional(),
     warehouseId: objectIdSchema.optional(),
     createdBy: objectIdSchema.optional(),
     status: z
-      .enum(["DRAFT", "SUBMITTED", "APPROVED", "CLOSED", "REJECTED", "CANCELLED"])
+      .enum([
+        "DRAFT",
+        "SUBMITTED",
+        "APPROVED",
+        "CLOSED",
+        "REJECTED",
+        "CANCELLED",
+      ])
       .optional(),
     approvalDecision: z
       .enum(["APPROVE", "REJECT", "REVISE", "NONE"])
@@ -139,15 +142,27 @@ const headerShape = {
   note: optionalNote,
 };
 
-const manualSourceSchema = z.object({ triggerType: z.literal('MANUAL_OTHER') }).strict();
-export const sourceSchema = z.discriminatedUnion('triggerType', [
+const manualSourceSchema = z
+  .object({ triggerType: z.literal("MANUAL_OTHER") })
+  .strict();
+export const sourceSchema = z.discriminatedUnion("triggerType", [
   manualSourceSchema,
-  z.object({ triggerType: z.literal('STOCK_THRESHOLD') }).strict(),
-  z.object({ triggerType: z.literal('STOCKTAKE_LOW_STOCK'), documentType: z.literal('stocktakes'), documentId: documentIdentifier, version: expectedVersion }).strict(),
+  z.object({ triggerType: z.literal("STOCK_THRESHOLD") }).strict(),
+  z
+    .object({
+      triggerType: z.literal("STOCKTAKE_LOW_STOCK"),
+      documentType: z.literal("stocktakes"),
+      documentId: documentIdentifier,
+      version: expectedVersion,
+    })
+    .strict(),
 ]);
 // Deprecated coverage fields remain accepted for existing clients.
 const assessmentFields = {
-  evaluationKey: z.string().regex(/^[a-f\d]{64}$/i).optional(),
+  evaluationKey: z
+    .string()
+    .regex(/^[a-f\d]{64}$/i)
+    .optional(),
   independentNeedConfirmed: z.boolean().optional(),
   independentNeedReason: reasonNote.optional(),
   quantityAdjustmentReason: reasonNote.optional(),
@@ -155,7 +170,8 @@ const assessmentFields = {
 const createLineSchema = z
   .object({
     productId: objectIdSchema,
-    enteredUnit: z.enum(UNIT_CODES, { error: 'Đơn vị không hợp lệ' }), lotId: objectIdSchema.optional(),
+    enteredUnit: z.enum(UNIT_CODES, { error: "Đơn vị không hợp lệ" }),
+    lotId: objectIdSchema.optional(),
     enteredQty: lineQty,
     reasonNote: reasonNote.optional(),
     source: manualSourceSchema.optional(),
@@ -181,7 +197,8 @@ const updateLineSchema = z
   .object({
     id: objectIdSchema.optional(),
     productId: objectIdSchema,
-    enteredUnit: z.enum(UNIT_CODES, { error: 'Đơn vị không hợp lệ' }), lotId: objectIdSchema.optional(),
+    enteredUnit: z.enum(UNIT_CODES, { error: "Đơn vị không hợp lệ" }),
+    lotId: objectIdSchema.optional(),
     enteredQty: lineQty,
     reasonNote: reasonNote.nullable().optional(),
     source: manualSourceSchema.optional(),
@@ -202,7 +219,10 @@ export const updateReplenishmentSchema = z.object({
     .strict(),
 });
 
-const evaluations = z.array(z.object({ lineId: objectIdSchema, ...assessmentFields }).strict()).max(100).optional();
+const evaluations = z
+  .array(z.object({ lineId: objectIdSchema, ...assessmentFields }).strict())
+  .max(100)
+  .optional();
 export const submitReplenishmentSchema = z.object({
   params: z.object({ id: documentIdentifier }).strict(),
   query: emptyQuery,
@@ -233,70 +253,120 @@ export const reviewReplenishmentSchema = z.object({
       if (decision !== "APPROVE") return;
       for (const [index, line] of lines.entries()) {
         if (line.approvedQtyBase == null)
-          ctx.addIssue({ code: "custom", path: ["lines", index, "approvedQtyBase"], message: "Thiếu lượng duyệt" });
+          ctx.addIssue({
+            code: "custom",
+            path: ["lines", index, "approvedQtyBase"],
+            message: "Thiếu lượng duyệt",
+          });
       }
     }),
 });
 
 export const replenishmentLotOptionsSchema = z.object({
-  query: z.object({
-    productId: objectIdSchema,
-    warehouseId: objectIdSchema,
-    requestId: documentIdentifier.optional(),
-    page: positiveInteger(1),
-    limit: positiveInteger(20, 100),
-  }).strict().refine(({ page, limit }) => Number.isSafeInteger((page - 1) * limit)),
+  query: z
+    .object({
+      productId: objectIdSchema,
+      warehouseId: objectIdSchema,
+      requestId: documentIdentifier.optional(),
+      page: positiveInteger(1),
+      limit: positiveInteger(20, 100),
+    })
+    .strict()
+    .refine(({ page, limit }) => Number.isSafeInteger((page - 1) * limit)),
 });
 
 export const replenishmentOptionsSchema = z.object({
   params: emptyQuery,
   body: emptyQuery,
-  query: z.object({
-    mode: z.enum(["CREATE", "FILTER"]),
-    requestId: documentIdentifier.optional(),
-    includePriceUnits: z.literal("true").optional(),
-    warehousesOnly: z.literal("true").optional(),
-  }).strict().refine(query => !query.requestId || query.mode === "CREATE", {
-    message: "requestId chỉ được hỗ trợ khi mode là CREATE",
-    path: ["requestId"],
-  }).refine(query => !query.includePriceUnits || query.mode === "FILTER", {
-    message: "includePriceUnits chỉ được hỗ trợ khi mode là FILTER",
-    path: ["includePriceUnits"],
-  }).refine(query => !query.warehousesOnly || (query.mode === "CREATE" && !query.requestId), {
-    message: "warehousesOnly chỉ được hỗ trợ khi tạo mới yêu cầu",
-    path: ["warehousesOnly"],
-  }),
+  query: z
+    .object({
+      mode: z.enum(["CREATE", "FILTER"]),
+      requestId: documentIdentifier.optional(),
+      includePriceUnits: z.literal("true").optional(),
+      warehousesOnly: z.literal("true").optional(),
+    })
+    .strict()
+    .refine((query) => !query.requestId || query.mode === "CREATE", {
+      message: "requestId chỉ được hỗ trợ khi mode là CREATE",
+      path: ["requestId"],
+    })
+    .refine((query) => !query.includePriceUnits || query.mode === "FILTER", {
+      message: "includePriceUnits chỉ được hỗ trợ khi mode là FILTER",
+      path: ["includePriceUnits"],
+    })
+    .refine(
+      (query) =>
+        !query.warehousesOnly || (query.mode === "CREATE" && !query.requestId),
+      {
+        message: "warehousesOnly chỉ được hỗ trợ khi tạo mới yêu cầu",
+        path: ["warehousesOnly"],
+      },
+    ),
 });
 
 export const evaluateReplenishmentSchema = z.object({
-  params: emptyQuery, query: emptyQuery,
-  body: z.object({ warehouseId: objectIdSchema, neededOn: calendarDate,
-    requestId: documentIdentifier.optional(),
-    lines: z.array(z.object({ id: objectIdSchema.optional(), productId: objectIdSchema,
-      source: sourceSchema.optional(), enteredUnit: z.enum(UNIT_CODES, { error: 'Đơn vị không hợp lệ' }).optional(),
-      lotId: objectIdSchema.optional(), enteredQty: lineQty.optional(), reasonNote: reasonNote.optional(),
-    }).strict()).min(1).max(100),
-  }).strict(),
+  params: emptyQuery,
+  query: emptyQuery,
+  body: z
+    .object({
+      warehouseId: objectIdSchema,
+      neededOn: calendarDate,
+      requestId: documentIdentifier.optional(),
+      lines: z
+        .array(
+          z
+            .object({
+              id: objectIdSchema.optional(),
+              productId: objectIdSchema,
+              source: sourceSchema.optional(),
+              enteredUnit: z
+                .enum(UNIT_CODES, { error: "Đơn vị không hợp lệ" })
+                .optional(),
+              lotId: objectIdSchema.optional(),
+              enteredQty: lineQty.optional(),
+              reasonNote: reasonNote.optional(),
+            })
+            .strict(),
+        )
+        .min(1)
+        .max(100),
+    })
+    .strict(),
 });
 export const suggestReplenishmentSchema = z.object({
   params: emptyQuery,
   query: emptyQuery,
-  body: z.object({
-    warehouseId: objectIdSchema,
-    requestId: documentIdentifier.optional(),
-    lines: z.array(z.object({
-      productId: objectIdSchema,
-      source: manualSourceSchema.optional(),
-    }).strict()).min(1).max(100),
-  }).strict(),
+  body: z
+    .object({
+      warehouseId: objectIdSchema,
+      requestId: documentIdentifier.optional(),
+      lines: z
+        .array(
+          z
+            .object({
+              productId: objectIdSchema,
+              source: manualSourceSchema.optional(),
+            })
+            .strict(),
+        )
+        .min(1)
+        .max(100),
+    })
+    .strict(),
 });
 export const cancelReplenishmentSchema = z.object({
-  params: z.object({ id: documentIdentifier }).strict(), query: emptyQuery,
-  body: z.object({ expectedVersion, operationKey, reason: reasonNote }).strict(),
+  params: z.object({ id: documentIdentifier }).strict(),
+  query: emptyQuery,
+  body: z
+    .object({ expectedVersion, operationKey, reason: reasonNote })
+    .strict(),
 });
 export const closeReplenishmentSchema = z.object({
-  params: z.object({ id: documentIdentifier }).strict(), query: emptyQuery,
-  body: z.object({ expectedVersion, operationKey, reason: reasonNote }).strict(),
+  params: z.object({ id: documentIdentifier }).strict(),
+  query: emptyQuery,
+  body: z
+    .object({ expectedVersion, operationKey, reason: reasonNote })
+    .strict(),
 });
 
 export const listSubmissionsSchema = z.object({

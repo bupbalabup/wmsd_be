@@ -9,30 +9,45 @@ import { findUnit } from '../../shared/utils/units.js';
 const supplierCollection = m.SupplierReturn.collection.name;
 const supplierSource = { subjectCollection: supplierCollection };
 const custodyFilter = { 'header.ownerType': 'SUPPLIER', sources: { $elemMatch: supplierSource } };
-const sourceId = issue => issue.header.supplierReturnId ??
+export const supplierSourceId = issue => issue.header.supplierReturnId ??
   issue.sources?.find(link => link.subjectCollection === supplierCollection)?.documentId;
 
-export async function supplierIssueQueries(user, query, common, session) {
+async function supplierReferences(number, session) {
+  const ids = await m.SupplierReturn.find({ documentNo: number }).session(session).distinct('_id');
+  const sources = { $elemMatch: { ...supplierSource, documentId: { $in: ids } } };
+  return {
+    issue: { $or: [
+      { 'header.supplierReturnId': { $in: ids } },
+      { 'header.supplierReturnId': { $exists: false }, sources },
+    ] },
+    custody: { sources },
+  };
+}
+
+export async function supplierIssueQueries(user, query, common, session, search) {
   if (!hasPermission(user, 'supplier_return:read') || query.deliveryOrderId || query.customerRequestId || query.issueRequestId) return [];
   if (query.warehouseId && !canAccessWarehouse(user, query.warehouseId)) return [];
   const scope = !isOwner(user) && !query.warehouseId ? { 'header.warehouseId': { $in: user.warehouseIds || [] } } : {};
-  const sources = query.sourceRequest
-    ? await m.SupplierReturn.find({ documentNo: new RegExp(escapeRegex(query.sourceRequest), 'i') }).session(session).distinct('_id')
-    : null;
-  const sourceLink = sources && { $elemMatch: { ...supplierSource, documentId: { $in: sources } } };
+  const source = query.sourceRequest && await supplierReferences(new RegExp(escapeRegex(query.sourceRequest), 'i'), session);
+  const references = search && await supplierReferences(search.number, session);
+  const criteria = kind => ({
+    ...common, ...scope,
+    ...(kind === 'custody' && custodyFilter),
+    ...source?.[kind],
+    ...(search && { $and: [{ $or: [...search.fields, references[kind]] }] }),
+  });
   return [
-    [m.SupplierReturnIssue, { ...common, ...scope, ...(sources && { $or: [
-      { 'header.supplierReturnId': { $in: sources } },
-      { 'header.supplierReturnId': { $exists: false }, sources: sourceLink },
-    ] }) }],
-    [m.CustodyRelease, { ...common, ...scope, ...custodyFilter, ...(sources && { sources: sourceLink }) }],
+    [m.SupplierReturnIssue, criteria('issue')],
+    [m.CustodyRelease, criteria('custody')],
   ];
 }
 
-export async function presentSupplierIssue(issue, session, detail = false) {
-  const warehouse = await m.Warehouse.findById(issue.header.warehouseId).select('code name').session(session);
-  const parent = await m.SupplierReturn.findById(sourceId(issue))
-    .select(detail ? 'documentNo header.supplierId items' : 'documentNo').session(session);
+export async function presentSupplierIssue(issue, session, detail = false, page) {
+  const warehouse = page ? page.warehouses.get(String(issue.header.warehouseId)) ?? null
+    : await m.Warehouse.findById(issue.header.warehouseId).select('code name').session(session);
+  const parent = page ? page.parents.get(String(supplierSourceId(issue))) ?? null
+    : await m.SupplierReturn.findById(supplierSourceId(issue))
+      .select(detail ? 'documentNo header.supplierId items' : 'documentNo').session(session);
   const supplierReturn = parent && { id: String(parent._id), documentNo: parent.documentNo };
   const { header, ...document } = redactPrices(dto(issue));
   const custody = issue.documentKind === 'CUSTODY_RELEASE';
@@ -78,5 +93,5 @@ export async function findSupplierIssue(user, id, session) {
     await m.CustodyRelease.findOne({ ...custodyFilter, _id: id }).session(session);
   if (!issue) return null;
   requireWarehouseAccess(user, issue.header.warehouseId);
-  return presentSupplierIssue(issue, session, true);
+  return issue;
 }

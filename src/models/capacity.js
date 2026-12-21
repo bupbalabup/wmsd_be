@@ -135,28 +135,69 @@ export function locationLoadCheck({
  * LOAD_LIMIT volume left but the remaining load cannot take one more unit (or the load is exceeded); UNKNOWN a size is missing.
  * volumeRoomBase/loadRoomBase are whole units of the only product when exactly one product is concerned, else null.
  */
-export function binFillState({ hasStock, capacityVolumeMm3, occupiedVolumeMm3, reservedVolumeMm3, units = [], load }) {
-  const known = value => value != null && exact(String(value)).isFinite();
-  if (!known(capacityVolumeMm3) || (hasStock && !known(occupiedVolumeMm3)) || reservedVolumeMm3 === null) {
-    return { state: 'UNKNOWN', freeVolumeMm3: null, volumeRoomBase: null, loadRoomBase: null };
+export function binFillState({
+  hasStock,
+  capacityVolumeMm3,
+  occupiedVolumeMm3,
+  reservedVolumeMm3,
+  units = [],
+  load,
+}) {
+  const known = (value) => value != null && exact(String(value)).isFinite();
+  if (
+    !known(capacityVolumeMm3) ||
+    (hasStock && !known(occupiedVolumeMm3)) ||
+    reservedVolumeMm3 === null
+  ) {
+    return {
+      state: "UNKNOWN",
+      freeVolumeMm3: null,
+      volumeRoomBase: null,
+      loadRoomBase: null,
+    };
   }
-  const free = exact(String(capacityVolumeMm3)).minus(String(occupiedVolumeMm3 ?? 0)).minus(String(reservedVolumeMm3 ?? 0));
+  const free = exact(String(capacityVolumeMm3))
+    .minus(String(occupiedVolumeMm3 ?? 0))
+    .minus(String(reservedVolumeMm3 ?? 0));
   const freeVolume = free.gt(0) ? free : exact(0);
-  const positive = values => values.filter(known).map(value => exact(String(value))).filter(value => value.gt(0));
-  const smallest = values => values.length ? values.reduce((min, value) => (value.lt(min) ? value : min)) : null;
-  const volumes = positive(units.map(unit => unit.volumeMm3)), weights = positive(units.map(unit => unit.weightKg));
+  const positive = (values) =>
+    values
+      .filter(known)
+      .map((value) => exact(String(value)))
+      .filter((value) => value.gt(0));
+  const smallest = (values) =>
+    values.length
+      ? values.reduce((min, value) => (value.lt(min) ? value : min))
+      : null;
+  const volumes = positive(units.map((unit) => unit.volumeMm3)),
+    weights = positive(units.map((unit) => unit.weightKg));
   const single = units.length === 1;
-  const minVolume = smallest(volumes), minWeight = smallest(weights);
-  const volumeRoomBase = single && minVolume ? freeVolume.div(minVolume).floor().toFixed(0) : null;
+  const minVolume = smallest(volumes),
+    minWeight = smallest(weights);
+  const volumeRoomBase =
+    single && minVolume ? freeVolume.div(minVolume).floor().toFixed(0) : null;
   const limited = load?.maxLoadKg != null && load?.remainingKg != null;
   const remainingKg = limited ? exact(String(load.remainingKg)) : null;
-  const loadRoomBase = single && limited && minWeight ? remainingKg.div(minWeight).floor().toFixed(0) : null;
-  const base = { freeVolumeMm3: freeVolume.toFixed(), volumeRoomBase, loadRoomBase };
-  if (freeVolume.isZero() || (minVolume && freeVolume.lt(minVolume))) return { ...base, state: 'FULL' };
-  if (limited && (load.status === 'EXCEEDED' || remainingKg.isZero() || (minWeight && remainingKg.lt(minWeight)))) {
-    return { ...base, state: 'LOAD_LIMIT' };
+  const loadRoomBase =
+    single && limited && minWeight
+      ? remainingKg.div(minWeight).floor().toFixed(0)
+      : null;
+  const base = {
+    freeVolumeMm3: freeVolume.toFixed(),
+    volumeRoomBase,
+    loadRoomBase,
+  };
+  if (freeVolume.isZero() || (minVolume && freeVolume.lt(minVolume)))
+    return { ...base, state: "FULL" };
+  if (
+    limited &&
+    (load.status === "EXCEEDED" ||
+      remainingKg.isZero() ||
+      (minWeight && remainingKg.lt(minWeight)))
+  ) {
+    return { ...base, state: "LOAD_LIMIT" };
   }
-  return { ...base, state: hasStock ? 'STOCKED' : 'EMPTY' };
+  return { ...base, state: hasStock ? "STOCKED" : "EMPTY" };
 }
 export function assertBatchPackaging(batch, packaging) {
   const pairs = [

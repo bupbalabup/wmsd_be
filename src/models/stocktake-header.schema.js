@@ -10,7 +10,7 @@ import {
 import { id, opt, revision, warehouse } from "./schema-helpers.js";
 
 import { createStocktakeHeaderScopeSchema } from "./stocktake-header-scope.schema.js";
-import { createStocktakeResolutionPlanSelectedCountsSchema } from "./stocktake-resolution-plan-selected-counts.schema.js";
+import { createStocktakeSelectedCountsSchema } from "./stocktake-selected-counts.schema.js";
 import { createStocktakeSettledLineSchema } from "./stocktake-settled-line.schema.js";
 import { createStocktakeRecountLineSchema } from "./stocktake-recount-line.schema.js";
 import { createStocktakeCountReasonSchema } from "./stocktake-count-reason.schema.js";
@@ -33,7 +33,7 @@ export function createStocktakeHeaderSchema() {
     scopeVersion: revision(),
     scope: createStocktakeHeaderScopeSchema(),
     assignedCounterIds: refs("User"),
-    selectedCounts: [createStocktakeResolutionPlanSelectedCountsSchema()],
+    selectedCounts: [createStocktakeSelectedCountsSchema()],
     lastReconciledBy: ref("User", false),
     lastReconciledAt: date(false),
     activatedBy: ref("User", false),

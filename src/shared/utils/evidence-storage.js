@@ -40,7 +40,40 @@ async function downloadLocal(key, format, resourceType) {
   return `data:${mediaType};base64,${bytes.toString('base64')}`;
 }
 
+const thumbnailSize = 128;
+
+async function thumbnail(key, format) {
+  let bytes;
+  if (storageProvider === 'local') {
+    const original = await readFile(localStoragePath(key));
+    const image = format === 'png' ? PNG.sync.read(original)
+      : jpeg.decode(original, { maxResolutionInMP: 10, maxMemoryUsageInMB: 64 });
+    const scale = Math.min(1, thumbnailSize / Math.max(image.width, image.height));
+    const width = Math.max(1, Math.round(image.width * scale));
+    const height = Math.max(1, Math.round(image.height * scale));
+    const data = Buffer.alloc(width * height * 4);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const src = (Math.floor(y * image.height / height) * image.width + Math.floor(x * image.width / width)) * 4;
+        data.set(image.data.subarray(src, src + 4), (y * width + x) * 4);
+      }
+    }
+    bytes = jpeg.encode({ data, width, height }, 70).data;
+  } else {
+    // Keep the non-expiring signed transformation URL on the server.
+    const url = cloudinary.url(key, { type: 'authenticated', secure: true, sign_url: true,
+      crop: 'limit', width: thumbnailSize, height: thumbnailSize, format: 'jpg', quality: 70 });
+    const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    if (!response.ok || !response.headers.get('content-type')?.startsWith('image/jpeg')) {
+      throw new ApiError(502, 'Không tải được ảnh thu nhỏ');
+    }
+    bytes = Buffer.from(await response.arrayBuffer());
+  }
+  return `data:image/jpeg;base64,${bytes.toString('base64')}`;
+}
+
 export const evidenceStorage = {
+  thumbnail,
   upload: (buffer, options) => storageProvider === 'local'
     ? uploadLocal(buffer, options)
     : new Promise((resolvePromise, reject) =>

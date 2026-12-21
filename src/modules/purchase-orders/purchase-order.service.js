@@ -19,7 +19,7 @@ import {
 import { currentRole } from "../../shared/utils/userRole.js";
 import { dto, serialize } from "../../shared/utils/persistence.js";
 import { escapeRegex, calendarDateRange } from "../../shared/utils/domain.js";
-import { findProductIdsBySkuOrName } from "../../shared/utils/product-search.js";
+import { findProductIdsBySkuOrName, skuOrNamePattern } from "../../shared/utils/product-search.js";
 import { same } from "../../shared/utils/document-command.js";
 import {
   addFallbackPiecesPerCarton,
@@ -462,6 +462,32 @@ export async function listPurchaseOrderSupplierOptions(user, { warehouseId }) {
   );
 }
 
+async function purchaseOrderSearch(text) {
+  const number = new RegExp(escapeRegex(text), "i");
+  const [productIds, requestIds] = await Promise.all([
+    findProductIdsBySkuOrName(text),
+    ReplenishmentRequest.find({ documentNo: number }).distinct("_id"),
+  ]);
+  const matches = [
+    { documentNo: number },
+    { "items.productId": { $in: productIds } },
+    { "items.productNameSnapshot": skuOrNamePattern(text) },
+  ];
+  if (requestIds.length) {
+    // Cancellation clears the active link, but the order and its lines retain their sources.
+    const requestSource = { $elemMatch: {
+      subjectCollection: "replenishment_requests",
+      documentId: { $in: requestIds },
+    } };
+    matches.push(
+      { replenishmentRequestId: { $in: requestIds } },
+      { sources: requestSource },
+      { "items.sources": requestSource },
+    );
+  }
+  return matches;
+}
+
 export async function listPurchaseOrders(user, query) {
   requirePermission(user, "purchase_order:read");
   const filter = purchaseOrderScope(user, query.warehouseId);
@@ -474,14 +500,13 @@ export async function listPurchaseOrders(user, query) {
         .map((s) => s.trim())
         .filter(Boolean),
     };
-  if (query.search)
-    filter.documentNo = new RegExp(escapeRegex(query.search), "i");
   const date = calendarDateRange(query.createdFrom, query.createdTo);
   if (date) filter.createdAt = date;
   const expected = calendarDateRange(query.expectedFrom, query.expectedTo);
   if (expected) filter["header.expectedOn"] = expected;
   const { page, limit, outstanding } = query;
   if (outstanding === "UNKNOWN") return { items: [], total: 0, page, limit };
+  if (query.search) filter.$and = [...(filter.$and ?? []), { $or: await purchaseOrderSearch(query.search) }];
   if (query.skuOrName) {
     const productIds = await findProductIdsBySkuOrName(query.skuOrName);
     if (!productIds.length) return { items: [], total: 0, page, limit };

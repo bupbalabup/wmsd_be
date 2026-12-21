@@ -8,6 +8,12 @@ export const productSearchSchema = z.object({
   query: z.object({ q: z.string().trim().min(1).max(200) }).strict(),
 });
 
+export const productOptionBatchSchema = z.object({
+  params: empty,
+  query: empty,
+  body: z.object({ productIds: z.array(objectIdString).min(1).max(200) }).strict(),
+});
+
 export const productOptionParamsSchema = z.object({
   params: z.object({ productId: objectIdString }).strict(),
   body: empty,

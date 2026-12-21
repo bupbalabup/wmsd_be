@@ -4,7 +4,7 @@
  * 12/12/2026: split out of the removed inter-warehouse transfer module (BF04, backup branch
  * backup/warehouse-transfer-bf04). Command names and the TO/ITR collections are unchanged.
  */
-import { consumeDestinationReservations, reservationDto } from './destination-reservations.js';
+import { consumeDestinationReservations, putawaySourceForWrite, reservationDto } from './destination-reservations.js';
 import { assertStorageDimensions } from '../../shared/utils/location-space.js';
 import { putawayRows, taskPostings, postedItemIds, putawayConfirmationSummary } from './putaway-progress.js';
 import { putawayFinished, stagingProgress } from './staging-supply.js';
@@ -273,9 +273,8 @@ function confirmTaskCommand(user, id, input) {
     const task = await taskReplay(id, actor, session); checkVersion(task, input.expectedVersion);
     const confirmable = task.workflowStatus === 'OPEN' || (task.header.taskKind === 'PUTAWAY' && task.workflowStatus === 'PARTIAL');
     if (!confirmable || !task.header.requirementId || task.header.taskKind !== 'PUTAWAY') throw validationError('Lệnh không còn mở hoặc không phải lệnh cất hàng');
-    const requirement = await find(InternalTransferRequirement, task.header.requirementId, session);
-    const source = await find(GoodsReceipt, requirement.header.sourceDocumentId, session);
-    if (!putawayKinds.includes(source.documentKind) || !same(source.header.warehouseId, task.header.warehouseId)) throw notFoundError();
+    const { requirement, receipt: source } = await putawaySourceForWrite(task, actor, session);
+    if (!putawayKinds.includes(source.documentKind)) throw notFoundError();
     if (source.workflowStatus !== 'POSTED' || requirement.workflowStatus !== 'OPEN') throw validationError('Nguồn không còn hiệu lực');
     // 09/12/2026: lines this request moves; what remains is read from the ledger.
     const postings = await taskPostings(task._id, session), posted = postedItemIds(postings);

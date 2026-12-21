@@ -8,16 +8,16 @@
 
 **Đường đi khi được duyệt ngay.** 1 → 2 → 4 → 5 → 6.
 
-Kế toán và chủ cửa hàng dùng chung màn hình lập đề nghị theo sản phẩm. Cả hai có quyền `supplier_return:create`. Nhân viên kho chỉ xem và thực hiện xuất trả sau duyệt. Máy chủ từ chối yêu cầu lập hoặc sửa đề nghị của nhân viên kho với HTTP 403, kể cả khi trình duyệt còn lưu quyền cũ.
+Chỉ kế toán có quyền `supplier_return:create`. Máy chủ trả HTTP 403 khi chủ cửa hàng hoặc nhân viên kho cố lập hay sửa đề nghị, kể cả khi trình duyệt còn lưu quyền cũ.
 
-Chủ cửa hàng không tự duyệt đề nghị của mình. Nếu chủ cửa hàng lập đề nghị thì một chủ cửa hàng khác phải duyệt. Sau khi Store Owner duyệt, Warehouse Staff chọn lô thực xuất, tập kết hàng và ghi sổ.
+Chủ cửa hàng xem lịch sử, duyệt, yêu cầu sửa hoặc từ chối. Sau khi duyệt, chỉ nhân viên kho có quyền `supplier_return:dispatch` để lập phiếu xuất, lấy hàng, đóng gói, tập kết và ghi sổ.
 
 | Bước | Người thực hiện | Thao tác và kết quả |
 |---|---|---|
-| 1. Create Supplier Return Request | Accountant hoặc Store Owner | Chọn nhà cung cấp, kho và sản phẩm. Nhập số hộp và viên lẻ, kiểm tra giá gợi ý rồi sửa đơn giá trả nếu cần. WMSD kiểm tra lịch sử mua và tồn tốt khả dụng. Người lập chưa cần chọn lô hoặc ô. |
-| 2. Review Supplier Return Request | Store Owner | Duyệt thì đề nghị ở `READY`, chuyển sang bước 4. Nếu trả về, ghi lý do để người lập quyết định sửa hay hủy. |
-| Sửa đề nghị? | Accountant hoặc Store Owner | Sửa thì sang bước 3. Nếu hủy, giải phóng phần đã giữ và kết thúc. Người lập cũng có thể rút yêu cầu còn chờ duyệt. |
-| 3. Edit Supplier Return Request | Accountant hoặc Store Owner | Chỉnh đề nghị và gửi lại bước 2. Kho chỉ chuẩn bị hàng sau khi được duyệt. |
+| 1. Create Supplier Return Request | Accountant | Chọn nhà cung cấp, kho và sản phẩm. Nhập số hộp và viên lẻ, kiểm tra giá gợi ý rồi sửa đơn giá trả nếu cần. WMSD kiểm tra lịch sử mua và tồn tốt khả dụng. Người lập chưa cần chọn lô hoặc ô. |
+| 2. Review Supplier Return Request | Store Owner khác người lập | **Duyệt** chuyển đơn trả tồn kho sang `READY` ở bước 4. **Từ chối** kết thúc đề nghị. **Yêu cầu sửa** đưa về bản nháp. |
+| Sửa bản nháp? | Người lập (Accountant) | Sửa thì sang bước 3, hủy nháp thì kết thúc. Người lập có thể rút đề nghị còn chờ duyệt. |
+| 3. Edit Supplier Return Request | Accountant | Chỉnh đề nghị và gửi lại bước 2. Kho chỉ chuẩn bị hàng sau khi được duyệt. |
 | 4. Create Goods Issue | Warehouse Staff | Lập phiếu xuất nháp liên kết đề nghị đã duyệt. Đề nghị chuyển sang `ISSUE_DRAFT`. |
 | 5. Pick and Pack Goods | Warehouse Staff | Lấy theo lô, ô và lượng thực tế. Hệ thống giữ hàng khi lấy (`PICKED`). Xác nhận đóng gói chuyển hàng tới khu tập kết đang hoạt động (`PACKED`). Thiếu khu tập kết thì dừng ở bước này. |
 | 6. Post Goods Issue | Warehouse Staff | Xác nhận xuất kho một lần. WMSD trừ lượng đã đóng gói khỏi khu tập kết, ghi sổ phiếu và hoàn tất yêu cầu trong cùng giao dịch. Accountant xem chứng từ đã hoàn tất. |
@@ -26,7 +26,17 @@ Chủ cửa hàng không tự duyệt đề nghị của mình. Nếu chủ cử
 
 **Quy cách.** Đơn lưu quy cách tại lúc lập để hiển thị nhất quán khi duyệt. Nếu một hộp có 4 viên, 1 hộp và 2 viên với giá trả 42.000 đồng/viên có thành tiền 252.000 đồng. Khi lấy hàng, kho dùng quy cách thực tế của lô đã chọn. Nếu thiếu quy cách thì dùng đơn vị gốc.
 
-**Điểm kết thúc.** Nhánh hủy kết thúc trước khi lập phiếu xuất. Nhánh được duyệt kết thúc tại bước 6. Lấy và đóng gói là hai thao tác cùng thuộc bước 5.
+**Điểm kết thúc.** Nhánh hủy và nhánh từ chối kết thúc trước khi lập phiếu xuất. Nhánh được duyệt kết thúc tại bước 6. Lấy và đóng gói là hai thao tác cùng thuộc bước 5.
+
+## Xét duyệt đề nghị
+
+`POST /api/supplier-returns/:id/review` yêu cầu `supplier_return:review`, trạng thái `PENDING_APPROVAL`, `expectedVersion`, `idempotencyKey` và `decision`. Chỉ chủ cửa hàng khác người lập được quyết định. Màn chi tiết dùng `canReview` để hiển thị thao tác và `requestReview` để hiển thị quyết định, lý do gần nhất.
+
+- `APPROVE` duyệt toàn bộ. Đề nghị theo nguồn cần thỏa thuận chuyển sang `AGREEMENT_PENDING` để kế toán xác minh.
+- `REJECT` chuyển sang `REJECTED`. Không sửa, gửi lại hoặc xuất trả. Trạng thái `REFUSED` dành cho trường hợp nhà cung cấp từ chối toàn bộ.
+- `REVISE` chuyển sang `DRAFT`. Chỉ người lập còn quyền `supplier_return:create` được sửa, hủy hoặc gửi lại. Khi gửi lại, hệ thống kiểm tra lại hạn mức và chuyển về `PENDING_APPROVAL`.
+
+Cả hai quyết định không duyệt phải có `reason` từ 1 đến 2.000 ký tự sau khi bỏ khoảng trắng hai đầu. Hệ thống ghi lịch sử, thông báo cho người lập và giải phóng phần giữ chỗ còn lại nếu có. Không phát sinh bút toán kho.
 
 ## Quy tắc nghiệp vụ
 
@@ -50,15 +60,33 @@ Hạn mức mua còn 25 hộp nhưng chỉ còn 18 hộp khả dụng thì tối
 
 Kho có thể lấy ít hơn lượng được duyệt. Phần không xuất hiển thị trên đơn đã hoàn tất. Nếu cần trả thêm, kế toán lập đề nghị mới. Khi tính hạn mức trả tiếp, chỉ tính lượng đã xuất còn hiệu lực trên phiếu đã ghi sổ. Không cộng giao dịch chuyển ra tập kết (`PACK_SR`) cùng phiếu. Ví dụ mua 40 viên, hai lần xuất 2 viên thì còn hạn mức mua 36 viên. Tồn khả dụng hoặc yêu cầu khác có thể giới hạn thêm.
 
+## Video thực hành ngày 21/12/2026
+
+Trên Sites, chủ tài khoản mở bản riêng tư **WMSD · Customer & Supplier Returns** và chọn các clip 05–08.
+
+Trong `index.html` của bộ demo trả hàng, chọn **05 · Trả NCC**. Kế toán lập đề nghị trả cho An Bình một hộp BS610 và một hộp BS612. Chủ cửa hàng duyệt. Kho tạo phiếu xuất, chọn lô và vị trí, lấy hàng, đóng gói rồi xuất 8 viên. Kế toán xem phiếu đã ghi sổ và **Lịch sử**.
+
+- Clip 06 minh họa yêu cầu sửa giá BS612 từ 45.000 xuống 43.000 đồng/viên. Kế toán sửa nháp và gửi lại, chủ cửa hàng từ chối.
+- Clip 07 minh họa người lập thu hồi khi chờ duyệt.
+- Clip 08 duyệt 8 viên nhưng chỉ lấy và xuất 2 viên BS610. Đơn hoàn tất sau lần xuất này, tổng tồn giảm 2 viên.
+
 ## Đối chiếu với ứng dụng
+
+Nút **Lịch sử** mở nhật ký đề nghị và các lần kiểm hàng. `GET /api/supplier-returns/:id/activity` áp dụng quyền `supplier_return:read`, phạm vi kho và giới hạn người xem như trang chi tiết. Trên phiếu xuất, thêm `?documentId=<id phiếu xuất>`. Người xem cần thêm `goods_issue:read`. Hệ thống kiểm tra phiếu thuộc đề nghị và chỉ trả thao tác của phiếu đó.
+
+Nhật ký xếp lần mới nhất lên đầu, kèm người thao tác, vai trò, thời điểm và lý do nếu có. **Xem dữ liệu trước / sau** cho phép đối chiếu trạng thái, ngày hẹn, ghi chú và dòng hàng khi có dữ liệu đã lưu. Không suy diễn nội dung cũ từ phiên bản hiện tại.
 
 **Lịch bàn giao.** Người lập có thể nhập **Ngày dự kiến bàn giao** khi lập, sửa hoặc gửi đề nghị trả tồn kho. `POST /api/supplier-returns` và các thao tác `draft/edit`, `draft/submit` nhận `plannedDate` dạng `YYYY-MM-DD` cho `stockOrder: true`. Bỏ trường để giữ ngày cũ, gửi `null` để xóa. Ngày mới không được trước hôm nay theo giờ Việt Nam. Không cần đặt hẹn để xuất trả.
 
-Sau khi gửi duyệt, đề nghị có ngày hẹn hiện trong **Nhiệm vụ trong ngày → Trả hàng NCC**. Từ lịch có thể mở đề nghị để xem hai bước liền nhau ở góc phải đầu trang. Các nhánh ngoài trình tự trả tồn kho dùng nhãn trạng thái riêng. Lịch không thay thế bước duyệt hoặc ghi sổ.
+Sau khi gửi duyệt, đề nghị có ngày hẹn hiện trong **Công việc trong ngày → Trả hàng NCC**. Từ lịch có thể mở đề nghị để xem hai bước liền nhau ở góc phải đầu trang. Các nhánh ngoài trình tự trả tồn kho dùng nhãn trạng thái riêng. Lịch không thay thế bước duyệt hoặc ghi sổ.
+
+**Lập từ danh sách xuất kho.** Warehouse Staff chọn **Phiếu xuất kho → Tạo phiếu xuất → Xuất trả nhà cung cấp**. Bộ chọn gọi `GET /api/supplier-returns?status=READY&stockOrder=true&compact=true`. Người lập cần quyền xem đề nghị, `goods_issue:create` và `supplier_return:dispatch`. Kiểm tra nhà cung cấp, kho, ngày hẹn và số lượng đã duyệt rồi chọn **Tạo phiếu xuất trả**. Sau khi xác nhận, hệ thống mở phiếu vừa tạo để lấy hàng, đóng gói và xuất. Mở từ đề nghị gốc cũng dùng thao tác này.
+
+Khi chủ cửa hàng yêu cầu sửa, đề nghị về nháp và rời lịch. Gửi lại với ngày mới sẽ chuyển lịch sang ngày đó. Đề nghị bị từ chối rời lịch. Khi đã xuất, chọn **Hiện cả việc đã xong** để xem lại.
 
 `GET /api/supplier-returns` lọc `header.plannedDate` bằng `plannedFrom` và `plannedTo` trước phân trang, bao gồm cả hai ngày biên. `compact=true` trả thông tin tóm tắt, ngày hẹn và tên nhà cung cấp. Khi chưa lọc, chọn nhóm quá hẹn hoặc nhóm hôm nay và 7 ngày tới để mở danh sách còn cần xử lý. Không đưa nháp, đề nghị cần sửa, đã hủy hoặc đã xuất xong vào nhắc hẹn.
 
-Danh sách, khung mặt hàng, tổng tiền và thông tin đề nghị dùng chung thành phần với đơn mua. Trên máy tính, khi người dùng lập đề nghị trả tồn kho, các nút **Lưu nháp** và **Gửi chủ cửa hàng duyệt** nằm dưới tổng tiền ở cột phải. Chi tiết đề nghị có hai thẻ **Thông tin chung** và **Theo dõi tình trạng** phía trên các thẻ tiến độ, chứng từ và lịch sử. Trên điện thoại, danh sách dùng chung thẻ chứng từ với đơn mua. Chọn mã đề nghị để mở chi tiết. **Quay lại** giữ bộ lọc và số trang.
+Danh sách, khung mặt hàng, tổng tiền và thông tin đề nghị dùng chung thành phần với đơn mua. Trên máy tính, khi người dùng lập đề nghị trả tồn kho, các nút **Lưu nháp** và **Gửi chủ cửa hàng duyệt** nằm dưới tổng tiền ở cột phải. Chi tiết đề nghị có hai thẻ **Thông tin chung** và **Theo dõi tình trạng** phía trên các thẻ **Tiến độ mặt hàng** và **Chứng từ liên quan**. Người có quyền chọn **Đính kèm ảnh (tùy chọn)** ngay trên dãy thẻ để tải ảnh JPEG hoặc PNG tối đa 5 MB. Đề nghị và phiếu kiểm dùng `GET /api/return-workflows/:id/evidence/:evidenceId/thumbnail` để lấy bản JPEG tối đa 128 × 128 px theo quyền xem chứng cứ. Trình duyệt chỉ yêu cầu ảnh gốc khi bấm phóng to. Nếu ảnh không tải được, chọn **Thử lại** ngay tại ảnh đó. Chọn **Đóng** để quay lại. Tệp PDF đã lưu vẫn tải xuống như trước. Nếu đề nghị có thỏa thuận, **Xem thỏa thuận** mở bảng trong **Chứng từ liên quan**. Trên điện thoại, danh sách dùng chung thẻ chứng từ với đơn mua. Chọn mã đề nghị để mở chi tiết. **Quay lại** giữ bộ lọc và số trang.
 
 Phiếu xuất trả tồn kho dùng chung đầu trang, bảng chọn nguồn và thẻ lấy hàng trên điện thoại với xuất bán. Kho đối chiếu **Số lượng theo dòng** trước khi chọn sản phẩm, lô, vị trí và số lượng. Chỉ chọn được vị trí sau khi có lô. Dùng **Thêm lô và vị trí** nếu lấy từ nhiều ô. Xem lại từng dòng trong hộp thoại **Xác nhận lấy hàng**. Thanh thao tác và hộp thoại xác nhận dùng chung với xuất bán. Phiếu xuất bán trực tiếp gộp vị trí và lô trong một ô chọn. Phiếu xuất trả tách hai ô để lọc theo lô trước khi chọn vị trí.
 

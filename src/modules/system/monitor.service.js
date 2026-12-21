@@ -5,7 +5,7 @@ import { AppSetting, ErrorLog, Notification, SystemEvent, User } from "../../mod
 import { notFoundError } from "../../shared/utils/ApiError.js";
 import { requirePermission } from "../../shared/utils/access.js";
 import { appendAudit } from "../../shared/utils/audit.js";
-import { escapeRegex } from "../../shared/utils/domain.js";
+import { calendarDateRange, calendarDateString, escapeRegex } from "../../shared/utils/domain.js";
 import { notificationEmailEnabled } from "../notifications/email.js";
 
 // Server monitoring for administrators (user decision 23/11/2026). Request metrics are kept in memory per
@@ -99,9 +99,13 @@ export async function monitorOverview(user) {
 export const errorQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(100).default(20),
-  status: z.enum(["open", "resolved", "all"]).default("open"),
+  status: z.enum(["all", "open", "resolved"]).default("all"),
   source: z.enum(["HTTP", "WORKER", "PROCESS"]).optional(),
   search: z.string().trim().max(200).optional(),
+  from: calendarDateString.optional(),
+  to: calendarDateString.optional(),
+}).refine(({ from, to }) => !from || !to || from <= to, {
+  path: ["to"], message: "Ngày kết thúc không được trước ngày bắt đầu.",
 });
 
 export async function listErrorLogs(user, query) {
@@ -110,6 +114,8 @@ export async function listErrorLogs(user, query) {
   if (query.status === "open") filter.resolvedAt = null;
   if (query.status === "resolved") filter.resolvedAt = { $ne: null };
   if (query.source) filter.source = query.source;
+  const range = calendarDateRange(query.from, query.to);
+  if (range) filter.lastSeenAt = range;
   if (query.search) {
     const pattern = new RegExp(escapeRegex(query.search), "i");
     filter.$or = [{ message: pattern }, { path: pattern }, { errorName: pattern }];

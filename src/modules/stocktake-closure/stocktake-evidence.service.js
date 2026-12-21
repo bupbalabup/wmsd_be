@@ -7,7 +7,7 @@ import { newId } from '../../shared/utils/document-command.js';
 
 // Found-not-in-book counts (COUNTING) accept only ATTACHED evidence owned by the stocktake and uploaded by the
 // acting counter. Uploading creates exactly that record without touching the stocktake, so the client's
-// expectedVersion stays valid. Plan-execution evidence ended on 22 Nov 2026 with the resolution-plan workflow.
+// expectedVersion stays valid.
 const UPLOAD_PERMISSION = { COUNTING: 'stocktake:update' };
 const resourceType = mediaType => mediaType === 'application/pdf' ? 'raw' : 'image';
 const format = mediaType => mediaType === 'application/pdf' ? 'pdf' : mediaType === 'image/png' ? 'png' : 'jpg';
@@ -50,11 +50,10 @@ export async function uploadStocktakeEvidence(user, id, file) {
     }
 }
 
-/** Short-lived download link for evidence owned by the stocktake or one of its plans. */
+/** Short-lived download link for evidence owned by the stocktake. */
 export async function downloadStocktakeEvidence(user, id, evidenceId) {
     const document = await scoped(user, id);
-    const owners = [document._id, ...document.resolutionPlans.map(plan => plan._id)];
-    const attachment = await m.Attachment.findOne({ _id: evidenceId, ownerDocumentId: { $in: owners }, status: 'ATTACHED' });
+    const attachment = await m.Attachment.findOne({ _id: evidenceId, ownerDocumentId: document._id, status: 'ATTACHED' });
     if (!attachment)
         throw notFoundError();
     const expiresAt = Math.floor(Date.now() / 1000) + 60;

@@ -1,3 +1,69 @@
+## 21/12/2026
+
+### Phân quyền lập, duyệt và xử lý kho cho hai luồng trả hàng
+
+Chỉ nhân viên bán hàng lập đề nghị khách trả, chỉ kế toán lập đề nghị trả nhà cung cấp. Chủ cửa hàng duyệt, từ chối, yêu cầu sửa và xem lịch sử. Chỉ nhân viên kho kiểm tra, nhập, cất, lập phiếu xuất, lấy hàng, đóng gói và xuất trả. Lệnh cất hàng khách trả kiểm tra quyền cả khi giữ hoặc bỏ giữ chỗ. Quyền cất hàng mua và nhập khác giữ nguyên.
+
+Phiếu xuất trả chỉ còn một nút **Lịch sử**. Trước khi lấy hàng, người xem phiếu nháp thấy sản phẩm và số lượng đã duyệt. Không chuyển người lập các bản nháp cũ. Bản nháp do chủ cửa hàng lập trước đây không thể sửa hoặc gửi lại theo quyền mới.
+
+Đã kiểm tra trên Chrome với dữ liệu mẫu cục bộ, gồm chủ cửa hàng duyệt và xem lịch sử, nhân viên kho lập phiếu từ màn hình chung, truy cập trực tiếp lệnh cất hàng và phiếu xuất trả. API trả HTTP 403 cho các thao tác kho đã thử bằng tài khoản bán hàng, kế toán và chủ cửa hàng. Đạt 96 kiểm thử giao diện liên quan và 366 kiểm thử đơn vị máy chủ, bỏ qua 5 ca máy chủ. Bản dựng, kiểm tra kiểu và ESLint trên các tệp giao diện đã sửa đều đạt. Chưa triển khai lên môi trường dùng chung.
+
+### Kiểm tra lập phiếu trả hàng từ màn hình kho và lịch
+
+Nhân viên kho có thể chọn đề nghị đã duyệt ngay trên màn hình tạo phiếu nhập hoặc xuất. Phiếu nhập khách trả tiếp tục được từ bản nháp. Phiếu xuất trả nhà cung cấp mở thẳng bước lấy hàng sau khi tạo. Cả hai luồng vẫn lập phiếu được từ đề nghị gốc. Đã sửa lỗi tràn bảng trên màn hình nhỏ, mất tên nhà cung cấp và hiển thị sai số hộp, viên lẻ khi đổi kích thước cửa sổ.
+
+Đã kiểm tra trên Chrome ở chiều rộng 390, 1280 và 1440 px với API và dữ liệu mẫu cục bộ. Đã nhập và cất hàng, lấy hàng, đóng gói và xuất kho từ cả hai điểm vào. Đã kiểm tra liên kết từ lịch, yêu cầu sửa, gửi lại với ngày mới, từ chối và bộ lọc việc đã xong. Bản dựng, kiểm tra kiểu, ESLint trên các tệp liên quan và 95 kiểm thử giao diện đều đạt. Bộ kiểm thử đơn vị máy chủ đạt 362, bỏ qua 5.
+
+Khi chạy toàn bộ kiểm thử giao diện, 306 ca đạt, 11 ca bỏ qua và 3 ca bán hàng, mua hàng vượt giới hạn 15 giây. Cả 3 ca đều đạt khi chạy lại với giới hạn 125 giây. Không thay đổi cấu hình kiểm thử chung.
+
+Đợt kiểm tra này phát hiện chủ cửa hàng kế thừa quyền thao tác kho từ đề nghị đã duyệt. Đã xử lý trong mục phân quyền ở trên.
+
+### Bộ video thực hành hai luồng trả hàng
+
+Quay lại 8 clip trên ứng dụng với dữ liệu mẫu cục bộ. Trang `index.html` và `tra-code.html` chỉ còn khách trả hàng và trả nhà cung cấp. Cập nhật lời trình bày, vai trò, dữ liệu nhập, câu hỏi và liên kết mã nguồn theo hai luồng.
+
+Đã kiểm tra phát và tua tới 90 mốc trong 8 clip trên Chrome, 2 trang thuyết trình, 19 thẻ câu hỏi và 82 liên kết mã nguồn trên máy quay. Video không có âm thanh, lời gợi ý nằm dưới trình phát. Mỗi clip dùng bản sao dữ liệu riêng. Đường dẫn VS Code phụ thuộc máy cục bộ.
+
+Đã xuất bản bản riêng tư **WMSD · Customer & Supplier Returns** trên Sites, giữ nguyên trang cũ. Đã đối chiếu 8 video và 2 tệp HTML với bản kiểm thử cục bộ. Sites xác nhận triển khai thành công. Các kiểm tra phát video thực hiện trên bản cục bộ.
+
+## 20/12/2026
+
+### Tách ảnh thu nhỏ và ảnh gốc khi trả hàng
+
+Cả hai luồng dùng API riêng cho ảnh thu nhỏ. Chỉ khi người dùng bấm phóng to, trình duyệt mới yêu cầu ảnh gốc. Thử lại ảnh nhỏ không tải ảnh gốc. Máy chủ cục bộ đọc ảnh để thu nhỏ, còn với Cloudinary máy chủ yêu cầu bản JPEG đã thu nhỏ.
+
+Đạt 369 kiểm thử máy chủ, bỏ qua 5. Đạt 70 kiểm thử giao diện, TypeScript và ESLint. Đã kiểm tra hai đề nghị trên trình duyệt với API mô phỏng và ảnh thu nhỏ tạo từ kho cục bộ. Ảnh mẫu 2840 × 3157 px có bản thu nhỏ 115 × 128 px. Chưa kiểm tra trực tiếp trên Cloudinary.
+
+### Ảnh thu nhỏ trên đề nghị và phiếu kiểm trả hàng
+
+Hai luồng trả hàng hiển thị ảnh thu nhỏ thay cho tên tệp. Bấm ảnh để phóng to hoặc thử tải lại từng ảnh khi gặp lỗi. PDF giữ cách tải cũ. Giao diện dùng ảnh gốc qua API hiện có nên trang nhiều ảnh có thể tốn thêm băng thông.
+
+Đạt 70 kiểm thử giao diện liên quan, TypeScript và ESLint. Đã kiểm tra hai màn đề nghị trên trình duyệt với ảnh mẫu, gồm nhiều ảnh và quyền chỉ xem. Chưa thử kho lưu trữ thật.
+
+### Xem ảnh đính kèm trong hai luồng trả hàng
+
+Bấm tên ảnh trên đề nghị hoặc phiếu kiểm để xem ngay trong hộp thoại. Phiếu kiểm chỉ hiện ảnh của đợt kiểm đó. Giữ nguyên quyền xem, API cấp đường dẫn và cách tải PDF.
+
+Đạt 70 kiểm thử giao diện liên quan, TypeScript và ESLint. Đã mở và đóng ảnh trong trình duyệt ở cả hai luồng bằng dữ liệu mẫu, gồm ảnh dạng dữ liệu nội tuyến và ảnh từ máy chủ cục bộ trả về dưới dạng tệp đính kèm. Chưa thử với kho lưu trữ thật.
+
+### Đính kèm ảnh trên đề nghị trả hàng
+
+Bỏ thẻ lịch sử và chứng cứ ở hai màn chi tiết đề nghị. Giữ nút **Lịch sử** ở đầu trang, đưa **Đính kèm ảnh (tùy chọn)** và các tệp đã lưu lên trên dãy thẻ. Giao diện trả hàng nhận ảnh JPEG, PNG tối đa 5 MB. Bảng thỏa thuận nhà cung cấp nằm trong **Chứng từ liên quan**. Giữ nguyên API, quyền và dữ liệu cũ.
+
+Đạt 68 kiểm thử giao diện liên quan, TypeScript và ESLint. Kiểm tra hai luồng trên trình duyệt bằng dữ liệu mẫu với quyền tải lên và chỉ xem. Đã thử gửi ảnh qua API mô phỏng, chưa thử với kho lưu trữ thật.
+
+### Lịch sử thao tác trả hàng
+
+Thêm nút **Lịch sử** như màn Chuyển vị trí cho hai luồng trả hàng. Màn kiểm hàng dùng nhật ký đề nghị. Phiếu nhập khách trả và phiếu xuất trả nhà cung cấp lọc riêng theo từng phiếu. Nhật ký ghi người thao tác, vai trò, thời điểm, quyết định và lý do. Chỉ hiển thị dữ liệu trước và sau đã lưu.
+
+Đạt 368 kiểm thử máy chủ, bỏ qua 5. Đạt 66 kiểm thử giao diện liên quan, TypeScript và ESLint trên các tệp thay đổi. Đã thử mở, đối chiếu và đóng hộp thoại trên trình duyệt với dữ liệu mẫu. Chưa kiểm thử HTTP với MongoDB replica set. Không bổ sung hồi tố dữ liệu cũ.
+
+### Xét duyệt đề nghị khách trả và trả nhà cung cấp
+
+Chủ cửa hàng khác người lập có thể duyệt, từ chối hoặc yêu cầu sửa. Từ chối kết thúc đề nghị. Yêu cầu sửa đưa về nháp để người lập sửa, hủy hoặc gửi lại. Cả hai thao tác cần lý do và giải phóng phần đang giữ. Đã cập nhật quyền, bộ lọc, thông báo, sơ đồ Draw.io và trang 22–23 trên Canva.
+
+Kiểm thử máy chủ đạt 365, bỏ qua 5. Đạt 59 kiểm thử giao diện liên quan, TypeScript, ESLint các tệp thay đổi và kiểm tra tài liệu. Đã thử chuyển dữ liệu hai lần trên MongoDB cục bộ tách biệt và đối chiếu phân quyền đọc nháp, bộ lọc đã xử lý. Chưa chạy kiểm thử HTTP với replica set hoặc kiểm tra giao diện ứng dụng trên trình duyệt. Chưa triển khai hay chuyển dữ liệu vận hành. Xem [hướng dẫn chuyển dữ liệu](MODEL_MAP.md) trước khi nâng cấp.
+
 ## 19/12/2026
 
 ### Phân quyền lập đề nghị trả nhà cung cấp

@@ -2,17 +2,19 @@
 
 [Danh sách nghiệp vụ](README.md) · [Cấu hình quyền](../src/config/permissions.js)
 
+Các UC xem chi tiết đơn, phiếu và kế hoạch kiểm kê bao gồm [xem lịch sử chứng từ](PROJECT_GUIDE.md#lịch-sử-chứng-từ) theo quyền của chứng từ đó.
+
 Tra [sáu quy trình chính theo sơ đồ](README.md) để theo dõi toàn bộ nghiệp vụ. Bảng dưới đây dẫn đến phần xử lý cụ thể của từng UC. Một UC có thể đi qua nhiều quyền. Đăng nhập và hồ sơ dùng đường dẫn xác thực. Tìm nhanh và xuất dữ liệu áp dụng quyền của chức năng nguồn. Không suy ra quyền người dùng chỉ từ mã UC. Ghi sổ và đảo phiếu nhập khác cũng dùng UC-38 và UC-39.
 
 | Mã | Tên use case | Nhóm | Nghiệp vụ chính |
 |---|---|---|---|
 | UC-01 | View replenishment request list | FE-01 | [Mua hàng, nhận hàng và cất hàng](flows/04-mua-hang.md) |
 | UC-02 | View replenishment request details | FE-01 | [Mua hàng, nhận hàng và cất hàng](flows/04-mua-hang.md) |
-| UC-03 | Create Replenishment Request | FE-01 | [Mua hàng, nhận hàng và cất hàng](flows/04-mua-hang.md) |
-| UC-04 | Update Replenishment Request | FE-01 | [Mua hàng, nhận hàng và cất hàng](flows/04-mua-hang.md) |
-| UC-05 | Review Replenishment Request | FE-01 | [Mua hàng, nhận hàng và cất hàng](flows/04-mua-hang.md) |
+| UC-03 | Create Replenishment Request | FE-01 | [Lập đề nghị bổ sung cho phần thiếu](flows/04-mua-hang.md) |
+| UC-04 | Update Replenishment Request | FE-01 | [Sửa và gửi duyệt lại đề nghị](flows/04-mua-hang.md) |
+| UC-05 | Review Replenishment Request | FE-01 | [Duyệt phiên bản hiện hành của đề nghị](flows/04-mua-hang.md) |
 | UC-06 | Cancel or Close Replenishment Request | FE-01 | [Mua hàng, nhận hàng và cất hàng](flows/04-mua-hang.md) |
-| UC-07 | View purchase order list | FE-01 | [Mua hàng, nhận hàng và cất hàng](flows/04-mua-hang.md) |
+| UC-07 | View purchase order list | FE-01 | [Tìm đơn mua hàng và lọc theo nhà cung cấp](flows/04-mua-hang.md) |
 | UC-08 | View purchase order details | FE-01 | [Mua hàng, nhận hàng và cất hàng](flows/04-mua-hang.md) |
 | UC-09 | Create Purchase Order | FE-01 | [Mua hàng, nhận hàng và cất hàng](flows/04-mua-hang.md) |
 | UC-10 | Update Purchase Order | FE-01 | [Mua hàng, nhận hàng và cất hàng](flows/04-mua-hang.md) |
@@ -21,7 +23,7 @@ Tra [sáu quy trình chính theo sơ đồ](README.md) để theo dõi toàn b�
 | UC-13 | Reopen Purchase Order | FE-01 | [Mua hàng, nhận hàng và cất hàng](flows/04-mua-hang.md) |
 | UC-14 | Cancel Purchase Order | FE-01 | [Mua hàng, nhận hàng và cất hàng](flows/04-mua-hang.md) |
 | UC-15 | Send Purchase Order to Supplier by Email | FE-01 | [Mua hàng, nhận hàng và cất hàng](flows/04-mua-hang.md) |
-| UC-16 | View goods receipt list | FE-01 | [Nhận hàng mua và đảo phiếu](flows/05-nhap-mua.md) |
+| UC-16 | View goods receipt list | FE-01 | [Tra cứu phiếu nhập theo số phiếu, mã tham chiếu, mã hoặc tên sản phẩm](flows/05-nhap-mua.md) |
 | UC-17 | View goods receipt details | FE-01 | [Nhận hàng mua và đảo phiếu](flows/05-nhap-mua.md) |
 | UC-18 | View product list | FE-02 | [Danh mục, lô và quy đổi](flows/01-danh-muc.md) |
 | UC-19 | View product details | FE-02 | [Danh mục, lô và quy đổi](flows/01-danh-muc.md) |
@@ -86,12 +88,12 @@ Tra [sáu quy trình chính theo sơ đồ](README.md) để theo dõi toàn b�
 | UC-78 | Post Opening Stock Document | FE-04 | [Kho, kệ và tồn đầu kỳ](flows/02-kho.md) |
 | UC-79 | Cancel Opening Stock Document | FE-04 | [Kho, kệ và tồn đầu kỳ](flows/02-kho.md) |
 | UC-80 | Close Opening Stock | FE-04 | [Kho, kệ và tồn đầu kỳ](flows/02-kho.md) |
-| UC-81 | View Customer Request List | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
-| UC-82 | View Customer Request Details | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-81 | View Customer Request List | FE-05 | [Danh sách yêu cầu dùng chung cho Sales Staff cùng kho](flows/09-ban-hang.md) |
+| UC-82 | View Customer Request Details | FE-05 | [Chi tiết và lịch sử từng yêu cầu khách hàng](flows/09-ban-hang.md) |
 | UC-83 | Create Customer Request | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
-| UC-84 | Update Eligible Customer Request Remainder | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-84 | Update Eligible Customer Request Remainder | FE-05 | [Sửa yêu cầu khách hàng và gửi Store Owner duyệt](flows/09-ban-hang.md) |
 | UC-85 | Cancel Eligible Customer Request Remainder | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
-| UC-86 | View goods issue list | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
+| UC-86 | View goods issue list | FE-05 | [Tra cứu phiếu xuất theo số phiếu, mã tham chiếu, mã hoặc tên sản phẩm](flows/09-ban-hang.md) |
 | UC-87 | View goods issue details | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
 | UC-88 | Create goods issue | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
 | UC-89 | Update goods issue | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
@@ -99,14 +101,14 @@ Tra [sáu quy trình chính theo sơ đồ](README.md) để theo dõi toàn b�
 | UC-91 | Post Goods Issue | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
 | UC-92 | Approve Goods Issue | FE-05 | [Yêu cầu khách hàng và phiếu xuất](flows/09-ban-hang.md) |
 | UC-99 | View customer return list | FE-06 | [Danh sách, lịch nhận lại và nhắc hẹn khách trả](flows/10-khach-tra.md) |
-| UC-100 | View customer return details | FE-06 | [Khách trả hàng và xác minh nguồn](flows/10-khach-tra.md) |
-| UC-101 | Create Customer Return Request | FE-06 | [Nguồn bán và quy cách từng lô khách trả](flows/10-khach-tra.md) |
+| UC-100 | View customer return details | FE-06 | [Khách trả hàng, xác minh nguồn và lịch sử thao tác](flows/10-khach-tra.md) |
+| UC-101 | Create Customer Return Request | FE-06 | [Nhân viên bán hàng lập đề nghị, chủ cửa hàng duyệt, yêu cầu sửa hoặc từ chối](flows/10-khach-tra.md) |
 | UC-102 | Create Customer Return Receipt | FE-06 | [Khách trả hàng và xác minh nguồn](flows/10-khach-tra.md) |
 | UC-103 | Correct Customer Return Arrival | FE-06 | [Khách trả hàng và xác minh nguồn](flows/10-khach-tra.md) |
 | UC-104 | Post Customer Return Receipt | FE-06 | [Khách trả hàng và xác minh nguồn](flows/10-khach-tra.md) |
 | UC-106 | View supplier return request list | FE-06 | [Danh sách, lịch bàn giao và nhắc hẹn trả nhà cung cấp](flows/11-tra-nha-cung-cap.md) |
-| UC-107 | View supplier return request details | FE-06 | [Trả hàng tồn cho nhà cung cấp](flows/11-tra-nha-cung-cap.md) |
-| UC-108 | Create Supplier Return Request | FE-06 | [Kế toán hoặc chủ cửa hàng lập đề nghị theo sản phẩm, chủ cửa hàng khác người lập duyệt](flows/11-tra-nha-cung-cap.md) |
+| UC-107 | View supplier return request details | FE-06 | [Trả hàng tồn cho nhà cung cấp và lịch sử thao tác](flows/11-tra-nha-cung-cap.md) |
+| UC-108 | Create Supplier Return Request | FE-06 | [Kế toán lập đề nghị theo sản phẩm, chủ cửa hàng duyệt, yêu cầu sửa hoặc từ chối](flows/11-tra-nha-cung-cap.md) |
 | UC-110 | Pick, Pack and Post Supplier Return Issue | FE-06 | [Kiểm tra nguồn lô khi lấy hàng trước khi đóng gói và ghi sổ xuất trả](flows/11-tra-nha-cung-cap.md) |
 | UC-113 | View stocktake list | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
 | UC-114 | View stocktake details | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
@@ -118,7 +120,6 @@ Tra [sáu quy trình chính theo sơ đồ](README.md) để theo dõi toàn b�
 | UC-120 | Record Discovered Stock | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
 | UC-121 | Correct Empty Location | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
 | UC-122 | Attach Stocktake Evidence | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
-| UC-123 | View Stocktake Resolution Plans | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
 | UC-125 | Submit Stocktake Results | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
 | UC-126 | Request Stocktake Recount | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
 | UC-127 | Approve Stocktake Differences | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |

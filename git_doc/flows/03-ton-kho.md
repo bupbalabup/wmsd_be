@@ -8,7 +8,7 @@
 
 ## Cách xử lý
 
-1. Chọn kho, tìm sản phẩm, xem tổng tồn rồi mở chi tiết theo lô, ô, chủ sở hữu và chất lượng.
+1. Chọn kho hoặc xem tất cả kho được phép. Nhập mã sản phẩm, tên sản phẩm, mã lô, mã hoặc tên vị trí vào cùng một ô tìm kiếm. Có thể gõ tên không dấu. Xem tồn vật lý và tồn khả dụng rồi mở chi tiết theo lô, ô, chủ sở hữu và chất lượng.
 2. Đối chiếu lượng trên kệ và ở ô tập kết với phần đã cam kết cho yêu cầu khách hàng, phần đã giữ trên phiếu và lượng của lệnh kho đang chờ. Xem chứng từ nguồn trước khi quyết định có thể bán tiếp.
 3. Store Owner đặt ngưỡng tồn theo sản phẩm và kho. Hệ thống quét định kỳ hoặc chủ cửa hàng yêu cầu quét lại. Mở danh sách cảnh báo để đánh giá việc mua bổ sung.
 
@@ -26,6 +26,8 @@ Tra cứu và quét cảnh báo không ghi sổ. Ví dụ có 100 viên đủ đ
 
 ## Đối chiếu với ứng dụng
 
-Các đường dẫn chính trên FE gồm `/inventory`, `/inventory/lookup`, `/inventory/stock-alerts`.
+Các đường dẫn chính trên FE gồm `/inventory` và `/inventory/stock-alerts`.
+
+Trang **Tồn kho** dùng `GET /inventory?view=summary&availableOnly=true` để đối chiếu tồn vật lý và tồn khả dụng trên cùng một dòng. Nhân viên bán hàng thấy cả hai số lượng trong phạm vi hàng được xem. Mã sản phẩm, kho và vị trí nằm dưới tên sản phẩm. Chọn tên để mở hồ sơ sản phẩm hoặc bấm **Xem** để mở chi tiết số dư theo quyền.
 
 [warehouse-stock](../../src/modules/warehouse-stock) · [stock-alert.service.js](../../src/modules/stock-alerts/stock-alert.service.js) · [replenishment.evaluation.js](../../src/modules/replenishments/replenishment.evaluation.js) · [background.js](../../src/modules/notifications/background.js)

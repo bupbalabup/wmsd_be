@@ -21,7 +21,8 @@ import { checkOpeningCapacity, locationProblem, locationSizeProblem, suggestOpen
 const openingGoods = openingRow.omit({ locationCode: true });
 const ACTIVE = ['DRAFT', 'POSTED'];
 const LIMIT = '100000000000000';
-const replay = (id, user, session) => { allowed(user, 'opening_stock:read'); return scopedDocument(m.OpeningStock, id, user, session); };
+export const readOpeningStock = (id, user, session) => { allowed(user, 'opening_stock:read'); return scopedDocument(m.OpeningStock, id, user, session); };
+const replay = readOpeningStock;
 const vnTime = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', dateStyle: 'short', timeStyle: 'short' });
 function portionFor(item) {
   return { packagingState: item.packagingState, quantityBase: String(item.qtyBase), packagingSnapshot: item.packagingSnapshot,

@@ -1,4 +1,5 @@
 import * as s from '../return-workflows/native.shared.js';
+import { effectiveQuantities } from '../../shared/utils/stock-ledger-read.js';
 import { currentRole } from '../../shared/utils/userRole.js';
 import { nextDocumentFields } from '../../shared/utils/document-number.js';
 import { copyItem, sourceLink } from '../../shared/utils/document-copy.js';
@@ -18,7 +19,13 @@ import {
   WAREHOUSE_SALES_ISSUE_STATUSES,
 } from '../../shared/utils/sales-commitments.js';
 import { saigonDateOnly } from '../../shared/utils/domain.js';
-import { authorizeSalesFulfillment } from '../customer-requests/customer-request.access.js';
+import {
+  authorizeCustomerRequestRead,
+  authorizeSalesFulfillment,
+  canViewCustomerRequestIssue,
+  salesIssueWarehouse,
+} from '../customer-requests/customer-request.access.js';
+import { customerRequestProgress, progressChanges } from '../customer-requests/customer-request.snapshot.js';
 import { issueLineHolds, createIssueLineHold, releaseIssueLineHolds } from './direct-sales-holds.js';
 import { sellableBalances, sortByWarehouseLotAge } from '../../shared/utils/sellable-stock.js';
 import { closeDrainedPutaways } from '../putaway/staging-supply.js';
@@ -27,17 +34,15 @@ const { m, exact, same, command, checkVersion, saveVersion, requireWarehouseAcce
 const role = (user) => currentRole(user)?.code;
 const canIssue = (order) => COMMITTED_CUSTOMER_REQUEST_STATUSES.includes(order.workflowStatus);
 
-export const isCreator = (user, issue) => same(issue.createdBy, user._id);
-
-// 19/12/2026: Sales Staff keep their draft to themselves, edit and release it; the warehouse edits and posts released issues.
+// Sales share drafts linked to customer requests. The warehouse handles released issues.
 export const canEditDraft = (user, issue) =>
-  role(user) === 'SALES' && issue.workflowStatus === 'DRAFT' && isCreator(user, issue) && hasPermission(user, 'goods_issue:update');
+  role(user) === 'SALES' && issue.workflowStatus === 'DRAFT' && canViewCustomerRequestIssue(user, issue) && hasPermission(user, 'goods_issue:update');
 export const canWorkIssue = (user, issue, permission) =>
   role(user) !== 'SALES' && WAREHOUSE_SALES_ISSUE_STATUSES.includes(issue.workflowStatus)
   && canAccessWarehouse(user, issue.header.warehouseId) && hasPermission(user, permission);
 
 export function canCancel(user, issue) {
-  return OPEN_SALES_ISSUE_STATUSES.includes(issue.workflowStatus) && (issue.workflowStatus !== 'DRAFT' || isCreator(user, issue))
+  return OPEN_SALES_ISSUE_STATUSES.includes(issue.workflowStatus) && canViewCustomerRequestIssue(user, issue)
     && canAccessWarehouse(user, issue.header.warehouseId) && hasPermission(user, 'goods_issue:update');
 }
 
@@ -48,31 +53,37 @@ function deliveryDate(value, order) {
   return new Date(`${value}T00:00:00+07:00`);
 }
 
-export async function access(user, id, session, write = false) {
-  const issue = await m.SalesGoodsIssue.findById(id).session(session);
+export async function access(user, id, session, write = false, loadedIssue) {
+  const issue = loadedIssue ?? await m.SalesGoodsIssue.findById(id).session(session);
   if (!issue || issue.header.fulfillmentMode !== 'DIRECT') throw notFoundError();
-  const order = await m.CustomerRequest.findById(issue.header.customerRequestId).session(session);
-  if (!order || (role(user) === 'SALES' && !same(order.createdBy, user._id))) throw notFoundError();
-  // A draft is private to its creator until it is released.
-  if (issue.workflowStatus === 'DRAFT' && !isCreator(user, issue)) throw notFoundError();
-  if (write || role(user) === 'SALES' || !['OWNER', 'ACCOUNTANT', 'SALES'].includes(role(user))) {
+  const order = role(user) === 'SALES'
+    ? await authorizeCustomerRequestRead(user, issue.header.customerRequestId, session)
+    : await m.CustomerRequest.findById(issue.header.customerRequestId).session(session);
+  return directContext(user, issue, order, write);
+}
+
+export function directContext(user, issue, order, write = false) {
+  if (!order || (issue.workflowStatus === 'DRAFT' && !canViewCustomerRequestIssue(user, issue))) throw notFoundError();
+  if (write || !['OWNER', 'ACCOUNTANT'].includes(role(user))) {
     requireWarehouseAccess(user, issue.header.warehouseId);
   }
   return { issue, order };
 }
 
-export async function returnedQuantity(itemId, session) {
+export async function returnedQuantities(itemIds, session) {
+  const totals = new Map();
+  if (!itemIds.length) return totals;
   const receipts = await m.FailedDeliveryReceipt.find({
     workflowStatus: 'POSTED',
-    'items.details.salesIssueLineId': itemId,
-  }).session(session);
-  let total = exact('0');
-  for (const receipt of receipts) {
-    for (const row of receipt.items.filter((i) => same(i.details.salesIssueLineId, itemId))) {
-      total = total.plus(await s.effectivePosted(receipt, row._id, session));
-    }
+    'items.details.salesIssueLineId': { $in: itemIds },
+  }).select('items._id items.details.salesIssueLineId').session(session).lean();
+  const quantities = await effectiveQuantities(receipts, session, { direction: 'toBalanceId' });
+  for (const receipt of receipts) for (const row of receipt.items) {
+    const id = String(row.details?.salesIssueLineId);
+    const qty = quantities.get(String(row._id));
+    if (qty) totals.set(id, (totals.get(id) ?? exact('0')).plus(qty));
   }
-  return total;
+  return totals;
 }
 
 export const confirmedQuantity = (issue, itemId) =>
@@ -177,24 +188,19 @@ function shelfLots(sources, factor) {
   return [...lots.values()].map(({ quantity, ...lot }) => ({ ...lot, qtyBase: quantity.toFixed() }));
 }
 
-async function salesIssueWarehouse(user, session) {
-  const assigned = user?.warehouseIds ?? [];
-  if (!assigned.length) return { error: scopeError('Bạn chưa được phân công kho xuất') };
-  const active = await m.Warehouse.find({ _id: { $in: assigned }, isActive: true })
-    .select('_id')
-    .limit(2)
-    .session(session)
-    .lean();
-  if (active.length > 1) return { error: validationError('Bạn đang được phân công nhiều kho hoạt động. Cần đúng một kho để lập lệnh xuất.') };
-  if (!active.length) return { error: validationError('Kho được phân công không còn hoạt động.') };
-  return { warehouseId: active[0]._id };
+async function warehouseForIssue(user, order, session) {
+  const assignment = await salesIssueWarehouse(user, session);
+  if (assignment.warehouseId && order.header?.warehouseId && !same(assignment.warehouseId, order.header.warehouseId)) {
+    return { error: scopeError('Kho xuất không khớp với kho của yêu cầu khách hàng') };
+  }
+  return assignment;
 }
 
 export async function salesIssueAvailability(user, order, session) {
-  const isCreator = same(user._id, order.createdBy);
-  const creator = isCreator ? user : await m.User.findById(order.createdBy).select('warehouseIds').session(session);
-  const { warehouseId, error } = await salesIssueWarehouse(creator, session);
-  if (error && isCreator) return { warehouseError: error.message };
+  const useOwnWarehouse = role(user) === 'SALES' || same(user._id, order.createdBy);
+  const issuer = useOwnWarehouse ? user : await m.User.findById(order.createdBy).select('warehouseIds').session(session);
+  const { warehouseId, error } = await warehouseForIssue(issuer, order, session);
+  if (error && useOwnWarehouse) return { warehouseError: error.message };
   const sources = warehouseId && canAccessWarehouse(user, warehouseId)
     ? await sortByWarehouseLotAge(await salesShelfSources(order.items.map((item) => item.productId), warehouseId, session), session)
     : [];
@@ -216,7 +222,7 @@ export function createFromCustomerRequest(user, id, input) {
     checkVersion(order, input.expectedVersion);
     if (!canIssue(order)) throw validationError('Chỉ lập lệnh xuất cho yêu cầu đã xác nhận hoặc giao một phần');
     const plannedDeliveryOn = deliveryDate(input.plannedDeliveryOn, order);
-    const { warehouseId, error } = await salesIssueWarehouse(actor, session);
+    const { warehouseId, error } = await warehouseForIssue(actor, order, session);
     if (error) throw error;
 
     const quantities = await lineQuantities(order, session);
@@ -267,8 +273,9 @@ export function createFromCustomerRequest(user, id, input) {
     const issue = await draftIssue(order, warehouseId, actor, input.note, plannedDeliveryOn, session);
     for (const row of allocations) await appendIssueLine(issue, order, row.item, row, actor, input.idempotencyKey, session);
     await issue.save({ session });
+    const before = customerRequestProgress(order);
     await saveVersion(order, input.expectedVersion, session);
-    return { document: issue };
+    return { document: issue, auditChanges: progressChanges(before, order) };
   });
 }
 
@@ -331,12 +338,11 @@ function setIssueLineQuantity(item, order, crqItem, quantity) {
 }
 
 export async function updateDraft(issue, order, actor, input, session) {
-  // The creator edits the draft; after release only the warehouse edits, which marks the issue as in progress.
-  const owner = canEditDraft(actor, issue);
-  if (!owner && !canWorkIssue(actor, issue, 'goods_issue:update')) {
-    throw validationError(role(actor) === 'SALES' ? 'Chỉ người lập được sửa phiếu nháp' : 'Kho chỉ sửa phiếu đã phát hành và chưa xuất');
+  const editingDraft = canEditDraft(actor, issue);
+  if (!editingDraft && !canWorkIssue(actor, issue, 'goods_issue:update')) {
+    throw validationError(role(actor) === 'SALES' ? 'Sales chỉ được sửa phiếu nháp' : 'Kho chỉ sửa phiếu đã phát hành và chưa xuất');
   }
-  if (input.plannedDeliveryOn !== undefined && !owner) throw validationError('Chỉ người lập đổi ngày giao khi phiếu còn nháp');
+  if (input.plannedDeliveryOn !== undefined && !editingDraft) throw validationError('Chỉ Sales được đổi ngày giao khi phiếu còn nháp');
   requireWarehouseAccess(actor, issue.header.warehouseId);
 
   const quantities = await lineQuantities(order, session);
@@ -408,13 +414,13 @@ export async function updateDraft(issue, order, actor, input, session) {
   }
   if (input.note !== undefined) issue.note = input.note;
   if (input.plannedDeliveryOn !== undefined) issue.header.plannedDeliveryOn = deliveryDate(input.plannedDeliveryOn, order);
-  if (!owner) issue.workflowStatus = 'IN_PROGRESS';
+  if (!editingDraft) issue.workflowStatus = 'IN_PROGRESS';
   issue.updatedBy = actor._id;
 }
 
 // 19/12/2026: releasing hands the draft to the warehouse as "Chờ xuất"; stock stays held as before.
 export async function release(issue, order, actor, session) {
-  if (!canEditDraft(actor, issue)) throw validationError('Chỉ người lập phát hành phiếu nháp của mình');
+  if (!canEditDraft(actor, issue)) throw validationError('Chỉ Sales được phát hành phiếu nháp');
   if (!canIssue(order)) throw validationError('Yêu cầu khách hàng không còn cho phép xuất');
   if (!issue.items.length) throw validationError('Phiếu chưa có dòng hàng');
   if (!issue.header.plannedDeliveryOn) issue.header.plannedDeliveryOn = order.header?.neededOn;

@@ -12,10 +12,12 @@ import { locationVolume, productVolume } from '../../models/capacity.js';
 import { remainingReservation, verifyCapacity, guardWarehouses, stocktakeLockedLocations } from '../../shared/utils/stock.js';
 import { stockQuantities } from '../../shared/utils/stock-availability-read.js';
 import { productAvailability } from '../../shared/utils/product-availability.js';
+import { skuOrNamePattern } from '../../shared/utils/product-search.js';
 import { productCartonFactors } from '../../shared/utils/conversions.js';
 import { ApiError, ERROR_CODES, notFoundError, validationError } from '../../shared/utils/ApiError.js';
 import { appendAudit } from '../../shared/utils/audit.js';
 import { stockMovementMatch } from '../../shared/utils/movement-list.js';
+import { lotMovementDocuments } from '../lots/lot-movement-documents.js';
 const escape = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export const warehouseScope = user => isOwner(user) ? {} : { _id: { $in: user.warehouseIds || [] } };
 async function scopeContext(user, query = {}, session, scopedWarehouses) {
@@ -25,12 +27,19 @@ async function scopeContext(user, query = {}, session, scopedWarehouses) {
   const points = await m.StockHoldingPoint.find({ locationId: { $in: locations.map(l => l._id) } }).select('_id type locationId dispatchLineId').session(session).lean();
   return { warehouses, locations, points };
 }
-export async function options(user, permission) {
+export async function options(user, permission, view) {
   requirePermission(user, permission);
   const warehouses = await m.Warehouse.find(warehouseScope(user)).select('_id code name isActive clearHeightMm').lean();
   const base={warehouses:warehouses.map(dto),capturedAt:new Date().toISOString()};
   if(permission==='warehouse_location:read')return base;
   const ctx=await scopeContext(user,{},undefined,warehouses);
+  if (permission === 'stock_movement:read' && view === 'summary') {
+    const ids = await m.InventoryBalance.find({ holdingPointId: { $in: ctx.points.map(p => p._id) } }).distinct('_id');
+    const operations = await m.StockTransaction.distinct('operation', { $or: [
+      { 'movements.fromBalanceId': { $in: ids } }, { 'movements.toBalanceId': { $in: ids } },
+    ] });
+    return { ...base, operations: operations.sort() };
+  }
   const balances=await m.InventoryBalance.find({holdingPointId:{$in:ctx.points.map(p=>p._id)},...(currentRole(user)?.code==='SALES'&&{ownerType:'STORE',qualityStatus:'GOOD'})}).select('_id batchId').lean();
   const batches=await m.ProductBatch.find({_id:{$in:balances.map(b=>b.batchId)},...(currentRole(user)?.code==='SALES'&&{identificationStatus:'VERIFIED'})}).select('_id productId manufacturerLot').lean();
   const products=await m.Product.find({_id:{$in:batches.map(b=>b.productId)},...(currentRole(user)?.code==='SALES'&&{isActive:true})}).select('_id sku name').lean();
@@ -641,13 +650,16 @@ async function inventoryRows(user, rows, view, session) {
     const amounts=quantities.get(String(row._id));
     const available=pickable(row)?ExactDecimal.max(0,amounts.free).toFixed():'0';
     const base={id:String(row._id),warehouse:warehouse?.name??null,location:location?.code??(transit?'Đang chuyển':null),
-      product:product.name,sku:product.sku,batch:batch.manufacturerLot,unit:product.baseUnit,availableQtyBase:available,
+      locationId:location ? String(location._id) : null,
+      locationName:location?.name?.trim() || (transit ? 'Đang chuyển' : null),
+      productId:String(product._id),product:product.name,sku:product.sku,batchId:String(batch._id),batch:batch.manufacturerLot,unit:product.baseUnit,availableQtyBase:available,
       // 10/12/2026: base units per carton of the lot, so the stock list can show quantities in cartons (null when unknown).
       piecesPerCarton:batch.piecesPerCarton==null?null:String(batch.piecesPerCarton)};
-    if(!summary)Object.assign(base,{warehouseId:warehouse?String(warehouse._id):null,locationId:location?String(location._id):null,
-      productId:String(product._id),batchId:String(batch._id)});
+    if(!summary)base.warehouseId=warehouse?String(warehouse._id):null;
+    // The inventory list compares physical and available stock on the same visible balance.
+    if(summary || !sales)base.physicalQtyBase=transit?'0':String(row.quantityBase);
     if(sales)return base;
-    Object.assign(base,{quality:row.qualityStatus,ownerType:row.ownerType,physicalQtyBase:transit?'0':String(row.quantityBase)});
+    Object.assign(base,{quality:row.qualityStatus,ownerType:row.ownerType});
     if(summary)return base;
     return {...base,usableQtyBase:eligible(row)?ExactDecimal.max(0,exact(row.quantityBase)).toFixed():'0',
       transitQtyBase:transit?String(row.quantityBase):'0',custodyQtyBase:row.ownerType==='STORE'?'0':String(row.quantityBase),
@@ -680,6 +692,16 @@ export async function stockLookup(user, productIds) {
   });
 }
 
+function stockSearch(ctx, term) {
+  const code = new RegExp(escape(term), 'i');
+  const name = skuOrNamePattern(term);
+  const matchingLocations = new Set(ctx.locations
+    .filter(location => code.test(location.code) || name.test(location.name ?? ''))
+    .map(location => String(location._id)));
+  const points = ctx.points.filter(p => matchingLocations.has(String(p.locationId))).map(p => p._id);
+  return { code, name, points };
+}
+
 export async function inventory(user,query) {
   requirePermission(user,'inventory:read');
   return transaction(async session=>{
@@ -694,10 +716,13 @@ export async function inventory(user,query) {
       {$project:fields},...inventoryJoins()];
     if(query.productId)pipeline.push({$match:{'product._id':databaseId(query.productId)}});
     if(query.q){
-      const regex=new RegExp(escape(query.q),'i');
-      const matchingLocations=new Set(ctx.locations.filter(l=>regex.test(l.code)||regex.test(l.name??'')).map(l=>String(l._id)));
-      const points=ctx.points.filter(p=>matchingLocations.has(String(p.locationId))).map(p=>p._id);
-      pipeline.push({$match:{$or:[...['product.name','product.sku','batch.manufacturerLot'].map(k=>({[k]:regex})),{holdingPointId:{$in:points}}]}});
+      const { code, name, points } = stockSearch(ctx, query.q);
+      pipeline.push({ $match: { $or: [
+        { 'product.sku': code },
+        { 'product.name': name },
+        { 'batch.manufacturerLot': code },
+        { holdingPointId: { $in: points } },
+      ] } });
     }
     pipeline.push(...salesInventoryFilter(user),{$sort:{'product.name':1,_id:1}});
     if(!availableOnly)pipeline.push({$facet:{items:[{$skip:(query.page-1)*query.limit},{$limit:query.limit}],total:[{$count:'value'}]}});
@@ -727,7 +752,7 @@ export async function inventoryDetail(user,id) {
     const [row]=await m.InventoryBalance.aggregate([
       {$match:{_id:databaseId(id)}},{$project:inventoryFields},...inventoryJoins(),...salesInventoryFilter(user),
       lookup(m.StockHoldingPoint,'holdingPointId','_id',{_id:1,type:1,locationId:1,dispatchLineId:1},'point'),{$unwind:'$point'},
-      lookup(m.WarehouseLocation,'point.locationId','_id',{_id:1,warehouseId:1,code:1,isActive:1,isPickable:1,locationType:1},'locations'),
+      lookup(m.WarehouseLocation,'point.locationId','_id',{_id:1,warehouseId:1,code:1,name:1,isActive:1,isPickable:1,locationType:1},'locations'),
       {$set:{location:{$arrayElemAt:['$locations',0]},warehouseId:{$arrayElemAt:['$locations.warehouseId',0]}}},
       lookup(m.Warehouse,'warehouseId','_id',{_id:1,name:1,isActive:1},'warehouse'),{$unwind:'$warehouse'},
       {$project:{locations:0,warehouseId:0}},
@@ -745,26 +770,108 @@ export async function movements(user,query,id) {
   const balances=await m.InventoryBalance.find(filter).select('_id').lean(),balanceIds=balances.map(b=>b._id);
   const match={...((query.from||query.to)&&{occurredAt:{...(query.from&&{$gte:new Date(query.from)}),...(query.to&&{$lte:new Date(query.to)})}}),...(query.operation&&{operation:query.operation})};
   const pipeline=stockMovementMatch(balanceIds,match);
-  if(query.q){const regex=new RegExp(escape(query.q),'i');const products=await m.Product.find({$or:[{name:regex},{sku:regex}]}).select('_id').lean();const batches=await m.ProductBatch.find({$or:[{manufacturerLot:regex},{productId:{$in:products.map(p=>p._id)}}]}).select('_id').lean();const locationIds=ctx.locations.filter(l=>regex.test(l.code)||regex.test(l.name??'')).map(l=>l._id);const points=ctx.points.filter(p=>locationIds.some(l=>same(l,p.locationId))).map(p=>p._id);const matching=await m.InventoryBalance.find({_id:{$in:balanceIds},$or:[{batchId:{$in:batches.map(b=>b._id)}},{holdingPointId:{$in:points}}]}).select('_id').lean();const ids=matching.map(b=>b._id);pipeline.push({$match:{$or:[{operation:regex},{'movements.fromBalanceId':{$in:ids}},{'movements.toBalanceId':{$in:ids}}]}});}
-  if(id)pipeline.push({$match:{'movements._id':databaseId(id)}});
-  pipeline.push({$sort:{occurredAt:-1,'movements._id':-1}},{$facet:{items:[{$skip:id?0:(query.page-1)*query.limit},{$limit:id?1:query.limit}],total:[{$count:'value'}]}});
-  const [result]=await m.StockTransaction.aggregate(pipeline);const items=[];
-  const endpoint=async balanceId=>{
-    if(!balanceId||!balanceIds.some(b=>same(b,balanceId)))return null;
-    const b=await m.InventoryBalance.findById(balanceId).lean(),point=ctx.points.find(p=>same(p._id,b?.holdingPointId)),location=ctx.locations.find(l=>same(l._id,point?.locationId));
-    const batch=b&&await m.ProductBatch.findById(b.batchId).lean(),product=batch&&await m.Product.findById(batch.productId).lean();
-    return {balanceId:String(balanceId),warehouse:ctx.warehouses.find(w=>same(w._id,location?.warehouseId))?.name??null,location:location?.code??'Đang chuyển',product:product?.name??null,sku:product?.sku??null,batch:batch?.manufacturerLot??null,quality:b?.qualityStatus,ownerType:b?.ownerType,unit:product?.baseUnit};
-  };
-  for(const t of result.items){const move=t.movements,from=await endpoint(move.fromBalanceId),to=await endpoint(move.toBalanceId);
-    const performer=await m.User.findById(t.performedBy).select('fullName username').lean();
-    let source=null;const Model=m.models.get(t.sourceType);
-    const permissions={transfer_orders:'stock_relocation:read',goods_receipts:'goods_receipt:read',sales_goods_issues:'goods_issue:read'};
-    if(Model&&permissions[t.sourceType]){const doc=await Model.findById(t.sourceId).select('documentNo header note documentKind').lean();const permission=t.sourceType==='transfer_orders'&&doc?.header?.taskKind!=='RELOCATE'?'stock_transfer:read':permissions[t.sourceType];if(doc&&hasPermission(user,permission))source={documentNo:doc.documentNo,type:t.sourceType,reason:doc.header?.reason??doc.note??null};}
-    items.push({id:String(move._id),transactionId:String(t._id),operation:t.operation,occurredAt:t.occurredAt,recordedAt:t.recordedAt,performedBy:performer?.fullName??performer?.username??null,source,quantityBase:String(move.quantityBase),from:from?{...from,before:String(move.fromBefore),after:String(move.fromAfter)}:null,to:to?{...to,before:String(move.toBefore),after:String(move.toAfter)}:null});
+  if (query.q) {
+    const { code, name, points } = stockSearch(ctx, query.q);
+    const products = await m.Product.find({ $or: [{ sku: code }, { name }] }).select('_id').lean();
+    const batches = await m.ProductBatch.find({ $or: [
+      { manufacturerLot: code }, { productId: { $in: products.map(p => p._id) } },
+    ] }).select('_id').lean();
+    const matching = await m.InventoryBalance.find({
+      _id: { $in: balanceIds },
+      $or: [{ batchId: { $in: batches.map(b => b._id) } }, { holdingPointId: { $in: points } }],
+    }).select('_id').lean();
+    const ids = matching.map(b => b._id);
+    pipeline.push({ $match: { $or: [
+      { operation: code },
+      { 'movements.fromBalanceId': { $in: ids } },
+      { 'movements.toBalanceId': { $in: ids } },
+    ] } });
   }
-  const rows=items;
-  if(id){if(!rows[0])throw notFoundError();return serialize(rows[0]);}
-  return {items:serialize(rows),total:result.total[0]?.value??0,page:query.page,limit:query.limit,warehouses:ctx.warehouses.map(dto)};
+  if (id) pipeline.push({ $match: { 'movements._id': databaseId(id) } });
+  pipeline.push(
+    { $project: {
+      operation: 1, occurredAt: 1, recordedAt: 1, performedBy: 1, sourceType: 1, sourceId: 1,
+      'movements._id': 1, 'movements.quantityBase': 1,
+      'movements.fromBalanceId': 1, 'movements.fromBefore': 1, 'movements.fromAfter': 1,
+      'movements.toBalanceId': 1, 'movements.toBefore': 1, 'movements.toAfter': 1,
+    } },
+    { $facet: {
+      items: [
+        { $sort: { occurredAt: -1, 'movements._id': -1 } },
+        { $skip: id ? 0 : (query.page - 1) * query.limit },
+        { $limit: id ? 1 : query.limit },
+      ],
+      total: [{ $count: 'value' }],
+    } },
+  );
+  const [result] = await m.StockTransaction.aggregate(pipeline);
+  const rows = await movementRows(user, ctx, balanceIds, result.items);
+  if (id) {
+    if (!rows[0]) throw notFoundError();
+    return serialize(rows[0]);
+  }
+  return { items: serialize(rows), total: result.total[0]?.value ?? 0, page: query.page, limit: query.limit, warehouses: ctx.warehouses.map(dto) };
+}
+
+async function movementRows(user, ctx, balanceIds, items) {
+  if (!items.length) return [];
+  const byId = rows => new Map(rows.map(row => [String(row._id), row]));
+  // A movement may have only one endpoint in the user's scope. Load only visible balances on this page.
+  const visible = new Set(balanceIds.map(String));
+  const ids = new Set();
+  for (const { movements: move } of items) {
+    for (const id of [move.fromBalanceId, move.toBalanceId]) {
+      if (id && visible.has(String(id))) ids.add(String(id));
+    }
+  }
+  const [balances, actors, documentFor] = await Promise.all([
+    m.InventoryBalance.find({ _id: { $in: [...ids] } }).select('holdingPointId batchId qualityStatus ownerType').lean(),
+    m.User.find({ _id: { $in: [...new Set(items.map(row => row.performedBy).filter(Boolean).map(String))] } })
+      .select('fullName username').lean(),
+    lotMovementDocuments(user, items, { includeReason: true }),
+  ]);
+  const batches = await m.ProductBatch.find({ _id: { $in: balances.map(b => b.batchId) } })
+    .select('productId manufacturerLot').lean();
+  const products = await m.Product.find({ _id: { $in: batches.map(b => b.productId) } })
+    .select('name sku baseUnit').lean();
+  const points = byId(ctx.points), locations = byId(ctx.locations), warehouses = byId(ctx.warehouses);
+  const batchById = byId(batches), productById = byId(products), actorById = byId(actors);
+  const endpoints = new Map(balances.map(b => {
+    const point = points.get(String(b.holdingPointId));
+    const location = locations.get(String(point?.locationId));
+    const batch = batchById.get(String(b.batchId));
+    const product = productById.get(String(batch?.productId));
+    return [String(b._id), {
+      balanceId: String(b._id),
+      warehouse: warehouses.get(String(location?.warehouseId))?.name ?? null,
+      location: location?.code ?? 'Đang chuyển',
+      locationId: location ? String(location._id) : null,
+      locationName: location?.name?.trim() || (point?.type === 'IN_TRANSIT' ? 'Đang chuyển' : null),
+      productId: product ? String(product._id) : null,
+      product: product?.name ?? null,
+      sku: product?.sku ?? null,
+      batchId: batch ? String(batch._id) : null,
+      batch: batch?.manufacturerLot ?? null,
+      quality: b?.qualityStatus,
+      ownerType: b?.ownerType,
+      unit: product?.baseUnit,
+    }];
+  }));
+  return items.map(t => {
+    const move = t.movements;
+    const from = endpoints.get(String(move.fromBalanceId)), to = endpoints.get(String(move.toBalanceId));
+    const performer = actorById.get(String(t.performedBy));
+    const doc = documentFor(t);
+    return {
+      id: String(move._id), transactionId: String(t._id), operation: t.operation,
+      occurredAt: t.occurredAt, recordedAt: t.recordedAt,
+      performedBy: performer?.fullName ?? performer?.username ?? null,
+      source: doc ? { ...doc, type: t.sourceType } : null,
+      quantityBase: String(move.quantityBase),
+      from: from ? { ...from, before: String(move.fromBefore), after: String(move.fromAfter) } : null,
+      to: to ? { ...to, before: String(move.toBefore), after: String(move.toAfter) } : null,
+    };
+  });
 }
 
 /**

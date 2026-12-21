@@ -10,14 +10,16 @@ import { requirePermission, requireWarehouseAccess, hasPermission, isOwner } fro
 import { currentRole } from '../../shared/utils/userRole.js';
 import { validationError, notFoundError, forbiddenError } from '../../shared/utils/ApiError.js';
 import { escapeRegex } from '../../shared/utils/domain.js';
+import { skuOrNamePattern } from '../../shared/utils/product-search.js';
 import { guardLocations, sourceContext, beginStock, remainingReservation, locationAt, freeQuantity, stocktakeLockedLocations } from '../../shared/utils/stock.js';
 import { stockQuantities } from '../../shared/utils/stock-availability-read.js';
 import { toBaseQuantity } from '../../shared/utils/conversions.js';
 import { takeStock } from '../return-workflows/native.shared.js';
-import { authorizeCustomerRequestRead } from '../customer-requests/customer-request.access.js';
+import { authorizeCustomerRequestRead, customerRequestScopeFilter } from '../customer-requests/customer-request.access.js';
+import { customerRequestProgress, progressChanges } from '../customer-requests/customer-request.snapshot.js';
 import { redactPrices } from '../../shared/utils/redact-prices.js';
 import { effectiveQuantities } from '../../shared/utils/stock-ledger-read.js';
-import { findSupplierIssue, presentSupplierIssue, supplierIssueQueries } from './supplier-issue.read.js';
+import { findSupplierIssue, presentSupplierIssue, supplierSourceId, supplierIssueQueries } from './supplier-issue.read.js';
 import { UNITS, UNIT_CODES, findUnit } from '../../shared/utils/units.js';
 
 const active = doc => !['CANCELLED', 'CLOSED', 'COMPLETED', 'DELIVERED'].includes(doc.workflowStatus);
@@ -34,20 +36,15 @@ async function deliverySource(actor, id, session, write = false) {
   const request = await m.WarehouseIssueRequest.findById(delivery.header.issueRequestId).session(session);
   if (!request) throw notFoundError();
   const order = await authorizeCustomerRequestRead(actor, request.header.customerRequestId, session);
+  if (sales(actor) && !same(order.createdBy, actor._id)) throw notFoundError();
   if (write && (!active(delivery) || !active(request) || !active(order))) throw validationError('Chứng từ nguồn đã kết thúc');
   return { delivery, request, order };
 }
 export async function issueSource(actor, id, session, write = false) {
   const issue = await m.SalesGoodsIssue.findById(id).session(session);
   if (!issue) throw notFoundError();
-  if (issue.header.fulfillmentMode === 'DIRECT') return direct.access(actor, id, session, write);
-  if (manual(issue)) {
-    if (sales(actor)) {
-      if (!same(issue.createdBy, actor._id) || issue.header.issueKind !== 'SALE') throw notFoundError();
-      requireWarehouseAccess(actor, issue.header.warehouseId);
-    } else if (write || !['OWNER', 'ACCOUNTANT'].includes(currentRole(actor)?.code)) requireWarehouseAccess(actor, issue.header.warehouseId);
-    return { issue };
-  }
+  if (issue.header.fulfillmentMode === 'DIRECT') return direct.access(actor, id, session, write, issue);
+  if (manual(issue)) return manualContext(actor, issue, write);
   let deliveryId = issue.header.deliveryOrderId;
   if (!deliveryId) {
     const deliveries = await m.DeliveryOrder.find({ 'items._id': { $in: issue.items.map(i => i.details?.outboundDeliveryLineId).filter(Boolean) } }).session(session).distinct('_id');
@@ -55,6 +52,18 @@ export async function issueSource(actor, id, session, write = false) {
     [deliveryId] = deliveries;
   }
   const context = await deliverySource(actor, deliveryId, session, write);
+  return linkedContext(issue, context);
+}
+
+function manualContext(actor, issue, write = false) {
+  if (sales(actor)) {
+    if (!same(issue.createdBy, actor._id) || issue.header.issueKind !== 'SALE') throw notFoundError();
+    requireWarehouseAccess(actor, issue.header.warehouseId);
+  } else if (write || !['OWNER', 'ACCOUNTANT'].includes(currentRole(actor)?.code)) requireWarehouseAccess(actor, issue.header.warehouseId);
+  return { issue };
+}
+
+function linkedContext(issue, context) {
   if (!same(issue.header.warehouseId, context.delivery.header.warehouseId)) throw validationError('Kho phiếu xuất không khớp nguồn');
   if (issue.items.some(i => !context.delivery.items.id(i.details?.outboundDeliveryLineId))) throw validationError('Dòng phiếu xuất không khớp lệnh giao nguồn');
   return { issue, ...context };
@@ -230,8 +239,9 @@ export function updateIssue(user, id, input) {
     const isDirect = issue.header.fulfillmentMode === 'DIRECT';
     if (!isDirect && input.lines.some(row => row.sourceBalanceId)) throw validationError('Chỉ phiếu xuất từ yêu cầu khách hàng được đổi ô nguồn');
     if (isDirect) {
+      const statusBefore = issue.workflowStatus;
       await direct.updateDraft(issue, order, actor, input, session);
-      return { document: await saveVersion(issue, input.expectedVersion, session), versionBefore: input.expectedVersion };
+      return { document: await saveVersion(issue, input.expectedVersion, session), versionBefore: input.expectedVersion, statusBefore };
     }
     if (!manual(issue) && sales(actor)) throw forbiddenError('Sales không sửa phiếu xuất từ lệnh giao');
     if (!(manual(issue) && sales(actor) ? issue.workflowStatus === 'PENDING_APPROVAL' : issue.workflowStatus === 'DRAFT') || (await tasksFor(id, session)).length) throw validationError('Chỉ sửa phiếu trước khi lập lệnh soạn và đúng trạng thái');
@@ -308,9 +318,10 @@ export function cancelIssue(user, id, input) {
       await saveVersion(own, own.version, session);
     }
     for (const task of tasks.filter(t => t.workflowStatus === 'OPEN')) { task.workflowStatus = 'CANCELLED'; await saveVersion(task, task.version, session); }
+    const statusBefore = issue.workflowStatus;
     issue.workflowStatus = 'CANCELLED'; issue.cancelledBy = actor._id; issue.cancelledAt = new Date(); issue.cancelReason = input.reason;
     if (delivery) await saveVersion(delivery, delivery.version, session);
-    return { document: await saveVersion(issue, input.expectedVersion, session), versionBefore: input.expectedVersion, reason: input.reason };
+    return { document: await saveVersion(issue, input.expectedVersion, session), versionBefore: input.expectedVersion, statusBefore, reason: input.reason };
   });
 }
 export function releaseIssue(user, id, input) {
@@ -318,8 +329,9 @@ export function releaseIssue(user, id, input) {
     const { issue, order } = await issueSource(actor, id, session, true);
     if (issue.header.fulfillmentMode !== 'DIRECT') throw validationError('Chỉ phát hành phiếu xuất bán lập từ yêu cầu khách hàng');
     checkVersion(issue, input.expectedVersion);
+    const statusBefore = issue.workflowStatus;
     await direct.release(issue, order, actor, session);
-    return { document: await saveVersion(issue, input.expectedVersion, session), versionBefore: input.expectedVersion };
+    return { document: await saveVersion(issue, input.expectedVersion, session), versionBefore: input.expectedVersion, statusBefore };
   });
 }
 export function postIssue(user, id, input) {
@@ -332,9 +344,12 @@ export function postIssue(user, id, input) {
       throw validationError('Nhập tên người nhận');
     }
     if (issue.header.fulfillmentMode === 'DIRECT') {
+      const statusBefore = issue.workflowStatus;
+      const before = customerRequestProgress(order);
       const posting = await direct.post(issue, order, actor, input, session);
       await saveVersion(issue, input.expectedVersion, session);
-      return { document: issue, versionBefore: input.expectedVersion, stockTransactionId: posting._id };
+      return { document: issue, versionBefore: input.expectedVersion, statusBefore,
+        stockTransactionId: posting._id, auditChanges: progressChanges(before, order) };
     }
     const tasks = await tasksFor(id, session);
     if (issue.workflowStatus !== 'PICKED' || !tasks.length || tasks.some(t => t.workflowStatus !== 'CONFIRMED')) throw validationError('Cần soạn xong trước khi ghi xuất');
@@ -365,9 +380,11 @@ export function postIssue(user, id, input) {
   });
 }
 
-async function readableDeliveries(user, query = {}, session) {
+async function readableDeliveries(user, query, session, orderScope) {
   const role = currentRole(user)?.code;
-  const orders = await m.CustomerRequest.find({ ...(role === 'SALES' && { createdBy: user._id }), ...(query.customerRequestId && { _id: query.customerRequestId }) }).session(session).distinct('_id');
+  // Legacy deliveries still belong to the creator of the request.
+  const legacyScope = role === 'SALES' ? { $and: [orderScope, { createdBy: user._id }] } : orderScope;
+  const orders = await m.CustomerRequest.find(legacyScope).session(session).distinct('_id');
   const requests = await m.WarehouseIssueRequest.find({ 'header.customerRequestId': { $in: orders }, ...(query.issueRequestId && { _id: query.issueRequestId }),
     ...(query.sourceRequest && { documentNo: new RegExp(escapeRegex(query.sourceRequest), 'i') }),
     ...(!['OWNER', 'ACCOUNTANT', 'SALES', 'WAREHOUSE'].includes(role) && { 'header.requestedWarehouseId': { $in: user.warehouseIds || [] } }),
@@ -377,8 +394,9 @@ async function readableDeliveries(user, query = {}, session) {
     ...(query.deliveryOrderId && { _id: query.deliveryOrderId }),
   }).session(session);
 }
-async function present(issue, context, session) {
-  const warehouse = await m.Warehouse.findById(issue.header.warehouseId).select('code name').session(session);
+async function present(issue, context, session, page) {
+  const warehouse = page ? page.warehouses.get(String(issue.header.warehouseId)) ?? null
+    : await m.Warehouse.findById(issue.header.warehouseId).select('code name').session(session);
   const customerName = context.order?.header?.customerName || context.order?.header?.recipientName || undefined;
   const customerPhone = context.order?.header?.customerPhone || context.order?.header?.recipientPhone || undefined;
   const deliveryAddress = context.order?.header?.deliveryAddressSnapshot || undefined;
@@ -399,18 +417,124 @@ async function present(issue, context, session) {
       ...(deliveryAddress && { deliveryAddress }),
     } : null };
 }
+function deliveryLinks(deliveries) {
+  return [
+    { 'header.deliveryOrderId': { $in: deliveries.map(d => d._id) } },
+    { 'header.deliveryOrderId': { $exists: false }, 'header.referenceNo': { $exists: false },
+      'items.details.outboundDeliveryLineId': { $in: deliveries.flatMap(d => d.items.map(i => i._id)) } },
+  ];
+}
+
+async function issueSearch(text, session) {
+  const number = new RegExp(escapeRegex(text), 'i');
+  const product = skuOrNamePattern(text);
+  const productIds = await m.Product.find({ $or: [{ sku: product }, { name: product }] }).session(session).distinct('_id');
+  return { number, fields: [
+    { documentNo: number },
+    { 'items.productId': { $in: productIds } },
+    { 'items.productNameSnapshot': product },
+  ] };
+}
+
+async function salesSearch(search, orders, deliveries, session) {
+  const { number, fields } = search;
+  const orderIds = orders.filter(order => number.test(order.documentNo)).map(order => order._id);
+  const matches = [...fields, { 'header.referenceNo': number }, { 'header.customerRequestId': { $in: orderIds } }];
+  // Older sales link to a request through a delivery, sometimes only through its lines.
+  if (deliveries.length) {
+    const requestIds = await m.WarehouseIssueRequest.find({
+      _id: { $in: deliveries.map(d => d.header.issueRequestId) },
+      $or: [{ documentNo: number }, { 'header.customerRequestId': { $in: orderIds } }],
+    }).session(session).distinct('_id');
+    const linked = new Set(requestIds.map(String));
+    matches.push(...deliveryLinks(deliveries.filter(d => number.test(d.documentNo) || linked.has(String(d.header.issueRequestId)))));
+  }
+  return { $or: matches };
+}
+
+// Fetch only documents on the merged page. All reads use the same transaction snapshot.
+async function issuePage(user, candidates, deliveries, scope, session) {
+  if (!candidates.length) return [];
+  const byId = rows => new Map(rows.map(row => [String(row._id), row]));
+  const groups = new Map();
+  for (const { model } of candidates) {
+    if (groups.has(model)) continue;
+    const ids = candidates.filter(row => row.model === model).map(row => row._id);
+    groups.set(model, byId(await model.find({ _id: { $in: ids } }).session(session)));
+  }
+  const issues = candidates.map(({ model, _id }) => groups.get(model).get(String(_id)));
+  const salesIssues = [...(groups.get(m.SalesGoodsIssue)?.values() ?? [])];
+  const parentIds = issues.filter(issue => issue instanceof m.SupplierReturnIssue || issue instanceof m.CustodyRelease)
+    .map(supplierSourceId).filter(Boolean);
+  const page = {
+    warehouses: byId(await m.Warehouse.find({ _id: { $in: issues.map(issue => issue.header.warehouseId) } })
+      .select('code name').session(session)),
+    parents: byId(parentIds.length ? await m.SupplierReturn.find({ _id: { $in: parentIds } }).select('documentNo').session(session) : []),
+  };
+  const deliveryById = byId(deliveries);
+  const deliveryByLine = new Map();
+  const links = new Map();
+  const directIds = [];
+  for (const issue of salesIssues) {
+    if (issue.header.fulfillmentMode === 'DIRECT') {
+      directIds.push(issue.header.customerRequestId);
+    } else if (!manual(issue)) {
+      if (!issue.header.deliveryOrderId && !deliveryByLine.size) {
+        for (const delivery of deliveries) for (const item of delivery.items) deliveryByLine.set(String(item._id), delivery);
+      }
+      const matches = issue.header.deliveryOrderId ? [deliveryById.get(String(issue.header.deliveryOrderId))]
+        : [...new Set(issue.items.map(item => deliveryByLine.get(String(item.details?.outboundDeliveryLineId))).filter(Boolean))];
+      if (matches.length !== 1 || !matches[0]) throw notFoundError();
+      links.set(issue, matches[0]);
+    }
+  }
+  const requestIds = [...links.values()].map(delivery => delivery.header.issueRequestId);
+  const requests = requestIds.length ? await m.WarehouseIssueRequest.find({ _id: { $in: requestIds } }).session(session) : [];
+  const requestById = byId(requests);
+  const orderIds = [...directIds, ...requests.map(request => request.header.customerRequestId)];
+  const orders = byId(orderIds.length ? await m.CustomerRequest.find({ ...scope, _id: { $in: orderIds } })
+    .select('documentNo createdBy header').session(session) : []);
+  const items = [];
+  for (const [i, issue] of issues.entries()) {
+    if (candidates[i].model !== m.SalesGoodsIssue) {
+      items.push(await presentSupplierIssue(issue, session, false, page));
+      continue;
+    }
+    let context;
+    if (issue.header.fulfillmentMode === 'DIRECT') {
+      context = direct.directContext(user, issue, orders.get(String(issue.header.customerRequestId)));
+    } else if (manual(issue)) {
+      context = manualContext(user, issue);
+    } else {
+      const delivery = links.get(issue);
+      const request = requestById.get(String(delivery.header.issueRequestId));
+      const order = orders.get(String(request?.header.customerRequestId));
+      if (!order || (sales(user) && !same(order.createdBy, user._id))) throw notFoundError();
+      if (!['OWNER', 'ACCOUNTANT', 'SALES'].includes(currentRole(user)?.code)) requireWarehouseAccess(user, delivery.header.warehouseId);
+      if (!['OWNER', 'ACCOUNTANT', 'SALES', 'ADMIN'].includes(currentRole(user)?.code) && !same(order.createdBy, user._id)) throw notFoundError();
+      context = linkedContext(issue, { delivery, request, order });
+    }
+    items.push(await present(issue, context, session, page));
+  }
+  return items;
+}
+
 export async function listIssues(user, query) {
   requirePermission(user, 'goods_issue:read');
   return transaction(async session => {
-    const deliveries = await readableDeliveries(user, query, session);
+    const scope = sales(user) ? await customerRequestScopeFilter(user, session) : {};
+    const orderScope = query.customerRequestId ? { $and: [scope, { _id: query.customerRequestId }] } : scope;
+    const deliveries = await readableDeliveries(user, query, session, orderScope);
     const manualFilter = { 'header.referenceNo': { $exists: true },
       ...(sales(user) ? { createdBy: user._id, 'header.issueKind': 'SALE', 'header.warehouseId': { $in: user.warehouseIds || [] } } : !['OWNER', 'ACCOUNTANT'].includes(currentRole(user)?.code) ? { 'header.warehouseId': { $in: user.warehouseIds || [] } } : {}),
       ...(query.sourceRequest && { 'header.referenceNo': new RegExp(escapeRegex(query.sourceRequest), 'i') }),
       ...((query.deliveryOrderId || query.customerRequestId || query.issueRequestId) && { _id: { $in: [] } }) };
-    const directOrders = await m.CustomerRequest.find({ ...(sales(user) && { createdBy: user._id }), ...(query.customerRequestId && { _id: query.customerRequestId }), ...(query.sourceRequest && { documentNo: new RegExp(escapeRegex(query.sourceRequest), 'i') }) }).select('_id').session(session).lean();
+    const directOrders = await m.CustomerRequest.find({
+      ...orderScope,
+      ...(query.sourceRequest && { documentNo: new RegExp(escapeRegex(query.sourceRequest), 'i') }),
+    }).select(query.q ? '_id documentNo' : '_id').session(session).lean();
     const directFilter = { 'header.fulfillmentMode': 'DIRECT', 'header.customerRequestId': { $in: directOrders.map(order => order._id) },
-      // 19/12/2026: drafts stay private to their creator until released.
-      $or: [{ workflowStatus: { $ne: 'DRAFT' } }, { createdBy: user._id }],
+      ...(!sales(user) && { $or: [{ workflowStatus: { $ne: 'DRAFT' } }, { createdBy: user._id }] }),
       ...(!['OWNER', 'ACCOUNTANT'].includes(currentRole(user)?.code) && { 'header.warehouseId': { $in: user.warehouseIds || [] } }),
       ...((query.deliveryOrderId || query.issueRequestId) && { _id: { $in: [] } }) };
     const common = {
@@ -422,23 +546,16 @@ export async function listIssues(user, query) {
         ...(query.deliveryTo && { $lte: new Date(query.deliveryTo + 'T23:59:59.999+07:00') }),
       };
     }
-    if (query.q) common.documentNo = new RegExp(escapeRegex(query.q), 'i');
+    const search = query.q ? await issueSearch(query.q, session) : null;
     const dateRange = query.from || query.to ? { ...(query.from && { $gte: new Date(query.from) }), ...(query.to && { $lte: new Date(query.to) }) } : null;
     if (dateRange) common.occurredAt = dateRange;
     const { occurredAt: _date, ...salesCommon } = common;
-    const scopeOr = [directFilter, { 'header.deliveryOrderId': { $in: deliveries.map(d => d._id) } },
-      { 'header.deliveryOrderId': { $exists: false }, 'header.referenceNo': { $exists: false }, 'items.details.outboundDeliveryLineId': { $in: deliveries.flatMap(d => d.items.map(i => i._id)) } }, manualFilter];
-    const filter = dateRange
-      ? {
-        ...salesCommon,
-        $and: [
-          { $or: scopeOr },
-          { $or: [{ occurredAt: dateRange }, { occurredAt: { $exists: false }, postedAt: dateRange }, { occurredAt: null, postedAt: dateRange }] },
-        ],
-      }
-      : { ...salesCommon, $or: scopeOr };
+    const scopeOr = [directFilter, ...deliveryLinks(deliveries), manualFilter];
+    const filter = { ...salesCommon, $and: [{ $or: scopeOr }] };
+    if (dateRange) filter.$and.push({ $or: [{ occurredAt: dateRange }, { occurredAt: { $exists: false }, postedAt: dateRange }, { occurredAt: null, postedAt: dateRange }] });
+    if (search) filter.$and.push(await salesSearch(search, directOrders, deliveries, session));
     const start = (query.page - 1) * query.limit;
-    const stores = await supplierIssueQueries(user, query, common, session);
+    const stores = await supplierIssueQueries(user, query, common, session, search);
     const kind = query.issueKind;
     const sources = !kind ? [[m.SalesGoodsIssue, filter], ...stores]
       : kind === 'SUPPLIER_RETURN' ? stores.filter(([model]) => model === m.SupplierReturnIssue)
@@ -462,25 +579,23 @@ export async function listIssues(user, query) {
       Number(typeof a._id === 'string') - Number(typeof b._id === 'string') ||
       Buffer.compare(Buffer.from(String(b._id)), Buffer.from(String(a._id))));
     const pageStart = matches.length === 1 ? 0 : start;
-    const items = [];
-    for (const { model, _id } of candidates.slice(pageStart, pageStart + query.limit)) {
-      if (model === m.SalesGoodsIssue) {
-        const context = await issueSource(user, _id, session);
-        items.push(await present(context.issue, context, session));
-      } else {
-        items.push(await presentSupplierIssue(await model.findById(_id).session(session), session));
-      }
-    }
+    const items = await issuePage(user, candidates.slice(pageStart, pageStart + query.limit), deliveries, scope, session);
     return { items, total, page: query.page, limit: query.limit };
   });
 }
+export async function readIssueSource(user, id, session) {
+  requirePermission(user, 'goods_issue:read');
+  const supplierIssue = /^(PXNCC|PXGH|GI_SUPPLIER_RETURN|CUSTODY_RELEASE)-/i.test(String(id)) || /^[a-f\d]{24}$/i.test(String(id))
+    ? await findSupplierIssue(user, id, session) : null;
+  if (supplierIssue) return { issue: supplierIssue, supplierIssue };
+  return issueSource(user, id, session);
+}
+
 export async function getIssue(user, id) {
   requirePermission(user, 'goods_issue:read');
   return transaction(async session => {
-    const supplierIssue = /^(PXNCC|PXGH|GI_SUPPLIER_RETURN|CUSTODY_RELEASE)-/i.test(String(id)) || /^[a-f\d]{24}$/i.test(String(id))
-      ? await findSupplierIssue(user, id, session) : null;
-    if (supplierIssue) return supplierIssue;
-    const context = await issueSource(user, id, session), { issue } = context;
+    const context = await readIssueSource(user, id, session), { issue } = context;
+    if (context.supplierIssue) return presentSupplierIssue(issue, session, true);
     const isDirect = issue.header.fulfillmentMode === 'DIRECT';
     const tasks = await tasksFor(id, session);
     const postings = await m.StockTransaction.find({ sourceId: { $in: tasks.map(t => t._id) }, operation: 'SALES_PICK' }).session(session);
@@ -512,13 +627,14 @@ export async function getIssue(user, id) {
     if (isDirect) {
       // 26/11/2026: request line unit (carton) so the issue screen can show and edit quantities in cartons.
       const requestItems = context.order.items;
+      const returned = await direct.returnedQuantities(rows.map(row => row.id || row._id), session);
       for (const row of rows) {
         const requestItem = requestItems.find(item => same(item._id, row.customerRequestItemId));
         row.saleUnit = requestItem?.enteredUnit ?? row.baseUnitSnapshot;
         row.saleUnitName = findUnit(requestItem?.enteredUnit)?.name ?? row.saleUnit;
         row.baseUnitsPerSaleUnit = requestItem ? String(requestItem.baseUnitsPerUnit) : '1';
         row.customerReceivedQtyBase = direct.confirmedQuantity(issue, row.id || row._id).toFixed();
-        row.undeliveredReturnedQtyBase = (await direct.returnedQuantity(row.id || row._id, session)).toFixed();
+        row.undeliveredReturnedQtyBase = returned.get(String(row.id || row._id))?.toFixed() ?? '0';
         row.unconfirmedQtyBase = exact(row.issuedQtyBase).minus(row.customerReceivedQtyBase).minus(row.undeliveredReturnedQtyBase).toFixed();
       }
       const canEdit = direct.canEditDraft(user, issue) || direct.canWorkIssue(user, issue, 'goods_issue:update');
@@ -548,10 +664,11 @@ export async function getIssue(user, id) {
       const batches = await m.ProductBatch.find({ productId: { $in: issue.items.map(i => i.productId) }, identificationStatus: 'VERIFIED' }).session(session);
       const stock = await m.InventoryBalance.find({ holdingPointId: { $in: sourcePoints.map(p => p._id) }, batchId: { $in: batches.map(b => b._id) }, ownerType: 'STORE', qualityStatus: 'GOOD' }).session(session);
       const frozen = await stocktakeLockedLocations(storage.map(l => l._id), session);
+      const quantities = await stockQuantities(stock, session);
       for (const balance of stock) {
         const point = sourcePoints.find(p => same(p._id, balance.holdingPointId));
         if (frozen.has(String(point.locationId))) continue; // locked by a stocktake: nothing selectable
-        const available = await freeQuantity(balance, session);
+        const available = quantities.get(String(balance._id)).free;
         if (!available.gt(0)) continue;
         const batch = batches.find(b => same(b._id, balance.batchId));
         stockSources.push({ id: String(balance._id), productId: String(batch.productId), lotLabel: batch.manufacturerLot, location: storage.find(l => same(l._id, point.locationId)).code, availableQtyBase: available.toFixed() });
