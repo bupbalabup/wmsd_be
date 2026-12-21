@@ -6,8 +6,10 @@ import { initialEmailDelivery } from "../notifications/email.js";
 import { currentSystemSettings } from "../settings/system-settings.service.js";
 
 // Low-stock alerts (user decision 23/11/2026). A product is "below threshold" in a warehouse when its available
-// GOOD, store-owned, unreserved stock on pickable shelves or in staging (the same rule as replenishment evaluation)
-// is lower than the product's minimumQty for that warehouse. Quantities are in the product's base unit.
+// GOOD, store-owned stock on pickable shelves or in staging minus holds and remaining CustomerRequest commitments
+// (CONFIRMED, PARTIAL; deduplicated against StockReservation holds of those orders per TON-02, the same rule as
+// replenishment evaluation) is lower than the product's minimumQty for that warehouse. Available stock may be
+// negative when commitments exceed sellable stock. Quantities are in the product's base unit.
 // Since 25/11/2026 the Administrator may set (system settings) a default minimum for product×warehouse pairs that
 // hold stock but have no threshold of their own, and a "near threshold" level (status NEAR, shown but not notified).
 
@@ -115,13 +117,17 @@ export async function scanLowStock(now = new Date()) {
         await m.Notification.updateOne({ _id: open._id }, { $set: { evaluatedAt: now } });
         continue;
       }
+      const available = exact(row.availableQty);
+      const availableText = available.lt(exact("0"))
+        ? `thiếu cam kết ${available.abs().toFixed()} ${row.product.baseUnit}`
+        : `khả dụng ${row.availableQty} ${row.product.baseUnit}`;
       const result = await m.Notification.updateOne(
         { dedupKey: `${key}:${now.getTime()}:${user._id}` },
         { $setOnInsert: {
           recipientId: user._id, type: LOW_STOCK, eventKey: `${key}:${now.getTime()}`,
           sourceType: "products", sourceId: row.product.id, sourceVersion: 1, warehouseIds: [row.warehouse.id],
           title: `Tồn dưới ngưỡng: ${row.product.sku} tại ${row.warehouse.code}`,
-          message: `${row.product.name}: khả dụng ${row.availableQty} ${row.product.baseUnit}, tối thiểu ${row.minimumQty} ${row.product.baseUnit}. Cần bổ sung ${row.shortageQty} ${row.product.baseUnit} để đạt mức mục tiêu ${row.targetQty}.`,
+          message: `${row.product.name}: ${availableText}, tối thiểu ${row.minimumQty} ${row.product.baseUnit}. Cần bổ sung ${row.shortageQty} ${row.product.baseUnit} để đạt mức mục tiêu ${row.targetQty}.`,
           occurredAt: now, conditionKey: key, conditionState: "BELOW", evaluatedAt: now,
           emailDelivery: initialEmailDelivery(user), createdAt: now, updatedAt: now,
         } },

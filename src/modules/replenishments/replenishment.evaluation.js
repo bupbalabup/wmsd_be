@@ -20,6 +20,10 @@ import {
 } from "../../shared/utils/conversions.js";
 import { sellableBalances } from "../../shared/utils/sellable-stock.js";
 import {
+  COMMITTED_CUSTOMER_REQUEST_STATUSES,
+  committedByProduct,
+} from "../../shared/utils/sales-commitments.js";
+import {
   orderSideBase,
   orderSideCount,
   receivedCount,
@@ -242,7 +246,29 @@ async function incomingPurchaseOrders(
   return incoming;
 }
 
-export async function availableStock(productId, warehouseId, lotId, session) {
+async function committedOrderIdSet(balances, session) {
+  const heldOrderIds = [
+    ...new Set(
+      balances.flatMap((row) => [...(row.salesHolds?.keys() ?? [])]),
+    ),
+  ];
+  if (!heldOrderIds.length) return new Set();
+  const ids = await m.CustomerRequest.distinct("_id", {
+    _id: { $in: heldOrderIds },
+    workflowStatus: { $in: COMMITTED_CUSTOMER_REQUEST_STATUSES },
+  }).session(session);
+  return new Set(ids.map(String));
+}
+
+function committedHeldOnBalance(salesHolds, committedOrdersSet) {
+  let total = exact("0");
+  for (const [orderId, qty] of salesHolds ?? []) {
+    if (committedOrdersSet.has(orderId)) total = total.plus(qty);
+  }
+  return total;
+}
+
+async function rawAvailableStock(productId, warehouseId, lotId, session) {
   const balances = await sellableBalances(
     {
       productIds: [productId],
@@ -253,35 +279,65 @@ export async function availableStock(productId, warehouseId, lotId, session) {
     session,
   );
   return balances.reduce(
-    (total, { free }) => (free.gt(0) ? total.plus(free) : total),
+    (total, { blocked, free }) =>
+      !blocked && free.gt(0) ? total.plus(free) : total,
     exact("0"),
   );
 }
 
-/** Returns a Decimal for every requested product and warehouse pair, including zero. */
+export async function availableStock(productId, warehouseId, lotId, session) {
+  const productNet =
+    (await availableStocks([{ productId, warehouseId }], session)).get(
+      `${idString(productId)}:${idString(warehouseId)}`,
+    ) ?? exact("0");
+  if (!lotId) return productNet;
+  const lotFree = await rawAvailableStock(
+    productId,
+    warehouseId,
+    lotId,
+    session,
+  );
+  return lotFree.lt(productNet) ? lotFree : productNet;
+}
+
+/** Returns a Decimal (may be negative when committed exceeds stock) for every requested product×warehouse pair. */
 export async function availableStocks(pairs, session) {
   const key = (productId, warehouseId) =>
     `${idString(productId)}:${idString(warehouseId)}`;
-  const result = new Map(
+  const uniquePairs = new Map(
     pairs.map(({ productId, warehouseId }) => [
       key(productId, warehouseId),
-      exact("0"),
+      idString(productId),
     ]),
   );
+  const result = new Map(
+    [...uniquePairs.keys()].map((pairKey) => [pairKey, exact("0")]),
+  );
+  if (!pairs.length) return result;
   const productIds = [
-    ...new Set(pairs.map(({ productId }) => String(productId))),
+    ...new Set(pairs.map(({ productId }) => idString(productId))),
   ];
   const warehouseIds = [
-    ...new Set(pairs.map(({ warehouseId }) => String(warehouseId))),
+    ...new Set(pairs.map(({ warehouseId }) => idString(warehouseId))),
   ];
+  // Execute sequentially because MongoDB transactions forbid parallel ops on one session.
   const balances = await sellableBalances(
     { productIds, warehouseIds, includeInbound: true },
     session,
   );
-  for (const { productId, warehouseId, free } of balances) {
+  const committedOrdersSet = await committedOrderIdSet(balances, session);
+  const committed = await committedByProduct(productIds, session);
+  for (const { productId, warehouseId, blocked, free, salesHolds } of balances) {
     const pairKey = key(productId, warehouseId);
-    if (free.gt(0) && result.has(pairKey))
-      result.set(pairKey, result.get(pairKey).plus(free));
+    if (blocked || !result.has(pairKey)) continue;
+    const usable = positive(
+      free.plus(committedHeldOnBalance(salesHolds, committedOrdersSet)),
+    );
+    result.set(pairKey, result.get(pairKey).plus(usable));
+  }
+  for (const [pairKey, productId] of uniquePairs) {
+    const owed = committed.get(productId) ?? exact("0");
+    if (owed.gt(0)) result.set(pairKey, result.get(pairKey).minus(owed));
   }
   return result;
 }
@@ -304,7 +360,7 @@ async function otherWarehouseOptions(
   let total = exact("0"),
     restricted = exact("0");
   for (const warehouse of warehouses) {
-    const qty = await availableStock(productId, warehouse._id, lotId, session);
+    const qty = await rawAvailableStock(productId, warehouse._id, lotId, session);
     if (!qty.gt(0)) continue;
     total = total.plus(qty);
     if (canAccessWarehouse(user, warehouse._id))

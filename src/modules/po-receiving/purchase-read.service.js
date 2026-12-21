@@ -54,58 +54,114 @@ const fromInspections = (ids) => ({
 });
 
 async function custodyContext(documents, inspections) {
-  const ownerIds = uniqueIds(documents.filter(d => d.header.ownerType === "SUPPLIER").map(d => d.header.ownerId));
-  const warehouseIds = uniqueIds(documents.map(doc => doc.header.warehouseId));
-  const arrivalIds = uniqueIds(inspections.map(doc => doc.header?.arrivalId));
-  const txIds = uniqueIds(documents.map(d => d.stockTransactionId));
-  const [suppliers, warehouses, postings, arrivals, resolved] = await Promise.all([
-    Supplier.find({ _id: { $in: ownerIds } }).select("name").lean(),
-    Warehouse.find({ _id: { $in: warehouseIds } }).select("name").lean(),
-    StockTransaction.find({ _id: { $in: txIds } }).select("movements occurredAt").lean(),
-    GoodsArrival.find({ _id: { $in: arrivalIds } }).select("header.warehouseId header.purchaseOrderId").lean(),
-    custodyResolutionTotals(documents, null, { includeCurrentDecision: true }),
-  ]);
-  const balanceIds = uniqueIds(postings.flatMap(tx => tx.movements.map(row => row.toBalanceId)));
-  const poIds = uniqueIds(arrivals.map(a => a.header.purchaseOrderId));
+  const ownerIds = uniqueIds(
+    documents
+      .filter((d) => d.header.ownerType === "SUPPLIER")
+      .map((d) => d.header.ownerId),
+  );
+  const warehouseIds = uniqueIds(
+    documents.map((doc) => doc.header.warehouseId),
+  );
+  const arrivalIds = uniqueIds(inspections.map((doc) => doc.header?.arrivalId));
+  const txIds = uniqueIds(documents.map((d) => d.stockTransactionId));
+  const [suppliers, warehouses, postings, arrivals, resolved] =
+    await Promise.all([
+      Supplier.find({ _id: { $in: ownerIds } })
+        .select("name")
+        .lean(),
+      Warehouse.find({ _id: { $in: warehouseIds } })
+        .select("name")
+        .lean(),
+      StockTransaction.find({ _id: { $in: txIds } })
+        .select("movements occurredAt")
+        .lean(),
+      GoodsArrival.find({ _id: { $in: arrivalIds } })
+        .select("header.warehouseId header.purchaseOrderId")
+        .lean(),
+      custodyResolutionTotals(documents, null, {
+        includeCurrentDecision: true,
+      }),
+    ]);
+  const balanceIds = uniqueIds(
+    postings.flatMap((tx) => tx.movements.map((row) => row.toBalanceId)),
+  );
+  const poIds = uniqueIds(arrivals.map((a) => a.header.purchaseOrderId));
   const [orders, balances, returns, stocktakes] = await Promise.all([
-    PurchaseOrder.find({ _id: { $in: poIds } }).select("documentNo").lean(),
+    PurchaseOrder.find({ _id: { $in: poIds } })
+      .select("documentNo")
+      .lean(),
     InventoryBalance.find({ _id: { $in: balanceIds } }).lean(),
     SupplierReturn.find({
-      "items.details.originLineId": { $in: documents.flatMap(doc => doc.items.map(i => i._id)) },
+      "items.details.originLineId": {
+        $in: documents.flatMap((doc) => doc.items.map((i) => i._id)),
+      },
       workflowStatus: { $nin: ["CANCELLED", "REJECTED", "REFUSED", "DRAFT"] },
     }).lean(),
-    postings.length ? StockTransaction.find({
-      operation: "STOCKTAKE_CLOSE",
-      occurredAt: { $gte: new Date(Math.min(...postings.map(tx => tx.occurredAt.getTime()))) },
-      $or: [
-        { "movements.fromBalanceId": { $in: balanceIds } },
-        { "movements.toBalanceId": { $in: balanceIds } },
-      ],
-    }).select("occurredAt movements.fromBalanceId movements.toBalanceId movements.quantityBase").lean() : [],
+    postings.length
+      ? StockTransaction.find({
+          operation: "STOCKTAKE_CLOSE",
+          occurredAt: {
+            $gte: new Date(
+              Math.min(...postings.map((tx) => tx.occurredAt.getTime())),
+            ),
+          },
+          $or: [
+            { "movements.fromBalanceId": { $in: balanceIds } },
+            { "movements.toBalanceId": { $in: balanceIds } },
+          ],
+        })
+          .select(
+            "occurredAt movements.fromBalanceId movements.toBalanceId movements.quantityBase",
+          )
+          .lean()
+      : [],
   ]);
   const [points, quantities] = await Promise.all([
-    StockHoldingPoint.find({ _id: { $in: balances.map(row => row.holdingPointId) } }).select("locationId").lean(),
+    StockHoldingPoint.find({
+      _id: { $in: balances.map((row) => row.holdingPointId) },
+    })
+      .select("locationId")
+      .lean(),
     stockQuantities(balances, null),
   ]);
   const locations = await WarehouseLocation.find({
-    _id: { $in: points.map(point => point.locationId).filter(Boolean) }, warehouseId: { $in: warehouseIds },
-  }).select("code name warehouseId").lean();
+    _id: { $in: points.map((point) => point.locationId).filter(Boolean) },
+    warehouseId: { $in: warehouseIds },
+  })
+    .select("code name warehouseId")
+    .lean();
   return {
-    suppliers: indexById(suppliers), warehouses: indexById(warehouses), postings: indexById(postings),
-    arrivals: indexById(arrivals), orders: indexById(orders), balances: indexById(balances), points: indexById(points),
-    locations: indexById(locations), quantities, stocktakes, returns, resolved,
+    suppliers: indexById(suppliers),
+    warehouses: indexById(warehouses),
+    postings: indexById(postings),
+    arrivals: indexById(arrivals),
+    orders: indexById(orders),
+    balances: indexById(balances),
+    points: indexById(points),
+    locations: indexById(locations),
+    quantities,
+    stocktakes,
+    returns,
+    resolved,
   };
 }
 
 function custodyMetadata(document, value, context) {
   const { warehouseId, ownerType, ownerId } = document.header;
-  const ref = document.sources?.find(link => link.subjectCollection === "goods_inspections");
+  const ref = document.sources?.find(
+    (link) => link.subjectCollection === "goods_inspections",
+  );
   const source = context.inspections.get(String(ref?.documentId));
-  const inspection = same(source?.header?.warehouseId, warehouseId) ? source : null;
+  const inspection = same(source?.header?.warehouseId, warehouseId)
+    ? source
+    : null;
   const arrival = context.arrivals.get(String(inspection?.header?.arrivalId));
-  const purchaseOrderId = same(arrival?.header?.warehouseId, warehouseId) ? arrival?.header?.purchaseOrderId : null;
+  const purchaseOrderId = same(arrival?.header?.warehouseId, warehouseId)
+    ? arrival?.header?.purchaseOrderId
+    : null;
   const po = context.orders.get(String(purchaseOrderId));
-  const supplier = ownerType === "SUPPLIER" && context.suppliers.get(String(ownerId));
+  const supplier =
+    ownerType === "SUPPLIER" && context.suppliers.get(String(ownerId));
   const warehouse = context.warehouses.get(String(warehouseId));
   const posting = context.postings.get(String(document.stockTransactionId));
   Object.assign(
@@ -124,8 +180,12 @@ function custodyMetadata(document, value, context) {
       documentNo: inspection.documentNo,
     };
   if (!posting) return;
-  const balances = posting.movements.map(m => context.balances.get(String(m.toBalanceId))).filter(Boolean);
-  const stocktakes = context.stocktakes.filter(tx => tx.occurredAt >= posting.occurredAt);
+  const balances = posting.movements
+    .map((m) => context.balances.get(String(m.toBalanceId)))
+    .filter(Boolean);
+  const stocktakes = context.stocktakes.filter(
+    (tx) => tx.occurredAt >= posting.occurredAt,
+  );
   const returns = context.returns;
   const stocktakeDeltas = new Map(
     balances.map((balance) => [String(balance._id), exact("0")]),
@@ -146,11 +206,13 @@ function custodyMetadata(document, value, context) {
         );
     }
   }
-  const locationByLine = new Map(posting.movements.map(row => {
-    const balance = context.balances.get(String(row.toBalanceId));
-    const point = context.points.get(String(balance?.holdingPointId));
-    return [String(row.sourceLineId), point?.locationId];
-  }));
+  const locationByLine = new Map(
+    posting.movements.map((row) => {
+      const balance = context.balances.get(String(row.toBalanceId));
+      const point = context.points.get(String(balance?.holdingPointId));
+      return [String(row.sourceLineId), point?.locationId];
+    }),
+  );
   for (const item of value.items) {
     const movement = posting.movements.find((row) =>
       same(row.sourceLineId, item._id),
@@ -206,92 +268,162 @@ function custodyMetadata(document, value, context) {
 function receiptDisplayStatus(inspection, receipts) {
   const { workflowStatus } = inspection;
   if (workflowStatus !== "CONFIRMED") return workflowStatus;
-  if (receipts.some((receipt) => receipt.workflowStatus === "POSTED")) return "RECEIVED";
+  if (receipts.some((receipt) => receipt.workflowStatus === "POSTED"))
+    return "RECEIVED";
   if (allReceiptsReversed(receipts)) return "REVERSED";
-  console.warn("Confirmed purchase intake has no posted or fully reversed receipt", inspection.documentNo);
+  console.warn(
+    "Confirmed purchase intake has no posted or fully reversed receipt",
+    inspection.documentNo,
+  );
   return "CONFIRMED";
 }
 
-const arrivalIdOf = doc => doc.header?.arrivalId ??
-  doc.sources?.find(s => s.subjectCollection === "goods_arrivals")?.documentId;
-const inspectionIdOf = item => item.inspectionId ??
-  item.sources?.find(s => s.subjectCollection === "goods_inspections")?.documentId;
-const indexById = rows => new Map(rows.map(row => [String(row._id), row]));
-const uniqueIds = ids => [...new Set(ids.filter(Boolean).map(String))];
+const arrivalIdOf = (doc) =>
+  doc.header?.arrivalId ??
+  doc.sources?.find((s) => s.subjectCollection === "goods_arrivals")
+    ?.documentId;
+const inspectionIdOf = (item) =>
+  item.inspectionId ??
+  item.sources?.find((s) => s.subjectCollection === "goods_inspections")
+    ?.documentId;
+const indexById = (rows) => new Map(rows.map((row) => [String(row._id), row]));
+const uniqueIds = (ids) => [...new Set(ids.filter(Boolean).map(String))];
 
 async function inspectionContext(documents) {
-  const ids = documents.map(doc => doc._id);
+  const ids = documents.map((doc) => doc._id);
   const arrivalIds = uniqueIds(documents.map(arrivalIdOf));
   const [arrivals, purchases, custody] = await Promise.all([
     arrivalIds.length ? GoodsArrival.find({ _id: { $in: arrivalIds } }) : [],
-    PurchaseReceipt.find({ "items.inspectionId": { $in: ids } }).sort({ createdAt: -1, _id: -1 }),
-    CustodyReceipt.find({ sources: { $elemMatch: {
-      subjectCollection: "goods_inspections", documentId: { $in: ids },
-    } } }),
+    PurchaseReceipt.find({ "items.inspectionId": { $in: ids } }).sort({
+      createdAt: -1,
+      _id: -1,
+    }),
+    CustodyReceipt.find({
+      sources: {
+        $elemMatch: {
+          subjectCollection: "goods_inspections",
+          documentId: { $in: ids },
+        },
+      },
+    }),
   ]);
   const group = (rows, keys) => {
     const grouped = new Map();
-    for (const row of rows) for (const key of uniqueIds(keys(row))) {
-      if (!grouped.has(key)) grouped.set(key, []);
-      grouped.get(key).push(row);
-    }
+    for (const row of rows)
+      for (const key of uniqueIds(keys(row))) {
+        if (!grouped.has(key)) grouped.set(key, []);
+        grouped.get(key).push(row);
+      }
     return grouped;
   };
   return {
     arrivals: indexById(arrivals),
-    purchases: group(purchases, doc => doc.items.map(i => i.inspectionId)),
-    custody: group(custody, doc => doc.sources.filter(s => s.subjectCollection === "goods_inspections").map(s => s.documentId)),
+    purchases: group(purchases, (doc) => doc.items.map((i) => i.inspectionId)),
+    custody: group(custody, (doc) =>
+      doc.sources
+        .filter((s) => s.subjectCollection === "goods_inspections")
+        .map((s) => s.documentId),
+    ),
   };
 }
 
 async function purchaseContext(documents) {
-  const ids = documents.map(d => d._id);
-  const txIds = uniqueIds(documents.map(d => d.stockTransactionId));
-  const locations = uniqueIds(documents.flatMap(doc => doc.items.map(item => item.destinationLocationId)));
+  const ids = documents.map((d) => d._id);
+  const txIds = uniqueIds(documents.map((d) => d.stockTransactionId));
+  const locations = uniqueIds(
+    documents.flatMap((doc) =>
+      doc.items.map((item) => item.destinationLocationId),
+    ),
+  );
   const [reversals, bins, requirements, postings] = await Promise.all([
-    txIds.length ? StockTransaction.distinct("reversedTransactionId", { reversedTransactionId: { $in: txIds } }) : [],
-    locations.length ? WarehouseLocation.find({ _id: { $in: locations } }).select("code name locationType").lean() : [],
-    InternalTransferRequirement.find({ "header.sourceDocumentId": { $in: ids }, "header.taskKind": "PUTAWAY" })
-      .select("header.sourceDocumentId").lean(),
-    txIds.length ? StockTransaction.find({ _id: { $in: txIds } }).select("movements.sourceLineId movements.toBalanceId").lean() : [],
+    txIds.length
+      ? StockTransaction.distinct("reversedTransactionId", {
+          reversedTransactionId: { $in: txIds },
+        })
+      : [],
+    locations.length
+      ? WarehouseLocation.find({ _id: { $in: locations } })
+          .select("code name locationType")
+          .lean()
+      : [],
+    InternalTransferRequirement.find({
+      "header.sourceDocumentId": { $in: ids },
+      "header.taskKind": "PUTAWAY",
+    })
+      .select("header.sourceDocumentId")
+      .lean(),
+    txIds.length
+      ? StockTransaction.find({ _id: { $in: txIds } })
+          .select("movements.sourceLineId movements.toBalanceId")
+          .lean()
+      : [],
   ]);
-  const tasks = requirements.length ? await TransferOrder.find({
-    "header.requirementId": { $in: requirements.map(r => r._id) }, "header.taskKind": "PUTAWAY",
-  }).select("header.requirementId header.warehouseId").lean() : [];
+  const tasks = requirements.length
+    ? await TransferOrder.find({
+        "header.requirementId": { $in: requirements.map((r) => r._id) },
+        "header.taskKind": "PUTAWAY",
+      })
+        .select("header.requirementId header.warehouseId")
+        .lean()
+    : [];
   const requirementById = indexById(requirements);
   const taskByReceipt = new Map();
   for (const task of tasks) {
     const req = requirementById.get(String(task.header.requirementId));
     if (req) taskByReceipt.set(String(req.header.sourceDocumentId), task);
   }
-  return { reversed: new Set(reversals.map(String)), bins: indexById(bins), taskByReceipt, postings: indexById(postings) };
+  return {
+    reversed: new Set(reversals.map(String)),
+    bins: indexById(bins),
+    taskByReceipt,
+    postings: indexById(postings),
+  };
 }
 
 async function enrichPage(user, documents) {
   if (!documents.length) return [];
   const kind = documents[0].documentKind;
-  const values = documents.map(doc => dto(doc));
-  const lines = values.flatMap(value => value.items ?? []);
+  const values = documents.map((doc) => dto(doc));
+  const lines = values.flatMap((value) => value.items ?? []);
   const ids = uniqueIds([
     ...lines.map(inspectionIdOf),
-    ...documents.map(doc => doc.sources?.find(s => s.subjectCollection === "goods_inspections")?.documentId),
+    ...documents.map(
+      (doc) =>
+        doc.sources?.find((s) => s.subjectCollection === "goods_inspections")
+          ?.documentId,
+    ),
   ]);
   const [context, inspections] = await Promise.all([
-    kind === "INSPECTION" ? inspectionContext(documents) : kind === "PURCHASE" ? purchaseContext(documents) : {},
-    ids.length && kind !== "INSPECTION" ? GoodsInspection.find({ _id: { $in: ids } }) : [],
+    kind === "INSPECTION"
+      ? inspectionContext(documents)
+      : kind === "PURCHASE"
+        ? purchaseContext(documents)
+        : {},
+    ids.length && kind !== "INSPECTION"
+      ? GoodsInspection.find({ _id: { $in: ids } })
+      : [],
     enrichLineItems(lines),
   ]);
-  if (kind === "CUSTODY_RECEIPT") Object.assign(context, await custodyContext(documents, inspections));
+  if (kind === "CUSTODY_RECEIPT")
+    Object.assign(context, await custodyContext(documents, inspections));
   context.inspections = indexById(inspections);
   const byWarehouse = new Map();
   for (const [index, doc] of documents.entries()) {
-    const warehouseId = doc.header?.warehouseId ?? context.arrivals?.get(String(arrivalIdOf(doc)))?.header?.warehouseId;
+    const warehouseId =
+      doc.header?.warehouseId ??
+      context.arrivals?.get(String(arrivalIdOf(doc)))?.header?.warehouseId;
     const key = warehouseId && String(warehouseId);
     if (!byWarehouse.has(key)) byWarehouse.set(key, []);
     byWarehouse.get(key).push(...(values[index].items ?? []));
   }
-  await Promise.all([...byWarehouse].map(([id, items]) => addFallbackPiecesPerCarton(items, id)));
-  return Promise.all(documents.map((doc, i) => enriched(user, doc, values[i], context)));
+  await Promise.all(
+    [...byWarehouse].map(([id, items]) =>
+      addFallbackPiecesPerCarton(items, id),
+    ),
+  );
+  return Promise.all(
+    documents.map((doc, i) => enriched(user, doc, values[i], context)),
+  );
 }
 
 async function enriched(user, document, value, context) {
@@ -299,7 +431,10 @@ async function enriched(user, document, value, context) {
   let warehouseId = document.header?.warehouseId;
   if (kind === "INSPECTION") {
     const candidate = context.arrivals.get(String(arrivalIdOf(document)));
-    const arrival = !warehouseId || same(candidate?.header?.warehouseId, warehouseId) ? candidate : null;
+    const arrival =
+      !warehouseId || same(candidate?.header?.warehouseId, warehouseId)
+        ? candidate
+        : null;
     if (arrival) {
       const poId =
         arrival.header?.purchaseOrderId ??
@@ -327,13 +462,21 @@ async function enriched(user, document, value, context) {
       }
     }
     warehouseId = warehouseId ?? value.arrival?.header?.warehouseId;
-    value.receipts = (context.purchases.get(String(document._id)) ?? []).map(dto).filter(Boolean);
+    value.receipts = (context.purchases.get(String(document._id)) ?? [])
+      .map(dto)
+      .filter(Boolean);
     value.displayStatus = receiptDisplayStatus(document, value.receipts);
-    const primaryReceipt = value.receipts.find((receipt) => receipt.workflowStatus === "POSTED") ?? value.receipts[0];
+    const primaryReceipt =
+      value.receipts.find((receipt) => receipt.workflowStatus === "POSTED") ??
+      value.receipts[0];
     value.receiptCode = primaryReceipt?.documentNo ?? null;
     value.receiptId = primaryReceipt?._id ?? null;
     value.custodyReceipts = (context.custody.get(String(document._id)) ?? [])
-      .sort((a, b) => (a.workflowStatus === "CANCELLED") - (b.workflowStatus === "CANCELLED"))
+      .sort(
+        (a, b) =>
+          (a.workflowStatus === "CANCELLED") -
+          (b.workflowStatus === "CANCELLED"),
+      )
       .map(dto)
       .filter(Boolean);
   }
@@ -348,24 +491,43 @@ async function enriched(user, document, value, context) {
     kind === "CUSTODY_RECEIPT" && document.header?.ownerType === "SUPPLIER";
   if (kind === "PURCHASE") {
     value.header.postedAt = value.postedAt;
-    value.reversed = document.workflowStatus === "REVERSED" || context.reversed.has(String(document.stockTransactionId));
+    value.reversed =
+      document.workflowStatus === "REVERSED" ||
+      context.reversed.has(String(document.stockTransactionId));
     let hasPutaway = false;
     // 19/12/2026 (user request): name the default staging location the posting increased, shown on the receipt.
     if (posted) {
       for (const item of value.items) {
         const bin = context.bins.get(String(item.destinationLocationId));
-        if (bin) Object.assign(item, { destinationLocationCode: bin.code, destinationLocationName: bin.name, destinationLocationType: bin.locationType });
+        if (bin)
+          Object.assign(item, {
+            destinationLocationCode: bin.code,
+            destinationLocationName: bin.name,
+            destinationLocationType: bin.locationType,
+          });
       }
     }
     if (posted && !value.reversed) {
       const candidate = context.taskByReceipt.get(String(document._id));
-      const task = same(candidate?.header.warehouseId, warehouseId) ? candidate : null;
+      const task = same(candidate?.header.warehouseId, warehouseId)
+        ? candidate
+        : null;
       hasPutaway = Boolean(task);
-      if (task && writeWarehouse && hasPermission(user, 'stock_transfer:read') && hasPermission(user, 'stock_transfer:receive')) {
+      if (
+        task &&
+        writeWarehouse &&
+        hasPermission(user, "stock_transfer:read") &&
+        hasPermission(user, "stock_transfer:receive")
+      ) {
         value.putawayTaskId = String(task._id);
       }
     }
-    if (posted && !hasPutaway && !value.reversed && document.stockTransactionId) {
+    if (
+      posted &&
+      !hasPutaway &&
+      !value.reversed &&
+      document.stockTransactionId
+    ) {
       const posting = context.postings.get(String(document.stockTransactionId));
       for (const item of value.items) {
         const movement = posting?.movements.find(
@@ -383,9 +545,17 @@ async function enriched(user, document, value, context) {
       writeWarehouse &&
       hasPermission(user, "supplier_return:create"),
     writeWarehouse,
-    putaway: kind === 'PURCHASE' && posted && !value.reversed && writeWarehouse &&
-      hasPermission(user, 'stock_transfer:read') && hasPermission(user, 'stock_transfer:receive') &&
-      Boolean(value.putawayTaskId || value.items.some(item => item.receivingBalanceId)),
+    putaway:
+      kind === "PURCHASE" &&
+      posted &&
+      !value.reversed &&
+      writeWarehouse &&
+      hasPermission(user, "stock_transfer:read") &&
+      hasPermission(user, "stock_transfer:receive") &&
+      Boolean(
+        value.putawayTaskId ||
+        value.items.some((item) => item.receivingBalanceId),
+      ),
     edit: draft && canUpdate,
     receive: kind === "INSPECTION" && draft && canUpdate && canPost,
     post:
@@ -406,7 +576,8 @@ async function enriched(user, document, value, context) {
       kind === "PURCHASE" &&
       posted &&
       writeWarehouse &&
-      !value.reversed && value.items.some(item => item.receivingBalanceId) &&
+      !value.reversed &&
+      value.items.some((item) => item.receivingBalanceId) &&
       hasPermission(user, "stock_relocation:create"),
   };
   if (["PURCHASE", "CUSTODY_RECEIPT"].includes(kind)) {
@@ -415,7 +586,11 @@ async function enriched(user, document, value, context) {
         (r) => r.subjectCollection === "goods_inspections",
       );
       const inspection = context.inspections.get(String(inspectionIdOf(item)));
-      if (!inspection || !same(inspection.header?.warehouseId, document.header?.warehouseId)) continue;
+      if (
+        !inspection ||
+        !same(inspection.header?.warehouseId, document.header?.warehouseId)
+      )
+        continue;
       const source = inspection?.items.id(
         item.inspectionResultId ?? ref?.itemId,
       );
@@ -432,12 +607,13 @@ async function enriched(user, document, value, context) {
 export async function getDocument(user, id, kind) {
   requirePermission(user, "goods_receipt_inspection:read");
   const document = await findPurchase(id, user, null, { kind, readOnly: true });
-  if (document.documentKind !== "PURCHASE") return (await enrichPage(user, [document]))[0];
+  if (document.documentKind !== "PURCHASE")
+    return (await enrichPage(user, [document]))[0];
 
   const { supplierId, warehouseId, arrivalId, purchaseOrderId } =
     document.header;
   const [value, supplier, warehouse, poster, arrival, po] = await Promise.all([
-    enrichPage(user, [document]).then(rows => rows[0]),
+    enrichPage(user, [document]).then((rows) => rows[0]),
     supplierId && Supplier.findById(supplierId).select("name").lean(),
     warehouseId && Warehouse.findById(warehouseId).select("name").lean(),
     document.postedBy &&
@@ -478,7 +654,10 @@ export async function getDocument(user, id, kind) {
     if (canSeePrices(user) && poItem.unitPurchasePrice != null) {
       item.unitPurchasePrice = exact(poItem.unitPurchasePrice).toFixed();
       item.poEnteredUnit = poItem.priceUnit ?? poItem.enteredUnit;
-      item.receivedLineAmount = purchaseReceiptAmount(poItem, item.qtyBase).toFixed();
+      item.receivedLineAmount = purchaseReceiptAmount(
+        poItem,
+        item.qtyBase,
+      ).toFixed();
     }
   }
   if (arrival) {
@@ -501,67 +680,158 @@ export async function getDocument(user, id, kind) {
 }
 async function searchInspections(filter, { q, page, limit }) {
   const pattern = escapeRegex(q);
-  const receiptInspectionIds = await PurchaseReceipt.distinct("items.inspectionId", {
-    ...("header.warehouseId" in filter && { "header.warehouseId": filter["header.warehouseId"] }),
-    documentNo: { $regex: pattern, $options: "i" },
-  });
+  const receiptInspectionIds = await PurchaseReceipt.distinct(
+    "items.inspectionId",
+    {
+      ...("header.warehouseId" in filter && {
+        "header.warehouseId": filter["header.warehouseId"],
+      }),
+      documentNo: { $regex: pattern, $options: "i" },
+    },
+  );
   // Keep the current warehouse/PO filters and cast ObjectIds as a normal find would.
   const scopedFilter = GoodsInspection.find(filter).cast();
   const [result] = await GoodsInspection.aggregate([
     { $match: scopedFilter },
-    { $lookup: {
-      from: GoodsArrival.collection.name,
-      let: {
-        warehouseId: "$header.warehouseId",
-        arrivalId: { $ifNull: ["$header.arrivalId", { $arrayElemAt: [
-          { $map: {
-            input: { $filter: {
-              input: { $ifNull: ["$sources", []] },
-              cond: { $eq: ["$$this.subjectCollection", "goods_arrivals"] },
-            } },
-            in: "$$this.documentId",
-          } },
-          0,
-        ] }] },
+    {
+      $lookup: {
+        from: GoodsArrival.collection.name,
+        let: {
+          warehouseId: "$header.warehouseId",
+          arrivalId: {
+            $ifNull: [
+              "$header.arrivalId",
+              {
+                $arrayElemAt: [
+                  {
+                    $map: {
+                      input: {
+                        $filter: {
+                          input: { $ifNull: ["$sources", []] },
+                          cond: {
+                            $eq: ["$$this.subjectCollection", "goods_arrivals"],
+                          },
+                        },
+                      },
+                      in: "$$this.documentId",
+                    },
+                  },
+                  0,
+                ],
+              },
+            ],
+          },
+        },
+        pipeline: [
+          {
+            $match: {
+              $expr: {
+                $and: [
+                  { $eq: ["$_id", "$$arrivalId"] },
+                  { $eq: ["$header.warehouseId", "$$warehouseId"] },
+                ],
+              },
+            },
+          },
+          {
+            $project: {
+              "header.deliveryReference": 1,
+              "header.deliveredBy": 1,
+            },
+          },
+        ],
+        as: "searchArrival",
       },
-      pipeline: [
-        { $match: { $expr: { $and: [
-          { $eq: ["$_id", "$$arrivalId"] },
-          { $eq: ["$header.warehouseId", "$$warehouseId"] },
-        ] } } },
-        { $project: { "header.deliveryReference": 1, "header.deliveredBy": 1 } },
-      ],
-      as: "searchArrival",
-    } },
-    { $set: {
-      searchReference: { $ifNull: ["$header.deliveryReference", { $first: "$searchArrival.header.deliveryReference" }] },
-      searchDeliverer: { $ifNull: ["$header.delivererName", { $let: {
-        vars: { deliveredBy: { $trim: { input: { $ifNull: [{ $first: "$searchArrival.header.deliveredBy" }, ""] } } } },
-        in: { $let: {
-          // Match the same optional phone suffix as the receiving UI.
-          vars: { contact: { $regexFind: { input: "$$deliveredBy", regex: /^(?:(.+?) - )?(\+?[\d(). -]+)$/ } } },
-          in: { $cond: ["$$contact", { $arrayElemAt: ["$$contact.captures", 0] }, "$$deliveredBy"] },
-        } },
-      } }] },
-    } },
-    { $match: { $or: [
-      ...["documentNo", "searchReference", "searchDeliverer"].map((field) => ({
-        [field]: { $regex: pattern, $options: "i" },
-      })),
-      { _id: { $in: receiptInspectionIds } },
-    ] } },
+    },
+    {
+      $set: {
+        searchReference: {
+          $ifNull: [
+            "$header.deliveryReference",
+            { $first: "$searchArrival.header.deliveryReference" },
+          ],
+        },
+        searchDeliverer: {
+          $ifNull: [
+            "$header.delivererName",
+            {
+              $let: {
+                vars: {
+                  deliveredBy: {
+                    $trim: {
+                      input: {
+                        $ifNull: [
+                          { $first: "$searchArrival.header.deliveredBy" },
+                          "",
+                        ],
+                      },
+                    },
+                  },
+                },
+                in: {
+                  $let: {
+                    // Match the same optional phone suffix as the receiving UI.
+                    vars: {
+                      contact: {
+                        $regexFind: {
+                          input: "$$deliveredBy",
+                          regex: /^(?:(.+?) - )?(\+?[\d(). -]+)$/,
+                        },
+                      },
+                    },
+                    in: {
+                      $cond: [
+                        "$$contact",
+                        { $arrayElemAt: ["$$contact.captures", 0] },
+                        "$$deliveredBy",
+                      ],
+                    },
+                  },
+                },
+              },
+            },
+          ],
+        },
+      },
+    },
+    {
+      $match: {
+        $or: [
+          ...["documentNo", "searchReference", "searchDeliverer"].map(
+            (field) => ({
+              [field]: { $regex: pattern, $options: "i" },
+            }),
+          ),
+          { _id: { $in: receiptInspectionIds } },
+        ],
+      },
+    },
     { $project: { _id: 1, createdAt: 1 } },
-    { $facet: {
-      page: [{ $sort: { createdAt: -1, _id: -1 } }, { $skip: (page - 1) * limit }, { $limit: limit }],
-      count: [{ $count: "total" }],
-    } },
+    {
+      $facet: {
+        page: [
+          { $sort: { createdAt: -1, _id: -1 } },
+          { $skip: (page - 1) * limit },
+          { $limit: limit },
+        ],
+        count: [{ $count: "total" }],
+      },
+    },
   ]);
   const ids = result.page.map(({ _id }) => _id);
-  const documents = await GoodsInspection.find({ ...scopedFilter, _id: { $in: ids } }).sort({ createdAt: -1, _id: -1 });
+  const documents = await GoodsInspection.find({
+    ...scopedFilter,
+    _id: { $in: ids },
+  }).sort({ createdAt: -1, _id: -1 });
   return [documents, result.count[0]?.total ?? 0];
 }
 
-export async function listDocuments(user, kind, query, { inspectionSearch = false } = {}) {
+export async function listDocuments(
+  user,
+  kind,
+  query,
+  { inspectionSearch = false } = {},
+) {
   requirePermission(user, "goods_receipt_inspection:read");
   const filter = {
     ...warehouseFilter(user, query.warehouseId),
@@ -618,13 +888,15 @@ export async function listDocuments(user, kind, query, { inspectionSearch = fals
     } else filter["header.purchaseOrderId"] = query.purchaseOrderId;
   }
   const Model = purchaseModels[kind];
-  const [documents, total] = searchArrival ? await searchInspections(filter, query) : await Promise.all([
-    Model.find(filter)
-      .sort({ createdAt: -1, _id: -1 })
-      .skip((query.page - 1) * query.limit)
-      .limit(query.limit),
-    Model.countDocuments(filter),
-  ]);
+  const [documents, total] = searchArrival
+    ? await searchInspections(filter, query)
+    : await Promise.all([
+        Model.find(filter)
+          .sort({ createdAt: -1, _id: -1 })
+          .skip((query.page - 1) * query.limit)
+          .limit(query.limit),
+        Model.countDocuments(filter),
+      ]);
   return {
     items: await enrichPage(user, documents),
     total,
@@ -1005,7 +1277,9 @@ async function purchaseOrderIdOf(document) {
     goods_inspections: GoodsInspection,
     custody_receipts: CustodyReceipt,
   };
-  const link = document.sources?.find((ref) => sourceModels[ref.subjectCollection]);
+  const link = document.sources?.find(
+    (ref) => sourceModels[ref.subjectCollection],
+  );
   const parent =
     link &&
     (await sourceModels[link.subjectCollection].findById(link.documentId));

@@ -34,7 +34,7 @@ export function createReplenishmentDetailsSchema() {
       policyVersion: integer(1, { required: false }),
       evaluationKey: text(200, { required: false }),
       evaluatedAt: date(false),
-      availableQtySnapshot: decimal({ required: false }),
+      availableQtySnapshot: decimal({ required: false, signed: true }),
       otherWarehouseCoverageQtySnapshot: decimal({ required: false }),
       remainingDemandQtySnapshot: decimal({ required: false }),
       reservedForDemandQtySnapshot: decimal({ required: false }),

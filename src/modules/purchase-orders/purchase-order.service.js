@@ -35,6 +35,7 @@ import {
   orderSideBase,
   orderSideCount,
   receivedCount,
+  receivedParts,
 } from "../../shared/utils/po-line-count.js";
 import { findPurchase } from "../../shared/utils/purchase-core.js";
 import {
@@ -107,6 +108,8 @@ function quantitiesFromReceipts(po, receipts, cartonCodes) {
         cartonCodes,
       ),
       outstanding = ordered.minus(received).minus(cancelled);
+    const receivedDisplay = receivedParts(item, posted, cartonCodes);
+    const draftDisplay = receivedParts(item, drafts, cartonCodes);
     return {
       lineId: String(item._id),
       quantityUnit: countUnitOf(item, cartonCodes) ?? null,
@@ -116,6 +119,8 @@ function quantitiesFromReceipts(po, receipts, cartonCodes) {
       cancelledQtyBase: cancelled.toFixed(),
       outstandingQtyBase: outstanding.toFixed(),
       openDraftCommitmentQtyBase: draft.toFixed(),
+      ...(receivedDisplay && { receivedDisplay }),
+      ...(draftDisplay && { draftDisplay }),
       acceptanceHeadroomQtyBase: outstanding.minus(draft).toFixed(),
       quantityState: "KNOWN",
     };
