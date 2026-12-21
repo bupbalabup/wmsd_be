@@ -31,6 +31,9 @@ const presentReturn=(user,resource,doc)=>canSeeReturnPrices(user,resource)?doc:r
 export async function list(user,resource,query){
  const [Model,permission]=s.resources[resource];requirePermission(user,permission);const filter={...scope(user)};
  if(resource==='customer-returns'&&hasPermission(user,'customer_return:create')&&!hasPermission(user,'customer_return:inspect'))filter.createdBy=user._id;
+ if(resource==='customer-returns'||resource==='supplier-returns'){
+  filter.$and=[{$or:[{workflowStatus:{$ne:'DRAFT'}},{createdBy:user._id},{'header.wasSubmitted':true}]}];
+ }
  if(query.warehouseId){requireWarehouseAccess(user,query.warehouseId);filter['header.warehouseId']=query.warehouseId;}
  if((query.plannedFrom||query.plannedTo)&&['customer-returns','supplier-returns'].includes(resource)){
   filter['header.plannedDate']={
@@ -38,27 +41,37 @@ export async function list(user,resource,query){
   };
  }
  if(query.status)filter.workflowStatus={$in:query.status};if(query.supplierId)filter['header.supplierId']=query.supplierId;
+ if(resource==='supplier-returns'&&query.stockOrder==='true')filter['header.stockOrder']=true;
  if(query.search){
   const match={$regex:query.search.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),$options:'i'};
   filter.$or=[{documentNo:match},{note:match},{'header.agreementReference':match}];
   if(resource==='customer-returns')filter.$or.push(
+   {'header.customerName':match},{'header.customerPhone':match},
    {'items.sources':{$elemMatch:{subjectCollection:'sales_goods_issues',relationCode:'RETURN_SOURCE',documentId:match}}},
    {'items.details.reason':match},
   );
  }
  if(query.lotId)filter['items.lotId']=query.lotId;if(query.hasEvidence)filter['evidenceIds.0']={$exists:query.hasEvidence==='yes'};
  if(query.unresolvedOnly){
-  const ended=resource==='supplier-returns'?['CLOSED','COMPLETED','REFUSED']:['CLOSED','COMPLETED'];
-  filter.workflowStatus=query.unresolvedOnly==='yes'?{...filter.workflowStatus,$nin:ended}
-   :{$in:query.status?.filter(status=>ended.includes(status))??ended};
+  const ended=resource==='supplier-returns'?['CLOSED','COMPLETED','REFUSED','REJECTED']:['CLOSED','COMPLETED'];
+  const resolved=[{workflowStatus:{$in:ended}}];
+  // A rejected inspection can still require handback. A rejected request has no inspection.
+  if(resource==='customer-returns')resolved.push({workflowStatus:'REJECTED','inspections.0':{$exists:false}});
+  if(query.unresolvedOnly==='yes')filter.$nor=resolved;
+  else (filter.$and??=[]).push({$or:resolved});
  }
  if(query.locationId){const points=await m.StockHoldingPoint.find({locationId:query.locationId});const balances=await m.InventoryBalance.find({holdingPointId:{$in:points.map(p=>p._id)}});filter['items.balanceId']={$in:balances.map(b=>b._id)};}
  if(query.ownerPartyId)filter.items={$elemMatch:{ownerId:query.ownerPartyId}};
  if (query.receivable === 'true' && ['customer-returns', 'failed-deliveries'].includes(resource)) {
-  if (resource === 'customer-returns') filter['decisions.decisionId'] = { $exists: true };
   const eligible = resource === 'customer-returns' ? ['ACCEPTED', 'PARTIAL'] : ['INSPECTED', 'PARTIAL'];
   const states = query.status?.filter(status => eligible.includes(status)) ?? eligible;
-  filter.workflowStatus = { $in: states };
+  if (resource === 'customer-returns') {
+   const sources = [{ workflowStatus: { $in: states }, 'decisions.decisionId': { $exists: true } }];
+   if (query.status?.includes('OPEN') && hasPermission(user,'customer_return:inspect') && hasPermission(user,'customer_return:post')) {
+    sources.push({ workflowStatus:'OPEN', 'header.intakeMode':'DIRECT', 'header.arrivalMode':'MULTIPLE', 'header.inspectionMode':'ACCEPTED_ONLY' });
+   }
+   filter.$and.push({ $or: sources });
+  } else filter.workflowStatus = { $in: states };
  }
  const page=query.page??1,limit=query.limit??25;
  const compact=['customer-returns','supplier-returns'].includes(resource)&&query.compact==='true';
@@ -166,7 +179,7 @@ export async function detail(user,resource,id){
   }).sort({subjectRevision:-1}).select('decision reason decidedAt').lean(),
   m.Attachment.find({ownerDocumentId:doc._id,status:'ATTACHED',accessCategory:'BUSINESS'}).select('-storageKey -checksum -uploadSessionId'),
   m.AuditLog.find({subjectId:doc._id}).sort({createdAt:1}).select('-changes'),
-  ['customer-returns','failed-deliveries'].includes(resource) && m.Warehouse.findById(doc.header.warehouseId).select('name').lean(),
+  (isReturnRequest || resource==='failed-deliveries') && m.Warehouse.findById(doc.header.warehouseId).select('name').lean(),
  ]);
  const customerLinks=()=>currentRole(user)?.code==='WAREHOUSE'
   ? shareRead(['warehouse-return-links',doc._id,doc.version,scope(user)],()=>customerReturnLinks(user,doc))
@@ -200,10 +213,12 @@ export async function detail(user,resource,id){
    correctionInProgress:Boolean(pendingCorrection(doc)),
    inspectionCorrection:hasPermission(user,'customer_return:inspect') ? correctionState(doc,related.filter(row=>row.documentKind==='CUSTOMER_RETURN')) : undefined,
    canShortClose:doc.workflowStatus==='OPEN'&&!doc.pendingInspection&&!pendingCorrection(doc)&&unarrivedLines(doc).length>0&&hasPermission(user,'customer_return:accept')}),
-  canReassess: !multiArrival(doc)&&hasPermission(user, 'customer_return:inspect') &&
+  canReassess: requestReview?.decision!=='REJECT'&&!multiArrival(doc)&&hasPermission(user, 'customer_return:inspect') &&
    ['INSPECTED', ...(doc.header.intakeMode === 'DIRECT' ? ['ACCEPTED', 'PARTIAL', 'REJECTED'] : [])].includes(doc.workflowStatus) &&
    (doc.header.intakeMode !== 'DIRECT' || (!doc.handbacks?.length && !related.some(row => row.documentKind === 'CUSTOMER_RETURN' && row.workflowStatus === 'POSTED'))),
  } : {};
+ const canReview=isReturnRequest&&doc.workflowStatus==='PENDING_APPROVAL'&&s.isOwner(user)&&!same(doc.createdBy,user._id)
+  &&hasPermission(user,resource==='supplier-returns'?'supplier_return:review':'customer_return:review');
  const canWithdraw=s.canWithdrawReturn(doc,user);
  const withdrawBlock=same(doc.createdBy,user._id)&&!canWithdraw
   ? resource==='customer-returns'&&['OPEN','INSPECTED','ACCEPTED','PARTIAL'].includes(doc.workflowStatus)&&
@@ -242,12 +257,12 @@ export async function detail(user,resource,id){
     packageUnit:item.packagingSnapshot?.packageUnit??lotPackageUnits.get(String(item.lotId))};
  };
  for(const document of related) for(const item of document.items??[]) Object.assign(item,itemDisplay(item));
- const result={...serialize(doc),...references,requestReview:requestReview||undefined,canEditDraft:(doc.workflowStatus==='DRAFT'||isReturnRequest&&doc.workflowStatus==='REVISION_REQUIRED')&&same(doc.createdBy,user._id)&&hasPermission(user,resource==='supplier-returns'?'supplier_return:create':'customer_return:create'),warehouseName:warehouse?.name,counterpartyName:doc.header.customerName || supplier?.name,items:doc.items.map(item=>{
+ const result={...serialize(doc),...references,requestReview:requestReview||undefined,canEditDraft:doc.workflowStatus==='DRAFT'&&same(doc.createdBy,user._id)&&hasPermission(user,resource==='supplier-returns'?'supplier_return:create':'customer_return:create'),warehouseName:warehouse?.name,counterpartyName:doc.header.customerName || supplier?.name,items:doc.items.map(item=>{
   const product=productById.get(String(item.productId));
   return {...serialize(item),...itemDisplay(item),sourceBinCode:supplierBins.get(String(item.details?.sourceBalanceId)),
     ...(resource==='supplier-returns'&&{sourcePhysicalQty:supplierPhysical.get(String(item.details?.sourceBalanceId))??'0'}),
     progress:progress.find(row=>row.lineId===String(item._id)),wholeBaseUnits:product?.wholeBaseUnits};
- }),...customerInspectionState,...(relatedStocktake&&{relatedStocktake:{id:String(relatedStocktake._id),documentNo:relatedStocktake.documentNo}}),canWithdraw,withdrawBlock,relatedDocuments:related,receivableLines:await receivableLines(resource,doc,related),evidence:attachments.map(serialize),history:history.map(serialize)};if(activeLineIds){
+ }),...customerInspectionState,...(relatedStocktake&&{relatedStocktake:{id:String(relatedStocktake._id),documentNo:relatedStocktake.documentNo}}),canReview,canWithdraw,withdrawBlock,relatedDocuments:related,receivableLines:await receivableLines(resource,doc,related),evidence:attachments.map(serialize),history:history.map(serialize)};if(activeLineIds){
   const retired=result.items.filter(item=>!activeLineIds.has(String(item._id)));
   result.items=result.items.filter(item=>activeLineIds.has(String(item._id)));
   if(retired.length)result.retiredInspectionLines=retired;
@@ -334,12 +349,28 @@ export async function uploadEvidence(user,id,file){
          versionAfter: saved.version, changes: receiptChanges(saved), session,
        });
      }
+     if (saved.constructor === m.CustomerReturn || saved.constructor === m.SupplierReturn) {
+       await appendAudit({
+         actorId: user._id, action: 'ATTACH_RETURN_EVIDENCE', entityType: saved.constructor.collection.name,
+         entityId: saved._id, warehouseIds: [saved.header.warehouseId], versionBefore, versionAfter: saved.version, session,
+       });
+     }
      return serialize(attachment);
    });
  } catch(error){// A network/unknown-commit error can follow a committed attachment; retain that asset.
  if([400,403,404,409,422].includes(error.statusCode))await evidenceStorage.destroy(stored.storageKey,stored.mediaType==='application/pdf'?'raw':'image').catch(()=>{});throw error;}
 }
-export async function downloadEvidence(user,id,evidenceId){const doc=await parent(user,id);const attachment=await m.Attachment.findOne({_id:evidenceId,ownerDocumentId:doc._id,status:'ATTACHED',accessCategory:'BUSINESS'});if(!attachment)throw notFoundError();return {url:await evidenceStorage.download(attachment.storageKey,attachment.mediaType==='application/pdf'?'pdf':attachment.mediaType==='image/png'?'png':'jpg',attachment.mediaType==='application/pdf'?'raw':'image',Math.floor(Date.now()/1000)+60)};}
+export async function downloadEvidence(user,id,evidenceId,thumbnail=false){
+ const doc=await parent(user,id);
+ const attachment=await m.Attachment.findOne({_id:evidenceId,ownerDocumentId:doc._id,status:'ATTACHED',accessCategory:'BUSINESS'});
+ if(!attachment)throw notFoundError();
+ const format=attachment.mediaType==='application/pdf'?'pdf':attachment.mediaType==='image/png'?'png':'jpg';
+ if(thumbnail){
+  if(format==='pdf')throw validationError('Chỉ tạo ảnh thu nhỏ cho tệp ảnh');
+  return {url:await evidenceStorage.thumbnail(attachment.storageKey,format)};
+ }
+ return {url:await evidenceStorage.download(attachment.storageKey,format,format==='pdf'?'raw':'image',Math.floor(Date.now()/1000)+60)};
+}
 export async function traceLot(user,id){
  requirePermission(user,'stock_movement:read');const lot=await m.ProductBatch.findById(id).select('-calibre');if(!lot)throw notFoundError();const purchasingOnly=currentRole(user)?.code==='ACCOUNTANT';
  const Models=purchasingOnly?[m.PurchaseOrder,m.GoodsArrival,m.GoodsInspection,m.PurchaseReceipt,m.SupplierReturn,m.SupplierReturnIssue,m.CustodyReceipt,m.CustodyRelease]:[m.PurchaseOrder,m.GoodsArrival,m.GoodsInspection,m.PurchaseReceipt,m.OtherGoodsReceipt,m.SupplierReturn,m.SupplierReturnIssue,m.CustodyReceipt,m.CustodyRelease,m.CustomerReturn,m.CustomerReturnReceipt,m.FailedDelivery,m.FailedDeliveryReceipt,m.SalesGoodsIssue,m.TransferOrder,m.StockQualityChange,m.StockScrapRecord];

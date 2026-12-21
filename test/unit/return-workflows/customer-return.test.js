@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Types } from 'mongoose';
 import * as models from '../../../src/models/runtime.js';
-import { createCustomerReturn, eligibility, inspectCustomerReturn, receiveCustomerReturn } from '../../../src/modules/return-workflows/native.service.js';
-import { customerCreateSchema } from '../../../src/modules/return-workflows/native.validation.js';
+import { createCustomerReturn, reviewCustomerRequest, reviewSupplierRequest, changeReturnDraft, eligibility, inspectCustomerReturn, receiveCustomerReturn } from '../../../src/modules/return-workflows/native.service.js';
+import { customerCreateSchema, requestReviewSchema } from '../../../src/modules/return-workflows/native.validation.js';
 import { claimTotal, remainingClaim, standaloneSaleReturnAllowance, validateCartonQuantity } from '../../../src/modules/return-workflows/native.shared.js';
 import { combineAcceptedCartonsAndPieces, correctionState, reopenArrival } from '../../../src/modules/return-workflows/customer-arrivals.js';
 import { prepareCustomerPosting } from '../../../src/modules/return-workflows/posting-drafts.js';
@@ -64,6 +64,88 @@ function returnDocument({ mode = 'MULTIPLE', status = 'OPEN' } = {}) {
       openedAt: new Date('2026-12-11T02:00:00Z'), arrivalMode: mode, intakeMode: 'DIRECT', inspectionMode: 'ACCEPTED_ONLY' },
   });
 }
+
+for (const supplier of [false, true]) {
+  const Model = supplier ? models.SupplierReturn : models.CustomerReturn;
+  const review = supplier ? reviewSupplierRequest : reviewCustomerRequest;
+  const creator = supplier ? actor('ACCOUNTANT') : sales;
+  const pending = () => supplier ? new Model({
+    _id: 'DTNCC-KTEST-261217-000001', documentNo: 'DTNCC-KTEST-261217-000001', workflowStatus: 'PENDING_APPROVAL', version: 1,
+    createdBy: creator._id, items: [baseLine('4')], header: { supplierId: id(), warehouseId: warehouse._id, stockOrder: true },
+  }) : returnDocument({ status: 'PENDING_APPROVAL' });
+  const input = { expectedVersion: 1, idempotencyKey: 'return-review-test', reason: 'Sai số lượng' };
+
+  for (const [decision, status] of Object.entries({ APPROVE: supplier ? 'READY' : 'OPEN', REJECT: 'REJECTED', REVISE: 'DRAFT' })) {
+    test(`${Model.modelName} owner ${decision} -> ${status}`, async t => {
+      const doc = pending(), owner = actor('OWNER');
+      mockCommand(t, owner);
+      read(t, Model, 'findById', doc);
+      captureVersionWrites(t, Model);
+      const history = captureSaves(t, models.ApprovalHistory);
+      const reservation = { reservedQty: '4', consumedQty: '0', releasedQty: '0', movedQty: '0', version: 1, save: async () => {} };
+      const claim = { _id: id(), requestLineId: doc.items[0]._id, version: 1, claimedQtyBase: '4', events: [], validate: async () => {} };
+      read(t, models.StockReservation, 'find', [reservation]);
+      read(t, models.ReturnQuantityClaim, 'find', [claim]);
+      read(t, models.ReturnQuantityClaim, 'findOne', claim);
+      read(t, models.ReturnQuantityClaim, 'updateOne', { matchedCount: 1 });
+      const { body } = requestReviewSchema.parse({ params: { id: doc._id }, body: { ...input, decision } });
+      const result = await review(owner, doc._id, body);
+      assert.equal(result.workflowStatus, status);
+      assert.equal(history[0].decision, decision);
+      assert.equal(doc.header.wasSubmitted, true);
+      if (supplier) assert.equal(reservation.releasedQty, decision === 'APPROVE' ? '0' : '4');
+      else assert.equal(remainingClaim(claim).toString(), decision === 'APPROVE' ? '4' : '0');
+      if (decision !== 'APPROVE') assert.equal(history[0].reason, input.reason);
+    });
+  }
+
+  for (const user of [creator, keeper, actor('OWNER')]) {
+    test(`${Model.modelName} blocks review by ${user.roleId.code} on own or unauthorized request`, async t => {
+      const doc = pending();
+      if (user.roleId.code === 'OWNER') doc.createdBy = user._id;
+      mockCommand(t, user);
+      read(t, Model, 'findById', doc);
+      await assert.rejects(review(user, doc._id, { ...input, decision: 'REJECT' }), { statusCode: 403 });
+    });
+  }
+
+  test(`${Model.modelName} requires reasons for both negative decisions`, async t => {
+    const doc = pending(), owner = actor('OWNER');
+    mockCommand(t, owner);
+    read(t, Model, 'findById', doc);
+    for (const decision of ['REJECT', 'REVISE'])
+      await assert.rejects(review(owner, doc._id, { ...input, decision, reason: ' ' }), /lý do/);
+  });
+
+  test(`${Model.modelName} another creator cannot edit a returned draft`, async t => {
+    const doc = pending(), other = actor(creator.roleId.code);
+    doc.workflowStatus = 'DRAFT';
+    doc.header.wasSubmitted = true;
+    mockCommand(t, other);
+    read(t, Model, 'findById', doc);
+    await assert.rejects(changeReturnDraft(Model, other, doc._id, input, 'edit'), { statusCode: 404 });
+  });
+
+  test(`${Model.modelName} rejection cannot be resubmitted`, async t => {
+    const doc = pending();
+    doc.workflowStatus = 'REJECTED';
+    mockCommand(t, creator);
+    read(t, Model, 'findById', doc);
+    await assert.rejects(changeReturnDraft(Model, creator, doc._id, input, 'submit'), /Trạng thái/);
+  });
+}
+
+test('sales author can resubmit the returned draft with a new claim', async t => {
+  const { line, claims } = issueFixture(t);
+  const doc = returnDocument({ status: 'DRAFT' });
+  doc.header.wasSubmitted = true;
+  read(t, models.CustomerReturn, 'findById', doc);
+  captureVersionWrites(t, models.CustomerReturn);
+  const result = await changeReturnDraft(models.CustomerReturn, sales, doc._id,
+    request(line, '3', {}, { expectedVersion: doc.version }), 'submit');
+  assert.equal(result.workflowStatus, 'PENDING_APPROVAL');
+  assert.equal(String(claims[0].claimedQtyBase), '3');
+});
 
 test('UTC-CR-001 đề nghị trả đủ 5 viên giữ liên kết phiếu xuất và chưa ghi tồn', async (t) => {
   const f = issueFixture(t);

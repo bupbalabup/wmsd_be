@@ -535,6 +535,23 @@ test("UTC-HD-PA-072 | UC-72 | createRequirement | Normal: posted purchase receip
   assert.equal(result.resultRefs[0].documentId, requirement._id);
 });
 
+for (const action of ["reserve", "release", "confirm"]) {
+  test(`Owner cannot ${action} customer return putaway`, async (t) => {
+    const user = actor("OWNER");
+    const docs = openPutaway(actor());
+    docs.receipt = { ...docs.receipt.toObject(), documentKind: "CUSTOMER_RETURN" };
+    const hold = holdSpace(docs, "6");
+    mockStorage(t, user, docs);
+    const input = { expectedVersion: 2, idempotencyKey: "return-" + action };
+    const command = action === "release"
+      ? releaseDestinationReservation(user, taskId, hold._id, { ...input, reasonCode: "PLAN_CHANGED" })
+      : action === "reserve"
+        ? reserveDestinations(user, taskId, { ...input, destinations: [] })
+        : confirmTask(user, taskId, { ...input, destinations: [destination(docs.receipt, "6")] });
+    await assert.rejects(command, { statusCode: 403 });
+  });
+}
+
 test("UTC-HD-PA-073 | UC-73 | confirmTask | Normal: store all six tiles", async (t) => {
   const user = actor();
   const docs = openPutaway(actor());

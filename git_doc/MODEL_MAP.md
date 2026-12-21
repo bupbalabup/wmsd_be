@@ -56,8 +56,8 @@ Bảng liệt kê từng collection trong ứng dụng. Nhấn tên model để 
 | `stock_adjustments` | [StockAdjustment](../src/models/stock-adjustment.model.js) | Điều chỉnh được ghi nhận khi chốt chênh lệch. |
 | `failed_deliveries` | [FailedDelivery](../src/models/failed-delivery.model.js) | Bản ghi giao không thành công trong dữ liệu có luồng giao hàng. |
 | `stock_quality_changes` | [StockQualityChange](../src/models/stock-quality-change.model.js) | Chứng từ đổi phân loại chất lượng đã ghi trước khi bỏ nghiệp vụ hàng lỗi. Chỉ còn đọc trong truy vết lô với quyền `stock_movement:read`; không còn lệnh tạo mới. |
-| `customer_returns` | [CustomerReturn](../src/models/customer-return.model.js) | Đề nghị khách trả và các lần tiếp nhận. |
-| `supplier_returns` | [SupplierReturn](../src/models/supplier-return.model.js) | Đề nghị trả nhà cung cấp và tiến độ thực hiện. |
+| `customer_returns` | [CustomerReturn](../src/models/customer-return.model.js) | Đề nghị khách trả và các lần tiếp nhận. `header.wasSubmitted` đánh dấu đề nghị đã từng gửi duyệt. |
+| `supplier_returns` | [SupplierReturn](../src/models/supplier-return.model.js) | Đề nghị trả nhà cung cấp và tiến độ thực hiện. `header.wasSubmitted` phân biệt nháp đã gửi và nháp riêng của người lập. |
 | `supplier_return_issues` | [SupplierReturnIssue](../src/models/supplier-return-issue.model.js) | Phiếu xuất trả theo đơn trả nhà cung cấp. |
 | `custody_receipts` | [CustodyReceipt](../src/models/custody-receipt.model.js) | Phiếu nhận hàng giữ hộ. |
 | `custody_releases` | [CustodyRelease](../src/models/custody-release.model.js) | Chứng từ giải phóng hoặc trả hàng giữ hộ. |
@@ -66,3 +66,5 @@ Bảng liệt kê từng collection trong ứng dụng. Nhấn tên model để 
 | `stocktake_plans` | [StocktakePlan](../src/models/stocktake-plan.model.js) | Lịch kiểm kê định kỳ và mốc sinh phiếu. |
 | `app_settings` | [AppSetting](../src/models/app-setting.model.js) | Thông số vận hành của hệ thống. |
 | `error_logs` | [ErrorLog](../src/models/error-log.model.js) | Bản ghi lỗi kỹ thuật và trạng thái xử lý. |
+
+**Chuyển dữ liệu đề nghị trả hàng cũ.** Trước khi chạy phiên bản mới, dừng ghi và sao lưu. Với MongoDB cục bộ, đặt `MONGODB_URI` đúng cơ sở dữ liệu, chạy `node scripts/return-review-drafts.mjs` để xem số lượng rồi thêm `--apply` để chuyển `REVISION_REQUIRED` sang `DRAFT` trong cả hai bảng trả hàng. Mỗi bản ghi được đặt `header.wasSubmitted = true`, tăng `version` một lần và giữ nguyên người lập cùng lịch sử. Kiểm tra lại số lượng còn lại bằng 0. Với môi trường từ xa, áp dụng cùng phép cập nhật có điều kiện trong quy trình triển khai của môi trường đó.
