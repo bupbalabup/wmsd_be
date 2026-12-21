@@ -1,5 +1,29 @@
 ## 21/12/2026
 
+### Tích hợp bộ chọn đơn vị trả hàng với main
+
+Đã giữ các thay đổi phân quyền mới trên main và kiểm tra lại hai luồng trả hàng. Cả 49 kiểm thử giao diện trả hàng đều đạt với thời gian chờ mặc định. Bản dựng, TypeScript và ESLint đều đạt. Máy chủ đạt 418 kiểm thử, bỏ qua 5.
+
+Toàn bộ kiểm thử giao diện với giới hạn 180 giây mỗi ca có 365 ca đạt, 11 ca bỏ qua và 1 ca lỗi. Ca T6-01a trong `CustomerRequestReplenishment.test.tsx` không tìm thấy nút tạo yêu cầu mua sau khi sửa số lượng. Lỗi cũng xảy ra trên main trước khi tích hợp và khi chạy riêng. Không sửa luồng bán hàng trong lần này.
+
+### Đối chiếu vai trò trên sơ đồ trả hàng
+
+Đã sửa hai nhãn trên sơ đồ trả nhà cung cấp trong draw.io và thay hình ở trang 13 của bản Canva hiện tại. Kế toán lập đề nghị, chủ cửa hàng duyệt và nhân viên kho thực hiện xuất trả. Sơ đồ khách trả và trang 12 đã đúng vai trò. Đã kiểm tra lại các nhãn sau khi lưu. Không đổi quy trình hoặc quyền trong ứng dụng.
+
+### Video ôn tập hai luồng trả hàng
+
+Quay lại 14 video giao diện với dữ liệu mô phỏng và cập nhật [trang ôn tập công khai](https://wmsd-returns-study.acutefjord128.chatgpt.site/). Mỗi video có mốc thao tác, vai trò và câu hỏi ôn tập. Các ngoại lệ kiểm tra qua API được ghi riêng. Video không có âm thanh.
+
+Kiểm tra phát và tua cả 14 video trên Chrome với màn hình mô phỏng điện thoại. Trang tải trọn từng video được chọn để tua đúng mốc kể cả khi máy chủ không hỗ trợ tải từng đoạn. Chưa thử trên thiết bị iOS thật.
+
+### Kiểm tra trước buổi bảo vệ và thống nhất cách nhập số lượng trả hàng
+
+Hai luồng dùng ô số lượng và danh sách đơn vị như đơn mua. Khi cần phân biệt hộp nguyên và viên lẻ, có thể thêm phần thứ hai trên cùng dòng. Đã sửa lỗi ô nhập bị thu hẹp, mất đơn vị đang chọn và hiện mã dữ liệu thay cho lô, vị trí khi chuyển giữa giao diện máy tính và điện thoại.
+
+Đã chạy trên Chrome với dữ liệu mẫu riêng ở 390, 1280 và 1440 px, từ đề nghị và màn hình lập phiếu chung. Đã kiểm tra nháp, lịch, phân quyền, sửa và từ chối, hạn mức, nhận nhiều đợt, chốt thiếu, đảo và sửa lần nhận, hủy sau lấy hoặc tập kết, xuất thiếu, ảnh đính kèm và gửi đồng thời. Hai lần gửi cùng khóa chỉ ghi kho một lần. Hủy sau tập kết khôi phục lượng khả dụng tại ô nguồn.
+
+Đạt 310 kiểm thử giao diện, bỏ qua 11, với giới hạn 180 giây mỗi ca. Đạt 366 kiểm thử đơn vị máy chủ, bỏ qua 5, và 14 kiểm thử bổ sung về trả hàng. Đã kiểm tra bản dựng, kiểu và ESLint. Chưa kiểm tra dịch vụ lưu ảnh từ xa hoặc môi trường triển khai.
+
 ### Phân quyền lập, duyệt và xử lý kho cho hai luồng trả hàng
 
 Chỉ nhân viên bán hàng lập đề nghị khách trả, chỉ kế toán lập đề nghị trả nhà cung cấp. Chủ cửa hàng duyệt, từ chối, yêu cầu sửa và xem lịch sử. Chỉ nhân viên kho kiểm tra, nhập, cất, lập phiếu xuất, lấy hàng, đóng gói và xuất trả. Lệnh cất hàng khách trả kiểm tra quyền cả khi giữ hoặc bỏ giữ chỗ. Quyền cất hàng mua và nhập khác giữ nguyên.
