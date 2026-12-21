@@ -2,9 +2,6 @@ import { Role, User } from '../../models/runtime.js';
 import { hasPermission } from '../../shared/utils/access.js';
 import { createInAppNotification } from './in-app.js';
 
-const requestName = doc => doc.documentKind === 'CUSTOMER_REQUEST'
-  ? 'Yêu cầu khách hàng' : 'Yêu cầu mua hàng';
-
 async function deliver({ document, operation, session }, recipientId, title, detail) {
   const warehouseId = document.header.warehouseId;
   await createInAppNotification({
@@ -27,15 +24,14 @@ export async function notifyApprovers(context) {
   const { document, operation, session } = context;
   const role = await Role.findOne({ code: 'OWNER', isActive: true }).session(session).lean();
   if (!role) return;
-  const permission = document.documentKind === 'CUSTOMER_REQUEST'
-    ? 'customer_request:approve' : 'replenishment_request:approve';
+  const permission = 'replenishment_request:approve';
   const owners = await User.find({
     roleId: role._id, isActive: true, _id: { $nin: [document.createdBy, operation.actorId] },
   }).select('_id isActive').session(session).lean();
   for (const owner of owners) {
     const user = { ...owner, roleId: role };
     if (!hasPermission(user, permission) || !hasPermission(user, 'notification:read')) continue;
-    await deliver(context, owner._id, `${requestName(document)} chờ duyệt`);
+    await deliver(context, owner._id, 'Yêu cầu mua hàng chờ duyệt');
   }
 }
 
@@ -47,9 +43,8 @@ export function notifySubmitter(submittedBy, reason) {
       _id: submittedBy, isActive: true, warehouseIds: document.header.warehouseId,
     }).populate('roleId').session(session).lean();
     if (user?.roleId?.code !== 'SALES' || !hasPermission(user, 'notification:read')) return;
-    // Approving changes for a purchase leaves the customer request in DRAFT, just like a revision.
-    const approved = operation.operationCode === 'APPROVE_CUSTOMER_REQUEST' || operation.resultCode === 'APPROVED';
-    const name = requestName(document);
+    const approved = operation.resultCode === 'APPROVED';
+    const name = 'Yêu cầu mua hàng';
     const title = approved ? `${name} đã được duyệt`
       : operation.resultCode === 'REJECTED' ? `${name} bị từ chối`
       : `${name} cần chỉnh sửa`;
