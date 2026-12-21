@@ -162,11 +162,18 @@ export async function receiveDirect(doc, actor, input, session, operationId, app
   }
   receipt.evidenceIds = input.evidenceIds;
   const posted = await s.savePosted(receipt, posting, actor, session);
-  if (staging) await automaticPutaway(posted, actor, session);
+  const putaway = staging ? await automaticPutaway(posted, actor, session) : null;
   if (multiArrival(doc)) await settleArrival(doc, approval, session);
   else {
     const claims = await m.ReturnQuantityClaim.find({ requestLineId: { $in: doc.items.map(i => i._id) } }).session(session);
     doc.workflowStatus = claims.every(c => s.remainingClaim(c).isZero()) ? 'COMPLETED' : 'PARTIAL';
   }
-  return { stockTransactionId: posting._id, ...voucherResult([receipt]) };
+  const vouchers = voucherResult([receipt]);
+  if (putaway?.task) {
+    vouchers.resultRefs = [
+      ...(vouchers.resultRefs ?? []),
+      { documentType: 'transfer_orders', documentId: putaway.task._id, revision: putaway.task.version },
+    ];
+  }
+  return { stockTransactionId: posting._id, ...vouchers };
 }

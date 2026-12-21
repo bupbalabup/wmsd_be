@@ -23,6 +23,14 @@ const query = z.object({
     .refine(value => Number.isFinite(Date.parse(value.split('~')[0])))]).optional(),
 });
 
+const unreadCountQuery = z.object({
+  view: z.enum(['operational']).optional(),
+  cap: z.enum(['100']).optional(),
+});
+const readAllQuery = z.object({
+  view: z.enum(['operational']).optional(),
+});
+
 async function* visible(user, unread, after, view) {
   const filter = { ...own(user), ...(unread && { readAt: null }) };
   if (after && after !== 'start') {
@@ -30,11 +38,19 @@ async function* visible(user, unread, after, view) {
     const occurredAt = new Date(timestamp);
     filter.$or = [{ occurredAt: { $lt: occurredAt } }, { occurredAt, _id: { $lt: id } }];
   }
+  const accessCache = new Map();
   const cursor = Notification.find(filter)
     .sort({ occurredAt: -1, _id: -1 }).lean().cursor();
   try {
     for await (const item of cursor) {
-      if ((!view || isOperationalNotification(item)) && await canReadSource(user, item)) yield item;
+      if (view && !isOperationalNotification(item)) continue;
+      const cacheKey = `${item.sourceType}:${item.sourceId}:${item.targetAction ?? ''}:${item.type ?? ''}:${(item.warehouseIds ?? []).map(String).join(',')}`;
+      let allowed = accessCache.get(cacheKey);
+      if (allowed === undefined) {
+        allowed = await canReadSource(user, item);
+        accessCache.set(cacheKey, allowed);
+      }
+      if (allowed) yield item;
     }
   } finally {
     await cursor.close();
@@ -62,19 +78,24 @@ router.get('/', checkPermission('notification:read'), catchAsync(async (req, res
 }));
 
 router.get('/unread-count', checkPermission('notification:read'), catchAsync(async (req, res) => {
+  const parsed = unreadCountQuery.safeParse(req.query);
+  if (!parsed.success) throw validationError('Bộ lọc thông báo không hợp lệ');
+  const { view, cap } = parsed.data;
   let count = 0;
   let latestUnreadId = null;
-  for await (const item of visible(req.user, true, undefined, req.query.view)) {
+  for await (const item of visible(req.user, true, undefined, view)) {
     latestUnreadId ??= item._id;
     count++;
-    if (req.query.cap === '100' && count === 100) break;
+    if (cap === '100' && count === 100) break;
   }
   return send(res, { count, latestUnreadId });
 }));
 
 router.post('/read-all', checkPermission('notification:read'), checkPermission('notification:mark_read'), catchAsync(async (req, res) => {
+  const parsed = readAllQuery.safeParse(req.query);
+  if (!parsed.success) throw validationError('Bộ lọc thông báo không hợp lệ');
   const ids = [];
-  for await (const item of visible(req.user, true, undefined, req.query.view)) ids.push(item._id);
+  for await (const item of visible(req.user, true, undefined, parsed.data.view)) ids.push(item._id);
   if (!ids.length) return send(res, { markedCount: 0 });
   const result = await Notification.updateMany(
     { ...own(req.user), readAt: null, _id: { $in: ids } },

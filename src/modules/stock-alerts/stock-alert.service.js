@@ -1,6 +1,7 @@
 import * as m from "../../models/runtime.js";
 import { exact } from "../../models/model-utils.js";
 import { canAccessWarehouse, hasPermission, requirePermission } from "../../shared/utils/access.js";
+import { currentRole } from "../../shared/utils/userRole.js";
 import { availableStocks } from "../replenishments/replenishment.evaluation.js";
 import { initialEmailDelivery } from "../notifications/email.js";
 import { currentSystemSettings } from "../settings/system-settings.service.js";
@@ -101,7 +102,13 @@ export async function listStockAlerts(user, { status } = {}) {
 export async function scanLowStock(now = new Date()) {
   const rows = await evaluateThresholds();
   const recipients = await m.User.find({ isActive: true }).populate('roleId').lean();
-  const eligible = recipients.filter((user) => hasPermission(user, "notification:read") && hasPermission(user, "inventory:read"));
+  const LOW_STOCK_ROLES = new Set(["OWNER", "WAREHOUSE"]);
+  const eligible = recipients.filter(
+    (user) =>
+      LOW_STOCK_ROLES.has(currentRole(user)?.code) &&
+      hasPermission(user, "notification:read") &&
+      hasPermission(user, "inventory:read"),
+  );
   let created = 0;
   for (const row of rows) {
     const key = conditionKey(row.product.id, row.warehouse.id);
@@ -126,7 +133,7 @@ export async function scanLowStock(now = new Date()) {
         { $setOnInsert: {
           recipientId: user._id, type: LOW_STOCK, eventKey: `${key}:${now.getTime()}`,
           sourceType: "products", sourceId: row.product.id, sourceVersion: 1, warehouseIds: [row.warehouse.id],
-          title: `Tồn dưới ngưỡng: ${row.product.sku} tại ${row.warehouse.code}`,
+          title: `Tồn dưới ngưỡng: ${row.product.sku} tại ${row.warehouse.name || row.warehouse.code}`,
           message: `${row.product.name}: ${availableText}, tối thiểu ${row.minimumQty} ${row.product.baseUnit}. Cần bổ sung ${row.shortageQty} ${row.product.baseUnit} để đạt mức mục tiêu ${row.targetQty}.`,
           occurredAt: now, conditionKey: key, conditionState: "BELOW", evaluatedAt: now,
           emailDelivery: initialEmailDelivery(user), createdAt: now, updatedAt: now,

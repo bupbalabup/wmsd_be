@@ -35,7 +35,14 @@ export async function notifyApprovers(context) {
   for (const owner of owners) {
     const user = { ...owner, roleId: role };
     if (!hasPermission(user, permission) || !hasPermission(user, 'notification:read')) continue;
-    await deliver(context, owner._id, `${requestName(document)} chờ duyệt`);
+    const editedAfterApproval =
+      document.documentKind !== 'CUSTOMER_REQUEST' &&
+      operation.operationCode === 'UPDATE_REPLENISHMENT' &&
+      operation.statusBefore === 'APPROVED';
+    const title = editedAfterApproval
+      ? 'Đề nghị đã duyệt được sửa, chờ duyệt lại'
+      : `${requestName(document)} chờ duyệt`;
+    await deliver(context, owner._id, title);
   }
 }
 

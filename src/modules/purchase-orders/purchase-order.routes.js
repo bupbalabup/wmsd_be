@@ -8,7 +8,10 @@ import {
   PO_DIRECT_PERMISSION,
   PO_MANAGE_PERMISSIONS,
 } from "../../shared/utils/purchase-permissions.js";
-import { productOptionParamsSchema, productSearchSchema } from "../../shared/utils/product-options.validation.js";
+import {
+  productOptionParamsSchema,
+  productSearchSchema,
+} from "../../shared/utils/product-options.validation.js";
 import * as controller from "./purchase-order.controller.js";
 import * as validation from "./purchase-order.validation.js";
 
@@ -57,10 +60,18 @@ router.post(
   validate(validation.createPurchaseOrderSchema),
   controller.create,
 );
-router.get('/:id/supplier-email', checkPermission(PO_MANAGE_PERMISSIONS),
-  validate(validation.getPurchaseOrderSchema), controller.previewEmail);
-router.post('/:id/supplier-email', checkPermission(PO_MANAGE_PERMISSIONS),
-  validate(validation.sendSupplierEmailSchema), controller.sendEmail);
+router.get(
+  "/:id/supplier-email",
+  checkPermission(PO_MANAGE_PERMISSIONS),
+  validate(validation.getPurchaseOrderSchema),
+  controller.previewEmail,
+);
+router.post(
+  "/:id/supplier-email",
+  checkPermission(PO_MANAGE_PERMISSIONS),
+  validate(validation.sendSupplierEmailSchema),
+  controller.sendEmail,
+);
 router.put(
   "/:id",
   checkPermission(PO_MANAGE_PERMISSIONS),

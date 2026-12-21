@@ -465,6 +465,24 @@ test('UT-MTD-RR-23 sửa RR đã duyệt chưa có PO sẽ gửi lại và bỏ 
   assert.equal(String($set.submissions.at(-1).lines[0].qtyBase), '12');
 });
 
+test('sửa RR đã duyệt tạo thông báo in-app tiêu đề chi tiết cho Owner và giữ emailDelivery SKIPPED', async (t) => {
+  const user = actor('SALES');
+  const doc = replenishment(user, { workflowStatus: 'APPROVED', version: 2 });
+  doc.header.approvedRevision = 1;
+  doc.header.latestDecisionId = id();
+  doc.items[0].approvedQtyBase = '10';
+  mockExisting(t, user, doc);
+  mockEmptySupply(t);
+  read(t, PurchaseOrder, 'findOne', null);
+  read(t, Warehouse, 'findById', warehouse);
+
+  await updateReplenishment(user, doc._id, editInput(doc, '12'));
+  assert.equal(Notification.prototype.save.mock.callCount(), 1);
+  const notice = Notification.prototype.save.mock.calls[0].this;
+  assert.equal(notice.title, 'Đề nghị đã duyệt được sửa, chờ duyệt lại');
+  assert.equal(notice.emailDelivery.status, 'SKIPPED');
+});
+
 test('UT-MTD-RR-25 updateReplenishment gửi lại bản sửa sau khi Chủ cửa hàng yêu cầu chỉnh sửa', async (t) => {
   const user = actor('SALES');
   const doc = replenishment(user, { version: 2 });

@@ -44,7 +44,7 @@ Có hai cách bắt đầu mua hàng. Khi kho nhận hàng, cả hai cách đề
 
   Với đề nghị đang chờ duyệt, đã được trả về để sửa hoặc đã được duyệt mà chưa gắn đơn mua, người lập bấm **Lưu và gửi duyệt lại** để chuyển bản mới sang `SUBMITTED`. Quyết định và số lượng đã duyệt ở bản trước hết hiệu lực. Kế toán chỉ lập đơn mua sau khi Store Owner duyệt bản mới.
 
-  Mỗi lần gửi hoặc gửi lại đề nghị mua hàng, Store Owner nhận thông báo qua chuông **Thông báo**. Khi Store Owner duyệt hoặc yêu cầu sửa, người gửi nhận kết quả kèm mã đề nghị và lý do nếu cần sửa. Chọn thông báo để mở chi tiết. Lưu nháp chưa gửi duyệt không phát thông báo.
+  Mỗi lần gửi hoặc gửi lại đề nghị mua hàng, Store Owner nhận thông báo in-app (`emailDelivery.status = SKIPPED`) qua chuông **Thông báo**. Riêng trường hợp sửa đề nghị đã duyệt (`UPDATE_REPLENISHMENT` từ trạng thái `APPROVED`), Store Owner nhận thông báo "Đề nghị đã duyệt được sửa, chờ duyệt lại" và Kế toán (`purchase_order:create`) nhận thông báo "Đề nghị đã sửa sau duyệt, tạm chưa lập đơn được". Khi Store Owner duyệt hoặc yêu cầu sửa, người gửi nhận kết quả kèm mã đề nghị và lý do nếu cần sửa; nếu đã duyệt thì Kế toán nhận thêm thông báo có thể lập đơn mua hàng. Chọn thông báo để mở chi tiết. Lưu nháp chưa gửi duyệt không phát thông báo.
 
   Khi Sales Staff chọn **Tạo yêu cầu mua hàng** trên yêu cầu khách hàng đang sửa, hệ thống lưu và gửi duyệt bản sửa của yêu cầu khách hàng trước khi mở `/replenishments/create`. Đề nghị bổ sung vẫn cần người lập kiểm tra và gửi duyệt. Store Owner duyệt từng chứng từ riêng. Duyệt đề nghị chỉ cho phép mua trong hạn mức đã duyệt, còn xác nhận giao hàng phụ thuộc vào [tình trạng yêu cầu khách hàng và tồn khả dụng](09-ban-hang.md).
 

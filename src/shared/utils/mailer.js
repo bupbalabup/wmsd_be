@@ -25,8 +25,13 @@ export function generatePassword(length = 12) {
   return chars.join('');
 }
 
+export function isMailConfigured(env = process.env) {
+  if (env.MAIL_TRANSPORT === 'console') return true;
+  return Boolean(env.SMTP_HOST && (env.MAIL_FROM || env.SMTP_USER));
+}
+
 // nodemailer is loaded on first use, so the server still starts if the package is missing.
-async function createTransport() {
+async function createTransport({ pool = false } = {}) {
   const host = process.env.SMTP_HOST;
   const port = Number(process.env.SMTP_PORT || 587);
   const { default: nodemailer } = await import('nodemailer');
@@ -34,23 +39,46 @@ async function createTransport() {
     host, port,
     secure: port === 465 || process.env.SMTP_SECURE === 'true', // 465 = TLS from the start, otherwise STARTTLS when offered
     ...(process.env.SMTP_USER && { auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS ?? '' } }),
+    ...(pool && { pool: true }),
     connectionTimeout: TIMEOUT_MS, greetingTimeout: TIMEOUT_MS, socketTimeout: TIMEOUT_MS,
   });
 }
 
-export async function sendMail({ to, subject, text, html, messageId }) {
+export async function createMailTransport({ pool = true } = {}) {
+  const from = process.env.MAIL_FROM || process.env.SMTP_USER;
+  if (process.env.MAIL_TRANSPORT === 'console') return null;
+  if (!process.env.SMTP_HOST || !from) throw new ApiError(503, 'Chưa cấu hình gửi email (SMTP_HOST, MAIL_FROM)');
+  return createTransport({ pool });
+}
+
+export async function withMailTransport(work) {
+  if (process.env.MAIL_TRANSPORT === 'console') return work(null);
+  const transport = await createMailTransport({ pool: true });
+  try {
+    return await work(transport);
+  } finally {
+    transport?.close?.();
+  }
+}
+
+export async function sendMail({ to, subject, text, html, messageId, transport }) {
   const from = process.env.MAIL_FROM || process.env.SMTP_USER;
   if (process.env.MAIL_TRANSPORT === 'console') {
     console.info(`[mail:console] to=${to} subject=${subject}\n${text}`);
     return;
   }
   if (!process.env.SMTP_HOST || !from) throw new ApiError(503, 'Chưa cấu hình gửi email (SMTP_HOST, MAIL_FROM)');
+  const ownsTransport = !transport;
+  const activeTransport = transport ?? await createTransport();
   try {
-    const transport = await createTransport();
-    await transport.sendMail({ from, to, subject, text, html, messageId });
+    await activeTransport.sendMail({ from, to, subject, text, html, messageId });
   } catch (error) {
     console.error('[mail] send failed:', error.message);
-    throw new ApiError(502, 'Không gửi được email. Vui lòng thử lại sau');
+    throw new ApiError(502, 'Không gửi được email. Vui lòng thử lại sau', {
+      details: { smtpCode: error?.responseCode ?? null, errorCode: error?.code ?? null },
+    });
+  } finally {
+    if (ownsTransport) activeTransport?.close?.();
   }
 }
 

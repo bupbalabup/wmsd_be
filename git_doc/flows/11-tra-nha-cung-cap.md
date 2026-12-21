@@ -20,7 +20,7 @@ Chủ cửa hàng xem lịch sử, duyệt, yêu cầu sửa hoặc từ chối.
 | 3. Edit Supplier Return Request | Accountant | Chỉnh đề nghị và gửi lại bước 2. Kho chỉ chuẩn bị hàng sau khi được duyệt. |
 | 4. Create Goods Issue | Warehouse Staff | Lập phiếu xuất nháp liên kết đề nghị đã duyệt. Đề nghị chuyển sang `ISSUE_DRAFT`. |
 | 5. Pick and Pack Goods | Warehouse Staff | Lấy theo lô, ô và lượng thực tế. Hệ thống giữ hàng khi lấy (`PICKED`). Xác nhận đóng gói chuyển hàng tới khu tập kết đang hoạt động (`PACKED`). Thiếu khu tập kết thì dừng ở bước này. |
-| 6. Post Goods Issue | Warehouse Staff | Xác nhận xuất kho một lần. WMSD trừ lượng đã đóng gói khỏi khu tập kết, ghi sổ phiếu và hoàn tất yêu cầu trong cùng giao dịch. Accountant xem chứng từ đã hoàn tất. |
+| 6. Post Goods Issue | Warehouse Staff | Xác nhận xuất kho một lần. WMSD trừ lượng đã đóng gói khỏi khu tập kết, ghi sổ phiếu, hoàn tất yêu cầu và gửi thông báo (`POST_SR`) cho người lập/Accountant trong cùng quy trình nghiệp vụ. Accountant xem chứng từ đã hoàn tất. |
 
 **Giá tham chiếu.** WMSD hiện số phiếu và ngày nhập gần nhất còn hiệu lực của sản phẩm từ nhà cung cấp tại kho đã chọn. Giá lấy từ đúng dòng đơn mua của phiếu đó, quy về một viên. Nếu thiếu liên kết hoặc giá, kế toán nhập tay. Mở lại nháp vẫn giữ giá đã nhập. Phiếu tham chiếu không giới hạn các lô đủ điều kiện xuất trả.
 
