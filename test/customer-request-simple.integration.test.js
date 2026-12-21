@@ -2756,4 +2756,187 @@ describe('Phase 1–3 — Yêu cầu khách hàng SIMPLE (PLAN_ban_hang_2026-12-
     assert.deepEqual(details.CRQ, details.RR);
     assert.equal(String(details.PO._id ?? details.PO.id), String(product._id));
   });
+
+  test('T3b-07 RR và /stock-alerts trừ cam kết CRQ CONFIRMED chưa khóa ô, không trừ CRQ DRAFT', async () => {
+    const { product } = await stockFixture(100);
+    await m.Product.collection.updateOne({ _id: product._id }, {
+      $set: { stockThresholds: [{ _id: new mongoose.Types.ObjectId(), warehouseId: fx.warehouse._id, minimumQty: '50', targetQty: '70' }] },
+    });
+    const order = await createOrder([lineOf(product, 'Viên', '80')]);
+
+    // CRQ DRAFT chưa cam kết: giữ nguyên 100, chưa gợi ý nhập.
+    assert.equal((await availableStock(product._id, fx.warehouse._id)).toFixed(), '100');
+    const [draftSuggestion] = expectStatus(await post('/replenishments/suggestions', {
+      warehouseId: String(fx.warehouse._id),
+      lines: [{ productId: String(product._id) }],
+    }));
+    assert.equal(draftSuggestion.availableQtyBase, '100');
+    assert.equal(draftSuggestion.suggestedQtyBase, '0');
+
+    // Xác nhận CRQ 80 (chưa lập phiếu xuất, chưa khóa ô): còn 20, thiếu 30 so với ngưỡng 50.
+    expectStatus(await action(order, 'confirm'));
+    assert.equal((await availableStock(product._id, fx.warehouse._id)).toFixed(), '20');
+    const [confirmedSuggestion] = expectStatus(await post('/replenishments/suggestions', {
+      warehouseId: String(fx.warehouse._id),
+      lines: [{ productId: String(product._id) }],
+    }));
+    assert.equal(confirmedSuggestion.availableQtyBase, '20');
+    assert.equal(confirmedSuggestion.suggestedQtyBase, '30');
+
+    const [evalRow] = expectStatus(await post('/replenishments/evaluate', {
+      warehouseId: String(fx.warehouse._id),
+      neededOn: today(),
+      lines: [{ productId: String(product._id), enteredUnit: 'Viên', enteredQty: '30', source: { triggerType: 'MANUAL_OTHER' } }],
+    }));
+    assert.equal(evalRow.availableQtyBase, '20');
+    assert.equal(evalRow.warnings.includes('STOCK_SUFFICIENT'), false);
+
+    const alerts = expectStatus(await api('GET', '/stock-alerts', undefined, fx.owner));
+    const row = alerts.items.find(item => item.product.id === String(product._id) && item.warehouse.id === String(fx.warehouse._id));
+    assert.ok(row, show({ status: 200, body: alerts }));
+    assert.equal(row.availableQty, '20');
+    assert.equal(row.status, 'BELOW');
+    assert.equal(row.shortageQty, '50');
+  });
+
+  test('T3b-08 Chống trừ trùng (TON-02) khi CRQ CONFIRMED đã khóa sạch một ô (free = 0, committedHeld = 30)', async () => {
+    const product = await newProduct({ name: 'Gạch chống trừ trùng RR' });
+    await m.Product.collection.updateOne({ _id: product._id }, {
+      $set: { stockThresholds: [{ _id: new mongoose.Types.ObjectId(), warehouseId: fx.warehouse._id, minimumQty: '50', targetQty: '70' }] },
+    });
+    const lot = await createLot({ product, owner: fx.owner, piecesPerCarton: 10 });
+    const bin1 = await seedStock(lot, await newLocation(), 30);
+    const bin2 = await seedStock(lot, await newLocation(), 70);
+    await recordEntry(bin1, new Date('2026-01-01'));
+    await recordEntry(bin2, new Date('2026-01-02'));
+
+    const order = await createOrder([lineOf(product, 'Viên', '80')]);
+    expectStatus(await action(order, 'confirm'));
+    const issueReceipt = expectStatus(await orderIssue(await load(order._id), '30'), 201);
+    const issue = await m.SalesGoodsIssue.findById(issueReceipt.id).orFail();
+    assert.equal(String(issue.items[0].sourceBalanceId), String(bin1._id));
+
+    assert.equal((await availableStock(product._id, fx.warehouse._id)).toFixed(), '20');
+    const [suggestion] = expectStatus(await post('/replenishments/suggestions', {
+      warehouseId: String(fx.warehouse._id),
+      lines: [{ productId: String(product._id) }],
+    }));
+    assert.equal(suggestion.availableQtyBase, '20');
+    assert.equal(suggestion.suggestedQtyBase, '30');
+  });
+
+  test('T3b-09 Khả dụng âm: gợi ý cộng bù phần âm, tạo/gửi RR lưu được snapshot âm, /stock-alerts cộng bù phần âm', async () => {
+    const product = await newProduct({ name: 'Gạch hụt cam kết RR' });
+    await m.Product.collection.updateOne({ _id: product._id }, {
+      $set: { stockThresholds: [{ _id: new mongoose.Types.ObjectId(), warehouseId: fx.warehouse._id, minimumQty: '50', targetQty: '60' }] },
+    });
+    const lot = await createLot({ product, owner: fx.owner, piecesPerCarton: 10 });
+    await seedStock(lot, await newLocation(), 20);
+    const bin2 = await newLocation();
+    await seedStock(lot, bin2, 10);
+
+    const order = await createOrder([lineOf(product, 'Viên', '30')]);
+    expectStatus(await action(order, 'confirm'));
+    const slip = await stocktakeSlip(fx, bin2);
+    assert.equal(expectStatus(await post(`/stocktakes/${enc(slip._id)}/activate`, commandBody(slip), fx.worker)).workflowStatus, 'COUNTING');
+
+    assert.equal((await availableStock(product._id, fx.warehouse._id)).toFixed(), '-10');
+    const [suggestion] = expectStatus(await post('/replenishments/suggestions', {
+      warehouseId: String(fx.warehouse._id),
+      lines: [{ productId: String(product._id) }],
+    }));
+    assert.equal(suggestion.availableQtyBase, '-10');
+    assert.equal(suggestion.suggestedQtyBase, '60');
+
+    const rr = expectStatus(await post('/replenishments', {
+      action: 'SUBMIT',
+      creationKey: key(),
+      warehouseId: String(fx.warehouse._id),
+      neededOn: today(),
+      triggerReason: 'Bù cam kết và tồn tối thiểu',
+      lines: [{ productId: String(product._id), enteredUnit: 'Viên', enteredQty: '60' }],
+    }), 201);
+    const saved = await m.ReplenishmentRequest.findById(rr.id).orFail();
+    assert.equal(String(saved.items[0].details.availableQtySnapshot), '-10');
+    assert.equal(String(saved.submissions[0].lines[0].evaluation.availableQtySnapshot), '-10');
+
+    const alerts = expectStatus(await api('GET', '/stock-alerts', undefined, fx.owner));
+    const row = alerts.items.find(item => item.product.id === String(product._id) && item.warehouse.id === String(fx.warehouse._id));
+    assert.ok(row, show({ status: 200, body: alerts }));
+    assert.equal(row.availableQty, '-10');
+    assert.equal(row.status, 'BELOW');
+    assert.equal(row.shortageQty, '70');
+  });
+
+  test('T3b-10 Lọc theo lotId dùng min(lotFree, productNetAvailable) trên availableStock và /replenishments/evaluate', async () => {
+    // Kịch bản A: Lô A 30, Lô B 70, CRQ 40 -> productNet 60, lotFree(A) 30 -> 30.
+    const pA = await newProduct({ name: 'Gạch lô A đủ bù' });
+    const lotA1 = await createLot({ product: pA, owner: fx.owner, piecesPerCarton: 10 });
+    const lotB1 = await createLot({ product: pA, owner: fx.owner, piecesPerCarton: 10 });
+    await seedStock(lotA1, await newLocation(), 30);
+    await seedStock(lotB1, await newLocation(), 70);
+    const orderA = await createOrder([lineOf(pA, 'Viên', '40')]);
+    expectStatus(await action(orderA, 'confirm'));
+    assert.equal((await availableStock(pA._id, fx.warehouse._id, lotA1._id)).toFixed(), '30');
+    const [evalA] = expectStatus(await post('/replenishments/evaluate', {
+      warehouseId: String(fx.warehouse._id),
+      neededOn: today(),
+      lines: [{ productId: String(pA._id), lotId: String(lotA1._id), enteredUnit: 'Viên', enteredQty: '10', source: { triggerType: 'MANUAL_OTHER' } }],
+    }));
+    assert.equal(evalA.availableQtyBase, '30');
+
+    // Kịch bản B: Lô A 30, Lô B 20, min 10, CRQ 45 -> productNet 5, lotFree(A) 30 -> 5 (không STOCK_SUFFICIENT giả).
+    const pB = await newProduct({ name: 'Gạch lô A bị trần SP' });
+    await m.Product.collection.updateOne({ _id: pB._id }, {
+      $set: { stockThresholds: [{ _id: new mongoose.Types.ObjectId(), warehouseId: fx.warehouse._id, minimumQty: '10', targetQty: '20' }] },
+    });
+    const lotA2 = await createLot({ product: pB, owner: fx.owner, piecesPerCarton: 10 });
+    const lotB2 = await createLot({ product: pB, owner: fx.owner, piecesPerCarton: 10 });
+    await seedStock(lotA2, await newLocation(), 30);
+    await seedStock(lotB2, await newLocation(), 20);
+    const orderB = await createOrder([lineOf(pB, 'Viên', '45')]);
+    expectStatus(await action(orderB, 'confirm'));
+    assert.equal((await availableStock(pB._id, fx.warehouse._id, lotA2._id)).toFixed(), '5');
+    const [evalB] = expectStatus(await post('/replenishments/evaluate', {
+      warehouseId: String(fx.warehouse._id),
+      neededOn: today(),
+      lines: [{ productId: String(pB._id), lotId: String(lotA2._id), enteredUnit: 'Viên', enteredQty: '10', source: { triggerType: 'MANUAL_OTHER' } }],
+    }));
+    assert.equal(evalB.availableQtyBase, '5');
+    assert.equal(evalB.warnings.includes('STOCK_SUFFICIENT'), false);
+
+    // Kịch bản C: Lô A 30 (khóa 10 cho CRQ -> lotFree 20), Lô B 70, CRQ 40 -> productNet 60 -> 20.
+    const pC = await newProduct({ name: 'Gạch lô A đã khóa một phần' });
+    const lotA3 = await createLot({ product: pC, owner: fx.owner, piecesPerCarton: 10 });
+    const lotB3 = await createLot({ product: pC, owner: fx.owner, piecesPerCarton: 10 });
+    const balA3 = await seedStock(lotA3, await newLocation(), 30);
+    const balB3 = await seedStock(lotB3, await newLocation(), 70);
+    await recordEntry(balA3, new Date('2026-01-01'));
+    await recordEntry(balB3, new Date('2026-01-02'));
+    const orderC = await createOrder([lineOf(pC, 'Viên', '40')]);
+    expectStatus(await action(orderC, 'confirm'));
+    const issueReceipt = expectStatus(await orderIssue(await load(orderC._id), '10'), 201);
+    const issue = await m.SalesGoodsIssue.findById(issueReceipt.id).orFail();
+    assert.equal(String(issue.items[0].lotId), String(lotA3._id));
+    assert.equal((await availableStock(pC._id, fx.warehouse._id, lotA3._id)).toFixed(), '20');
+  });
+
+  test('T3b-11 otherWarehouseOptions không trừ lặp committed vào kho khác', async () => {
+    const product = await newProduct({ name: 'Gạch kiểm tra kho khác RR' });
+    const lot = await createLot({ product, owner: fx.owner, piecesPerCarton: 10 });
+    const second = await createFixture();
+    await seedStock(lot, await newLocation(fx.warehouse), 50);
+    await seedStock(lot, await newLocation(second.warehouse), 25);
+
+    const order = await createOrder([lineOf(product, 'Viên', '40')]);
+    expectStatus(await action(order, 'confirm'));
+
+    const [evalRow] = expectStatus(await post('/replenishments/evaluate', {
+      warehouseId: String(fx.warehouse._id),
+      neededOn: today(),
+      lines: [{ productId: String(product._id), enteredUnit: 'Viên', enteredQty: '10', source: { triggerType: 'MANUAL_OTHER' } }],
+    }));
+    assert.equal(evalRow.availableQtyBase, '10');
+    assert.equal(evalRow.otherWarehouseAvailableQtyBase, '25');
+  });
 });

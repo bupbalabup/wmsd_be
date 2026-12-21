@@ -612,3 +612,82 @@ test('UT-MTD-PO-28 chặn thu hồi đơn khi vẫn có hồ sơ nhận hàng ch
   assert.equal(writes.mock.callCount(), 0);
   assert.equal(po.workflowStatus, 'OPEN');
 });
+
+test('PO đặt theo Hộp trả receivedDisplay và draftDisplay tách Hộp + Viên theo quy cách từng lô', async (t) => {
+  // 1. Nhận lẻ cùng quy cách (4 Viên/Hộp) + có phiếu nháp lẻ
+  const cartonPo = purchaseOrder({
+    workflowStatus: 'PARTIAL',
+    items: [{
+      _id: id(), lineNo: 1, lineKind: 'STANDARD', productId: product._id, productNameSnapshot: product.name,
+      enteredUnit: 'Hộp', enteredQty: '10', baseUnitsPerUnit: '4', qtyBase: '40', baseUnitSnapshot: 'Viên',
+      packagingSnapshot: { packageUnit: 'Hộp', baseUnitsPerPackage: '4' },
+      priceUnit: 'Viên', priceUnitsPerBase: '1', unitPurchasePrice: '1000', lineAmount: '40000',
+    }],
+  });
+  const lineId = cartonPo.items[0]._id;
+  const mockReceipts = (rows) => read(t, PurchaseReceipt, 'find', rows);
+
+  let receiptMock = mockReceipts([
+    {
+      workflowStatus: 'POSTED',
+      items: [{ purchaseOrderItemId: lineId, qtyBase: '5', packagingSnapshot: { packageUnit: 'Hộp', baseUnitsPerPackage: '4' } }],
+    },
+    {
+      workflowStatus: 'DRAFT',
+      items: [{ purchaseOrderItemId: lineId, qtyBase: '6', packagingSnapshot: { packageUnit: 'Hộp', baseUnitsPerPackage: '4' } }],
+    },
+  ]);
+  let [q] = await purchaseOrderQuantities(cartonPo);
+  assert.equal(q.countsCartons, true);
+  assert.equal(q.quantityUnit, 'Hộp');
+  assert.equal(q.orderedQtyBase, '10');
+  assert.equal(q.receivedQtyBase, '1.25');
+  assert.equal(q.openDraftCommitmentQtyBase, '1.5');
+  assert.equal(q.outstandingQtyBase, '8.75');
+  assert.deepEqual(q.receivedDisplay, { cartons: '1', looseBase: '1' });
+  assert.deepEqual(q.draftDisplay, { cartons: '1', looseBase: '2' });
+
+  // 2. Nhận lẻ nhiều lô khác quy cách (6 Viên/Hộp + 4 Viên/Hộp)
+  receiptMock.mock.restore();
+  receiptMock = mockReceipts([
+    {
+      workflowStatus: 'POSTED',
+      items: [{ purchaseOrderItemId: lineId, qtyBase: '3', packagingSnapshot: { packageUnit: 'Hộp', baseUnitsPerPackage: '6' } }],
+    },
+    {
+      workflowStatus: 'POSTED',
+      items: [{ purchaseOrderItemId: lineId, qtyBase: '5', packagingSnapshot: { packageUnit: 'Hộp', baseUnitsPerPackage: '4' } }],
+    },
+  ]);
+  [q] = await purchaseOrderQuantities(cartonPo);
+  assert.equal(q.receivedQtyBase, '1.75');
+  assert.equal(q.outstandingQtyBase, '8.25');
+  assert.deepEqual(q.receivedDisplay, { cartons: '1', looseBase: '4' });
+
+  // 3. Nhận nguyên hộp khác quy cách (10/12/2026)
+  receiptMock.mock.restore();
+  receiptMock = mockReceipts([
+    {
+      workflowStatus: 'POSTED',
+      items: [{ purchaseOrderItemId: lineId, qtyBase: '60', packagingSnapshot: { packageUnit: 'Hộp', baseUnitsPerPackage: '6' } }],
+    },
+  ]);
+  [q] = await purchaseOrderQuantities(cartonPo);
+  assert.equal(q.receivedQtyBase, '10');
+  assert.equal(q.outstandingQtyBase, '0');
+  assert.deepEqual(q.receivedDisplay, { cartons: '10', looseBase: '0' });
+
+  // 4. Dòng đặt theo Viên (không đếm hộp)
+  receiptMock.mock.restore();
+  const basePo = purchaseOrder({ workflowStatus: 'PARTIAL' });
+  mockReceipts([
+    {
+      workflowStatus: 'POSTED',
+      items: [{ purchaseOrderItemId: basePo.items[0]._id, qtyBase: '5' }],
+    },
+  ]);
+  [q] = await purchaseOrderQuantities(basePo);
+  assert.equal(q.countsCartons, false);
+  assert.equal(q.receivedDisplay, undefined);
+  assert.equal(q.draftDisplay, undefined);
+});
