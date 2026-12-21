@@ -10,7 +10,7 @@
 
 Khách muốn trả lại một phần hoặc toàn bộ hàng đã mua. Sales Staff xác định nguồn bán. Store Owner duyệt trước khi kho nhận hàng. Mỗi đợt nhận có phiếu và lệnh cất riêng.
 
-Chỉ nhân viên bán hàng được lập đề nghị. Chủ cửa hàng xem lịch sử, duyệt, yêu cầu sửa hoặc từ chối. Chỉ nhân viên kho được kiểm tra và nhập hàng. Việc giữ chỗ, bỏ giữ chỗ và xác nhận cất hàng khách trả cần cả `stock_transfer:receive` và `customer_return:post`. Chủ cửa hàng mở lệnh cất hàng ở chế độ chỉ xem.
+Chỉ nhân viên bán hàng được lập đề nghị. Chủ cửa hàng xem lịch sử, duyệt, yêu cầu sửa hoặc từ chối. Chỉ nhân viên kho được kiểm tra, nhập hàng và mở lệnh cất hàng. Việc giữ chỗ, bỏ giữ chỗ và xác nhận cất hàng khách trả cần cả `stock_transfer:receive` và `customer_return:post`.
 
 Nếu các lô của dòng xuất có cùng quy cách, tổng theo nguồn hiển thị bằng hộp và viên lẻ. Nếu quy cách khác nhau hoặc chưa đủ thông tin, tổng theo nguồn dùng đơn vị gốc. Chọn lô để xem lượng theo quy cách riêng của lô đó.
 
@@ -41,7 +41,7 @@ Cả hai quyết định không duyệt phải có `reason` từ 1 đến 2.000 
 ## Quy tắc nghiệp vụ
 
 - **KH-01 · Bước 1–3.** Số lượng được yêu cầu phụ thuộc dòng nguồn sau khi trừ phần đã trả và phần đang được yêu cầu khác giữ. Không cộng lại cùng một phần đã xử lý.
-- **KH-02 · Bước 1.** Với bán hàng ngoài hệ thống, Accountant hoặc Store Owner có quyền kiểm tra chứng cứ, thông tin khách, sản phẩm, lô và lượng đã bán. Một tham chiếu ngoài tự nó không tạo tồn kho hay khoản thanh toán.
+- **KH-02 · Bước 1.** Với bán hàng ngoài hệ thống, Accountant kiểm tra chứng cứ, thông tin khách, sản phẩm, lô và lượng đã bán để xác minh tham chiếu ngoài. Một tham chiếu ngoài tự nó không tạo tồn kho hay khoản thanh toán.
 - **KH-03 · Bước 2–3.** Thao tác kết hợp cần đồng thời quyền kiểm tra và ghi sổ. Không tự động nhập lại phần bị từ chối. Tổng các lần nhận không vượt phần đã chấp nhận của nguồn.
 - **KH-04 · Bước 2–3.** Khi sửa lần nhận mới nhất, hủy bản nháp hoặc đảo phiếu đã ghi đủ điều kiện trước. Giữ mã lần nhận và lịch sử. Nếu không còn nhận phần thiếu, xử lý phần dư theo trạng thái và quyền của yêu cầu.
 - **KH-05 · Bước 3–4.** Hàng đã ghi sổ vào STAGING. Lệnh cất của khách trả được sinh từ nghiệp vụ nhận, không tạo thêm lệnh thủ công trùng nguồn.

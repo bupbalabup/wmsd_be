@@ -270,7 +270,7 @@ export async function detail(user,resource,id){
  if(!hasPermission(user,'customer_return:inspect'))delete result.pendingInspection;return presentReturn(user,resource,result);
 }
 export async function listExternal(user,query){
- requirePermission(user,'external_reference:read');const filter=currentRole(user)?.code==='OWNER'?{}:{warehouseId:{$in:user.warehouseIds??[]}};
+ requirePermission(user,'external_reference:read');const filter={warehouseId:{$in:user.warehouseIds??[]}};
  if(query.search){const re=query.search.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');filter.$or=['sourceSystem','referenceNo','correlationId'].map(field=>({[field]:{$regex:re,$options:'i'}}));}
  if(query.status)filter.status={$in:query.status};const page=query.page??1,limit=query.limit??25;
  const [items,total]=await Promise.all([m.ExternalReference.find(filter).select('-items -evidenceIds').sort({createdAt:-1,_id:-1}).skip((page-1)*limit).limit(limit),m.ExternalReference.countDocuments(filter)]);

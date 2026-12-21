@@ -23,9 +23,9 @@ const BUSINESS_ROLES = [OWNER, ACCOUNTANT, WAREHOUSE, SALES];
 /**
  * Mỗi phần tử: { code, description, uc, roles }
  *  - uc: các use case được truy vết.
- *  - roles: vai trò được cấp mặc định.
+ *  - roles: toàn bộ vai trò được cấp quyền, kể cả OWNER.
  */
-const permissions = [
+export const PERMISSION_CATALOGUE = [
   { code: 'opening_stock:read', description: 'Xem tồn đầu kỳ', uc: ['UC-75', 'UC-76'], roles: [OWNER] },
   { code: 'opening_stock:create', description: 'Nhập và lập tồn đầu kỳ', uc: ['UC-77', 'UC-79', 'UC-150'], roles: [OWNER] },
   { code: 'opening_stock:post', description: 'Chủ cửa hàng xác nhận ghi tồn đầu kỳ và chốt kho', uc: ['UC-78', 'UC-80'], roles: [OWNER] },
@@ -176,41 +176,6 @@ const permissions = [
   { code: 'system_setting:update', description: 'Sửa cấu hình hệ thống', uc: ['UC-149'], roles: [OWNER] },
   { code: 'system_monitor:read', description: 'Xem tình trạng server và nhật ký lỗi; đánh dấu lỗi đã xử lý', uc: ['UC-156', 'UC-157'], roles: [ADMIN] },
 ];
-
-const ownerInheritanceExclusions = new Set([
-  'stocktake:update',
-  'stocktake:reconcile',
-  'customer_request:create',
-  'customer_request:update',
-  'customer_request:cancel',
-  'customer_return:create',
-  'customer_return:accept',
-  'customer_return:inspect',
-  'customer_return:post',
-  'supplier_return:create',
-  'supplier_return:update',
-  'supplier_return:dispatch',
-  'supplier_return:record_agreement',
-  'supplier_return:close',
-  'replenishment_request:create',
-  'replenishment_request:update',
-  'purchase_order:create',
-  'purchase_order:update',
-  'goods_receipt_inspection:create',
-  'goods_receipt_inspection:update',
-  'goods_receipt_inspection:post',
-  'goods_receipt_inspection:reverse',
-  'goods_receipt_other:create',
-  'goods_receipt_other:post',
-  'goods_receipt_other:reverse',
-]);
-
-export const PERMISSION_CATALOGUE = permissions.map(permission => {
-  const roles = permission.roles;
-  if (ownerInheritanceExclusions.has(permission.code) || roles.includes(OWNER)
-    || !roles.some(role => BUSINESS_ROLES.includes(role))) return permission;
-  return { ...permission, roles: [...roles, OWNER] };
-});
 
 export const PERMISSION_CODES = PERMISSION_CATALOGUE.map((p) => p.code);
 

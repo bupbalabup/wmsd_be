@@ -18,7 +18,7 @@ Các [tuyến đọc lịch sử](../src/modules/document-activity/activity.rout
 | Accountant | Đơn mua, nhà cung cấp, đề nghị trả nhà cung cấp và xác minh tham chiếu | Không trực tiếp điều chỉnh số đếm. |
 | Administrator | Tài khoản, gán vai trò, phạm vi kho và theo dõi kỹ thuật | Quyền quản trị không cấp quyền nghiệp vụ kho. |
 
-Mỗi tài khoản mang một vai trò. Tra [danh mục quyền hiệu lực](../src/config/permissions.js) rồi kiểm tra [quyền kho](../src/shared/utils/access.js) và điều kiện trong từng service. Một mục UC của danh mục chỉ giúp truy vết. Store Owner có phạm vi đọc rộng hơn nhưng vẫn bị giới hạn bởi từng nghiệp vụ.
+Mỗi tài khoản mang đúng một vai trò. [Danh mục quyền](../src/config/permissions.js) liệt kê các vai trò được cấp từng quyền. Store Owner không kế thừa quyền của vai trò khác. Quyền xem chung, lập đơn mua trực tiếp và duyệt chứng từ vẫn áp dụng theo danh mục. Sau khi kiểm tra quyền thao tác, service kiểm tra thêm [phạm vi kho](../src/shared/utils/access.js), trạng thái và người thực hiện. Mã UC chỉ dùng để truy vết.
 
 ## Chứng từ và giao dịch
 

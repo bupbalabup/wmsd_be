@@ -14,7 +14,7 @@ import { stockQuantities } from '../../shared/utils/stock-availability-read.js';
 import { productAvailability } from '../../shared/utils/product-availability.js';
 import { skuOrNamePattern } from '../../shared/utils/product-search.js';
 import { productCartonFactors } from '../../shared/utils/conversions.js';
-import { ApiError, ERROR_CODES, notFoundError, validationError } from '../../shared/utils/ApiError.js';
+import { ApiError, ERROR_CODES, forbiddenError, notFoundError, validationError } from '../../shared/utils/ApiError.js';
 import { appendAudit } from '../../shared/utils/audit.js';
 import { stockMovementMatch } from '../../shared/utils/movement-list.js';
 import { lotMovementDocuments } from '../lots/lot-movement-documents.js';
@@ -881,6 +881,7 @@ async function movementRows(user, ctx, balanceIds, items) {
  */
 export async function overview(user) {
   requirePermission(user, 'inventory:read');
+  if (currentRole(user)?.code !== 'WAREHOUSE') throw forbiddenError();
   const ctx = await scopeContext(user);
   const storage = ctx.locations.filter(location => location.locationType === 'STORAGE' && location.isActive !== false);
   const storageIds = new Set(storage.map(location => String(location._id)));

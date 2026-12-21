@@ -1,10 +1,26 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CustomerRequest, TransferOrder } from '../../../src/models/runtime.js';
+import { notificationMail } from '../../../src/modules/notifications/email.js';
 import { resolveSource, rules } from '../../../src/modules/notifications/rules.js';
 import { notificationHref, isOperationalNotification } from '../../../src/modules/notifications/sources.js';
 import { mockTransaction, read } from '../../helpers/unit-persistence.js';
 import { id, warehouse } from '../../helpers/unit-purchasing.js';
+
+test('notificationMail giữ đúng phiếu và bước kiểm hàng khi gửi thư từ hàng đợi', (t) => {
+  const original = process.env;
+  process.env = { ...original, NODE_ENV: 'production', MAIL_TRANSPORT: 'smtp', APP_URL: 'https://kho.example.test/' };
+  t.after(() => { process.env = original; });
+  const notice = { sourceType: 'customer_returns', sourceId: 'CR-1', targetAction: 'inspect', title: 'Kiểm hàng' };
+  const render = () => notificationMail(notice, { fullName: 'An' }).text;
+  assert.ok(render().includes('https://kho.example.test/returns/CR-1?inspection=inspect'));
+  process.env.APP_URL = 'http://localhost:5173';
+  assert.ok(render().includes('https://wmsd.tanthuong.workers.dev/returns/CR-1?inspection=inspect'));
+  delete process.env.NODE_ENV;
+  assert.doesNotMatch(render(), /localhost/);
+  assert.ok(render().includes('https://wmsd.tanthuong.workers.dev/returns/CR-1?inspection=inspect'));
+  assert.doesNotMatch(notificationMail({ title: 'Thông báo chung' }, { fullName: 'An' }).text, /https?:/);
+});
 
 test('rejection and revision notify only the creator with distinct outcomes', () => {
   for (const key of ['REVIEW_CR_REQUEST', 'REVIEW_SR_REQUEST']) {

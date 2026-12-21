@@ -5,10 +5,32 @@ import { Role, User, Warehouse } from '../../../src/models/runtime.js';
 import { createUser, getUserById, listUsers } from '../../../src/modules/users/user.service.js';
 import { createUserSchema } from '../../../src/modules/users/user.validation.js';
 import { rolePermissions } from '../../../src/shared/utils/userRole.js';
+import { mailAppUrl, passwordMail } from '../../../src/shared/utils/mailer.js';
 import { mockTransaction, read } from '../../helpers/unit-persistence.js';
 import { actor, id, warehouse } from '../../helpers/unit-purchasing.js';
 
 const role = { _id: id(), code: 'WAREHOUSE', isActive: true };
+
+test('passwordMail dùng trang đăng nhập công khai kể cả khi SMTP chạy trên máy phát triển', (t) => {
+  const original = process.env;
+  process.env = { ...original, NODE_ENV: 'development', MAIL_TRANSPORT: 'smtp', APP_URL: 'http://localhost:5173' };
+  t.after(() => { process.env = original; });
+  for (const reason of ['created', 'reset']) {
+    const { text } = passwordMail({ fullName: 'An', username: 'an', password: 'example', reason });
+    assert.ok(text.includes('https://wmsd.tanthuong.workers.dev/login'));
+    assert.doesNotMatch(text, /localhost/);
+  }
+});
+
+test('mailAppUrl chỉ cho phép link localhost khi xem trước bằng console ngoài production', () => {
+  const expected = 'https://wmsd.tanthuong.workers.dev/login';
+  for (const APP_URL of [undefined, 'invalid', 'https://localhost', 'https://127.0.0.2', 'https://[::1]', 'http://kho.example.test']) {
+    assert.equal(mailAppUrl('/login', { NODE_ENV: 'production', APP_URL }), expected);
+  }
+  const preview = { MAIL_TRANSPORT: 'console', APP_URL: 'http://localhost:5173/' };
+  assert.equal(mailAppUrl('/login', preview), 'http://localhost:5173/login');
+  assert.equal(mailAppUrl('/login', { ...preview, NODE_ENV: 'production' }), expected);
+});
 const account = {
   ...actor('WAREHOUSE'), username: 'kho.an', fullName: 'Kho An', roleId: role,
   email: 'an@example.test', phone: '0912345678',

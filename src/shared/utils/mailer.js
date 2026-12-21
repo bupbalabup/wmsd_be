@@ -84,28 +84,27 @@ export async function sendMail({ to, subject, text, html, messageId, transport }
 
 const productionAppUrl = 'https://wmsd.tanthuong.workers.dev';
 
-export function publicAppUrl(env = process.env) {
-  const base = env.APP_URL?.trim().replace(/\/+$/, '');
-  if (env.NODE_ENV !== 'production') return base || '';
-
+// A local Node process can claim queued mail from the same database as the
+// deployed worker. Only console previews may point back to the developer's PC.
+export function mailAppUrl(path, env = process.env) {
+  if (!path) return '';
+  const preview = env.MAIL_TRANSPORT === 'console' && env.NODE_ENV !== 'production';
   try {
-    const url = new URL(base);
-    if (url.protocol === 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) {
-      return base;
+    const url = new URL(env.APP_URL);
+    const host = url.hostname.replace(/\.$/, '');
+    const local = host === 'localhost' || host.endsWith('.localhost') || host.startsWith('127.') ||
+      ['0.0.0.0', '[::1]', '[::]'].includes(host);
+    if ((url.protocol === 'https:' && !local) || (preview && ['http:', 'https:'].includes(url.protocol))) {
+      return url.origin + path;
     }
   } catch {
-    // A missing or invalid runtime value falls back to the public frontend.
+    // Missing or malformed APP_URL.
   }
-  return productionAppUrl;
-}
-
-function loginUrl() {
-  const base = publicAppUrl();
-  return base ? `${base}/login` : '';
+  return preview ? '' : productionAppUrl + path;
 }
 
 export const passwordMail = ({ fullName, username, password, reason }) => {
-  const url = loginUrl();
+  const url = mailAppUrl('/login');
   return {
     subject: reason === 'created' ? 'Tài khoản Tân Thương đã được tạo' : 'Mật khẩu mới cho tài khoản Tân Thương',
     text: [

@@ -461,6 +461,19 @@ describe('Phase 1–3 — Yêu cầu khách hàng SIMPLE (PLAN_ban_hang_2026-12-
       assert.equal(result.items[0].locationName, 'Kệ mẫu phía Đông');
       assert.equal(result.items[0].locationId, String(bin._id));
     }
+    const filter = new URLSearchParams({ q: 'ke mau phia dong', warehouseId: String(fx.warehouse._id), availableOnly: 'true' });
+    const exportUrl = '/inventory/export?' + filter;
+    const exported = expectStatus(await api('GET', exportUrl + '&limit=10000', undefined, fx.sales));
+    const list = expectStatus(await api('GET', '/inventory?' + filter, undefined, fx.sales));
+    assert.equal(exported.limit, 10000);
+    assert.equal(exported.total, 1);
+    assert.deepEqual(exported.items, list.items);
+    assert.equal(exported.items[0].reservedQtyBase, undefined);
+    expectStatus(await api('GET', '/inventory?' + filter + '&limit=101', undefined, fx.sales), 400);
+    expectStatus(await api('GET', exportUrl + '&limit=10001', undefined, fx.sales), 400);
+    const outsider = await newUser(fx.worker.roleId._id, []);
+    expectStatus(await api('GET', exportUrl, undefined, outsider), 403);
+
     const detail = expectStatus(await api('GET', '/inventory/' + balance._id, undefined, fx.worker));
     assert.equal(detail.batchId, String(lot._id));
     assert.equal(detail.locationName, 'Kệ mẫu phía Đông');
@@ -1726,6 +1739,9 @@ describe('Phase 1–3 — Yêu cầu khách hàng SIMPLE (PLAN_ban_hang_2026-12-
     const row = expectStatus(await api('GET', url, undefined, fx.owner)).items.find(item => item.productId === String(product._id));
     const availability = expectStatus(await available([lineOf(product)]))[0].availableBase;
     assert.equal(availability, '0');
+    const exported = expectStatus(await api('GET', '/inventory/export?locationId=' + bin._id, undefined, fx.owner));
+    assert.equal(exported.total, 0);
+    assert.deepEqual(exported.items, []);
     t.diagnostic(`/inventory availableQtyBase=${row?.availableQtyBase ?? 'không có dòng'}; /availability=${availability}`);
   });
 

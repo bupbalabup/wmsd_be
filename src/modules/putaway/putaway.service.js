@@ -18,7 +18,7 @@ import { rackContents } from '../../shared/utils/rack-contents.js';
 import {
   GoodsReceipt, StockTransaction, InternalTransferRequirement, TransferOrder, Warehouse, WarehouseLocation, ProductBatch, Product,
 } from '../../models/runtime.js';
-import { requirePermission, requireWarehouseAccess, isOwner } from '../../shared/utils/access.js';
+import { requirePermission, requireWarehouseAccess } from '../../shared/utils/access.js';
 import { dto } from '../../shared/utils/persistence.js';
 import { notFoundError, validationError } from '../../shared/utils/ApiError.js';
 import { nextDocumentFields } from '../../shared/utils/document-number.js';
@@ -41,7 +41,7 @@ const receiptLineOfItem = (item, receipt) => item.sources?.find(link => same(lin
 export async function listPutaways(user, { status, page, limit, q }) {
   requirePermission(user, 'stock_transfer:read');
   requirePermission(user, 'stock_transfer:receive');
-  const warehouseScope = isOwner(user) ? {} : { 'header.warehouseId': { $in: user.warehouseIds ?? [] } };
+  const warehouseScope = { 'header.warehouseId': { $in: user.warehouseIds ?? [] } };
   // 20/12/2026: ALL lists every status, so a code typed into search is found whatever its status.
   const filter = {
     'header.taskKind': 'PUTAWAY', 'header.requirementId': { $ne: null },
@@ -124,6 +124,7 @@ export async function getPutawayTask(user, id) {
 /** Storage locations of one warehouse for the putaway picker, with rack occupancy and stocktake locks. */
 export async function putawayLocations(user, warehouseId) {
   requirePermission(user, 'stock_transfer:read');
+  requirePermission(user, 'stock_transfer:receive');
   requireWarehouseAccess(user, warehouseId);
   const [warehouse, locations] = await Promise.all([
     Warehouse.findOne({ _id: warehouseId, isActive: true }).select('_id clearHeightMm').lean(),
@@ -236,10 +237,9 @@ async function planPutaway(task, requirement, receipt, destinations, session, { 
 
 /** UC-72. Manual creation is limited to PURCHASE and OTHER. Customer returns reuse the task created at posting. */
 export function createRequirement(user, id, input) {
-  return command(user, 'CREATE_TRANSFER_REQUIREMENT', 'stock_transfer:read', id, input, taskReplay, async (session, actor) => {
+  return command(user, 'CREATE_TRANSFER_REQUIREMENT', 'stock_transfer:receive', id, input, taskReplay, async (session, actor) => {
     const source = await find(GoodsReceipt, id, session);
     if (!['PURCHASE', 'OTHER'].includes(source.documentKind)) throw notFoundError();
-    requirePermission(actor, 'stock_transfer:receive');
     const warehouseId = source.header.warehouseId; requireWarehouseAccess(actor, warehouseId);
     if (source.workflowStatus !== 'POSTED' || !source.stockTransactionId ||
       await StockTransaction.exists({ reversedTransactionId: source.stockTransactionId }).session(session)) throw validationError('Phiếu nhập chưa đủ điều kiện lập phiếu cất');
@@ -269,7 +269,7 @@ export async function confirmTask(user, id, input) {
   return putaway ? { ...result, putaway } : result;
 }
 function confirmTaskCommand(user, id, input) {
-  return command(user, 'CONFIRM_TRANSFER_TASK', 'stock_transfer:read', id, input, taskReplay, async (session, actor) => {
+  return command(user, 'CONFIRM_TRANSFER_TASK', 'stock_transfer:receive', id, input, taskReplay, async (session, actor) => {
     const task = await taskReplay(id, actor, session); checkVersion(task, input.expectedVersion);
     const confirmable = task.workflowStatus === 'OPEN' || (task.header.taskKind === 'PUTAWAY' && task.workflowStatus === 'PARTIAL');
     if (!confirmable || !task.header.requirementId || task.header.taskKind !== 'PUTAWAY') throw validationError('Lệnh không còn mở hoặc không phải lệnh cất hàng');

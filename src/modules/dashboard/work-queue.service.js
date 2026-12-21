@@ -24,9 +24,7 @@ import { listCustomerRequests } from "../customer-requests/customer-request.read
 import { customerRequestListQuery } from "../customer-requests/customer-request.validation.js";
 
 // Role work queues for the overview screens (19/12/2026). Each count is the `total` of the same list query the
-// linked screen sends, so the number on the overview always equals what the filtered list shows. Owner approval
-// queues need the approval permission; the other overviews use the list read permission so the Store Owner sees
-// the same picture as the staff. Each list keeps its own checks and warehouse scope.
+// linked screen sends. Each role opens its own overview. Each list keeps its own checks and warehouse scope.
 
 const STAFF_PREVIEW_LIMIT = 3;
 
@@ -162,7 +160,7 @@ const VIEWS = {
     ],
   },
   accountant: {
-    access: ["purchase_order:create", "dashboard:read"],
+    access: ["purchase_order:create"],
     queues: (today) => [
       { key: "replenishments-approved", label: "Đề nghị đã duyệt, chờ lập đơn mua", hint: "Lập đơn cho số lượng còn thiếu", permission: "purchase_order:read",
         href: "/replenishments?status=approved", detail: (id) => `/replenishments/${id}`, preview: replenishmentPreview,
