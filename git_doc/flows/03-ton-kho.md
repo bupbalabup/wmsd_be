@@ -30,4 +30,6 @@ Các đường dẫn chính trên FE gồm `/inventory` và `/inventory/stock-al
 
 Trang **Tồn kho** dùng `GET /inventory?view=summary&availableOnly=true` để đối chiếu tồn vật lý và tồn khả dụng trên cùng một dòng. Nhân viên bán hàng thấy cả hai số lượng trong phạm vi hàng được xem. Mã sản phẩm, kho và vị trí nằm dưới tên sản phẩm. Chọn tên để mở hồ sơ sản phẩm hoặc bấm **Xem** để mở chi tiết số dư theo quyền.
 
+Nút **Xuất Excel** dùng `GET /inventory/export` với cùng từ khóa, phạm vi kho và quyền xem. API chỉ trả về các dòng còn khả dụng, tối đa 10.000 dòng mỗi lượt. Nếu còn dữ liệu, trình duyệt lấy tiếp các trang trước khi tạo tệp. Giới hạn của danh sách thông thường vẫn là 100 dòng mỗi trang.
+
 [warehouse-stock](../../src/modules/warehouse-stock) · [stock-alert.service.js](../../src/modules/stock-alerts/stock-alert.service.js) · [replenishment.evaluation.js](../../src/modules/replenishments/replenishment.evaluation.js) · [background.js](../../src/modules/notifications/background.js)
