@@ -4,6 +4,8 @@
 
 [Report 1 · IV.6 · Hình 5 · Customer Return](https://docs.google.com/document/d/1NkInRSYMBba8Ra-CYzVD7hbh35DRsaz35CrSIqytg4U/edit#heading=h.8fzgyvtgo2mq)
 
+[Sơ đồ draw.io](https://app.diagrams.net/#G1UeysnHTnABBKPdx3u3l9_uALc0WX_7b1#%7B%22pageId%22%3A%22xdE0mqC-eR3rlqpbv-fS%22%7D) · [Canva, trang 12](https://www.canva.com/design/DAHXUFe-xeI/tbZRXDcb09JNnf8A-GyQOQ/edit) · Thứ tự từ trái sang phải là Sales Staff, Store Owner, Warehouse Staff.
+
 ## Luồng chính
 
 **Đường đi khi được duyệt và khách trả đủ.** 1 → duyệt → 2 → 3 → 4.
@@ -13,6 +15,8 @@ Khách muốn trả lại một phần hoặc toàn bộ hàng đã mua. Sales S
 Chỉ nhân viên bán hàng được lập đề nghị. Chủ cửa hàng xem lịch sử, duyệt, yêu cầu sửa hoặc từ chối. Chỉ nhân viên kho được kiểm tra, nhập hàng và mở lệnh cất hàng. Việc giữ chỗ, bỏ giữ chỗ và xác nhận cất hàng khách trả cần cả `stock_transfer:receive` và `customer_return:post`.
 
 Nếu các lô của dòng xuất có cùng quy cách, tổng theo nguồn hiển thị bằng hộp và viên lẻ. Nếu quy cách khác nhau hoặc chưa đủ thông tin, tổng theo nguồn dùng đơn vị gốc. Chọn lô để xem lượng theo quy cách riêng của lô đó.
+
+Khi lập, sửa đề nghị hoặc nhận hàng, chọn **Hộp** hoặc **Viên** cạnh ô số lượng. Đổi đơn vị giữ số đã gõ và tính lại lượng theo đơn vị mới. Nhấn **+** nếu cùng lô có cả hộp nguyên và viên lẻ. Hai phần dùng chung một dòng nguồn. Nhấn **−** bên cạnh phần cần bỏ. Ví dụ với quy cách 4 viên/hộp, 1 hộp nguyên và 4 viên lẻ có tổng 8 viên, trong đó `cartonQtyBase` là 4.
 
 | Bước | Người thực hiện | Thao tác và kết quả |
 |---|---|---|
@@ -43,7 +47,7 @@ Cả hai quyết định không duyệt phải có `reason` từ 1 đến 2.000 
 - **KH-01 · Bước 1–3.** Số lượng được yêu cầu phụ thuộc dòng nguồn sau khi trừ phần đã trả và phần đang được yêu cầu khác giữ. Không cộng lại cùng một phần đã xử lý.
 - **KH-02 · Bước 1.** Với bán hàng ngoài hệ thống, Accountant kiểm tra chứng cứ, thông tin khách, sản phẩm, lô và lượng đã bán để xác minh tham chiếu ngoài. Một tham chiếu ngoài tự nó không tạo tồn kho hay khoản thanh toán.
 - **KH-03 · Bước 2–3.** Thao tác kết hợp cần đồng thời quyền kiểm tra và ghi sổ. Không tự động nhập lại phần bị từ chối. Tổng các lần nhận không vượt phần đã chấp nhận của nguồn.
-- **KH-04 · Bước 2–3.** Khi sửa lần nhận mới nhất, hủy bản nháp hoặc đảo phiếu đã ghi đủ điều kiện trước. Giữ mã lần nhận và lịch sử. Nếu không còn nhận phần thiếu, xử lý phần dư theo trạng thái và quyền của yêu cầu.
+- **KH-04 · Bước 2–3.** Khi sửa lần nhận mới nhất, hủy bản nháp hoặc đảo phiếu đã ghi đủ điều kiện trước. Trở về đề nghị, chọn **Sửa lần nhận hàng**, ghi lý do rồi chọn **Mở phiếu nhập thay thế**. Giữ mã lần nhận và lịch sử. Nếu không còn nhận phần thiếu, xử lý phần dư theo trạng thái và quyền của yêu cầu.
 - **KH-05 · Bước 3–4.** Hàng đã ghi sổ vào STAGING. Lệnh cất của khách trả được sinh từ nghiệp vụ nhận, không tạo thêm lệnh thủ công trùng nguồn.
 
 ## Tác động tồn kho
@@ -52,13 +56,12 @@ Cả hai quyết định không duyệt phải có `reason` từ 1 đến 2.000 
 
 ## Video thực hành ngày 21/12/2026
 
-Trên Sites, chủ tài khoản mở bản riêng tư **WMSD · Customer & Supplier Returns** và chọn các clip 01–04.
+[Xem video 01–07 · Khách trả hàng](https://wmsd-returns-study.acutefjord128.chatgpt.site/#cfull)
 
-Trong `index.html` của bộ demo trả hàng, chọn **01 · Khách trả**. Dữ liệu mẫu dùng 4 viên mỗi hộp. Bán hàng lập đề nghị cho 8 viên BS610 và 4 viên BS612. Chủ cửa hàng duyệt, kho lưu nháp rồi xác nhận nhập 12 viên. Cất lên kệ không làm tăng tồn lần nữa.
-
-- Clip 02 minh họa yêu cầu sửa, người lập sửa nháp và gửi lại, chủ cửa hàng từ chối. Mở **Lịch sử** để xem từng quyết định.
-- Clip 03 thử trả 13 viên khi chỉ được trả 12, sửa còn 3 rồi thu hồi khi chờ duyệt.
-- Clip 04 nhận 10 viên. Khi khách dừng trả, bán hàng chốt thiếu 2 viên còn lại.
+- 01 · Bán hàng nhập 1 hộp và 4 viên BS610, tổng cộng 8 viên. Chủ cửa hàng duyệt, kho tạo phiếu từ màn hình nhập kho chung, lưu nháp, nhập và cất hàng.
+- 02–03 · Yêu cầu sửa ngày dự kiến, gửi lại, từ chối, thử vượt giới hạn và thu hồi.
+- 04–05 · Kho nhận 2 trong 4 viên. Bán hàng chốt thiếu nếu khách dừng trả, hoặc kho nhận nốt 2 viên ở đợt sau.
+- 06–07 · Hoàn tác lần nhận và mở phiếu thay thế, hủy nháp đề nghị có lý do.
 
 ## Đối chiếu với ứng dụng
 

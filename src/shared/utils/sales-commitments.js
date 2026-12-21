@@ -15,7 +15,7 @@ export function committedOrders(productIds, session, excludeOrderId) {
     workflowStatus: { $in: COMMITTED_CUSTOMER_REQUEST_STATUSES },
     'items.productId': { $in: productIds },
     ...(excludeOrderId && { _id: { $ne: excludeOrderId } }),
-  }).select('items._id items.productId items.qtyBase items.closedShortQtyBase items.productNameSnapshot createdBy documentNo version').session(session).lean();
+  }).select('items._id items.productId items.qtyBase items.closedShortQtyBase items.productNameSnapshot createdBy documentNo version header.warehouseId').session(session).lean();
 }
 
 export async function netIssuedByLine(issues, session) {

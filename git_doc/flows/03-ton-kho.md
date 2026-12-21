@@ -10,7 +10,7 @@
 
 1. Chọn kho hoặc xem tất cả kho được phép. Nhập mã sản phẩm, tên sản phẩm, mã lô, mã hoặc tên vị trí vào cùng một ô tìm kiếm. Có thể gõ tên không dấu. Xem tồn vật lý và tồn khả dụng rồi mở chi tiết theo lô, ô, chủ sở hữu và chất lượng.
 2. Đối chiếu lượng trên kệ và ở ô tập kết với phần đã cam kết cho yêu cầu khách hàng, phần đã giữ trên phiếu và lượng của lệnh kho đang chờ. Xem chứng từ nguồn trước khi quyết định có thể bán tiếp.
-3. Store Owner đặt ngưỡng tồn theo sản phẩm và kho. Hệ thống quét định kỳ hoặc chủ cửa hàng yêu cầu quét lại. Mở danh sách cảnh báo để đánh giá việc mua bổ sung.
+3. Store Owner đặt ngưỡng tồn theo sản phẩm và kho. Hệ thống quét định kỳ hoặc chủ cửa hàng yêu cầu quét lại. Cảnh báo tồn dưới ngưỡng (`LOW_STOCK`) chỉ gửi in-app và email cho `OWNER` và `WAREHOUSE` (khớp quyền `/inventory/stock-alerts`), hiển thị tên kho thay cho mã kho; nếu người nhận đã đọc thông báo in-app trước khi cron gửi thì bản sao email được chuyển sang `SKIPPED`. Mở danh sách cảnh báo để đánh giá việc mua bổ sung.
 
 ## Quy tắc nghiệp vụ
 

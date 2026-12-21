@@ -4,6 +4,8 @@
 
 [Report 1 · IV.7 · Hình 6 · Supplier Return](https://docs.google.com/document/d/1NkInRSYMBba8Ra-CYzVD7hbh35DRsaz35CrSIqytg4U/edit#heading=h.kfyfozwtkfw2)
 
+[Sơ đồ draw.io](https://app.diagrams.net/#G1UeysnHTnABBKPdx3u3l9_uALc0WX_7b1#%7B%22pageId%22%3A%22hyBsQGaAoFax1_cAp98p%22%7D) · [Canva, trang 13](https://www.canva.com/design/DAHXUFe-xeI/tbZRXDcb09JNnf8A-GyQOQ/edit) · Thứ tự từ trái sang phải là Warehouse Staff, Store Owner, Accountant.
+
 ## Luồng chính
 
 **Đường đi khi được duyệt ngay.** 1 → 2 → 4 → 5 → 6.
@@ -14,17 +16,17 @@ Chủ cửa hàng xem lịch sử, duyệt, yêu cầu sửa hoặc từ chối.
 
 | Bước | Người thực hiện | Thao tác và kết quả |
 |---|---|---|
-| 1. Create Supplier Return Request | Accountant | Chọn nhà cung cấp, kho và sản phẩm. Nhập số hộp và viên lẻ, kiểm tra giá gợi ý rồi sửa đơn giá trả nếu cần. WMSD kiểm tra lịch sử mua và tồn tốt khả dụng. Người lập chưa cần chọn lô hoặc ô. |
+| 1. Create Supplier Return Request | Accountant | Chọn nhà cung cấp, kho và sản phẩm. Nhập số lượng, chọn Hộp hoặc Viên, kiểm tra giá gợi ý rồi sửa đơn giá trả nếu cần. WMSD kiểm tra lịch sử mua và tồn tốt khả dụng. Người lập chưa cần chọn lô hoặc ô. |
 | 2. Review Supplier Return Request | Store Owner khác người lập | **Duyệt** chuyển đơn trả tồn kho sang `READY` ở bước 4. **Từ chối** kết thúc đề nghị. **Yêu cầu sửa** đưa về bản nháp. |
 | Sửa bản nháp? | Người lập (Accountant) | Sửa thì sang bước 3, hủy nháp thì kết thúc. Người lập có thể rút đề nghị còn chờ duyệt. |
 | 3. Edit Supplier Return Request | Accountant | Chỉnh đề nghị và gửi lại bước 2. Kho chỉ chuẩn bị hàng sau khi được duyệt. |
 | 4. Create Goods Issue | Warehouse Staff | Lập phiếu xuất nháp liên kết đề nghị đã duyệt. Đề nghị chuyển sang `ISSUE_DRAFT`. |
 | 5. Pick and Pack Goods | Warehouse Staff | Lấy theo lô, ô và lượng thực tế. Hệ thống giữ hàng khi lấy (`PICKED`). Xác nhận đóng gói chuyển hàng tới khu tập kết đang hoạt động (`PACKED`). Thiếu khu tập kết thì dừng ở bước này. |
-| 6. Post Goods Issue | Warehouse Staff | Xác nhận xuất kho một lần. WMSD trừ lượng đã đóng gói khỏi khu tập kết, ghi sổ phiếu và hoàn tất yêu cầu trong cùng giao dịch. Accountant xem chứng từ đã hoàn tất. |
+| 6. Post Goods Issue | Warehouse Staff | Xác nhận xuất kho một lần. WMSD trừ lượng đã đóng gói khỏi khu tập kết, ghi sổ phiếu, hoàn tất yêu cầu và gửi thông báo (`POST_SR`) cho người lập/Accountant trong cùng quy trình nghiệp vụ. Accountant xem chứng từ đã hoàn tất. |
 
 **Giá tham chiếu.** WMSD hiện số phiếu và ngày nhập gần nhất còn hiệu lực của sản phẩm từ nhà cung cấp tại kho đã chọn. Giá lấy từ đúng dòng đơn mua của phiếu đó, quy về một viên. Nếu thiếu liên kết hoặc giá, kế toán nhập tay. Mở lại nháp vẫn giữ giá đã nhập. Phiếu tham chiếu không giới hạn các lô đủ điều kiện xuất trả.
 
-**Quy cách.** Đơn lưu quy cách tại lúc lập để hiển thị nhất quán khi duyệt. Nếu một hộp có 4 viên, 1 hộp và 2 viên với giá trả 42.000 đồng/viên có thành tiền 252.000 đồng. Khi lấy hàng, kho dùng quy cách thực tế của lô đã chọn. Nếu thiếu quy cách thì dùng đơn vị gốc.
+**Quy cách.** Khi đổi đơn vị, số đã gõ giữ nguyên và thành tiền được tính lại. Với quy cách 4 viên/hộp, để trả 1 hộp và 2 viên, kế toán nhập **6 Viên**. Đơn giá 42.000 đồng/viên cho thành tiền 252.000 đồng. Đơn lưu quy cách lúc lập. Khi lấy hàng, kho dùng quy cách của lô đã chọn và nhấn **+** để thêm phần viên lẻ nếu cần. Nếu thiếu quy cách thì dùng đơn vị gốc.
 
 **Điểm kết thúc.** Nhánh hủy và nhánh từ chối kết thúc trước khi lập phiếu xuất. Nhánh được duyệt kết thúc tại bước 6. Lấy và đóng gói là hai thao tác cùng thuộc bước 5.
 
@@ -62,13 +64,13 @@ Kho có thể lấy ít hơn lượng được duyệt. Phần không xuất hi�
 
 ## Video thực hành ngày 21/12/2026
 
-Trên Sites, chủ tài khoản mở bản riêng tư **WMSD · Customer & Supplier Returns** và chọn các clip 05–08.
+[Xem video 08–14 · Trả nhà cung cấp](https://wmsd-returns-study.acutefjord128.chatgpt.site/#sfull)
 
-Trong `index.html` của bộ demo trả hàng, chọn **05 · Trả NCC**. Kế toán lập đề nghị trả cho An Bình một hộp BS610 và một hộp BS612. Chủ cửa hàng duyệt. Kho tạo phiếu xuất, chọn lô và vị trí, lấy hàng, đóng gói rồi xuất 8 viên. Kế toán xem phiếu đã ghi sổ và **Lịch sử**.
-
-- Clip 06 minh họa yêu cầu sửa giá BS612 từ 45.000 xuống 43.000 đồng/viên. Kế toán sửa nháp và gửi lại, chủ cửa hàng từ chối.
-- Clip 07 minh họa người lập thu hồi khi chờ duyệt.
-- Clip 08 duyệt 8 viên nhưng chỉ lấy và xuất 2 viên BS610. Đơn hoàn tất sau lần xuất này, tổng tồn giảm 2 viên.
+- 08 · Kế toán lập đề nghị trả 4 viên BS610 cho An Bình. Chủ cửa hàng duyệt, kho tạo phiếu từ màn hình xuất kho chung, lấy 1 hộp, đóng gói và xuất.
+- 09–10 · Yêu cầu sửa ngày dự kiến, gửi lại, từ chối, thử vượt tồn và thu hồi.
+- 11 · Chỉ lấy và xuất 2 trong 4 viên đã duyệt. Đơn hoàn tất theo số thực xuất.
+- 12–13 · Hủy phiếu trước khi lấy, sau khi lấy và sau khi đóng gói. Đề nghị vẫn được duyệt.
+- 14 · Sửa ngày trên bản nháp và gửi duyệt.
 
 ## Đối chiếu với ứng dụng
 

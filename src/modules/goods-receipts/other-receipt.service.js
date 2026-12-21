@@ -288,11 +288,14 @@ export function postOtherReceipt(user, id, input) {
       doc.postedBy = actor._id;
       doc.postedAt = new Date();
       const saved = await saveVersion(doc, input.expectedVersion, session);
-      await automaticPutaway(saved, actor, session);
+      const putaway = await automaticPutaway(saved, actor, session);
       return {
         document: saved,
         versionBefore: input.expectedVersion,
         stockTransactionId: posting._id,
+        resultRefs: putaway?.task
+          ? [{ documentType: "transfer_orders", documentId: putaway.task._id, revision: putaway.task.version }]
+          : [],
       };
     },
   );
