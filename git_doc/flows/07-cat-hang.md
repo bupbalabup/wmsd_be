@@ -2,7 +2,7 @@
 
 [Danh sách nghiệp vụ](../README.md) · [Bảng UC](../USE_CASES.md) · UC-70–UC-74
 
-**Mục tiêu.** Đưa phần hàng tốt đang tập kết vào ô lưu trữ đủ chỗ. Warehouse Staff cùng kho có thể tiếp tục công việc. Store Owner cần quyền thao tác tương ứng.
+**Mục tiêu.** Đưa phần hàng tốt đang tập kết vào ô lưu trữ đủ chỗ. Chỉ Warehouse Staff được phân công vào kho có thể mở lệnh, giữ chỗ và xác nhận cất hàng. Nhân viên cùng kho có thể tiếp tục công việc. Quyền xem phiếu nhập không cấp quyền mở lệnh cất.
 
 **Phạm vi.** Chi tiết [Hình 4a và 4b, bước 9](04-mua-hang.md) và [Hình 5, bước 4](10-khach-tra.md). [Chuyển vị trí, bước 1–2](08-chuyen-vi-tri.md) dùng chung phép kiểm tra sức chứa. [Nhập khác](06-nhap-khac.md) cũng có thể phát sinh lệnh cất.
 

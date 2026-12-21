@@ -30,7 +30,7 @@ Khách đặt hàng. Sales Staff kiểm tra xem có đủ hàng để bán. Sale
 | 11. Update Customer Request | Sales Staff | Sửa sản phẩm hoặc số lượng của yêu cầu nháp. Quay lại bước 2 để kiểm tra lại. |
 | 12. Cancel Customer Request | Sales Staff | Ghi lý do, hủy yêu cầu nháp và kết thúc. |
 
-**Điều kiện bổ sung.** Yêu cầu sửa đề nghị ở bước 9 đi theo Hình 4a, bước 3 rồi gửi duyệt lại. Thao tác này khác với sửa yêu cầu khách hàng ở bước 11. Ở bước 7, Store Owner có quyền cũng có thể ghi sổ. Nếu ngừng giao phần dư, áp dụng BAN-02.
+**Điều kiện bổ sung.** Yêu cầu sửa đề nghị ở bước 9 đi theo Hình 4a, bước 3 rồi gửi duyệt lại. Thao tác này khác với sửa yêu cầu khách hàng ở bước 11. Chỉ Warehouse Staff được ghi sổ ở bước 7. Nếu ngừng giao phần dư, áp dụng BAN-02.
 
 ### Duyệt yêu cầu khách hàng đã sửa
 
@@ -73,7 +73,7 @@ Không thuộc luồng chính Hình 1. Warehouse Staff mở `/goods-issues`, b�
 - **Soạn hàng.** Trên phiếu nháp, Warehouse Staff chọn lô, ô nguồn, lượng và ô tập kết cho từng dòng, phân bổ đủ lượng của mọi dòng. WMSD lập lệnh soạn `PICK` giao cho chính người lập và giữ hàng ở ô nguồn. Người được giao xác nhận soạn thực tế, hàng chuyển sang ô tập kết, tổng tồn chưa giảm. Soạn đủ thì phiếu sang `PICKED`.
 - **Ghi xuất.** Warehouse Staff nhập người nhận bàn giao (biển số xe tùy chọn) và xác nhận. WMSD trừ tồn ở ô tập kết theo lượng đã soạn, ghi bàn giao và chuyển phiếu sang `POSTED`.
 - **Sửa và hủy.** Sửa số lượng hoặc hủy được khi phiếu còn `DRAFT` và lệnh soạn chưa bắt đầu. Hủy nhả phần hàng đang giữ.
-- **Quyền.** Cần `goods_issue:create`; service chỉ cho vai trò `WAREHOUSE` và kho được gán. Store Owner kế thừa quyền này nhưng không lập phiếu xuất khác, không tạo lệnh soạn.
+- **Quyền.** Chỉ Warehouse Staff có `goods_issue:create` và được lập phiếu xuất khác kèm lệnh soạn trong kho được gán.
 
 ## Tìm phiếu xuất kho (UC-86)
 
