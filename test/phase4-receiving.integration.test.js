@@ -64,7 +64,7 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
     assert.equal((await stockAt(fx.locations[0], fx.lot)).quantity, 40);
   });
 
-  test('4.G-BF03 nhập ghi tăng tồn tại ô tập kết; cất hàng hai lượt chuyển ô, tổng tồn kho không đổi', async () => {
+  test('4.G-BF03 nhập mua, cất hàng hai lượt rồi chuyển vị trí cùng kho bằng tài khoản kho', async () => {
     const fx = await createFixture();
     const [staging] = fx.locations;
     const bin = await m.WarehouseLocation.create({
@@ -111,6 +111,58 @@ describe('Phase 4 — phiếu nhập kho', { skip: !enabled && 'set RUN_NATIVE_A
     const map = await api('GET', `/warehouse-catalogue/${enc(fx.warehouse._id)}`, undefined, fx.worker);
     assert.equal(map.status, 200, JSON.stringify(map.body));
     assert.equal(map.body.data.locations.find((row) => row.id === String(bin._id)).fill.state, 'STOCKED');
+
+    const destination = await m.WarehouseLocation.create({
+      warehouseId: fx.warehouse._id, code: `B-${key().slice(-8)}`, locationType: 'STORAGE', isPickable: true,
+      usableLengthMm: '4000', usableWidthMm: '4000', maxLoadKg: '500',
+    });
+    const source = await m.StockHoldingPoint.findOne({ type: 'LOCATION', locationId: bin._id }).orFail();
+    const balance = await m.InventoryBalance.findOne({ holdingPointId: source._id, batchId: fx.lot._id }).orFail();
+    const movement = {
+      warehouseId: String(fx.warehouse._id), idempotencyKey: key(), reason: 'Sắp xếp lại kệ',
+      lines: [{ sourceBalanceId: String(balance._id), sourceBalanceVersion: balance.version,
+        toLocationId: String(destination._id), enteredUnit: 'Hộp', enteredQty: '1', packagingState: 'SEALED' }],
+    };
+    const created = await api('POST', '/location-movements', movement, fx.worker);
+    assert.equal(created.status, 201, JSON.stringify(created.body));
+    const order = await m.TransferOrder.findById(created.body.data.id).orFail();
+    const url = `/location-movements/${enc(order._id)}`;
+    const confirmation = { idempotencyKey: key(), expectedVersion: order.version,
+      lines: [{ lineId: String(order.items[0]._id), actualQtyBase: '10' }] };
+    const confirmed = await api('POST', url + '/confirm', confirmation, fx.worker);
+    assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
+    assert.equal(confirmed.body.data.workflowStatus, 'CONFIRMED');
+    assert.deepEqual([(await stockAt(bin, fx.lot)).quantity, (await stockAt(destination, fx.lot)).quantity], [10, 10]);
+  });
+
+  test('BF03 chỉ nhân viên kho được cất hàng và thao tác lệnh, Owner chỉ xem kể cả lệnh cũ của mình', async () => {
+    const fx = await createFixture();
+    const po = await createPurchaseOrder(fx, { pieces: [40] });
+    const draft = await createDraft(api, fx, po, { lines: [line(po, fx)] });
+    const ref = grOf(await receive(api, draft, fx.worker));
+    const requirement = await m.InternalTransferRequirement.findOne({ 'header.sourceDocumentId': ref.documentId }).orFail();
+    const task = await m.TransferOrder.findOne({ 'header.requirementId': requirement._id }).orFail();
+    const taskUrl = `/putaway/tasks/${enc(task._id)}`;
+    for (const actor of [fx.owner, fx.sales, fx.accountant]) {
+      assert.equal((await api('GET', taskUrl, undefined, actor)).status, 403);
+      assert.equal((await api('POST', taskUrl + '/confirm', {}, actor)).status, 403);
+      assert.equal((await api('POST', '/location-movements', {}, actor)).status, 403);
+    }
+    assert.equal((await m.TransferOrder.findById(task._id)).workflowStatus, 'OPEN');
+    assert.equal((await stockAt(fx.locations[0], fx.lot)).quantity, 20);
+    const legacy = await m.TransferOrder.create({
+      _id: key(), documentNo: 'TO-' + key(), workflowStatus: 'OPEN', createdBy: fx.owner._id, version: 1,
+      header: { taskKind: 'RELOCATE', warehouseId: fx.warehouse._id, reason: 'Lệnh cũ', assignedTo: fx.owner._id },
+      items: [],
+    });
+    const url = `/location-movements/${enc(legacy._id)}`;
+    const detail = await api('GET', url, undefined, fx.owner);
+    assert.equal(detail.status, 200, JSON.stringify(detail.body));
+    assert.equal(detail.body.data.canCancel, false);
+    for (const [method, suffix] of [['PATCH', ''], ['POST', '/confirm'], ['POST', '/cancel']]) {
+      assert.equal((await api(method, url + suffix, {}, fx.owner)).status, 403);
+    }
+    assert.equal((await m.TransferOrder.findById(legacy._id)).workflowStatus, 'OPEN');
   });
 
   test('4.C.1 lưu nháp bỏ qua chất lượng/quyết định/vị trí gửi lên: dòng luôn GOOD/ACCEPT', async () => {
