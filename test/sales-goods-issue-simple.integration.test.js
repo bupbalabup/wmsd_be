@@ -679,10 +679,8 @@ describe('Lệnh xuất kho cho yêu cầu khách hàng SIMPLE (PLAN_xuat_kho_ba
     }
     assert.equal(openQty(await holdsOn(balance)), 0);
 
-    // A reopened order must be approved again before Sales can issue stock.
-    assert.equal(expectStatus(await action(order, 'confirm')).workflowStatus, 'PENDING_APPROVAL');
     expectStatus(await orderIssue(order, 4, { draft: true }), 400);
-    assert.equal(expectStatus(await action(order, 'approve', {}, fx.owner)).workflowStatus, 'CONFIRMED');
+    assert.equal(expectStatus(await action(order, 'confirm')).workflowStatus, 'CONFIRMED');
 
     // Once the warehouse has saved an issue (Đang xuất), the request can be neither edited nor cancelled.
     const started = await createdIssue(await load(order._id), 4);
