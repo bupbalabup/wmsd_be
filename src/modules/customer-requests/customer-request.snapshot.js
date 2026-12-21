@@ -1,5 +1,4 @@
 import { Product } from "../../models/runtime.js";
-import { requiresCustomerRequestApproval } from "../../models/customer-request.model.js";
 import { saigonDateOnly } from "../../shared/utils/domain.js";
 
 export const SNAPSHOT_FIELD = "customerRequestSnapshot";
@@ -19,7 +18,7 @@ export function customerRequestSnapshot(order) {
   const { header } = order;
   return {
     ...customerRequestProgress(order),
-    requiresApproval: requiresCustomerRequestApproval(order),
+    requiresApproval: order.requiresApproval ?? false,
     reviewPurpose: order.reviewPurpose ?? null,
     reviewStatus: order.reviewStatus ?? null,
     reviewReason: order.reviewReason ?? null,

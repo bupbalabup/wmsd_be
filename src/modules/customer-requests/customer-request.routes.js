@@ -66,18 +66,6 @@ customerRequestRouter.post(
   controller.confirm,
 );
 customerRequestRouter.post(
-  "/:id/approve",
-  checkPermission("customer_request:approve"),
-  validate(orderStatusSchema),
-  controller.approve,
-);
-customerRequestRouter.post(
-  "/:id/request-revision",
-  checkPermission("customer_request:approve"),
-  validate(reasonOrderSchema),
-  controller.requestRevision,
-);
-customerRequestRouter.post(
   "/:id/reopen",
   checkPermission("customer_request:update"),
   validate(orderStatusSchema),

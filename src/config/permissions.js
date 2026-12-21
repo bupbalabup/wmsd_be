@@ -89,7 +89,6 @@ export const PERMISSION_CATALOGUE = [
   { code: 'customer_request:read', description: 'Sales xem yêu cầu khách hàng và lịch sử trong kho được phân công', uc: ['UC-81', 'UC-82'], roles: [OWNER, ACCOUNTANT, SALES] },
   { code: 'customer_request:create', description: 'Tạo yêu cầu khách hàng nháp', uc: ['UC-83'], roles: [SALES] },
   { code: 'customer_request:update', description: 'Xác nhận, sửa, gửi duyệt thay đổi, mở lại, chốt phần còn lại của yêu cầu khách hàng và lập phiếu xuất bán cho từng lần giao', uc: ['UC-83', 'UC-84', 'UC-85', 'UC-88'], roles: [SALES] },
-  { code: 'customer_request:approve', description: 'Duyệt thay đổi yêu cầu khách hàng hoặc trả lại cho Sales chỉnh sửa', uc: ['UC-84'], roles: [OWNER] },
   { code: 'customer_request:cancel', description: 'Hủy yêu cầu khách hàng và lịch giao chưa xuất kho', uc: ['UC-85'], roles: [SALES] },
   { code: 'delivery_schedule:read', description: 'Xem lịch giao (kho xem theo kho được giao)', uc: [], roles: BUSINESS_ROLES },
   { code: 'delivery_order:read', description: 'Xem DO và báo cáo vấn đề', uc: [], roles: BUSINESS_ROLES },
