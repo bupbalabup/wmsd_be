@@ -210,6 +210,53 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
     assert.deepEqual([row.onHandBase, row.committedBase, row.availableBase], ['10', '0', '10']);
   });
 
+  test('A1b Hai phiếu nhập cùng lô: hàng bán từ tập kết trừ vào phần còn phải cất của phiếu nhập trước', async () => {
+    const rfx = await createFixture({ piecesPerCarton: 10 });
+    const receiveLot = async () => {
+      const po = await createPurchaseOrder(rfx, { pieces: [100], status: 'OPEN' });
+      const inspection = await createDraft(api, rfx, po, { lines: [line(po, rfx, { enteredQty: '10' })] });
+      const received = expectOk(await receive(api, inspection, rfx.worker));
+      const receipt = await m.PurchaseReceipt.findById(received.resultRefs.find((ref) => ref.documentType === 'goods_receipts').documentId).orFail();
+      const requirement = await m.InternalTransferRequirement.findOne({ 'header.sourceDocumentId': receipt._id }).orFail();
+      const task = await m.TransferOrder.findOne({ 'header.requirementId': requirement._id }).orFail();
+      return { receipt, requirement, task };
+    };
+    const first = await receiveLot(), second = await receiveLot();
+    const view = async ({ task }) => {
+      const { status, lines: [row] } = expectStatus(await api('GET', `/putaway/tasks/${enc(task._id)}`, undefined, rfx.worker));
+      return [status, row.requestedQtyBase, row.remainingQtyBase, row.leftStagingQtyBase];
+    };
+    const put = async ({ task, receipt }, qtyBase) => post(`/putaway/tasks/${enc(task._id)}/confirm`,
+      commandBody(await m.TransferOrder.findById(task._id).orFail(), {
+        destinations: [{ receiptLineId: String(receipt.items[0]._id), locationId: String((await newLocation(rfx.warehouse))._id), qtyBase }],
+      }), rfx.worker);
+    const sell = async (quantity) => {
+      const order = await createOrder([lineOf(rfx.product, quantity)], rfx.sales);
+      expectStatus(await action(order, 'confirm', {}, rfx.sales));
+      return issueDoc(expectStatus(await directIssue(order, quantity, rfx.sales), 201).id);
+    };
+    const postIssue = async (issue) => expectOk(await post(`/goods-issues/${enc(issue._id)}/post`, commandBody(issue, { recipientName: 'Người nhận' }), rfx.worker));
+
+    await postIssue(await sell(40));
+    assert.deepEqual(await view(first), ['OPEN', '100', '60', '40'], 'phiếu trước giảm phần còn phải cất, số nhập giữ nguyên');
+    assert.deepEqual(await view(second), ['OPEN', '100', '100', '0'], 'phiếu sau không bị trừ');
+
+    const held = await sell(60);
+    assert.deepEqual(await view(first), ['OPEN', '100', '0', '100'], 'hàng đang giữ còn ở tập kết nên lệnh chưa đóng');
+    assert.equal((await put(first, '10')).status, 400, 'không cất hàng của phiếu sau');
+    expectStatus(await put(second, '30'));
+    assert.deepEqual(await view(second), ['PARTIAL', '100', '70', '0']);
+
+    await postIssue(held);
+    assert.equal((await view(first))[0], 'CONFIRMED', 'phần của phiếu trước đã bán hết nên lệnh tự đóng');
+    assert.equal((await m.InternalTransferRequirement.findById(first.requirement._id)).workflowStatus, 'COMPLETED');
+    assert.deepEqual(await view(second), ['PARTIAL', '100', '70', '0']);
+    expectStatus(await put(second, '70'));
+    assert.deepEqual(await view(second), ['CONFIRMED', '100', '0', '0'], 'phiếu sau cất đủ hàng của mình');
+    for (const { receipt } of [first, second])
+      assert.equal(String((await m.PurchaseReceipt.findById(receipt._id)).items[0].qtyBase), '100', 'số lượng nhập không đổi');
+  });
+
   test('A2 Hai phiếu nháp cùng CRQ: khóa riêng từng phiếu, sửa, hủy, ghi sổ từng phần', async () => {
     const { product, balance } = await shelfStock(10);
     await openPo(product, 10);
