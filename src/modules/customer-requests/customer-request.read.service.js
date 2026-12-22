@@ -206,10 +206,12 @@ export async function getCustomerRequest(user, id) {
             { excludeOrderId: order._id },
           )
         : null;
-      const { pickable, lots, warehouseError } = committed
+      const { warehouseId, pickable, lots, sources, warehouseError } = committed
         ? await salesIssueAvailability(user, order, session)
         : {};
       if (warehouseError) result.goodsIssueWarehouseError = warehouseError;
+      // The 3D map for choosing pick locations opens this warehouse.
+      if (warehouseId) result.goodsIssueWarehouseId = String(warehouseId);
       result.lineProgress = order.items.map((item) => {
         const lineId = String(item._id);
         const productId = String(item.productId);
@@ -240,6 +242,7 @@ export async function getCustomerRequest(user, id) {
           ...(pickable && {
             pickableQtyBase: pickable.get(lineId).toFixed(),
             pickLots: lots.get(lineId),
+            pickSources: sources.get(lineId),
           }),
         };
       });

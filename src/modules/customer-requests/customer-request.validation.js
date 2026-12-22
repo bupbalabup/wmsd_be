@@ -97,6 +97,25 @@ export const createSalesGoodsIssueSchema = orderStatusSchema.extend({
           .object({
             customerRequestLineId: objectId,
             qtyBase: decimalStringSchema({ positive: true }),
+            // 22/12/2026 (user request): stock the user chose for this line; without it the server picks by lot age.
+            sources: z
+              .array(
+                z
+                  .object({
+                    sourceBalanceId: objectId,
+                    qtyBase: decimalStringSchema({ positive: true }),
+                  })
+                  .strict(),
+              )
+              .min(1)
+              .max(100)
+              .refine(
+                (sources) =>
+                  new Set(sources.map((source) => source.sourceBalanceId))
+                    .size === sources.length,
+                "Không được lặp vị trí lấy hàng trong một dòng",
+              )
+              .optional(),
           })
           .strict(),
       )
