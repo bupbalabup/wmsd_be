@@ -2147,6 +2147,16 @@ describe('Phase 1–3 — Yêu cầu khách hàng SIMPLE (PLAN_ban_hang_2026-12-
     assert.ok(ids(scoped).includes(String(mine._id)));
     assert.ok(ids(scoped).includes(String(theirs._id)), 'Sales thấy đơn cùng kho do Sales khác lập');
     assert.ok(!ids(scoped).includes(String(outside._id)), 'Sales không thấy đơn kho khác');
+
+    const all = expectStatus(await list('', salesB));
+    const queue = expectStatus(await api('GET', '/dashboard/work-queue?view=sales', undefined, salesB));
+    assert.ok(queue.items.every(row => !row.href.includes('?status=')));
+    const requests = queue.items.find(row => row.key === 'requests-all');
+    assert.equal(requests.href, '/customer-requests');
+    assert.equal(requests.count, all.total);
+    assert.ok(requests.count > queue.items.find(row => row.key === 'requests-draft').count);
+    assert.equal(queue.items.find(row => row.key === 'requests-confirmed').count,
+      expectStatus(await list('status=CONFIRMED', salesB)).total);
   });
 
   test('T1-14 Tiền là giá trị giữ chỗ 0 / VND (S12); gửi đơn giá → 400; 101 dòng → 400 (K9)', async () => {
