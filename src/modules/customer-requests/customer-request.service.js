@@ -1,10 +1,7 @@
 import * as m from "../../models/runtime.js";
 import { normalizeCustomerRequest } from "../../models/customer-request.model.js";
 import { exact } from "../../models/model-utils.js";
-import {
-  ERROR_CODES,
-  validationError,
-} from "../../shared/utils/ApiError.js";
+import { ERROR_CODES, validationError } from "../../shared/utils/ApiError.js";
 import {
   requirePermission,
   requireWarehouseAccess,
@@ -441,7 +438,13 @@ async function cancelUntouchedIssues(order, actor, reason, session) {
       entityId: issue._id,
       versionBefore,
       versionAfter: saved.version,
-      changes: [{ field: "workflowStatus", before: statusBefore, after: saved.workflowStatus }],
+      changes: [
+        {
+          field: "workflowStatus",
+          before: statusBefore,
+          after: saved.workflowStatus,
+        },
+      ],
       details: { reason },
       warehouseIds: issue.header?.warehouseId ? [issue.header.warehouseId] : [],
       session,
