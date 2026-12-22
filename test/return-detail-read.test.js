@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { CustomerReturn, SupplierReturn, CustomerReturnReceipt, SupplierReturnIssue, StockReversal, AuditLog, OperationRecord, ApprovalHistory, User } from '../src/models/runtime.js';
 import { read } from './helpers/unit-persistence.js';
+import activityRouter from '../src/modules/document-activity/activity.routes.js';
 import { returnActivity, voucherResult } from '../src/modules/return-workflows/return-activity.js';
 import { scoped } from '../src/modules/return-workflows/native.shared.js';
 
@@ -113,4 +114,11 @@ test('simultaneous customer return reads share a lookup within the same warehous
   assert.equal(lookup.mock.callCount(), 2);
   await Promise.all([read(user), read(user, {})]);
   assert.equal(lookup.mock.callCount(), 4);
+});
+
+// The general history router is mounted first; a route there would hide the before/after data of return requests.
+test('general history router leaves customer and supplier returns to their own endpoint', () => {
+  const paths = activityRouter.stack.map(layer => layer.route?.path);
+  assert.ok(paths.includes('/replenishments/:id/activity'));
+  for (const resource of ['customer-returns', 'supplier-returns']) assert.ok(!paths.includes('/' + resource + '/:id/activity'));
 });

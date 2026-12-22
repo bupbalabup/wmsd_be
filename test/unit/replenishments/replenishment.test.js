@@ -413,6 +413,11 @@ test('UTC-RR-009 sửa nháp giữ ID dòng L1 và bỏ dòng L2', async (t) => 
   assert.deepEqual([result.workflowStatus, result.version], ['DRAFT', 2]);
   const { items } = writes.mock.calls[0].arguments[1].$set;
   assert.deepEqual(items.map((item) => [String(item._id), String(item.qtyBase)]), [[lineId, '15']]);
+  // The history keeps the whole request before and after the edit.
+  const { before, after } = AuditLog.prototype.save.mock.calls[0].this.changes.find(({ field }) => field === 'snapshot');
+  assert.deepEqual([before.version, after.version], [1, 2]);
+  assert.deepEqual(before.lines.map((row) => row.quantity), ['10', '5']);
+  assert.deepEqual(after.lines.map((row) => [row.lineId, row.quantity]), [[lineId, '15']]);
 });
 
 test('UTC-RR-010 Sales không sửa được RR của người khác cùng kho', async (t) => {

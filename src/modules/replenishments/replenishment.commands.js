@@ -60,6 +60,7 @@ import {
   reviewRequired,
   suggestLines,
 } from "./replenishment.evaluation.js";
+import { replenishmentChange, replenishmentSnapshot } from "./replenishment.snapshot.js";
 import { transaction } from "../../shared/utils/persistence.js";
 import {
   CANCEL_PERMISSIONS,
@@ -513,7 +514,8 @@ export function createReplenishment(user, input) {
       });
       if (input.action === "SUBMIT") await submission(document, actor, session);
       await document.save({ session });
-      return { document, notify: document.workflowStatus === "SUBMITTED" ? notifyApprovers : undefined };
+      return { document, auditChanges: [replenishmentChange(null, document)],
+        notify: document.workflowStatus === "SUBMITTED" ? notifyApprovers : undefined };
     },
   ).catch((error) => {
     if (
@@ -541,6 +543,7 @@ export function updateReplenishment(user, id, input) {
       const document = await readRequest(id, actor, session);
       checkVersion(document, input.expectedVersion);
       requireRequestCreator(document, actor);
+      const before = replenishmentSnapshot(document);
       const statusBefore = document.workflowStatus;
       if (!editableStatuses.includes(statusBefore))
         throw validationError("Yêu cầu không còn được sửa");
@@ -562,20 +565,18 @@ export function updateReplenishment(user, id, input) {
         document.version = input.expectedVersion + 1;
         await submission(document, actor, session);
       }
+      const saved = await saveVersion(document, input.expectedVersion, session);
       return {
-        document: await saveVersion(document, input.expectedVersion, session),
+        document: saved,
         notify: document.workflowStatus === "SUBMITTED" ? notifyApprovers : undefined,
         versionBefore: input.expectedVersion,
         statusBefore,
-        ...(statusBefore !== document.workflowStatus && {
-          auditChanges: [
-            {
-              field: "workflowStatus",
-              before: statusBefore,
-              after: document.workflowStatus,
-            },
-          ],
-        }),
+        auditChanges: [
+          ...(statusBefore !== document.workflowStatus
+            ? [{ field: "workflowStatus", before: statusBefore, after: document.workflowStatus }]
+            : []),
+          replenishmentChange(before, saved),
+        ],
       };
     },
   );
@@ -590,6 +591,7 @@ export function submitReplenishment(user, id, input) {
     replay,
     async (session, actor) => {
       const document = await readRequest(id, actor, session);
+      const before = replenishmentSnapshot(document);
       checkVersion(document, input.expectedVersion);
       if (!same(document.createdBy, actor._id))
         throw forbiddenError("Chỉ người lập được gửi");
@@ -598,8 +600,10 @@ export function submitReplenishment(user, id, input) {
       await assessSavedRequest(document, actor, session, input.evaluations);
       document.version = input.expectedVersion + 1;
       await submission(document, actor, session);
+      const saved = await saveVersion(document, input.expectedVersion, session);
       return {
-        document: await saveVersion(document, input.expectedVersion, session),
+        document: saved,
+        auditChanges: [replenishmentChange(before, saved)],
         notify: notifyApprovers,
         versionBefore: input.expectedVersion,
       };
@@ -616,6 +620,7 @@ export function reviewReplenishment(user, id, input) {
     replay,
     async (session, actor) => {
       const document = await readRequest(id, actor, session);
+      const before = replenishmentSnapshot(document);
       checkVersion(document, input.expectedVersion);
       if (same(document.createdBy, actor._id))
         throw forbiddenError("Người duyệt phải khác người lập");
@@ -709,8 +714,10 @@ export function reviewReplenishment(user, id, input) {
         REJECT: "REJECTED",
         REVISE: "DRAFT",
       }[input.decision];
+      const saved = await saveVersion(document, input.expectedVersion, session);
       return {
-        document: await saveVersion(document, input.expectedVersion, session),
+        document: saved,
+        auditChanges: [replenishmentChange(before, saved)],
         versionBefore: input.expectedVersion,
         decisionId: approval._id,
         notify: notifySubmitter(document.header.submittedBy ?? document.createdBy, approval.reason),
@@ -752,6 +759,7 @@ export function cancelReplenishment(user, id, input) {
     },
     async (session, actor) => {
       const document = await readRequest(id, actor, session);
+      const before = replenishmentSnapshot(document);
       const statusBefore = document.workflowStatus;
       authorizeCancellation(actor, document, statusBefore);
       checkVersion(document, input.expectedVersion);
@@ -767,8 +775,10 @@ export function cancelReplenishment(user, id, input) {
       document.cancelReason = input.reason;
       document.cancelledBy = actor._id;
       document.cancelledAt = new Date();
+      const saved = await saveVersion(document, input.expectedVersion, session);
       return {
-        document: await saveVersion(document, input.expectedVersion, session),
+        document: saved,
+        auditChanges: [replenishmentChange(before, saved)],
         versionBefore: input.expectedVersion,
         statusBefore,
         reason: input.reason,
@@ -792,6 +802,7 @@ export function closeReplenishment(user, id, input) {
       if (permission === "purchase_order:create")
         requirePermission(actor, "replenishment_request:read");
       const document = await readRequest(id, actor, session);
+      const before = replenishmentSnapshot(document);
       checkVersion(document, input.expectedVersion);
       if (document.workflowStatus !== "APPROVED")
         throw validationError("Chỉ được đóng đề nghị ở trạng thái Đã duyệt");
@@ -810,8 +821,10 @@ export function closeReplenishment(user, id, input) {
       document.closureReason = input.reason.trim();
       document.closedBy = actor._id;
       document.closedAt = new Date();
+      const saved = await saveVersion(document, input.expectedVersion, session);
       return {
-        document: await saveVersion(document, input.expectedVersion, session),
+        document: saved,
+        auditChanges: [replenishmentChange(before, saved)],
         versionBefore: input.expectedVersion,
         reason: document.closureReason,
       };

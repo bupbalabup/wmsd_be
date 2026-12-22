@@ -1,14 +1,28 @@
-import { m, scoped, resources, ref, same, notFoundError, requirePermission } from './native.shared.js';
+import { redactPrices } from '../../shared/utils/redact-prices.js';
+import { withSnapshotNames } from '../../shared/utils/snapshot-names.js';
+import { canSeeReturnPrices, m, scoped, resources, ref, same, notFoundError, requirePermission } from './native.shared.js';
 
-// Keep only fields shared by all readers of a return. In particular, never copy
-// source prices, customer contact details or attachment metadata into a snapshot.
+const text = value => (value == null ? undefined : String(value));
+
+// Every value the author can edit. Source sale prices, delivery addresses and attachment metadata are never copied.
+// The return price is removed for readers who cannot see prices (returnActivity); the audit screen hides it and the
+// customer's contact details (audit-log.service.js).
 export function returnSnapshot(doc) {
+  const { header } = doc;
   return {
     id: String(doc._id), version: doc.version, status: doc.workflowStatus,
-    plannedDate: doc.header.plannedDate, note: doc.note,
+    plannedDate: header.plannedDate, note: doc.note, cancelReason: doc.cancelReason,
+    customerName: header.customerName, customerPhone: header.customerPhone,
+    customerRequestReference: header.customerRequestReference,
+    supplierId: text(header.supplierId), relatedStocktakeId: text(header.relatedStocktakeId),
     lines: doc.items.map(item => ({
+      lineId: String(item._id), productId: text(item.productId), lotId: text(item.lotId),
+      // An edit rebuilds the lines with new ids; the source row identifies the same line in both versions.
+      sourceLineId: text(item.details?.originalIssueLineId ?? item.details?.historicalExternalLineId ?? item.details?.originLineId),
       product: item.productNameSnapshot || String(item.productId),
       quantity: String(item.qtyBase), unit: item.baseUnitSnapshot, reason: item.details?.reason,
+      cartonQty: text(item.details?.cartonQtyBase ?? item.cartonQtyBase), plannedDate: item.details?.plannedDate,
+      agreedQty: text(item.details?.agreedQty), unitReturnPrice: text(item.details?.unitReturnPrice),
     })),
   };
 }
@@ -95,5 +109,11 @@ export async function returnActivity(user, resource, id, documentId) {
     : events.some(event => ['CREATE_' + code, 'DRAFT_' + code].includes(event.action));
   if (!created && doc.createdAt) events.unshift({ id: 'created', action: voucher ? 'CREATE_RETURN_VOUCHER' : 'CREATE_' + code,
     at: doc.createdAt, actor: actor(doc.createdBy), versionAfter: 1 });
+  const named = await withSnapshotNames(events.flatMap(event => [event.before, event.after]));
+  const present = snapshot => snapshot && (canSeeReturnPrices(user, resource) ? snapshot : redactPrices(snapshot));
+  events.forEach((event, index) => {
+    event.before = present(named[index * 2]);
+    event.after = present(named[index * 2 + 1]);
+  });
   return { id: String(doc._id), events: events.reverse() };
 }
