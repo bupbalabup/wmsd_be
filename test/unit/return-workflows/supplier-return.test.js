@@ -127,10 +127,10 @@ test('Chủ cửa hàng không được lập đề nghị trả tồn kho', asy
   await assert.rejects(createSupplierReturn(owner, input), { statusCode: 403 });
 });
 
-test('accountant can resubmit a returned supplier draft after stock checks', async t => {
+for (const status of ['DRAFT', 'PENDING_APPROVAL', 'READY']) test(`accountant can resubmit ${status} after stock checks`, async t => {
   mockPurchaseHistory(t, '3');
   const doc = new models.SupplierReturn({ _id: 'DTNCC-KTEST-261217-000001', documentNo: 'DTNCC-KTEST-261217-000001',
-    version: 2, workflowStatus: 'DRAFT', createdBy: accountant._id,
+    version: 2, workflowStatus: status, createdBy: accountant._id,
     header: { stockOrder: true, wasSubmitted: true, warehouseId: warehouse._id, supplierId: supplier._id } });
   read(t, models.SupplierReturn, 'findById', doc);
   captureVersionWrites(t, models.SupplierReturn);
@@ -169,7 +169,7 @@ test('Tra lô xuất trả yêu cầu đúng bộ lọc, tra tồn thông thư�
   assert.ok(lookupSchema.safeParse({ query: { kind: 'balances' } }).success);
 });
 
-test('executeStockOrder kiểm tra lại lô theo NCC trên đơn trước khi giữ hàng', async t => {
+test('executeStockOrder kiểm tra lại lô theo NCC trên đơn trước khi giữ hoặc xuất trực tiếp', async t => {
   mockPurchaseHistory(t, '10', id());
   const line = { _id: id(), productId: product._id, qtyBase: '4' };
   const doc = { _id: id(), workflowStatus: 'ISSUE_DRAFT', header: { stockOrder: true,
@@ -181,7 +181,7 @@ test('executeStockOrder kiểm tra lại lô theo NCC trên đơn trước khi g
   read(t, models.ProductBatch, 'findById', lot);
   read(t, models.WarehouseLocation, 'findById', { warehouseId: warehouse._id, locationType: 'STORAGE', isPickable: true, isActive: true });
   const reservations = captureSaves(t, models.StockReservation);
-  await assert.rejects(executeStockOrder('pick', doc, actor(), null, {
+  for (const step of ['pick', 'post']) await assert.rejects(executeStockOrder(step, doc, actor(), null, {
     lines: [{ lineId: String(line._id), balanceId: String(balance._id), qtyBase: '4' }],
   }), /Lô hàng không có phiếu nhập mua/);
   assert.equal(doc.workflowStatus, 'ISSUE_DRAFT');

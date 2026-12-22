@@ -69,8 +69,9 @@ async function purchaseReferences(supplierId, products, purchased, session, incl
   return result;
 }
 
-async function returnedAndCommitted(supplierId, productIds, session) {
+async function returnedAndCommitted(supplierId, productIds, session, excludeId) {
   const rows = await m.SupplierReturn.find({
+    ...(excludeId && { _id: { $ne: excludeId } }),
     'header.supplierId': supplierId,
     'items.productId': { $in: productIds },
     workflowStatus: { $nin: ['DRAFT', 'REJECTED', 'CANCELLED', 'REFUSED'] },
@@ -115,9 +116,9 @@ async function availableStock(warehouseId, productIds, purchased, session) {
   return result;
 }
 
-async function limits(supplierId, warehouseId, products, purchased, session) {
+async function limits(supplierId, warehouseId, products, purchased, session, excludeId) {
   const ids = products.map(row => row._id);
-  const committed = await returnedAndCommitted(supplierId, ids, session);
+  const committed = await returnedAndCommitted(supplierId, ids, session, excludeId);
   const stock = await availableStock(warehouseId, ids, purchased, session);
   return new Map(products.map(row => {
     const id = String(row._id);
@@ -149,7 +150,7 @@ export async function stockDraftReview(doc, session) {
   const ids = doc.items.map(item => item.productId);
   const bought = await purchasedProducts(doc.header.supplierId, ids, session, doc.header.warehouseId);
   const products = ids.map(_id => ({ _id }));
-  const available = await limits(doc.header.supplierId, doc.header.warehouseId, products, bought, session);
+  const available = await limits(doc.header.supplierId, doc.header.warehouseId, products, bought, session, doc._id);
   const references = await purchaseReferences(doc.header.supplierId, products, bought, session);
   return doc.items.map(item => ({ lineId: String(item._id), available: available.get(String(item.productId)).toFixed(),
     ...references.get(String(item.productId)) }));
@@ -172,7 +173,7 @@ export async function buildSupplierStockOrder(input, doc, actor, session) {
   const purchased = await purchasedProducts(supplierId, productIds, session, warehouseId);
   const products = await m.Product.find({ _id: { $in: productIds }, isActive: true }).session(session);
   const references = await purchaseReferences(supplierId, products, purchased, session, false);
-  const available = await limits(supplierId, warehouseId, products, purchased, session);
+  const available = await limits(supplierId, warehouseId, products, purchased, session, doc?._id);
   const order = doc ?? await envelope(m.SupplierReturn, actor, { warehouseId, supplierId, stockOrder: true },
     [], input.saveDraft ? 'DRAFT' : 'PENDING_APPROVAL', input.note);
   if (!same(order.header.warehouseId, warehouseId)) throw validationError('Không thể đổi kho của đơn trả hàng');
@@ -248,7 +249,10 @@ export async function executeStockOrder(step, doc, actor, session, input) {
     return cancelStockIssue(doc, await draftIssue(doc, session), actor, session, input);
   }
   const expectedState = { issue: 'READY', pick: 'ISSUE_DRAFT', pack: 'PICKED', post: 'PACKED' }[step];
-  if (doc.workflowStatus !== expectedState) throw validationError('Trạng thái không cho phép thao tác này');
+  const direct = step === 'post' && doc.workflowStatus === 'ISSUE_DRAFT' && input.lines?.length;
+  const pickedPost = step === 'post' && doc.workflowStatus === 'PICKED' && !input.lines;
+  if (step === 'post' && input.lines && !direct) throw validationError('Trạng thái không cho phép chọn lại vị trí xuất');
+  if (!direct && !pickedPost && doc.workflowStatus !== expectedState) throw validationError('Trạng thái không cho phép thao tác này');
   const warehouseId = doc.header.warehouseId;
 
   if (step === 'issue') {
@@ -261,7 +265,7 @@ export async function executeStockOrder(step, doc, actor, session, input) {
   }
 
   const issue = await draftIssue(doc, session);
-  if (step === 'pick') {
+  if (step === 'pick' || direct) {
     const purchased = await purchasedProducts(doc.header.supplierId, doc.items.map(item => item.productId), session);
     const allocations = new Set();
     const totals = new Map();
@@ -292,11 +296,13 @@ export async function executeStockOrder(step, doc, actor, session, input) {
         lineNo: issue.items.length + 1, sourceBalanceId: balance._id, cartonQtyBase, sources: [source(doc, item, 'SUPPLIER_DISPATCH', qtyBase)],
       });
       issue.items.push(issueLine);
-      await reserve(issue, issueLine, balance._id, actor, session, 'PICK');
+      if (!direct) await reserve(issue, issueLine, balance._id, actor, session, 'PICK');
     }
-    doc.workflowStatus = 'PICKED';
-    await saveVersion(issue, issue.version, session);
-    return voucherResult([issue]);
+    if (!direct) {
+      doc.workflowStatus = 'PICKED';
+      await saveVersion(issue, issue.version, session);
+      return voucherResult([issue]);
+    }
   }
 
   if (step === 'pack') {
@@ -325,9 +331,13 @@ export async function executeStockOrder(step, doc, actor, session, input) {
 
   const posting = beginStock(issue, actor, 'GI_SR', input);
   for (const item of issue.items) {
-    const staged = await m.StockReservation.findOne({ creationKey: reservationKey(issue, item, 'PACK') }).session(session);
-    if (!staged || !s.remainingReservation(staged).eq(String(item.qtyBase))) throw validationError('Lượng hàng tập kết đã thay đổi');
-    const { portions } = await takeStock(item.stagedBalanceId, item.qtyBase, item._id, posting, actor, session, {
+    const balanceId = direct || pickedPost ? item.sourceBalanceId : item.stagedBalanceId;
+    if (!direct) {
+      const hold = await m.StockReservation.findOne({ creationKey: reservationKey(issue, item, pickedPost ? 'PICK' : 'PACK') }).session(session);
+      if (!hold || !same(hold.balanceId, balanceId) || !s.remainingReservation(hold).eq(String(item.qtyBase)))
+        throw validationError('Lượng hàng đã giữ đã thay đổi');
+    }
+    const { portions } = await takeStock(balanceId, item.qtyBase, item._id, posting, actor, session, {
       reservationDocumentId: issue._id, allowOpening: true, captureReversal: true,
     });
     const sealed = portions.filter(portion => portion.packagingState === 'SEALED');
