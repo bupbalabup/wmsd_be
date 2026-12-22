@@ -10,7 +10,7 @@ import { putawayRows, taskPostings, postedItemIds, putawayConfirmationSummary } 
 import { putawayFinished, stagingProgress } from './staging-supply.js';
 import { exact } from '../../models/model-utils.js';
 import {
-  stocktakeLockedLocations, guardLocations, beginStock, balanceAt, moveStock, verifyCapacity, sourceContext, locationAt, INBOUND_LOCATION_TYPES,
+  stocktakeLocks, guardLocations, beginStock, balanceAt, moveStock, verifyCapacity, sourceContext, locationAt, INBOUND_LOCATION_TYPES,
 } from '../../shared/utils/stock.js';
 import { escapeRegex } from '../../shared/utils/movement-list.js';
 import { optionFields } from '../../shared/utils/movement-read-fields.js';
@@ -131,11 +131,11 @@ export async function putawayLocations(user, warehouseId) {
     WarehouseLocation.find({ warehouseId, isActive: true }).select(optionFields.location).lean(),
   ]);
   if (!warehouse) throw notFoundError();
-  const [occupiedRacks, frozen] = await Promise.all([rackContents(locations), stocktakeLockedLocations(locations.map(row => row._id))]);
+  const [occupiedRacks, frozen] = await Promise.all([rackContents(locations), stocktakeLocks(locations.map(row => row._id))]);
   return { locations: locations.map(row => ({ ...dto(row), clearHeightMm: String(warehouse.clearHeightMm ?? 0),
     rackOccupied: occupiedRacks.has(String(row._id)), occupiedBatchId: occupiedRacks.get(String(row._id))?.batchId,
     occupiedBatchIds: occupiedRacks.get(String(row._id))?.batchIds, occupiedProductIds: occupiedRacks.get(String(row._id))?.productIds,
-    occupiedVolumeMm3: occupiedRacks.get(String(row._id))?.occupiedVolumeMm3, lockedByStocktake: frozen.has(String(row._id)) })) };
+    occupiedVolumeMm3: occupiedRacks.get(String(row._id))?.occupiedVolumeMm3, lockedByStocktake: frozen.has(String(row._id)), stocktakeLock: frozen.get(String(row._id)) })) };
 }
 
 /** Opens the ITR + putaway TO of a receipt that has good lines. Idempotent: an existing pair is returned. */

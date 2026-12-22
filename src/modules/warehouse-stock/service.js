@@ -9,7 +9,7 @@ import { command, checkVersion, same, saveVersion } from '../../shared/utils/doc
 import { binFill, mapCapacity, rackContents } from '../../shared/utils/rack-contents.js';
 import { locationLoads, weightReadiness } from '../../shared/utils/location-space.js';
 import { locationVolume, productVolume } from '../../models/capacity.js';
-import { remainingReservation, verifyCapacity, guardWarehouses, stocktakeLockedLocations } from '../../shared/utils/stock.js';
+import { remainingReservation, verifyCapacity, guardWarehouses, stocktakeLocks } from '../../shared/utils/stock.js';
 import { stockQuantities } from '../../shared/utils/stock-availability-read.js';
 import { productAvailability } from '../../shared/utils/product-availability.js';
 import { skuOrNamePattern } from '../../shared/utils/product-search.js';
@@ -110,11 +110,11 @@ export async function warehouseDetail(user, id) { requirePermission(user, 'wareh
   const [loads, frozen] = await Promise.all([
     locationLoads(locations.filter(location => location.locationType === 'STORAGE').map(location => location._id), null, { includeReservations: true }),
     // 20/12/2026 (user request): the 3D map draws a lock barrier on cells frozen by a stocktake and refuses them.
-    stocktakeLockedLocations(locations.map(location => location._id)),
+    stocktakeLocks(locations.map(location => location._id)),
   ]);
   return { ...dto(row), locations: locations.map(location => { const load = loads.get(String(location._id));
     const held = contents.get(String(location._id));
-    return { ...dto(location), lockedByStocktake: frozen.has(String(location._id)), ...mapCapacity(location, row, held, load), ...(location.locationType === 'STORAGE' && { fill: binFill(location, row, held, load) }),
+    return { ...dto(location), lockedByStocktake: frozen.has(String(location._id)), stocktakeLock: frozen.get(String(location._id)), ...mapCapacity(location, row, held, load), ...(location.locationType === 'STORAGE' && { fill: binFill(location, row, held, load) }),
       ...(load && { reservedVolumeMm3: load.reservedVolumeMm3, load: { status: load.status, reason: load.reason, maxLoadKg: load.maxLoadKg,
         occupiedKg: load.occupiedKg, reservedKg: load.reservedKg, remainingKg: load.remainingKg, enforced: row.weightEnforcement === 'ENFORCED' } }) }; }),
     weightEnforcement: row.weightEnforcement ?? 'MONITOR' }; }

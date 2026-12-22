@@ -16,7 +16,7 @@
 ## Quy tắc nghiệp vụ
 
 - **CAT-01.** UC-72 chỉ cho tạo thủ công phần việc thiếu từ PURCHASE và OTHER hợp lệ, đã ghi sổ và chưa đảo. CUSTOMER_RETURN mở lệnh đã tạo lúc ghi sổ. Phiếu không có hàng tốt không cần lệnh.
-- **CAT-02.** Chỉ xét ô STORAGE cùng kho, hoạt động, kệ hoàn chỉnh và không bị khóa kiểm kê. Loại ô không đủ dữ liệu để tính chỗ trống. Không quy đổi ô không rõ kích thước thành ô vô hạn.
+- **CAT-02.** Chỉ xét ô STORAGE cùng kho, hoạt động, kệ hoàn chỉnh và không bị khóa kiểm kê. Loại ô không đủ dữ liệu để tính chỗ trống. Không quy đổi ô không rõ kích thước thành ô vô hạn. Nếu ô đã chọn bị khóa trước khi giữ chỗ hoặc xác nhận cất, thông báo lỗi nêu tên ô và số phiếu kiểm kê theo KK-03 của [kiểm kê](13-kiem-ke.md).
 - **CAT-03.** Kiểm tra một đơn vị hàng bằng cách sắp xếp ba cạnh hàng và ba cạnh ô từ nhỏ đến lớn. Mỗi cạnh hàng phải nhỏ hơn hoặc bằng cạnh ô tương ứng. Cho phép xoay. Không mô phỏng cách xếp nhiều kiện trong không gian 3D.
 - **CAT-04.** Dùng mm và mm³. Chiều cao hữu dụng lấy theo tầng kệ hoặc chiều cao sử dụng của kho. Tính trên tất cả lô có số dư dương và phần giữ chỗ còn hiệu lực.
 - **CAT-05.** Trừ chỗ đã giữ của công việc khác. Khi thay kế hoạch của cùng lệnh, không trừ trùng phần đang thay. Giữ chỗ không di chuyển tồn. Nhả chỗ phải có lý do. Khi xác nhận, tính phần đã tiêu thụ và phần còn hiệu lực.
