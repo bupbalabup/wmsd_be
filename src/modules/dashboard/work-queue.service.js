@@ -143,7 +143,7 @@ const VIEWS = {
       { key: "requests-today", label: "Yêu cầu cần giao hôm nay", hint: "Gồm yêu cầu đã xác nhận và giao một phần", permission: "customer_request:read",
         href: "/delivery-calendar", detail: (id) => `/customer-requests/${id}`, preview: deliveryPreview,
         read: sources.customerRequests({ status: COMMITTED_CUSTOMER_REQUEST_STATUSES.join(","), neededFrom: today, neededTo: today }) },
-      { key: "requests-draft", label: "Yêu cầu khách hàng nháp", hint: "Kiểm tra khả dụng rồi xác nhận, hoặc lập đề nghị nhập hàng", permission: "customer_request:read",
+      { key: "requests-draft", label: "Yêu cầu khách hàng", hint: "Kiểm tra khả dụng rồi xác nhận, hoặc lập đề nghị nhập hàng", permission: "customer_request:read",
         href: "/customer-requests?status=draft", read: sources.customerRequests({ status: "DRAFT" }) },
       { key: "requests-confirmed", label: "Yêu cầu đã xác nhận", hint: "Lập phiếu xuất cho lần giao tới", permission: "customer_request:read",
         href: "/customer-requests?status=confirmed", read: sources.customerRequests({ status: "CONFIRMED" }) },
