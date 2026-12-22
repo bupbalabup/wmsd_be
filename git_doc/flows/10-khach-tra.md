@@ -34,6 +34,8 @@ Khi lập, sửa đề nghị hoặc nhận hàng, chọn **Hộp** hoặc **Vi�
 
 ## Xét duyệt đề nghị
 
+Nếu trình duyệt không tải được mô-đun giao diện hoặc CSS khi mở chi tiết, trang thử tải lại ngay một lần rồi chờ 1,5 giây trước lần cuối. Quy tắc này áp dụng cho đường dẫn chi tiết không có tham số hoặc chỉ có `queue`, `from`. Nếu vẫn lỗi, bấm **Tải lại trang**. Việc tải lại không gửi quyết định duyệt. Nếu mất kết nối sau khi xác nhận, kiểm tra trạng thái và lịch sử trước khi thao tác tiếp.
+
 `POST /api/customer-returns/:id/review` yêu cầu `customer_return:review`, trạng thái `PENDING_APPROVAL`, `expectedVersion`, `idempotencyKey` và `decision`. Chỉ chủ cửa hàng khác người lập được quyết định. Màn chi tiết dùng `canReview` để hiển thị thao tác và `requestReview` để hiển thị quyết định, lý do gần nhất.
 
 - `APPROVE` duyệt toàn bộ. Kho được lập phiếu nhập.
@@ -70,7 +72,7 @@ Cả hai quyết định không duyệt phải có `reason` từ 1 đến 2.000 
 
 Nút **Lịch sử** mở nhật ký đề nghị và các lần kiểm hàng. `GET /api/customer-returns/:id/activity` áp dụng quyền `customer_return:read`, phạm vi kho và giới hạn người xem như trang chi tiết. Trên phiếu nhập, thêm `?documentId=<id phiếu nhập>` để chỉ xem thao tác của phiếu thuộc đề nghị đó.
 
-Nhật ký xếp lần mới nhất lên đầu, kèm người thao tác, vai trò, thời điểm và lý do nếu có. **Xem dữ liệu trước / sau** cho phép đối chiếu trạng thái, ngày hẹn, ghi chú và dòng hàng khi có dữ liệu đã lưu. Không suy diễn nội dung cũ từ phiên bản hiện tại.
+Nhật ký xếp lần mới nhất lên đầu, kèm người thao tác, vai trò, thời điểm và lý do nếu có. **Xem dữ liệu trước / sau** đối chiếu trạng thái, khách hàng, số điện thoại, ngày hẹn, ghi chú và từng dòng hàng (lô, số lượng, phần nguyên hộp, lý do) khi có dữ liệu đã lưu, đánh dấu ô đã đổi, dòng mới và dòng bị bỏ. Không suy diễn nội dung cũ từ phiên bản hiện tại.
 
 **Lịch nhận lại.** Sales Staff có thể nhập hoặc xóa **Ngày dự kiến nhận lại** trên bản nháp. Ngày mới tính theo giờ Việt Nam và không được trước hôm nay. Danh sách và lịch dùng ngày chung trên đề nghị (`header.plannedDate`). Ngày riêng của dòng hàng vẫn xem trong chi tiết. Khi đã gửi duyệt, đề nghị có ngày hẹn hiện trong **Công việc trong ngày → Nhận hàng khách trả**. Thao tác mở lịch không thay đổi tồn kho hoặc cấp quyền nhận hàng.
 

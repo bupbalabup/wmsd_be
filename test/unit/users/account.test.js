@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import bcrypt from 'bcryptjs';
-import { Role, User, Warehouse } from '../../../src/models/runtime.js';
+import * as models from '../../../src/models/runtime.js';
 import { createUser, getUserById, listUsers } from '../../../src/modules/users/user.service.js';
+import { userOpenWork } from '../../../src/modules/users/user-open-work.js';
 import { createUserSchema } from '../../../src/modules/users/user.validation.js';
 import { rolePermissions } from '../../../src/shared/utils/userRole.js';
 import { mailAppUrl, passwordMail } from '../../../src/shared/utils/mailer.js';
 import { mockTransaction, read } from '../../helpers/unit-persistence.js';
 import { actor, id, warehouse } from '../../helpers/unit-purchasing.js';
+
+const { Role, User, Warehouse } = models;
 
 const role = { _id: id(), code: 'WAREHOUSE', isActive: true };
 
@@ -156,4 +159,33 @@ test('UTC-BH-031 phân quyền kho chỉ dùng mã từ danh mục hiện hành'
   const permissions = rolePermissions(user);
   assert.ok(permissions.includes('stocktake:read'));
   assert.ok(!permissions.includes('legacy:x'));
+});
+
+test('userOpenWork liệt kê phiếu dở do tài khoản lập, được giao hoặc đang thao tác', async (t) => {
+  mockTransaction(t);
+  read(t, User, 'findById', account);
+  const mocks = {};
+  for (const name of ['ReplenishmentRequest', 'PurchaseOrder', 'CustomerRequest', 'SalesGoodsIssue', 'CustomerReturn', 'SupplierReturn',
+    'SupplierReturnIssue', 'GoodsInspection', 'GoodsReceipt', 'CustodyRelease', 'TransferOrder', 'Stocktake', 'OpeningStock']) {
+    mocks[name] = read(t, models[name], 'find', []);
+    read(t, models[name], 'countDocuments', 0);
+  }
+  const handled = id();
+  read(t, models.OperationRecord, 'distinct', [handled]);
+  read(t, models.TransferOrder, 'find', [{ _id: 'LDC-1', documentNo: 'LDC-1', workflowStatus: 'OPEN', header: { taskKind: 'PICK' }, createdAt: new Date('2026-12-20') }]);
+  read(t, models.TransferOrder, 'countDocuments', 1);
+  read(t, models.Stocktake, 'find', [{ _id: 'KK-1', documentNo: 'KK-1', workflowStatus: 'COUNTING', createdAt: new Date('2026-12-21') }]);
+  read(t, models.Stocktake, 'countDocuments', 1);
+  const work = await userOpenWork(account._id);
+  assert.equal(work.total, 2);
+  assert.deepEqual(work.items.map((row) => [row.documentNo, row.kind, row.status]), [['KK-1', null, 'COUNTING'], ['LDC-1', 'PICK', 'OPEN']]);
+  assert.deepEqual(models.TransferOrder.find.mock.calls[0].arguments[0].$or,
+    [{ createdBy: account._id }, { 'header.assignedTo': account._id }, { _id: { $in: [handled] } }]);
+  assert.deepEqual(mocks.PurchaseOrder.mock.calls[0].arguments[0].$or, [{ createdBy: account._id }]);
+});
+
+test('userOpenWork trả 404 khi tài khoản không tồn tại', async (t) => {
+  mockTransaction(t);
+  read(t, User, 'findById', null);
+  await assert.rejects(userOpenWork(id()), { statusCode: 404 });
 });

@@ -45,6 +45,9 @@ register('goods-receipts', null, async (user, id) => {
   return doc;
 });
 for (const [path, [Model, permission]] of Object.entries(resources)) {
+  // Return requests have their own history with the data before and after (return-workflows/workflow.routes.js).
+  // This router is mounted first, so registering them here would hide it.
+  if (['customer-returns', 'supplier-returns'].includes(path)) continue;
   register(path, permission, (user, id) => readReturn(Model, id, user, undefined, permission));
 }
 

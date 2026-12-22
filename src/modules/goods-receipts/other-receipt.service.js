@@ -1,3 +1,4 @@
+import { notifyStockLoss } from "../../shared/utils/sales-commitment-notifications.js";
 import { registerWarehouseWork } from '../../shared/utils/warehouse-work.js';
 import { nextDocumentFields } from '../../shared/utils/document-number.js';
 import { OtherGoodsReceipt, ApprovalHistory, WarehouseLocation } from "../../models/runtime.js";
@@ -349,6 +350,7 @@ export function reverseOtherReceipt(user, id, input) {
         .filter(Boolean)
         .join("\n");
       if (input.evidenceIds?.length) doc.evidenceIds.addToSet(...input.evidenceIds);
+      await notifyStockLoss(posting, `Đảo phiếu nhập ${doc.documentNo}`, session);
       return {
         document: await saveVersion(doc, input.expectedVersion, session),
         versionBefore: input.expectedVersion,

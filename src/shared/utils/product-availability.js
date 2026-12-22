@@ -64,6 +64,7 @@ export async function productAvailability(
         staging: exact(0),
         storage: exact(0),
         otherUse: exact(0),
+        stocktakeLocked: exact(0),
         committed: committed.get(id) ?? exact(0),
         incomingDocs: [...(incoming.get(id)?.values() ?? [])],
         lotsByWarehouse: new Map(),
@@ -84,6 +85,7 @@ export async function productAvailability(
     locationType,
     staging,
     blocked,
+    stocktakeLockedFree,
   } of balances) {
     const row = result.get(productId);
     let committedHeld = exact(0);
@@ -112,6 +114,7 @@ export async function productAvailability(
     row.otherUse = row.otherUse.plus(
       quantity.minus(free).minus(blocked ? 0 : committedHeld),
     );
+    row.stocktakeLocked = row.stocktakeLocked.plus(stocktakeLockedFree);
     if (!free.gt(0)) continue;
     const lots = row.lotsByWarehouse.get(String(warehouseId)) ?? new Map();
     addProductQuantity(lots, balance.batchId, free);

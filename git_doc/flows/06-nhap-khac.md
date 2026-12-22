@@ -19,7 +19,7 @@
 - **NK-02.** Chỉ hủy nháp với lý do. Chỉ khôi phục khi phiếu hiện tại và phiên bản nguồn đều là nháp của cùng phiếu. Kiểm tra lại lô, số lượng và điều kiện hiện tại trước khi lưu.
 - **NK-03.** Xem lịch sử qua `GET /goods-receipts/other/:id/history`. Gửi `POST /goods-receipts/other/:id/restore` với `sourceVersion`, `expectedVersion` và `operationKey`. Khôi phục V1 trong lúc đang ở V3 tạo V4, giữ V1–V3, tệp đã lưu và lịch sử người thao tác. Chỉ các phiên bản có nội dung đã lưu mới phục hồi được.
 - **NK-04.** Nếu đồng nghiệp đã lưu trước, tải bản mới và đối chiếu lại. Không lấy nội dung cũ gắn vào số phiên bản mới để vượt kiểm tra.
-- **NK-05.** Hàng GOOD vào staging và phát sinh việc cất hàng. Các mức chất lượng khác vào QUARANTINE. Nháp, gửi duyệt, trả về nháp và khôi phục đều không làm thay đổi tồn.
+- **NK-05.** Hàng GOOD vào staging và phát sinh việc cất hàng. Các mức chất lượng khác vào QUARANTINE. Nháp, gửi duyệt, trả về nháp và khôi phục đều không làm thay đổi tồn. Đảo phiếu đã ghi sổ làm thiếu hàng cho yêu cầu đã xác nhận thì hệ thống gửi [thông báo hụt hàng cho Sales Staff](09-ban-hang.md#thông-báo-hụt-hàng).
 
 ## Tác động tồn kho
 

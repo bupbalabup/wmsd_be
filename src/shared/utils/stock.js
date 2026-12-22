@@ -4,6 +4,7 @@ import {
   StockReservation,
   SalesGoodsIssue,
   StockTransaction,
+  Stocktake,
   StocktakeLocationLock,
   WarehouseLocation,
   Warehouse,
@@ -13,7 +14,12 @@ import {
 } from "../../models/runtime.js";
 import { exact } from "../../models/model-utils.js";
 import { checkBinCapacity } from "../../models/capacity.js";
-import { ApiError, validationError, versionConflict } from "./ApiError.js";
+import {
+  ApiError,
+  ERROR_CODES,
+  validationError,
+  versionConflict,
+} from "./ApiError.js";
 import { newId, same, hash } from "./document-command.js";
 import { cartonUnitCode } from "./conversions.js";
 import {
@@ -43,6 +49,69 @@ export async function guardWarehouses(ids, session) {
     if (!warehouse) throw validationError("Kho đã ngừng hoạt động");
   }
 }
+
+/** Locked locations -> the slip that locks them. Usable wherever only `has(locationId)` is needed. */
+export async function stocktakeLocks(locationIds, session) {
+  const ids = [...new Set((locationIds || []).filter(Boolean).map(String))];
+  if (!ids.length) return new Map();
+  const locks = await StocktakeLocationLock.find({
+    locationId: { $in: ids },
+    status: "LOCKED",
+  })
+    .select("locationId stocktakeId")
+    .session(session)
+    .lean();
+  if (!locks.length) return new Map();
+  const slips = await Stocktake.find({
+    _id: { $in: locks.map((lock) => lock.stocktakeId) },
+  })
+    .select("documentNo")
+    .session(session)
+    .lean();
+  const numbers = new Map(
+    slips.map((slip) => [String(slip._id), slip.documentNo]),
+  );
+  return new Map(
+    locks.map((lock) => [
+      String(lock.locationId),
+      {
+        stocktakeId: String(lock.stocktakeId),
+        stocktakeNo: numbers.get(String(lock.stocktakeId)) ?? null,
+      },
+    ]),
+  );
+}
+
+/** Names every locked location and its slip, so the warehouse knows which stocktake to finish first. */
+async function stocktakeLockedError(locationIds, session) {
+  const locks = await stocktakeLocks(locationIds, session);
+  const rows = await WarehouseLocation.find({ _id: { $in: [...locks.keys()] } })
+    .select("code name")
+    .sort({ code: 1 })
+    .session(session)
+    .lean();
+  const locations = rows.map((row) => ({
+    locationId: String(row._id),
+    locationName: row.name?.trim() || row.code,
+    ...locks.get(String(row._id)),
+  }));
+  const bySlip = Map.groupBy(locations, (row) => row.stocktakeNo);
+  const text = [...bySlip]
+    .map(
+      ([slip, group]) =>
+        `Ô ${group.map((row) => row.locationName).join(", ")} đang khóa kiểm kê${slip ? ` theo phiếu ${slip}` : ""}`,
+    )
+    .join(". ");
+  return new ApiError(
+    400,
+    `${text}. Hãy hoàn thành phiếu kiểm kê rồi thực hiện lại.`,
+    {
+      code: ERROR_CODES.STOCKTAKE_LOCKED,
+      details: { locations },
+    },
+  );
+}
+
 // Khóa tuần tự kho và các vị trí bằng cách tăng operationVersion, đồng thời chặn vị trí ngừng hoạt động hoặc đang khóa kiểm kê.
 export async function guardLocations(ids, session) {
   const scoped = await WarehouseLocation.find({
@@ -54,6 +123,7 @@ export async function guardLocations(ids, session) {
     scoped.map((location) => location.warehouseId),
     session,
   );
+  const locked = [];
   for (const locationId of [
     ...new Set(ids.filter(Boolean).map(String)),
   ].sort()) {
@@ -76,8 +146,9 @@ export async function guardLocations(ids, session) {
         status: "LOCKED",
       }).session(session)
     )
-      throw validationError("Vị trí đang khóa kiểm kê");
+      locked.push(locationId);
   }
+  if (locked.length) throw await stocktakeLockedError(locked, session);
 }
 // Read-side helper for every option/lookup that offers stock (decision 22 Nov 2026, same for every role):
 // stock in a location held by an active stocktake lock (status LOCKED) has zero selectable quantity.

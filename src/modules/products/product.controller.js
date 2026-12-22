@@ -64,6 +64,8 @@ export const changeStatus = catchAsync(async (req, res) => {
   formatApiResponse(res, { data });
 });
 
+export const openOrders = respondWithData((req) => service.productOpenOrders(req.user, req.validated.params.id));
+
 export const policies = catchAsync(async (req, res) => {
   const data = await service.listPolicies(
     req.user,

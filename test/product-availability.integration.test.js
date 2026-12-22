@@ -210,6 +210,53 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
     assert.deepEqual([row.onHandBase, row.committedBase, row.availableBase], ['10', '0', '10']);
   });
 
+  test('A1b Hai phiếu nhập cùng lô: hàng bán từ tập kết trừ vào phần còn phải cất của phiếu nhập trước', async () => {
+    const rfx = await createFixture({ piecesPerCarton: 10 });
+    const receiveLot = async () => {
+      const po = await createPurchaseOrder(rfx, { pieces: [100], status: 'OPEN' });
+      const inspection = await createDraft(api, rfx, po, { lines: [line(po, rfx, { enteredQty: '10' })] });
+      const received = expectOk(await receive(api, inspection, rfx.worker));
+      const receipt = await m.PurchaseReceipt.findById(received.resultRefs.find((ref) => ref.documentType === 'goods_receipts').documentId).orFail();
+      const requirement = await m.InternalTransferRequirement.findOne({ 'header.sourceDocumentId': receipt._id }).orFail();
+      const task = await m.TransferOrder.findOne({ 'header.requirementId': requirement._id }).orFail();
+      return { receipt, requirement, task };
+    };
+    const first = await receiveLot(), second = await receiveLot();
+    const view = async ({ task }) => {
+      const { status, lines: [row] } = expectStatus(await api('GET', `/putaway/tasks/${enc(task._id)}`, undefined, rfx.worker));
+      return [status, row.requestedQtyBase, row.remainingQtyBase, row.leftStagingQtyBase];
+    };
+    const put = async ({ task, receipt }, qtyBase) => post(`/putaway/tasks/${enc(task._id)}/confirm`,
+      commandBody(await m.TransferOrder.findById(task._id).orFail(), {
+        destinations: [{ receiptLineId: String(receipt.items[0]._id), locationId: String((await newLocation(rfx.warehouse))._id), qtyBase }],
+      }), rfx.worker);
+    const sell = async (quantity) => {
+      const order = await createOrder([lineOf(rfx.product, quantity)], rfx.sales);
+      expectStatus(await action(order, 'confirm', {}, rfx.sales));
+      return issueDoc(expectStatus(await directIssue(order, quantity, rfx.sales), 201).id);
+    };
+    const postIssue = async (issue) => expectOk(await post(`/goods-issues/${enc(issue._id)}/post`, commandBody(issue, { recipientName: 'Người nhận' }), rfx.worker));
+
+    await postIssue(await sell(40));
+    assert.deepEqual(await view(first), ['OPEN', '100', '60', '40'], 'phiếu trước giảm phần còn phải cất, số nhập giữ nguyên');
+    assert.deepEqual(await view(second), ['OPEN', '100', '100', '0'], 'phiếu sau không bị trừ');
+
+    const held = await sell(60);
+    assert.deepEqual(await view(first), ['OPEN', '100', '0', '100'], 'hàng đang giữ còn ở tập kết nên lệnh chưa đóng');
+    assert.equal((await put(first, '10')).status, 400, 'không cất hàng của phiếu sau');
+    expectStatus(await put(second, '30'));
+    assert.deepEqual(await view(second), ['PARTIAL', '100', '70', '0']);
+
+    await postIssue(held);
+    assert.equal((await view(first))[0], 'CONFIRMED', 'phần của phiếu trước đã bán hết nên lệnh tự đóng');
+    assert.equal((await m.InternalTransferRequirement.findById(first.requirement._id)).workflowStatus, 'COMPLETED');
+    assert.deepEqual(await view(second), ['PARTIAL', '100', '70', '0']);
+    expectStatus(await put(second, '70'));
+    assert.deepEqual(await view(second), ['CONFIRMED', '100', '0', '0'], 'phiếu sau cất đủ hàng của mình');
+    for (const { receipt } of [first, second])
+      assert.equal(String((await m.PurchaseReceipt.findById(receipt._id)).items[0].qtyBase), '100', 'số lượng nhập không đổi');
+  });
+
   test('A2 Hai phiếu nháp cùng CRQ: khóa riêng từng phiếu, sửa, hủy, ghi sổ từng phần', async () => {
     const { product, balance } = await shelfStock(10);
     await openPo(product, 10);
@@ -396,6 +443,129 @@ describe('Khả dụng và giữ hàng theo số lượng (PLAN_kha_dung_giu_han
     const notices = await m.Notification.find({ recipientId: fx.sales._id, sourceType: 'customer_requests', sourceId: order._id }).lean();
     assert.equal(notices.length, 1);
     assert.equal(notices[0].type, 'SALES_SHORTAGE');
+  });
+
+  const lossNotices = (order) => m.Notification.find({ sourceType: 'customer_requests', sourceId: order._id, eventKey: /^SALES_STOCK_LOSS:/ }).lean();
+  /** Counts one shelf through the public stocktake workflow and lets the owner approve the difference. */
+  async function stocktakeShelf(bin, countedQtyBase) {
+    const slip = expectOk(await post('/stocktakes', { idempotencyKey: key(), warehouseId: String(fx.warehouse._id), reason: 'Kiểm kê đột xuất',
+      scope: { locationIds: [String(bin._id)] } }, fx.owner));
+    const id = slip.id;
+    const step = async (name, fields = {}, actor = fx.worker) =>
+      expectOk(await post(`/stocktakes/${enc(id)}/${name}`, commandBody(await m.Stocktake.findById(id).orFail(), fields), actor));
+    await step('activate');
+    return { id, finish: async () => {
+      const snapshot = await m.StocktakeSnapshot.findOne({ stocktakeId: id }).orFail();
+      await step('counts', { targetType: 'STOCK', snapshotId: String(snapshot._id), countedQtyBase: String(countedQtyBase) });
+      const count = await m.StocktakeCount.findOne({ stocktakeId: id, snapshotId: snapshot._id }).orFail();
+      if (Number(countedQtyBase) !== Number(snapshot.bookQtyBase))
+        await step('count-reason', { snapshotId: String(snapshot._id), countId: String(count._id), reasonCode: 'OTHER', reasonNote: 'Thiếu hàng thực tế' });
+      await step('reconcile');
+      await step('approve-differences', { all: true }, fx.owner);
+      assert.equal((await m.Stocktake.findById(id)).workflowStatus, 'COMPLETED');
+    } };
+  }
+
+  test('T5.3 Kiểm kê làm hụt hàng đã cam kết: báo từng yêu cầu bị ảnh hưởng, kể cả khi đang chờ hàng về; đủ hàng thì không báo', async () => {
+    const { product, bin } = await shelfStock(20);
+    const first = await createOrder([lineOf(product, 8)]);
+    const second = await createOrder([lineOf(product, 7)]);
+    await confirmOrder(first); await confirmOrder(second);
+    await openPo(product, 50);
+
+    await (await stocktakeShelf(bin, 15)).finish();
+    assert.equal((await lossNotices(first)).length, 0, 'còn đủ 15 cho 15 đã cam kết');
+
+    const slip = await stocktakeShelf(bin, 11);
+    assert.equal((await lossNotices(first)).length, 0, 'khóa ô chưa phải mất hàng');
+    await slip.finish();
+    for (const [order, other] of [[first, second], [second, first]]) {
+      const [notice, ...rest] = await lossNotices(order);
+      assert.equal(rest.length, 0);
+      assert.equal(String(notice.recipientId), String(fx.sales._id));
+      const slipNo = (await m.Stocktake.findById(slip.id)).documentNo;
+      for (const text of [slipNo, 'thiếu 4 Viên', other.documentNo]) assert.ok(notice.message.includes(text), `${text}: ${notice.message}`);
+    }
+  });
+
+  test('T5.4 Đảo phiếu nhập làm hụt hàng: người lập bị khóa thì báo Sales cùng kho', async () => {
+    const rfx = await createFixture({ piecesPerCarton: 10 });
+    const colleague = await m.User.create({ username: `sales-${key()}`, fullName: 'SALES 2', passwordHash: 'test-only-unused',
+      roleId: rfx.sales.roleId._id, warehouseIds: [rfx.warehouse._id] });
+    const po = await createPurchaseOrder(rfx, { pieces: [20] });
+    expectOk(await receive(api, await createDraft(api, rfx, po, { lines: [line(po, rfx)] }), rfx.worker));
+    const purchase = await m.PurchaseReceipt.findOne({ 'header.purchaseOrderId': po._id }).orFail();
+    const order = await createOrder([lineOf(rfx.product, 15)], rfx.sales);
+    expectStatus(await action(order, 'confirm', {}, rfx.sales));
+    await m.User.updateOne({ _id: rfx.sales._id }, { $set: { isActive: false } });
+
+    const freshPo = await m.PurchaseOrder.findById(po._id).orFail();
+    expectOk(await post(`/goods-receipts/purchase/${enc(purchase._id)}/reverse`, {
+      operationKey: key(), expectedVersion: purchase.version, expectedPoVersion: freshPo.version, reason: 'Nhập nhầm phiếu',
+    }, rfx.worker));
+    const [notice, ...rest] = await lossNotices(order);
+    assert.equal(rest.length, 0);
+    assert.equal(String(notice.recipientId), String(colleague._id));
+    assert.ok(notice.message.includes(`Đảo phiếu nhập ${purchase.documentNo}`) && notice.message.includes('thiếu 15 Viên'), notice.message);
+  });
+
+  test('T5.4.1 Trả nhà cung cấp lấn vào hàng đã cam kết: ghi sổ xong thì người lập yêu cầu nhận thông báo', async () => {
+    const rfx = await createFixture({ piecesPerCarton: 10 });
+    const po = await createPurchaseOrder(rfx, { pieces: [20] });
+    expectOk(await receive(api, await createDraft(api, rfx, po, { lines: [line(po, rfx)] }), rfx.worker));
+    const shelf = await newLocation(rfx.warehouse);
+    const balance = await seedStock(rfx.lot, shelf, 10);
+    const order = await createOrder([lineOf(rfx.product, 25)], rfx.sales);
+    expectStatus(await action(order, 'confirm', {}, rfx.sales));
+
+    const created = expectOk(await post('/supplier-returns', { stockOrder: true, idempotencyKey: key(), warehouseId: String(rfx.warehouse._id),
+      supplierId: String(rfx.supplier._id), note: 'Trả hàng dư', lines: [{ productId: String(rfx.product._id), qtyBase: '10', unitReturnPrice: '1000' }] }, rfx.accountant));
+    const doc = () => m.SupplierReturn.findById(created.id).orFail();
+    const step = async (path, fields, actor) => expectOk(await post(`/supplier-returns/${enc(created.id)}/${path}`, commandBody(await doc(), fields), actor));
+    await step('review', { decision: 'APPROVE' }, rfx.owner);
+    await step('stock/issue', {}, rfx.worker);
+    assert.equal((await lossNotices(order)).length, 0);
+    await step('stock/post', { lines: [{ lineId: String((await doc()).items[0]._id), balanceId: String(balance._id), qtyBase: '10' }] }, rfx.worker);
+    const [notice, ...rest] = await lossNotices(order);
+    assert.equal(rest.length, 0);
+    assert.equal(String(notice.recipientId), String(rfx.sales._id));
+    assert.ok(notice.message.includes('Trả nhà cung cấp') && notice.message.includes('thiếu 5 Viên'), notice.message);
+  });
+
+  test('T5.5 Ô vừa khóa kiểm kê: chuyển vị trí và cất hàng báo tên ô, phiếu kiểm kê và danh sách ô trả kèm phiếu', async () => {
+    const { balance, bin } = await shelfStock(10);
+    const target = await newLocation();
+    await m.WarehouseLocation.updateOne({ _id: target._id }, { $set: { name: 'Kệ A tầng 2' } });
+    const move = async () => post('/location-movements', {
+      idempotencyKey: key(), warehouseId: String(fx.warehouse._id), reason: 'Chuyển ô',
+      lines: [{ sourceBalanceId: String(balance._id), sourceBalanceVersion: (await m.InventoryBalance.findById(balance._id)).version,
+        toLocationId: String(target._id), enteredUnit: 'Viên', enteredQty: '1', packagingState: 'LOOSE' }],
+    }, fx.worker);
+    const task = expectOk(await move());
+    const po = await createPurchaseOrder(fx, { pieces: [20] });
+    await staging();
+    expectOk(await receive(api, await createDraft(api, fx, po, { lines: [line(po, fx)] }), fx.worker));
+    const purchase = await m.PurchaseReceipt.findOne({ 'header.purchaseOrderId': po._id }).orFail();
+    const requirement = await m.InternalTransferRequirement.findOne({ 'header.sourceDocumentId': purchase._id }).orFail();
+    const putaway = await m.TransferOrder.findOne({ 'header.requirementId': requirement._id }).orFail();
+    const slip = await stocktakeShelf(target, 0);
+    const slipNo = (await m.Stocktake.findById(slip.id)).documentNo;
+    const doc = await m.TransferOrder.findById(task.id).orFail();
+    const confirm = await post(`/location-movements/${enc(doc._id)}/confirm`, commandBody(doc, {
+      lines: [{ lineId: String(doc.items[0]._id), actualQtyBase: '1' }],
+    }), fx.worker);
+    const destinations = [{ receiptLineId: String(purchase.items[0]._id), locationId: String(target._id), qtyBase: '10' }];
+    const store = await post(`/putaway/tasks/${enc(putaway._id)}/confirm`, commandBody(putaway, { destinations }), fx.worker);
+    const hold = await post(`/putaway/tasks/${enc(putaway._id)}/destination-reservations`, commandBody(putaway, { destinations }), fx.worker);
+    for (const res of [confirm, await move(), store, hold]) {
+      assert.equal(res.status, 400, show(res));
+      assert.equal(res.body.code, 'ERR-STK-400-001');
+      assert.ok(res.body.message.includes('Kệ A tầng 2') && res.body.message.includes(slipNo), res.body.message);
+      assert.deepEqual(res.body.details.locations, [{ locationId: String(target._id), locationName: 'Kệ A tầng 2', stocktakeId: String(slip.id), stocktakeNo: slipNo }]);
+    }
+    const options = expectStatus(await api('GET', `/location-movements/options?warehouseId=${fx.warehouse._id}`, undefined, fx.worker));
+    assert.deepEqual(options.locations.find(row => row.id === String(target._id)).stocktakeLock, { stocktakeId: String(slip.id), stocktakeNo: slipNo });
+    assert.equal(options.locations.find(row => row.id === String(bin._id)).stocktakeLock, undefined);
   });
 
   test('T9 Cảnh báo lô tính trong một kho; phần chờ hàng về không cộng Đang giữ của đơn khác vào dòng mới', async () => {

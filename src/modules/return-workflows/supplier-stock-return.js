@@ -1,3 +1,4 @@
+import { notifyStockLoss } from '../../shared/utils/sales-commitment-notifications.js';
 import { returnSnapshot, voucherResult } from './return-activity.js';
 import { UNIT } from '../../shared/utils/units.js';
 import { effectiveQuantities } from '../../shared/utils/stock-ledger-read.js';
@@ -348,6 +349,7 @@ export async function executeStockOrder(step, doc, actor, session, input) {
   issue.header.issuedAt = now;
   issue.header.issuedBy = actor._id;
   await savePosted(issue, posting, actor, session);
+  await notifyStockLoss(posting, `Trả nhà cung cấp ${issue.documentNo}`, session);
   doc.workflowStatus = 'COMPLETED';
   doc.closure = { closedBy: actor._id, closedAt: now, reason: 'Đã xuất trả nhà cung cấp' };
   return { ...voucherResult([issue]), stockTransactionId: posting._id };

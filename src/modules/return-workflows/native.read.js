@@ -23,10 +23,7 @@ export async function parent(user,id,session,write=false){
   return doc;
  }throw notFoundError();
 }
-const canSeeReturnPrices=(user,resource)=>{
- const role=currentRole(user)?.code;
- return ['OWNER','ACCOUNTANT'].includes(role)||(resource==='customer-returns'&&role==='SALES');
-};
+const {canSeeReturnPrices}=s;
 const presentReturn=(user,resource,doc)=>canSeeReturnPrices(user,resource)?doc:redactPrices(doc);
 export async function list(user,resource,query){
  const [Model,permission]=s.resources[resource];requirePermission(user,permission);const filter={...scope(user)};

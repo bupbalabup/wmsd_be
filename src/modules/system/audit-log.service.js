@@ -200,10 +200,12 @@ export const listQuery = z.object({
 // Match whole words of a camelCase/snake_case key so `passwordHash` and `tokenCount` are hidden but `passed` or `bypass` are not.
 const SENSITIVE_WORDS = new Set(["password", "passwd", "pass", "hash", "token", "tokens", "otp", "secret", "salt"]);
 const isSensitiveKey = (key) => String(key).replace(/([a-z\d])([A-Z])/g, "$1 $2").toLowerCase().split(/[^a-z\d]+/).some((word) => SENSITIVE_WORDS.has(word));
+// Contact details and return prices of a return snapshot are available only in its own history.
+const SCOPED_KEYS = new Set(["customerName", "customerPhone", "unitReturnPrice"]);
 export const REDACTED = "[ĐÃ ẨN]";
 export function redact(value, key = "") {
   // Contact details and delivery addresses are available only through the scoped request history.
-  if (key === CUSTOMER_REQUEST_SNAPSHOT || key === 'otherReceiptVersion' || isSensitiveKey(key)) return value == null ? value : REDACTED;
+  if (key === CUSTOMER_REQUEST_SNAPSHOT || key === 'otherReceiptVersion' || SCOPED_KEYS.has(key) || isSensitiveKey(key)) return value == null ? value : REDACTED;
   if (Array.isArray(value)) return value.map((item) => redact(item, key));
   if (value && typeof value === "object" && !(value instanceof Date)) return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redact(v, k)]));
   return value;

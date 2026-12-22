@@ -129,9 +129,11 @@ test("UC-46 | warehouseDetail | 3D fill state tells a full bin from one with vol
   read(m.Product, 'find', [product]);
   read(m.TransferOrder, 'find', []);
   // 20/12/2026: B3 is frozen by a stocktake; the 3D map draws a lock barrier on it.
-  read(m.StocktakeLocationLock, 'find', [{ locationId: id(3) }]);
+  read(m.StocktakeLocationLock, 'find', [{ locationId: id(3), stocktakeId: id(30) }]);
+  read(m.Stocktake, 'find', [{ _id: id(30), documentNo: 'KK-01' }]);
   const [atLimit, full, lastKg, noLimit] = (await warehouseDetail(user(), warehouse._id)).locations;
   assert.deepEqual([atLimit, full, lastKg, noLimit].map(row => row.lockedByStocktake), [false, true, false, false]);
+  assert.deepEqual(full.stocktakeLock, { stocktakeId: id(30), stocktakeNo: 'KK-01' });
   // 40 tiles × 2 kg fill the 80 kg limit while 60 tiles of volume remain.
   assert.deepEqual([atLimit.fill.state, atLimit.fill.volumeRoomBase, atLimit.fill.loadRoomBase], ['LOAD_LIMIT', '60', '0']);
   assert.deepEqual([full.fill.state, full.fill.volumeRoomBase, full.fill.freeVolumeMm3], ['FULL', '0', '0']);
