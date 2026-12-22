@@ -36,8 +36,7 @@ export function canReadReplenishment(user, document) {
   );
 }
 
-// 19/12/2026: a request never sent for approval is private to its creator. Once sent, the Store Owner keeps
-// seeing it, also after returning it for changes.
+// Bản nháp chưa từng gửi duyệt chỉ người lập thấy; khi đã có submittedAt thì chủ cửa hàng vẫn xem được dù phiếu bị trả về sửa.
 export const visibleDraft = (user, document) =>
   sameId(document.createdBy, user._id) || !!document.header?.submittedAt;
 

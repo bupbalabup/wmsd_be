@@ -45,6 +45,7 @@ const definitions = [
 export const RECEIPT_KINDS = definitions.map(([path, kind, , permission]) => ({ path, kind, permission }));
 const definitionByPath = new Map(definitions.map(entry => [entry[0], entry]));
 
+// Chuyển phiếu nhập sang DTO và gắn thêm object capabilities (quyền bật/tắt nút thao tác) riêng cho loại OTHER.
 const response = (receipt, user) => {
   const value = dto(receipt);
   if (receipt.documentKind === 'OTHER') {
@@ -76,6 +77,7 @@ export async function authorizeReceiptRead(user, receipt) {
   }
 }
 
+// Kiểm tra quyền đọc theo loại phiếu và ghép thông tin hiển thị (tên kho, người lập/ghi sổ, trạng thái lệnh cất hàng và chất lượng từ sổ kho).
 async function scopedDetail(user, receipt) {
   await authorizeReceiptRead(user, receipt);
   const value = response(receipt, user);
@@ -124,6 +126,7 @@ async function scopedDetail(user, receipt) {
   return value;
 }
 
+// Tìm phiếu nhập theo Model và id (sau khi check quyền đọc chung), rồi chuyển cho scopedDetail kiểm tra phạm vi và bổ sung dữ liệu.
 async function receiptDetail(user, Model, id, permission) {
   requirePermission(user, permission);
   const query = Model.findById(id);
@@ -171,6 +174,7 @@ const receiptListFields = {
 const receiptListSort = { createdAt: -1, _id: -1 };
 const purchaseDraftStatuses = ['DRAFT', 'CANCELLED'];
 
+// Trả biểu thức MongoDB Aggregation lấy ID chứng từ nguồn từ header, nếu thiếu thì lùi về phần tử khớp trong mảng sources[].
 const documentLink = (headerField, collection) => ({
   $ifNull: [headerField, { $arrayElemAt: [
     { $map: {
@@ -184,6 +188,7 @@ const documentLink = (headerField, collection) => ({
   ] }],
 });
 
+// Trả stage $lookup nối GoodsArrival cùng kho để lấy thông tin chuyến giao và NCC trong truy vấn danh sách/tìm kiếm phiếu nhập.
 const arrivalLookup = (arrivalId, projection) => ({
   $lookup: {
     from: GoodsArrival.collection.name,

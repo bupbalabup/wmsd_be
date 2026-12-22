@@ -164,6 +164,7 @@ export async function lineQuantities(
 export const cartonFactor = (item, cartonCodes) =>
   isCartonLine(item, cartonCodes) ? exact(item.baseUnitsPerUnit) : null;
 
+// Làm tròn xuống lượng tồn rảnh thành bội số thùng nguyên theo hệ số thùng (không phải "miễn phí thùng").
 export function cartonFree(free, factor) {
   return factor ? free.div(factor).floor().mul(factor) : free;
 }

@@ -54,7 +54,9 @@ export function serialize(value) {
   return value;
 }
 
+// Chuyển document MongoDB sang object JSON phẳng (serialize ObjectId/Decimal128/Date) và gắn thêm trường id dạng chuỗi.
 export const dto = (row) => (row ? { ...serialize(row), id: String(row._id) } : null);
+// Truy vấn danh sách phân trang chuẩn cho Model kèm tổng số bản ghi và chuyển từng dòng qua dto.
 export async function page(Model, filter, query, select) {
   const {
     page = 1,
@@ -74,7 +76,7 @@ export async function page(Model, filter, query, select) {
   return { items: rows.map(dto), total, page, limit };
 }
 
-// These catalogues deliberately have no synthetic version field.
+// Cập nhật danh mục bằng khóa lạc quan theo updatedAt (vì bảng danh mục không dùng trường version) và ép tiến timestamp tối thiểu 1ms.
 export async function updateCatalogue(
   Model,
   id,

@@ -24,7 +24,7 @@ export const countUnitOf = (poItem, cartonCodes) =>
 const SCALE = 6;
 const factorOf = (poItem) => exact(String(poItem.baseUnitsPerUnit));
 
-/** A PO-side base amount (ordered or short-closed) in the line's counting unit. */
+// Đổi số lượng lưu phía PO (qtyBase/cancelledRemainderQtyBase) sang đơn vị đếm của dòng (thùng nếu đặt theo thùng, ngược lại là đơn vị gốc).
 export function orderSideCount(poItem, qtyBase, cartonCodes) {
   const value = exact(String(qtyBase ?? "0"));
   return countsInCartons(poItem, cartonCodes)
@@ -32,7 +32,7 @@ export function orderSideCount(poItem, qtyBase, cartonCodes) {
     : value;
 }
 
-/** A counting-unit amount as a PO-side base amount, the form cancelledRemainderQtyBase is stored in. */
+// Đổi lượng theo đơn vị đếm của dòng ngược về đơn vị gốc theo hệ số PO để lưu vào cancelledRemainderQtyBase.
 export function orderSideBase(poItem, count, cartonCodes) {
   const value = exact(String(count ?? "0"));
   // Rounded to the stored scale; with a factor of 1 or more, orderSideCount reads the same count back.
@@ -41,11 +41,7 @@ export function orderSideBase(poItem, count, cartonCodes) {
     : value;
 }
 
-/**
- * Receipt rows ({ qtyBase, packagingSnapshot }) in the line's counting unit.
- * Cartons: rows are summed per carton size first, so loose pieces that make up whole cartons count exactly.
- * A row without a lot carton size falls back to the PO factor.
- */
+// Cộng lượng đã nhận từ các dòng phiếu nhập theo đơn vị đếm của dòng PO; nếu đếm theo thùng thì gom theo quy cách thùng từng lô để khỏi lệch hệ số.
 export function receivedCount(poItem, rows, cartonCodes) {
   if (!countsInCartons(poItem, cartonCodes))
     return rows.reduce((sum, row) => sum.plus(String(row.qtyBase)), exact("0"));
@@ -55,7 +51,7 @@ export function receivedCount(poItem, rows, cartonCodes) {
   return total;
 }
 
-/** Display parts use each receipt's carton size, independent of the PO conversion. */
+// Tách lượng đã nhận của dòng đặt theo thùng thành số thùng nguyên và phần lẻ theo đúng quy cách từng lô để hiển thị.
 export function receivedParts(poItem, rows, cartonCodes) {
   if (!countsInCartons(poItem, cartonCodes)) return null;
   let cartons = exact("0");

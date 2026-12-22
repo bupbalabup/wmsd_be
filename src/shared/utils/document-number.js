@@ -72,6 +72,7 @@ export const modelDocumentTypes = {
   StocktakePlan: "ST_SCHEDULE",
   OpeningStock: "OPENING",
 };
+// Lấy chuỗi ngày YYMMDD theo múi giờ Việt Nam (Asia/Ho_Chi_Minh) để nhúng vào mã chứng từ.
 export function numberPeriod(now = new Date()) {
   const p = Object.fromEntries(
     new Intl.DateTimeFormat("en-GB", {
@@ -91,6 +92,7 @@ const shortWarehouseCodeTypes = new Set([
   "YCNB",
   "LCV",
 ]);
+// Rút gọn mã kho cho một số loại phiếu nội bộ (ví dụ K-GACH-01 -> KG1) và bỏ khoảng trắng để mã phiếu gọn hơn.
 function compactUnit(unit) {
   const match = String(unit)
     .trim()
@@ -241,7 +243,7 @@ export async function newBusinessDocument(
   });
 }
 
-// A delivery schedule shares the sequence number of its customer request (same unit and period).
+// Sinh mã phiếu đi kèm dùng chung kho, ngày và số thứ tự của chứng từ gốc (chỉ thay tiền tố loại phiếu).
 export function pairedDocumentFields(type, order) {
   const config = documentTypes[type];
   if (!config) throw validationError("Loại phiếu chưa hỗ trợ cấp mã");

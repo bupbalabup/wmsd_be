@@ -12,9 +12,11 @@ import { appendAudit } from "./audit.js";
 import { withAuditActor } from "./audit-actor-context.js";
 import { NOTIFICATION_RULE_EVENT_TYPES } from "../../modules/notifications/event-types.js";
 
+// So sánh hai ID theo chuỗi an toàn với null/undefined (dùng được cho cả ObjectId lẫn mã chứng từ string).
 export const same = (left, right) =>
   left != null && right != null && String(left) === String(right);
 export const newId = () => new mongoose.Types.ObjectId();
+// Băm SHA-256 dữ liệu JSON đã serialize để tạo khóa chống trùng (operationKey, requestHash).
 export const hash = (value) =>
   createHash("sha256")
     .update(JSON.stringify(serialize(value)))
@@ -26,6 +28,7 @@ export function checkVersion(document, expectedVersion) {
       document.version,
     );
 }
+// Tải chứng từ theo id trong session và kiểm tra quyền truy cập kho nếu chứng từ có header.warehouseId.
 export async function scopedDocument(Model, id, user, session) {
   const document = await Model.findById(id).session(session);
   if (!document) throw notFoundError();
@@ -49,6 +52,7 @@ export async function saveVersion(document, previousVersion, session) {
   return updated;
 }
 
+// Dựng object biên nhận phản hồi của một lệnh ghi (không phải phiếu nhập kho), kèm cờ replayed khi trả lại kết quả cũ.
 function receipt(operation, replayed) {
   return {
     id: String(operation.subjectId),
@@ -107,8 +111,8 @@ async function auditRejection(user, code, targetId, input, error) {
   }
 }
 
-// The same operation key and payload returns the committed receipt. Authorization
-// and record scope are checked again on replay, never copied from an old token.
+// Khung chạy chuẩn cho mọi lệnh ghi: mở transaction, check quyền, chống gửi trùng qua OperationRecord,
+// ghi AuditLog/SystemEvent; nếu trùng operationKey và payload thì kiểm tra quyền lại rồi trả biên nhận cũ.
 export async function command(
   user,
   code,

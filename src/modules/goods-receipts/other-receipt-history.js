@@ -17,6 +17,7 @@ export function receiptChanges(doc, restoredFrom) {
   }) }];
 }
 
+// Điều kiện lọc các bản ghi AuditLog thành công có lưu snapshot phiên bản của đúng phiếu OTHER trong kho đó.
 function filter(doc) {
   return {
     subjectType: 'goods_receipts', subjectId: doc._id, result: 'SUCCESS',
@@ -24,8 +25,10 @@ function filter(doc) {
   };
 }
 
+// Trích payload snapshot của phiếu OTHER nằm trong mảng changes của một bản ghi AuditLog.
 const snapshot = event => event?.changes.find(change => change.field === field)?.after;
 
+// Lấy lại nội dung phiếu OTHER từ AuditLog tại một phiên bản DRAFT cũ hơn để phục vụ khôi phục nháp.
 export async function draftAt(doc, version, session) {
   if (version >= doc.version) throw validationError('Hãy chọn phiên bản nháp cũ hơn');
   const event = await AuditLog.findOne({ ...filter(doc), versionAfter: version }).session(session).lean();

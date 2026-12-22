@@ -2,6 +2,7 @@ import { StockTransaction } from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
 import { validationError } from './ApiError.js';
 
+// Lần ngược chuỗi reversedTransactionId để lọc ra các bút toán kho gốc vẫn còn hiệu lực (chưa bị đảo hoặc đã đảo ngược lại).
 export async function activePostings(documents, session) {
   if (!documents.length) return [];
   const fields = '_id sourceId operation reversedTransactionId movements.sourceLineId movements.quantityBase movements.fromBalanceId movements.toBalanceId';
@@ -18,6 +19,7 @@ export async function activePostings(documents, session) {
   return roots.filter(active);
 }
 
+// Cộng dồn số lượng thực tế theo từng sourceLineId từ các bút toán còn hiệu lực do activePostings trả về.
 export async function effectiveQuantities(documents, session, { direction, excludeOperations = [] } = {}) {
   const roots = await activePostings(documents, session);
   const result = new Map();

@@ -30,8 +30,7 @@ export const remainingReservation = (row) =>
     .minus(String(row.releasedQty))
     .minus(String(row.movedQty));
 
-// Initialization and ordinary stock commands serialize on the same warehouse.
-// This also covers newly created bins outside an opening draft's original scope.
+// Tăng stockOperationVersion theo thứ tự ID để khóa tuần tự mọi lệnh tồn kho trên cùng kho, kể cả ô mới tạo.
 export async function guardWarehouses(ids, session) {
   for (const warehouseId of [
     ...new Set(ids.filter(Boolean).map(String)),
@@ -44,6 +43,7 @@ export async function guardWarehouses(ids, session) {
     if (!warehouse) throw validationError("Kho đã ngừng hoạt động");
   }
 }
+// Khóa tuần tự kho và các vị trí bằng cách tăng operationVersion, đồng thời chặn vị trí ngừng hoạt động hoặc đang khóa kiểm kê.
 export async function guardLocations(ids, session) {
   const scoped = await WarehouseLocation.find({
     _id: { $in: ids.filter(Boolean) },
@@ -138,6 +138,7 @@ export async function sourceContext(id, session) {
   return { balance, point, batch, product, location };
 }
 
+// Tìm hoặc tự tạo mới StockHoldingPoint và InventoryBalance (tồn = 0) tương ứng cho ô/lô/chất lượng/chủ sở hữu (có ghi DB).
 export async function balanceAt(pointFields, source, qualityStatus, session) {
   let point = await StockHoldingPoint.findOne(pointFields).session(session);
   if (!point)
@@ -214,10 +215,8 @@ export async function freeQuantity(balance, session, excludeTaskId) {
     .minus(reserved)
     .minus(pending);
 }
-/**
- * Same result as freeQuantity() for many balances at once (Map balanceId -> Decimal) using a constant number of
- * queries instead of ~6 per balance. Used by read-only listings (low-stock alerts, owner dashboard).
- */
+// Tính lượng tồn rảnh (Map balanceId -> Decimal) theo lô cho nhiều balance bằng số query cố định, nhận session để dùng được trong transaction
+// (khác với freeQuantities ở stock-availability-read.js chỉ phục vụ luồng đọc không nhận session).
 export async function freeQuantities(balances, session) {
   const result = new Map();
   if (!balances.length) return result;
@@ -328,6 +327,7 @@ export async function unreservedPendingTaskQuantity(
   );
   return pending.gt(covered) ? pending.minus(covered) : exact("0");
 }
+// Khởi tạo document StockTransaction mới trong bộ nhớ (chưa lưu DB) kèm hash khóa chống trùng để gom các dòng movements.
 export function beginStock(document, user, operation, input) {
   const requestHash = hash({
     document: String(document._id),

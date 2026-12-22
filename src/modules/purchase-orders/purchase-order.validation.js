@@ -132,6 +132,7 @@ function validateSourceMode(body, ctx) {
     });
 }
 
+// Dựng Zod schema body dùng chung cho các lệnh chuyển trạng thái PO (kèm sẵn commandBody và evaluations).
 const action = (fields) =>
   z.object({ ...commandBody, evaluations, ...fields }).strict();
 const closeLines = z

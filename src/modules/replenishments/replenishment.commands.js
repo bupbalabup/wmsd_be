@@ -1,5 +1,8 @@
 import { nextDocumentFields } from "../../shared/utils/document-number.js";
-import { notifyApprovers, notifySubmitter } from "../notifications/request-approval.js";
+import {
+  notifyApprovers,
+  notifySubmitter,
+} from "../notifications/request-approval.js";
 import {
   ReplenishmentRequest,
   Warehouse,
@@ -84,8 +87,10 @@ export async function readRequest(id, user, session) {
   return document;
 }
 
+// Callback dùng khi gửi trùng operationKey để đọc lại RR và xác minh quyền truy cập hiện tại.
 const replay = (id, user, session) => readRequest(id, user, session);
 
+// Validate kho nhận, ngày cần hàng (giữ nguyên kho sau khi đã cấp mã RR) và dựng dữ liệu header chuẩn để lưu.
 async function header(input, user, session, saved) {
   requireWarehouseAccess(user, input.warehouseId);
   // The RR code embeds the warehouse code, so a saved request keeps its warehouse.
@@ -142,6 +147,7 @@ function checkWarnings(lines, evaluated) {
     throw reviewRequired(evaluated, undefined, invalidLines);
 }
 
+// Kiểm tra quy cách từng dòng, chạy đánh giá tồn khả dụng/cảnh báo rồi ghép thành mảng items đầy đủ snapshot để lưu RR.
 async function items(input, actor, session, previous = [], requestId) {
   const staged = [],
     seen = new Set();
@@ -301,6 +307,7 @@ export async function suggestReplenishment(user, input) {
   });
 }
 
+// Chụp snapshot toàn bộ thông tin dòng hàng tại lần gửi duyệt, ghi vào mảng submissions và chuyển RR sang SUBMITTED.
 async function submission(document, user, session) {
   const warehouse = await Warehouse.findById(
     document.header.warehouseId,
@@ -440,10 +447,14 @@ async function linkedCustomerRequest(id, actor, session) {
   return authorizeCustomerRequestWrite(id, actor, session);
 }
 
+// Xác thực liên kết với yêu cầu khách hàng nháp/chờ duyệt (chống tạo trùng RR hiện hành)
+// và cập nhật updatedAt của CRQ trong transaction để tránh race condition khi sửa song song.
 async function linkDraftCustomerRequest(id, actor, session, warehouseId) {
   const order = await linkedCustomerRequest(id, actor, session);
   if (order.header.warehouseId && !same(order.header.warehouseId, warehouseId))
-    throw forbiddenError("Kho nhận hàng phải trùng với kho của yêu cầu khách hàng");
+    throw forbiddenError(
+      "Kho nhận hàng phải trùng với kho của yêu cầu khách hàng",
+    );
   if (!["DRAFT", "PENDING_APPROVAL"].includes(order.workflowStatus))
     throw validationError(
       "Chỉ tạo yêu cầu mua hàng từ yêu cầu khách hàng nháp hoặc chờ duyệt",
@@ -467,7 +478,7 @@ async function linkDraftCustomerRequest(id, actor, session, warehouseId) {
   return order._id;
 }
 
-export function createReplenishment(user, input) {
+export async function createReplenishment(user, input) {
   return command(
     user,
     "CREATE_REPLENISHMENT",
@@ -513,7 +524,11 @@ export function createReplenishment(user, input) {
       });
       if (input.action === "SUBMIT") await submission(document, actor, session);
       await document.save({ session });
-      return { document, notify: document.workflowStatus === "SUBMITTED" ? notifyApprovers : undefined };
+      return {
+        document,
+        notify:
+          document.workflowStatus === "SUBMITTED" ? notifyApprovers : undefined,
+      };
     },
   ).catch((error) => {
     if (
@@ -564,7 +579,8 @@ export function updateReplenishment(user, id, input) {
       }
       return {
         document: await saveVersion(document, input.expectedVersion, session),
-        notify: document.workflowStatus === "SUBMITTED" ? notifyApprovers : undefined,
+        notify:
+          document.workflowStatus === "SUBMITTED" ? notifyApprovers : undefined,
         versionBefore: input.expectedVersion,
         statusBefore,
         ...(statusBefore !== document.workflowStatus && {
@@ -713,7 +729,10 @@ export function reviewReplenishment(user, id, input) {
         document: await saveVersion(document, input.expectedVersion, session),
         versionBefore: input.expectedVersion,
         decisionId: approval._id,
-        notify: notifySubmitter(document.header.submittedBy ?? document.createdBy, approval.reason),
+        notify: notifySubmitter(
+          document.header.submittedBy ?? document.createdBy,
+          approval.reason,
+        ),
       };
     },
   );

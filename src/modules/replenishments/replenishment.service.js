@@ -68,6 +68,7 @@ function remainingApprovedLines(rr) {
   });
 }
 
+// Chuyển dòng RR sang DTO, rút gọn danh sách PO liên kết (bỏ mảng items cho nhẹ payload danh sách) và đính kèm remainingLines.
 function stripPoItems(row, remainingLines = remainingApprovedLines(row)) {
   const purchaseOrders = (row.purchaseOrders || []).map((po) => ({
     _id: po._id,
@@ -177,7 +178,9 @@ export async function listReplenishments(user, query) {
   if (query.status) filter.workflowStatus = query.status;
   if (query.search) {
     const productIds = await findProductIdsBySkuOrName(query.search);
-    const searchClauses = [{ documentNo: new RegExp(escapeRegex(query.search), "i") }];
+    const searchClauses = [
+      { documentNo: new RegExp(escapeRegex(query.search), "i") },
+    ];
     if (productIds.length) {
       searchClauses.push({ "items.productId": { $in: productIds } });
     }
@@ -492,7 +495,10 @@ export async function getReplenishment(user, id) {
             .lean()
         : [],
       customerRequestSourceIds.length
-        ? CustomerRequest.find({ ...requestScope, _id: { $in: customerRequestSourceIds } })
+        ? CustomerRequest.find({
+            ...requestScope,
+            _id: { $in: customerRequestSourceIds },
+          })
             .select("_id documentNo workflowStatus version createdBy")
             .lean()
         : [],
