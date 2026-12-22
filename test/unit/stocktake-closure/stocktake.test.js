@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as models from '../../../src/models/runtime.js';
-import { createStocktake, scoped } from '../../../src/modules/stocktake-closure/stocktake-commands.service.js';
+import { createStocktake, reconcileStocktake, scoped, stocktakeOptions } from '../../../src/modules/stocktake-closure/stocktake-commands.service.js';
+import { approveStocktakeDifferences, recountStocktake } from '../../../src/modules/stocktake-closure/stocktake-reconciliation.service.js';
+import { approveBody, recountBody } from '../../../src/modules/stocktake-closure/stocktake-closure.routes.js';
+import { rules } from '../../../src/modules/notifications/rules.js';
 import { getStocktake, listStocktakes } from '../../../src/modules/stocktake-closure/stocktake-closure.service.js';
 import { stocktakeListQuery } from '../../../src/modules/stocktake-closure/stocktake-list.query.js';
 import { captureSaves, mockCommand, mockDocumentNumbers, mockTransaction, query, read } from '../../helpers/unit-persistence.js';
@@ -16,6 +19,98 @@ const slip = {
 };
 const batch = { _id: id(), productId: product._id, manufacturerLot: 'L-TEST' };
 const snapshot = { _id: id(), locationId: location._id, batchId: batch._id, bookQtyBase: '10', baseUnitSnapshot: 'Viên' };
+
+test('Kích hoạt phiếu báo cho chủ cửa hàng và nhân viên cùng kho', () => {
+  const doc = { ...slip, header: { ...slip.header, activatedByName: 'Thủ kho A' } };
+  const [notice, staff] = rules.ACTIVATE_STOCKTAKE({ doc });
+  assert.equal(notice.permission, 'stock_adjustment:post');
+  assert.ok(notice.message.includes(slip.documentNo));
+  assert.match(notice.message, /Thủ kho A/);
+  assert.equal(staff.roleCode, 'WAREHOUSE');
+});
+
+function mockNotificationCommand(t, user, workflowStatus, recountLines = []) {
+  mockCommand(t, user);
+  const doc = {
+    ...slip, workflowStatus, header: { ...slip.header, settledLines: [], recountLines },
+    constructor: models.Stocktake, validate: async () => {}, toObject: () => ({}),
+  };
+  read(t, models.Stocktake, 'findById', doc);
+  read(t, models.Stocktake, 'findOneAndUpdate', doc);
+  read(t, models.StocktakeSnapshot, 'find', [snapshot]);
+  read(t, models.StocktakeCount, 'find', [{ _id: id(), snapshotId: snapshot._id, attemptNo: 2 }]);
+  return doc;
+}
+
+for (const retry of [false, true]) {
+  test(retry ? 'Gửi lại báo đúng số dòng đã đếm lại' : 'Gửi lần đầu báo chủ cửa hàng dù đã sửa số đếm', async (t) => {
+    const doc = mockNotificationCommand(t, counter, 'COUNTING', retry ? [{ snapshotId: snapshot._id, afterAttemptNo: 1 }] : []);
+    await reconcileStocktake(counter, slip._id, { expectedVersion: 1, idempotencyKey: 'submit-count' });
+    assert.deepEqual(doc.header.recountLines, []);
+    const event = models.SystemEvent.prototype.save.mock.calls[0].this;
+    const [notice] = rules[event.eventType]({ doc, ...event.payload });
+    assert.equal(notice.permission, 'stock_adjustment:post');
+    assert.equal(notice.title.includes('gửi lại'), retry);
+    assert.ok(notice.message.includes(counter.username));
+    assert.equal(notice.message.includes('đếm lại 1 dòng'), retry);
+  });
+}
+
+test('Yêu cầu đếm lại giữ số dòng và lý do cho thủ kho dù phiếu đã được gửi lại', async (t) => {
+  mockNotificationCommand(t, owner, 'RECONCILING');
+  await recountStocktake(owner, slip._id, {
+    expectedVersion: 1, idempotencyKey: 'recount-test', snapshotIds: [String(snapshot._id)], note: 'Kiểm tra hộp lẻ',
+  });
+  const event = models.SystemEvent.prototype.save.mock.calls[0].this;
+  const [notice] = rules[event.eventType]({ doc: slip, ...event.payload });
+  assert.equal(notice.roleCode, 'WAREHOUSE');
+  assert.equal(notice.warehouseId, warehouse._id);
+  assert.match(notice.message, /đếm lại 1 dòng.*Kiểm tra hộp lẻ/);
+});
+
+const closeInput = { expectedVersion: 1, idempotencyKey: 'close-whole-slip', all: true };
+
+test('Chỉ yêu cầu đếm lại được chọn từng dòng', async (t) => {
+  const snapshotId = String(snapshot._id);
+  const operation = { expectedVersion: 1, idempotencyKey: 'partial' };
+  assert.ok(approveBody.safeParse(closeInput).success);
+  assert.ok(recountBody.safeParse({ ...operation, snapshotIds: [snapshotId] }).success);
+  for (const input of [{}, { all: false }, { lines: [{ snapshotId }] }, { all: true, lines: [{ snapshotId }] }, { all: true, snapshotIds: [snapshotId] }])
+    assert.equal(approveBody.safeParse({ ...operation, ...input }).success, false);
+  const doc = mockNotificationCommand(t, owner, 'RECONCILING');
+  await assert.rejects(approveStocktakeDifferences(owner, slip._id, { ...operation, lines: [{ snapshotId }] }), /toàn bộ phiếu/);
+  assert.equal(doc.workflowStatus, 'RECONCILING');
+  assert.equal(models.Stocktake.findOneAndUpdate.mock.callCount(), 0);
+});
+
+for (const legacy of [false, true]) {
+  test(legacy ? 'Chốt phiếu cũ không ghi lại dòng đã xử lý' : 'Ghi nhận toàn bộ phiếu và mở khóa cùng lúc', async (t) => {
+    const doc = mockNotificationCommand(t, owner, 'RECONCILING');
+    const rows = [snapshot, { ...snapshot, _id: id() }].map(row => ({ ...row, sourceBalanceId: id() }));
+    const counts = rows.map(row => ({ _id: id(), snapshotId: row._id, countedQtyBase: '10', countedBy: counter._id, attemptNo: 1 }));
+    doc.header.lastReconciledAt = new Date();
+    doc.header.selectedCounts = counts.map(row => ({ snapshotId: row.snapshotId, countId: row._id }));
+    if (legacy) doc.header.settledLines.push({ ...doc.header.selectedCounts[0], outcome: 'POSTED' });
+    models.StocktakeSnapshot.find.mock.mockImplementation(() => query(rows));
+    models.StocktakeCount.find.mock.mockImplementation(() => query(counts));
+    const lock = { _id: id(), locationId: location._id, status: 'LOCKED', version: 1,
+      constructor: models.StocktakeLocationLock, validate: async () => {}, toObject: () => ({}) };
+    read(t, models.StocktakeLocationLock, 'find', [lock]);
+    read(t, models.StocktakeLocationLock, 'findOneAndUpdate', lock);
+    read(t, models.WarehouseLocation, 'findOneAndUpdate', location);
+    read(t, models.WarehouseLocation, 'findById', location);
+    read(t, models.StockHoldingPoint, 'findById', { locationId: location._id });
+    read(t, models.ProductBatch, 'findById', batch);
+    read(t, models.Product, 'findById', product);
+    read(t, models.StockReservation, 'find', []);
+    const balances = read(t, models.InventoryBalance, 'findById', { quantityBase: '10', batchId: batch._id });
+    await approveStocktakeDifferences(owner, slip._id, closeInput);
+    assert.equal(doc.workflowStatus, 'COMPLETED');
+    assert.equal(lock.status, 'RELEASED');
+    assert.deepEqual(doc.header.settledLines.map(row => row.outcome), [legacy ? 'POSTED' : 'MATCHED', 'MATCHED']);
+    if (legacy) assert.ok(balances.mock.calls.every(call => call.arguments[0] === rows[1].sourceBalanceId));
+  });
+}
 
 function mockDetail(t, countedQty) {
   mockTransaction(t);
@@ -130,4 +225,34 @@ test('UTC-BH-011 gộp vị trí trùng và từ chối phạm vi trống', asyn
     statusCode: 400, message: 'Phạm vi phải có ít nhất một vị trí',
   });
   assert.equal(saves.length, 1);
+});
+
+test('stocktakeOptions shows a relocation once, excludes completed lines and keeps unrelated reservations', async t => {
+  const point = { _id: id(), locationId: location._id };
+  const balance = { _id: id(), holdingPointId: point._id, batchId: batch._id, quantityBase: '12' };
+  const destination = { _id: id(), code: 'B-02' };
+  const emptyPoint = { _id: id(), locationId: destination._id };
+  const task = { _id: 'LCV-TEST', workflowStatus: 'PARTIAL', header: { taskKind: 'RELOCATE' },
+    items: ['10', '5'].map(qtyBase => ({ _id: id(), qtyBase, details: { sourceBalanceId: balance._id, toLocationId: destination._id } })) };
+  const hold = (documentType, documentId) => ({ balanceId: balance._id, demandRef: { documentType, documentId },
+    reservedQty: '7', consumedQty: '0', movedQty: '0', releasedQty: '0' });
+  read(t, models.Warehouse, 'find', [warehouse]);
+  read(t, models.WarehouseLocation, 'find', [location, destination]);
+  read(t, models.StocktakeLocationLock, 'find', []);
+  read(t, models.StockHoldingPoint, 'find', [point, emptyPoint]);
+  read(t, models.InventoryBalance, 'find', [balance, { ...balance, _id: id(), holdingPointId: emptyPoint._id, quantityBase: '0.000' }]);
+  read(t, models.ProductBatch, 'find', [batch]);
+  read(t, models.Product, 'find', [product]);
+  read(t, models.StockReservation, 'find', [hold('transfer_orders', task._id), hold('sales_goods_issues', 'PX-TEST')]);
+  read(t, models.TransferOrder, 'find', [task]);
+  read(t, models.StockTransaction, 'find', [{ sourceId: task._id, movements: task.items.map((item, index) => ({
+    sourceLineId: item._id, fromBalanceId: balance._id, quantityBase: index ? '5' : '3',
+  })) }]);
+  const result = await stocktakeOptions(owner);
+  assert.deepEqual(result.stockedProductIdsByLocation, { [String(location._id)]: [String(product._id)] });
+  const rows = result.blockersByLocation[String(location._id)];
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].moveId, task._id);
+  assert.match(rows[0].reason, /LCV-TEST.*một phần.*7 Viên P-TEST.*B-02/);
+  assert.match(rows[1].reason, /PX-TEST.*7 Viên P-TEST/);
 });

@@ -13,10 +13,10 @@ const stocktakeOwners = (title, doc, message) => [
   send(title, 'stock_adjustment:post', null, doc.header?.warehouseId, message),
   ...(doc.createdBy ? [send(title, null, doc.createdBy, doc.header?.warehouseId, message)] : []),
 ];
-const recountMessage = (doc) => {
-  const count = doc.header?.recountLines?.length ?? 0;
-  const note = doc.header?.recountLines?.find(row => row.note)?.note;
-  const detail = [count ? `Cần đếm lại ${count} dòng` : '', note].filter(Boolean).join(': ');
+const recountMessage = (doc, context) => {
+  const count = context?.recountCount ?? doc.header?.recountLines?.length ?? 0;
+  const note = context?.note ?? doc.header?.recountLines?.find(row => row.note)?.note;
+  const detail = [count ? `Cần đếm lại ${count} dòng` : 'Vui lòng kiểm tra các dòng cần đếm lại', note].filter(Boolean).join(': ');
   return slipMessage(doc, detail);
 };
 const po = title => () => [send(title, 'goods_receipt_inspection:create')];
@@ -129,13 +129,21 @@ export const rules = {
   GENERATE_STOCKTAKE_FROM_PLAN: ({ doc }) => stocktakeCounters('Phiếu kiểm kê định kỳ mới được tạo', doc, slipMessage(doc, doc.header?.reason)),
   UPDATE_STOCKTAKE: ({ doc }) => stocktakeCounters('Phiếu kiểm kê đã cập nhật', doc, slipMessage(doc, doc.header?.reason)),
   ACTIVATE_STOCKTAKE: ({ doc }) => [
-    ...stocktakeOwners('Phiếu kiểm kê đã bắt đầu đếm', doc, slipMessage(doc, 'Đã khóa vị trí kiểm kê')),
+    ...stocktakeOwners('Thủ kho đã kích hoạt phiếu kiểm kho', doc,
+      slipMessage(doc, (doc.header.activatedByName || 'Thủ kho') + ' đã khóa các vị trí và bắt đầu kiểm đếm.')),
     ...stocktakeCounters('Phiếu kiểm kê đã bắt đầu đếm', doc, slipMessage(doc, 'Đã khóa vị trí kiểm kê')),
   ],
-  RECONCILE_STOCKTAKE: ({ doc }) => stocktakeOwners('Phiếu kiểm kê chờ duyệt chênh lệch', doc, slipMessage(doc, doc.header?.reason)),
-  RECOUNT_STOCKTAKE_LINES: ({ doc }) => stocktakeCounters('Phiếu kiểm kê được yêu cầu đếm lại', doc, recountMessage(doc)),
+  RECONCILE_STOCKTAKE: ({ doc, notificationContext }) => {
+    const count = notificationContext?.recountCount ?? 0;
+    const counter = notificationContext?.counterName || 'Thủ kho';
+    const title = count ? 'Thủ kho đã gửi lại kết quả kiểm đếm' : 'Thủ kho đã gửi kết quả kiểm đếm';
+    const detail = count ? `${counter} đã đếm lại ${count} dòng.` : `${counter} đã hoàn tất kiểm đếm.`;
+    return stocktakeOwners(title, doc, slipMessage(doc, detail + ' Mở phiếu để đối chiếu kết quả.'));
+  },
+  RECOUNT_STOCKTAKE_LINES: ({ doc, notificationContext }) =>
+    stocktakeCounters('Chủ cửa hàng yêu cầu đếm lại', doc, recountMessage(doc, notificationContext)),
   CLOSE_STOCKTAKE: ({ doc }) => stocktakeCounters(
-    doc.workflowStatus === 'COMPLETED' ? 'Phiếu kiểm kê đã được duyệt và hoàn tất' : 'Phiếu kiểm kê đã được duyệt một phần chênh lệch',
+    doc.workflowStatus === 'COMPLETED' ? 'Phiếu kiểm kê đã được ghi nhận và hoàn tất' : 'Kết quả kiểm kê đã được cập nhật',
     doc,
     slipMessage(doc, doc.header?.reason),
   ),

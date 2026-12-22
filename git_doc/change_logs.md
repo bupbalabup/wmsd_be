@@ -1,3 +1,7 @@
+## 2026-12-09 — Kết nối MongoDB khi chạy backend Node
+
+Ưu tiên MONGODB_URI_LOCAL và dùng MONGODB_URI khi chưa cấu hình biến local. Backend dừng khởi động nếu thiếu cấu hình hoặc kết nối thất bại để tránh truy vấn đăng nhập bị treo.
+
 ## 22/12/2026
 
 ### Ổn định kiểm thử giao diện NameUi
@@ -47,6 +51,10 @@ Hai luồng dùng ô số lượng và danh sách đơn vị như đơn mua. Khi
 Đã chạy trên Chrome với dữ liệu mẫu riêng ở 390, 1280 và 1440 px, từ đề nghị và màn hình lập phiếu chung. Đã kiểm tra nháp, lịch, phân quyền, sửa và từ chối, hạn mức, nhận nhiều đợt, chốt thiếu, đảo và sửa lần nhận, hủy sau lấy hoặc tập kết, xuất thiếu, ảnh đính kèm và gửi đồng thời. Hai lần gửi cùng khóa chỉ ghi kho một lần. Hủy sau tập kết khôi phục lượng khả dụng tại ô nguồn.
 
 Đạt 310 kiểm thử giao diện, bỏ qua 11, với giới hạn 180 giây mỗi ca. Đạt 366 kiểm thử đơn vị máy chủ, bỏ qua 5, và 14 kiểm thử bổ sung về trả hàng. Đã kiểm tra bản dựng, kiểu và ESLint. Chưa kiểm tra dịch vụ lưu ảnh từ xa hoặc môi trường triển khai.
+
+### Thông báo kiểm kho
+
+Chủ cửa hàng thấy người kích hoạt phiếu và phân biệt được lần gửi kết quả đầu tiên với lần gửi lại. Thông báo cho thủ kho giữ số dòng và lý do tại thời điểm yêu cầu đếm lại, kể cả khi phiếu đã chuyển trạng thái.
 
 ### Phân quyền lập, duyệt và xử lý kho cho hai luồng trả hàng
 

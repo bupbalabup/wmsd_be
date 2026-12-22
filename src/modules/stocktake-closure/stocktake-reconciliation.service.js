@@ -55,6 +55,7 @@ export function recountStocktake(user, id, input) {
         document.workflowStatus = 'COUNTING';
         return {
             document: await saveVersion(document, input.expectedVersion, session), versionBefore: input.expectedVersion,
+            notificationContext: { recountCount: snapshotIds.length, note: input.note?.trim() || '' },
             auditChanges: [{ field: 'recountSnapshotIds', after: snapshotIds }], resultRefs: [], reason: input.note ?? 'Yêu cầu đếm lại',
         };
     });
@@ -68,8 +69,10 @@ export function approveStocktakeDifferences(user, id, input) {
     return command(user, 'CLOSE_STOCKTAKE', 'stock_adjustment:post', id, input, (sid, actor, session) => scoped(actor, sid, session), async (session, actor, operationId) => {
         const document = await scoped(actor, id, session);
         checkVersion(document, input.expectedVersion);
+        if (input.all !== true || input.lines !== undefined || input.snapshotIds !== undefined)
+            throw validationError('Chỉ được ghi nhận kết quả toàn bộ phiếu kiểm kho');
         if (document.workflowStatus !== 'RECONCILING')
-            throw validationError('Đợt chưa đối chiếu hoặc đang đếm lại; chưa thể duyệt chênh lệch');
+            throw validationError('Đợt chưa đối chiếu hoặc đang đếm lại; chưa thể ghi nhận kết quả');
         const header = document.header;
         const scope = { stocktakeId: document._id, scopeVersion: header.scopeVersion };
         const locks = await m.StocktakeLocationLock.find({ ...scope, status: 'LOCKED' }).session(session);
@@ -100,40 +103,21 @@ export function approveStocktakeDifferences(user, id, input) {
         }
         const diffOf = snapshot => exact(String(countOf.get(String(snapshot._id)).countedQtyBase)).minus(String(snapshot.bookQtyBase));
 
-        const annotations = new Map();
-        for (const line of input.lines ?? []) {
-            if (annotations.has(line.snapshotId))
-                throw validationError('Dòng được chọn trùng lặp');
-            annotations.set(line.snapshotId, line);
-        }
-        if (!input.all && !annotations.size)
-            throw validationError('Chọn ít nhất một dòng chênh lệch hoặc chọn tất cả');
-        const requested = input.all ? unsettled.map(snapshot => String(snapshot._id)) : [...annotations.keys()];
-        for (const snapshotId of [...annotations.keys()])
-            if (!snapshots.some(snapshot => same(snapshot._id, snapshotId)))
-                throw validationError('Dòng không thuộc đợt hoặc phiên bản phạm vi hiện tại');
-        for (const snapshotId of requested)
-            if (settledIds.has(snapshotId))
-                throw validationError('Dòng đã được duyệt trước đó');
-        const selectedIds = new Set(requested);
-        // When no unselected line still differs, the remaining matching lines are closed with the last approval.
-        if (!unsettled.some(snapshot => !selectedIds.has(String(snapshot._id)) && !diffOf(snapshot).isZero()))
-            for (const snapshot of unsettled)
-                selectedIds.add(String(snapshot._id));
-        const selected = unsettled.filter(snapshot => selectedIds.has(String(snapshot._id)));
-        // A slip whose scope holds only confirmed-empty locations has no snapshot line: "all" goes straight to completion,
-        // which re-verifies every empty location below.
-        if (!selected.length && !(input.all && !snapshots.length))
-            throw validationError('Không có dòng nào để duyệt');
+        // Older slips may already have posted lines. Never post those a second time.
+        if (settledIds.size !== header.settledLines.length || settledIds.size + unsettled.length !== snapshots.length)
+            throw validationError('Các dòng đã ghi nhận không khớp phạm vi kiểm kho');
+        for (const locationId of locations)
+            if (!snapshots.some(snapshot => same(snapshot.locationId, locationId)) && !counts.some(count => same(count.locationId, locationId) && count.targetType === 'EMPTY_LOCATION' && exact(count.countedQtyBase).isZero()))
+                throw validationError('Ô trống chưa được xác nhận đã kiểm');
         for (const entry of input.packaging ?? [])
-            if (!selected.some(snapshot => same(snapshot._id, entry.lineId)))
+            if (!unsettled.some(snapshot => same(snapshot._id, entry.lineId)))
                 throw validationError('Quy cách nhập thuộc dòng không nằm trong các dòng được duyệt');
         // Separation of duties: the approver cannot clear differences of lines they counted themselves.
-        if (selected.some(snapshot => same(countOf.get(String(snapshot._id)).countedBy, actor._id)))
+        if (unsettled.some(snapshot => same(countOf.get(String(snapshot._id)).countedBy, actor._id)))
             throw validationError('Người đếm không được tự duyệt chênh lệch của chính mình');
 
         const contexts = new Map();
-        for (const snapshot of selected) {
+        for (const snapshot of unsettled) {
             if (!snapshot.sourceBalanceId)
                 throw validationError('Dòng phát hiện cần được đối chiếu với nhóm tồn trước khi duyệt');
             const ctx = await sourceContext(snapshot.sourceBalanceId, session);
@@ -145,7 +129,7 @@ export function approveStocktakeDifferences(user, id, input) {
         const now = new Date();
         const settled = [];
         let posting, adjustment;
-        for (const snapshot of selected) {
+        for (const snapshot of unsettled) {
             const count = countOf.get(String(snapshot._id)), delta = diffOf(snapshot), ctx = contexts.get(String(snapshot._id));
             // The counter's reason for exactly this attempt (23 Nov 2026); older slips may have none.
             const note = header.countReasons?.find(row => same(row.snapshotId, snapshot._id) && same(row.countId, count._id));
@@ -190,35 +174,29 @@ export function approveStocktakeDifferences(user, id, input) {
             adjustment.items.push(item);
         }
         if (posting) {
-            await verifyCapacity(selected.map(snapshot => contexts.get(String(snapshot._id)).location._id), session);
+            await verifyCapacity(unsettled.map(snapshot => contexts.get(String(snapshot._id)).location._id), session);
             if (posting.movements.length)
                 await posting.save({ session });
             await adjustment.save({ session });
         }
-        for (const snapshot of selected) {
+        for (const snapshot of unsettled) {
             const balance = await m.InventoryBalance.findById(snapshot.sourceBalanceId).session(session);
             const reserved = await m.StockReservation.find({ balanceId: balance._id }).session(session);
             if (reserved.reduce((total, reservation) => total.plus(remainingReservation(reservation)), exact('0')).gt(String(balance.quantityBase)))
                 throw validationError('Tồn sau chốt thấp hơn lượng đã giữ');
         }
         header.settledLines.push(...settled);
-        const complete = header.settledLines.length === snapshots.length;
         const closureId = posting?.movements.length ? posting._id : operationId;
-        if (complete) {
-            for (const locationId of locations)
-                if (!snapshots.some(snapshot => same(snapshot.locationId, locationId)) && !counts.some(count => same(count.locationId, locationId) && count.targetType === 'EMPTY_LOCATION' && exact(count.countedQtyBase).isZero()))
-                    throw validationError('Ô trống chưa được xác nhận đã kiểm');
-            document.workflowStatus = 'COMPLETED';
-            header.completedAt = now;
-            header.closedBy = actor._id;
-            header.closureReferenceId = closureId;
-            for (const lock of locks) {
-                lock.status = 'RELEASED';
-                lock.releasedBy = actor._id;
-                lock.releasedAt = now;
-                lock.closureReferenceId = closureId;
-                await saveVersion(lock, lock.version, session);
-            }
+        document.workflowStatus = 'COMPLETED';
+        header.completedAt = now;
+        header.closedBy = actor._id;
+        header.closureReferenceId = closureId;
+        for (const lock of locks) {
+            lock.status = 'RELEASED';
+            lock.releasedBy = actor._id;
+            lock.releasedAt = now;
+            lock.closureReferenceId = closureId;
+            await saveVersion(lock, lock.version, session);
         }
         await notifyStockLoss(posting, `Kiểm kê ${document.documentNo}`, session);
         return {

@@ -124,7 +124,7 @@ Tra [sáu quy trình chính theo sơ đồ](README.md) để theo dõi toàn b�
 | UC-122 | Attach Stocktake Evidence | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
 | UC-125 | Submit Stocktake Results | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
 | UC-126 | Request Stocktake Recount | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
-| UC-127 | Approve Stocktake Differences | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
+| UC-127 | Approve Stocktake Differences | FE-07 | [Ghi nhận kết quả toàn bộ phiếu kiểm kho](flows/13-kiem-ke.md) |
 | UC-128 | Cancel Stocktake Session | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
 | UC-129 | View Stocktake Plan List | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
 | UC-130 | View Stocktake Plan Details | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
