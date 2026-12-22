@@ -96,6 +96,7 @@ function reconciliationLine(snapshot, attempts, header, context) {
         countedQtyBase: latest ? String(latest.countedQtyBase) : null,
         differenceBase: difference ? difference.toFixed() : null,
         latestCountId: latest ? String(latest._id) : null,
+        countedByName: latest ? context.counterNames.get(String(latest.countedBy)) ?? null : null,
         attemptCount: attempts.length,
         status,
         attempts: attempts.map(row => ({
@@ -136,9 +137,12 @@ export async function getStocktake(user, id) {
         m.ProductBatch.find({ _id: { $in: batchIds } }).select('_id productId manufacturerLot').lean(),
     ]);
     const productIds = [...new Set(batches.map(row => String(row.productId)))];
-    const [products, conversionRows] = await Promise.all([
+    const counterIds = [...new Set(counts.map(row => String(row.countedBy)))];
+    const [products, conversionRows, counters] = await Promise.all([
+        // Look up names in one query, without exposing draft counts to the owner.
         m.Product.find({ _id: { $in: productIds } }).select('_id sku name baseUnit wholeBaseUnits').lean(),
         m.Conversion.find({ productId: { $in: productIds }, validFrom: { $lte: new Date() } }).select('productId productBatchId uomId basePerUnit validFrom').sort({ validFrom: -1 }).lean(),
+        counterIds.length ? m.User.find({ _id: { $in: counterIds } }).select('_id fullName username').lean() : [],
     ]);
     // Current factors only (latest validFrom per product/batch/unit): counters convert what they count now.
     const seen = new Set();
@@ -154,7 +158,8 @@ export async function getStocktake(user, id) {
     for (const count of [...counts].reverse())
         if (count.snapshotId)
             attemptsBySnapshot.set(String(count.snapshotId), [...(attemptsBySnapshot.get(String(count.snapshotId)) ?? []), count]);
-    const context = { units: baseUnits, batches: new Map(batches.map(row => [String(row._id), row])), products: new Map(products.map(row => [String(row._id), row])) };
+    const counterNames = new Map(counters.map(row => [String(row._id), row.fullName || row.username]));
+    const context = { counterNames, units: baseUnits, batches: new Map(batches.map(row => [String(row._id), row])), products: new Map(products.map(row => [String(row._id), row])) };
     return {
         ...dto(document),
         header,

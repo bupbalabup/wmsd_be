@@ -94,7 +94,7 @@ export function createStocktakePlan(user, input) {
     });
 }
 
-// Frequency and start date are fixed once a plan exists (period numbers identify generated slips); create a new plan to change cadence.
+// Once a slip has been generated, even a cancelled period keeps its original schedule.
 export function updateStocktakePlan(user, id, input) {
     return command(user, 'UPDATE_STOCKTAKE_PLAN', WRITE, id, input, (pid, actor, session) => scopedPlan(actor, pid, session), async (session, actor) => {
         const plan = await scopedPlan(actor, id, session);
@@ -102,6 +102,20 @@ export function updateStocktakePlan(user, id, input) {
         if (plan.workflowStatus === 'ENDED')
             throw stateError('Kế hoạch đã kết thúc; không thể sửa');
         const header = plan.header;
+        const startDate = input.startDate === undefined ? header.startDate : new Date(input.startDate);
+        const frequency = input.frequency ?? header.frequency;
+        const startChanged = startDate.getTime() !== header.startDate.getTime();
+        const scheduleChanged = startChanged || frequency !== header.frequency;
+        if (scheduleChanged && header.generatedCount !== 0)
+            throw stateError('Kế hoạch đã tạo phiếu kiểm kho nên không thể đổi ngày bắt đầu hoặc tần suất.');
+        if (startChanged && !notBeforeSaigonToday(startDate))
+            throw validationError('Ngày bắt đầu không được ở trong quá khứ');
+        if (scheduleChanged) {
+            header.startDate = startDate;
+            header.frequency = frequency;
+            header.nextPeriodNo = 0;
+            header.nextDueAt = occurrence(startDate, frequency, 0);
+        }
         if (input.title != null)
             header.title = input.title;
         if (input.reason != null)
@@ -112,13 +126,14 @@ export function updateStocktakePlan(user, id, input) {
             header.reminderDays = input.reminderDays;
         if (input.scope)
             header.scope = await checkedScope(session, header.warehouseId, input.scope);
-        if (input.endDate !== undefined) {
-            if (input.endDate !== null) {
-                const nextEnd = new Date(input.endDate);
+        if (input.endDate !== undefined || scheduleChanged) {
+            const endDate = input.endDate === undefined ? header.endDate : input.endDate;
+            if (endDate != null) {
+                const nextEnd = new Date(endDate);
                 const changed = !header.endDate || saigonDateOnly(nextEnd) !== saigonDateOnly(header.endDate);
                 if (changed && !notBeforeSaigonToday(nextEnd))
                     throw validationError('Ngày kết thúc không được ở trong quá khứ');
-                if (changed && header.generatedCount === 0 && nextEnd < occurrence(header.startDate, header.frequency, 1))
+                if ((changed || scheduleChanged) && header.generatedCount === 0 && nextEnd < occurrence(startDate, frequency, 1))
                     throw validationError('Ngày kết thúc phải từ kỳ kiểm kê thứ 2 trở đi (đủ ít nhất 1 chu kỳ)');
                 if (header.nextDueAt && nextEnd < header.nextDueAt)
                     throw validationError('Ngày kết thúc phải sau kỳ kiểm kê kế tiếp; hãy kết thúc kế hoạch nếu không cần thêm kỳ');

@@ -44,7 +44,12 @@ const discovered = z.object({ locationId: oid, batchId: oid, ownerType: z.enum([
 const discoveryBody = operation.extend({ discovered, emptyCountId: oid.optional(), correctionReason: text.optional(), conditionNote: z.string().max(2000).optional(), evidenceIds: z.array(oid).max(50).optional() }).strict()
     .refine(v => !!v.emptyCountId === !!v.correctionReason, 'Chọn lần xác nhận trống và nhập lý do sửa');
 const correctionBody = operation.extend({ emptyCountId: oid, discovered, countedQtyBase: nonnegative, quantityEntries: z.array(entry).max(100).optional(), correctionReason: text, conditionNote: z.string().max(2000).optional(), evidenceIds: z.array(oid).max(50).optional() }).strict();
-const countBody = operation.extend({ targetType: z.enum(['STOCK', 'EMPTY_LOCATION']), snapshotId: oid.optional(), discovered: discovered.optional(), locationId: oid.optional(), countedQtyBase: nonnegative, quantityEntries: z.array(entry).max(100).optional(), previousCountId: oid.optional(), recountReason: text.optional(), conditionNote: z.string().max(2000).optional(), evidenceIds: z.array(oid).max(50).optional() }).strict()
+const countBody = operation.extend({
+    targetType: z.enum(['STOCK', 'EMPTY_LOCATION']), snapshotId: oid.optional(), discovered: discovered.optional(),
+    locationId: oid.optional(), countedQtyBase: nonnegative, quantityEntries: z.array(entry).max(100).optional(),
+    previousCountId: oid.optional(), recountAfterAttemptNo: z.number().int().nonnegative().nullable().optional(),
+    recountReason: text.optional(), conditionNote: z.string().max(2000).optional(), evidenceIds: z.array(oid).max(50).optional(),
+}).strict()
     .refine(v => v.targetType === 'STOCK' ? !!v.snapshotId !== !!v.discovered && !v.locationId : !!v.locationId && !v.snapshotId && !v.discovered, 'Chọn mốc tồn, hàng phát hiện ngoài sổ hoặc vị trí trống');
 const stocktakeLotsQuery = z.object({ manufacturerLot: z.string().trim().max(100).optional(), page: z.coerce.number().int().min(1).max(100000).default(1), limit: z.coerce.number().int().min(1).max(100).default(20) }).strict();
 const router = Router();

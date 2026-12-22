@@ -4,7 +4,7 @@ import * as m from '../../models/runtime.js';
 import { exact } from '../../models/model-utils.js';
 import { command, checkVersion, saveVersion, same, newId } from '../../shared/utils/document-command.js';
 import { requirePermission, requireWarehouseAccess } from '../../shared/utils/access.js';
-import { validationError, notFoundError } from '../../shared/utils/ApiError.js';
+import { validationError, notFoundError, versionConflict } from '../../shared/utils/ApiError.js';
 import { nextDocumentFields } from '../../shared/utils/document-number.js';
 import { dto } from '../../shared/utils/persistence.js';
 import { remainingReservation, pendingTaskLines } from '../../shared/utils/stock.js';
@@ -431,7 +431,11 @@ function recordCountCommand(user, id, input, operationCode) {
         const document = await scoped(actor, id, session);
         if (document.workflowStatus !== 'COUNTING')
             throw validationError('Đợt không còn ở bước đếm; không nhận thêm kết quả');
-        checkVersion(document, input.expectedVersion);
+        // A snapshot identifies one frozen line. Other lines may have advanced the slip.
+        // Discoveries and changes to the scope still require the exact slip version.
+        const versionBefore = document.version;
+        if (!input.snapshotId || input.expectedVersion > versionBefore)
+            checkVersion(document, input.expectedVersion);
         if (operationCode === 'CORRECT_EMPTY_LOCATION' && (!input.correctsEmptyCountId || !input.discovered || !input.correctionReason?.trim()))
             throw validationError('Sửa xác nhận trống cần chọn lần xác nhận, ghi hàng phát hiện và lý do');
         const header = document.header;
@@ -458,10 +462,15 @@ function recordCountCommand(user, id, input, operationCode) {
             ...(snapshot ? { snapshotId: snapshot._id } : { locationId, targetType: 'EMPTY_LOCATION' }),
         }).sort({ attemptNo: -1 }).session(session);
         const attemptNo = (latest?.attemptNo ?? 0) + 1;
+        if (input.snapshotId && String(input.previousCountId ?? '') !== String(latest?._id ?? ''))
+            throw versionConflict('Dòng này vừa được người khác cập nhật. Số bạn nhập chưa được lưu. Hãy kiểm tra kết quả mới nhất.', versionBefore);
         if (snapshot && header.settledLines.some(row => same(row.snapshotId, snapshot._id)))
             throw validationError('Dòng đã được duyệt xử lý chênh lệch; không thể đếm lại');
         // After "recount" only the lines the Owner sent back accept new attempts; a line first seen now (found stock) is new.
-        if (snapshot && latest && header.recountLines.length && !header.recountLines.some(row => same(row.snapshotId, snapshot._id)))
+        const recount = snapshot && header.recountLines.find(row => same(row.snapshotId, snapshot._id));
+        if (input.snapshotId && input.recountAfterAttemptNo !== undefined && input.recountAfterAttemptNo !== (recount?.afterAttemptNo ?? null))
+            throw versionConflict('Yêu cầu đếm lại đã thay đổi. Hãy kiểm tra lại dòng này trước khi nhập.', versionBefore);
+        if (snapshot && latest && header.recountLines.length && !recount)
             throw validationError('Đợt đang đếm lại: chỉ nhận kết quả cho các dòng được yêu cầu đếm lại');
         if (attemptNo > 1) {
             if (!input.previousCountId || !input.recountReason)
@@ -500,6 +509,11 @@ function recordCountCommand(user, id, input, operationCode) {
         const correctsEmptyCountId = input.correctsEmptyCountId ?? discovery?.correctsEmptyCountId;
         const correctionReason = input.correctionReason ?? discovery?.correctionReason;
         const conditionNote = input.conditionNote ?? discovery?.conditionNote;
+        // Write the slip before inserting the unique attempt. Concurrent transactions
+        // retry against fresh state, including the line check and submission status.
+        header.selectedCounts = [];
+        header.lastReconciledAt = null;
+        const updated = await saveVersion(document, versionBefore, session);
         const count = await new m.StocktakeCount({
             stocktakeId: document._id,
             scopeVersion: header.scopeVersion,
@@ -519,9 +533,7 @@ function recordCountCommand(user, id, input, operationCode) {
             countedAt: new Date(),
             recordedAt: new Date(),
         }).save({ session });
-        header.selectedCounts = [];
-        header.lastReconciledAt = null;
-        return { document: await saveVersion(document, input.expectedVersion, session), versionBefore: input.expectedVersion, resultRefs: [{ documentType: 'stocktakes', documentId: document._id, itemId: count._id, revision: attemptNo }], reason: input.correctionReason ?? (attemptNo > 1 ? input.recountReason : 'Ghi kết quả đếm') };
+        return { document: updated, versionBefore, resultRefs: [{ documentType: 'stocktakes', documentId: document._id, itemId: count._id, revision: attemptNo }], reason: input.correctionReason ?? (attemptNo > 1 ? input.recountReason : 'Ghi kết quả đếm') };
     });
 }
 
