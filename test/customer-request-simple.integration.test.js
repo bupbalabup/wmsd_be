@@ -340,6 +340,12 @@ describe('Phase 1–3 — Yêu cầu khách hàng SIMPLE (PLAN_ban_hang_2026-12-
     assert.deepEqual(await quantities(), [0, 10, 10]);
     const saved = await detail();
     assert.equal(saved.items[0].details.toLocationId, String(second._id));
+    const journal = expectStatus(await api('GET', '/stock-movements?batchId=' + balance.batchId, undefined, worker));
+    const movements = journal.items.map(row => [row.quantityBase, row.displayQuantities]);
+    assert.deepEqual(movements, [
+      ['10', [{ quantity: '1', unit: 'Hộp' }]], ['10', [{ quantity: '1', unit: 'Hộp' }]],
+      ['20', [{ quantity: '2', unit: 'Hộp' }]], ['20', [{ quantity: '2', unit: 'Hộp' }]],
+    ]);
     assert.deepEqual(saved.transactions.flatMap(t => t.movements.map(r => [r.sourceLineId, r.quantityBase, r.toLocation.code])),
       [[lineId, '10', first.code], [lineId, '10', second.code]]);
     const { events } = expectStatus(await api('GET', path + '/activity', undefined, worker));

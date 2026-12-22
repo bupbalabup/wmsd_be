@@ -80,6 +80,7 @@ describe('Lot details and history via HTTP', {
     const warehouseHistory = expectStatus(await get('/stock-movements?batchId=' + id(fx.lot), fx.worker));
     assert.equal(warehouseHistory.total, 1);
     assert.equal(warehouseHistory.items[0].id, history.items[0].id);
+    assert.deepEqual(warehouseHistory.items[0].displayQuantities, [{ quantity: '2', unit: 'Hộp' }]);
     const { source } = warehouseHistory.items[0];
     assert.equal(source.type, 'goods_receipts');
     assert.equal(source.documentKind, 'PURCHASE');
@@ -87,6 +88,8 @@ describe('Lot details and history via HTTP', {
     assert.equal(source.documentNo, history.items[0].document.documentNo);
     const detail = expectStatus(await get('/stock-movements/' + warehouseHistory.items[0].id, fx.worker));
     assert.deepEqual(detail.source, source);
+    assert.deepEqual(detail.displayQuantities, warehouseHistory.items[0].displayQuantities);
+    assert.equal(detail.quantityBase, '20');
     const options = expectStatus(await get('/stock-movements/options?view=summary', fx.worker));
     assert.ok(options.operations.includes('PURCHASE_RECEIPT'));
     assert.equal(options.products, undefined);
@@ -286,21 +289,52 @@ describe('Lot details and history via HTTP', {
     ]));
   });
 
+  test('UC-152 · Each movement uses its own source line, including loose pieces and mixed cartons', async () => {
+    const fx = await createFixture();
+    const balance = await createBalance(fx.lot, fx.locations[0], '60');
+    const documentNo = 'PN - UNITS - 261210 - 000001';
+    const packagingSnapshot = { packageUnit: 'Hộp', baseUnitsPerPackage: '5' };
+    const items = [
+      { enteredUnit: 'Viên', baseUnitsPerUnit: '1' },
+      { enteredUnit: 'Hộp', baseUnitsPerUnit: '5' },
+      { enteredUnit: 'Viên', cartonQtyBase: '5' },
+    ].map(fields => ({ _id: key(), lotId: fx.lot._id, baseUnitSnapshot: 'Viên', qtyBase: '20', packagingSnapshot, ...fields }));
+    await m.GoodsReceipt.collection.insertOne({
+      _id: documentNo, documentNo, documentKind: 'PURCHASE', header: { warehouseId: fx.warehouse._id }, items,
+    });
+    const tx = transactionRow(fx.worker, 'PURCHASE_RECEIPT', 'goods_receipts', documentNo, {});
+    tx.movements = items.map((item, index) => ({
+      transactionId: tx._id, sourceLineId: item._id, lineNo: index + 1, toBalanceId: balance._id,
+      quantityBase: '20', toBefore: String(index * 20), toAfter: String((index + 1) * 20),
+    }));
+    const saved = await m.StockTransaction.create(tx);
+    const log = expectStatus(await get('/stock-movements?batchId=' + id(fx.lot), fx.worker));
+    const rows = new Map(log.items.map(row => [row.id, row]));
+    assert.deepEqual(saved.movements.map(move => rows.get(id(move)).displayQuantities), [
+      [{ quantity: '20', unit: 'Viên' }],
+      [{ quantity: '4', unit: 'Hộp' }],
+      [{ quantity: '1', unit: 'Hộp' }, { quantity: '15', unit: 'Viên' }],
+    ]);
+    assert.ok(log.items.every(row => row.quantityBase === '20' && !('lines' in row.source)));
+  });
+
   test('LOT-API-09 · A visible side cannot reveal the other warehouse or its document', async () => {
     const fx = await createFixture();
     const other = await createFixture({ locationCodes: ['PRIVATE-DOCK'] });
     const from = await createBalance(fx.lot, fx.locations[0], '0');
     const to = await createBalance(fx.lot, other.locations[0], '2');
     const receiptId = 'PN - PRIVATE - 261210 - 000001';
+    const sourceLineId = key();
     await m.GoodsReceipt.collection.insertOne({
       _id: receiptId, documentNo: receiptId, documentKind: 'PURCHASE',
+      items: [{ _id: sourceLineId, enteredUnit: 'Hộp', baseUnitsPerUnit: '2', baseUnitSnapshot: 'Viên' }],
       workflowStatus: 'POSTED', header: { warehouseId: other.warehouse._id },
     });
     const portionId = key();
     await m.StockTransaction.create(transactionRow(fx.worker, 'CONFIRM', 'goods_receipts', receiptId, {
       fromBalanceId: from._id, fromBefore: '2', fromAfter: '0',
       toBalanceId: to._id, toBefore: '0', toAfter: '2', quantityBase: '2',
-      packagingPortionIds: [portionId],
+      sourceLineId, packagingPortionIds: [portionId],
     }));
     const owner = expectStatus(await get(historyPath(fx.lot), fx.owner)).items[0];
     assert.equal(owner.document?.documentNo, receiptId);
@@ -317,6 +351,7 @@ describe('Lot details and history via HTTP', {
     assert.equal(log.items[0].from.locationId, id(fx.locations[0]));
     assert.equal(log.items[0].to, null);
     assert.equal(log.items[0].source, null);
+    assert.deepEqual(log.items[0].displayQuantities, [{ quantity: '2', unit: 'Viên' }]);
     assert.doesNotMatch(JSON.stringify(log.items), /PRIVATE/);
     assert.equal(worker.sourceId, null);
     assert.equal(worker.packagingPortionIds, undefined);

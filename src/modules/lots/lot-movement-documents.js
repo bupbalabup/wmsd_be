@@ -28,7 +28,7 @@ const readPermissions = new Map(Object.entries({
 const sourceKey = (id) => `${typeof id}:${id}`;
 const objectIdText = /^[a-f\d]{24}$/i;
 
-export async function lotMovementDocuments(user, rows, { includeReason = false } = {}) {
+export async function lotMovementDocuments(user, rows, { includeReason = false, includeLine = false } = {}) {
   const groups = new Map();
   for (const { sourceType, sourceId } of rows) {
     if (sourceId == null) continue;
@@ -53,6 +53,12 @@ export async function lotMovementDocuments(user, rows, { includeReason = false }
     }, { projection: { documentNo: 1, documentKind: 1, 'header.warehouseId': 1,
       'header.sourceWarehouseId': 1, 'header.destinationWarehouseId': 1,
       'header.requestId': 1, 'header.warehouseIds': 1, 'header.taskKind': 1,
+      ...(includeLine && {
+        'items._id': 1, 'items.lotId': 1, 'items.qtyBase': 1, 'items.baseUnitSnapshot': 1,
+        'items.enteredUnit': 1, 'items.baseUnitsPerUnit': 1, 'items.packagingState': 1,
+        'items.packagingSnapshot.packageUnit': 1, 'items.packagingSnapshot.baseUnitsPerPackage': 1,
+        'items.cartonQtyBase': 1, 'items.details.cartonQtyBase': 1, 'items.details.packagingState': 1,
+      }),
       ...(includeReason && { 'header.reason': 1, note: 1 }) } }).toArray();
 
     const owner = isOwner(user);
@@ -83,10 +89,16 @@ export async function lotMovementDocuments(user, rows, { includeReason = false }
       }
       if (inScope) readable.set(key, {
         id: String(doc._id), documentNo: doc.documentNo, documentKind: doc.documentKind ?? type,
+        ...(includeLine && { lines: new Map((doc.items ?? []).map(item => [String(item._id), item])) }),
         ...(includeReason && { reason: header?.reason ?? doc.note ?? null }),
       });
     }
     return [sourceType, readable];
   })));
-  return ({ sourceType, sourceId }) => documents.get(sourceType)?.get(sourceKey(sourceId)) ?? null;
+  return ({ sourceType, sourceId, movements }) => {
+    const entry = documents.get(sourceType)?.get(sourceKey(sourceId)) ?? null;
+    if (!includeLine || !entry) return entry;
+    const { lines, ...document } = entry;
+    return { document, line: lines.get(String(movements.sourceLineId)) };
+  };
 }
