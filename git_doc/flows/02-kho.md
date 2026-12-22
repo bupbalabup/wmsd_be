@@ -8,7 +8,7 @@
 
 ## Cách xử lý
 
-1. Chọn kho hoạt động, khai báo mặt bằng và chiều cao sử dụng. Lưu bản thiết kế rồi áp dụng khi bố trí hợp lệ.
+1. Store Owner chọn kho hoạt động, khai báo mặt bằng và chiều cao sử dụng, rồi lưu bản nháp. Administrator được gán kho quản lý danh mục **Chức năng khu vực kho 3D** trong **Cấu hình hệ thống**. Store Owner tải lại bản nháp, gán chức năng đã có cho từng khu vực rồi áp dụng khi bố trí hợp lệ.
 2. Tạo khu vực, kệ, tầng và ô. Cấu hình kích thước, trạng thái, khả năng lấy hàng và giới hạn tải trọng.
 3. Chủ cửa hàng lập phiếu theo cùng một mốc kiểm đếm của kho. Nhập tay hoặc tải Excel, rồi chọn ô thực đếm cho từng dòng từ danh sách hoặc bản đồ 3D. Kiểm tra lại cả bảng sau khi sửa. Nếu trùng lô và ô, đối chiếu cảnh báo trước khi lưu nháp.
 4. Đối chiếu thực tế rồi xác nhận ghi tồn. Hệ thống kiểm tra lại các ô tại thời điểm ghi. Nếu một dòng không đạt, phiếu vẫn ở trạng thái nháp và hiện lý do. Chủ cửa hàng có thể hủy nháp và lập lại nếu cần sửa. Khi mọi nháp đã xử lý, chủ cửa hàng đóng kỳ khởi tạo.
@@ -16,6 +16,7 @@
 ## Quy tắc nghiệp vụ
 
 - **KHO-01.** Chỉ một kho hoạt động tại một thời điểm. Tài khoản có tối đa một kho được phân công. Không điều chuyển giữa hai kho.
+- Chỉ Administrator được đọc và cập nhật danh mục qua `GET` và `PUT /warehouse-layout-functions`. Thao tác chỉ sửa danh mục của bản nháp hiện hành, kiểm tra phiên bản và ghi nhật ký. Chức năng đang dùng trên bản nháp hoặc sơ đồ đã áp dụng không được đổi tên hoặc xóa. Administrator không sửa mặt bằng.
 - **KHO-02.** Phân biệt ô STORAGE dùng để lưu hàng, STAGING để tập kết, QUARANTINE để cách ly và CUSTODY để giữ hộ. Không tự chọn ô đang ngừng hoạt động làm đích. Ô trên tầng kệ phải nằm trong giới hạn của kho.
 - **KHO-03.** Kéo, xoay hoặc sửa sơ đồ không xác nhận một giao dịch chuyển hàng. Trước khi ngừng dùng hoặc xóa vị trí, kiểm tra tồn, khóa và các tham chiếu đang sử dụng vị trí.
 - **KHO-04.** Chỉ Store Owner lập, ghi sổ và đóng tồn đầu kỳ. Phiếu nháp còn mở chặn đóng kỳ. Sau khi đóng, xử lý sai lệch qua kiểm kê.

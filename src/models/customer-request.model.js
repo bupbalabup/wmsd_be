@@ -28,12 +28,16 @@ import {
   addDocumentIndexesAndRules,
 } from "./document-helpers.js";
 
-// Before review flags existed, only editing or reopening could advance a draft's version.
-export function requiresCustomerRequestApproval(order) {
-  return (
-    order.requiresApproval ??
-    (order.workflowStatus === "DRAFT" && order.version > 1)
-  );
+// Legacy requests awaiting review never committed stock. Treat them as drafts
+// until Sales saves, confirms or cancels them with the existing version.
+export function normalizeCustomerRequest(order) {
+  if (order.workflowStatus === "PENDING_APPROVAL") order.workflowStatus = "DRAFT";
+  order.requiresApproval = false;
+  if (order.workflowStatus === "DRAFT") {
+    order.reviewStatus = null;
+    order.reviewPurpose = null;
+    order.reviewReason = null;
+  }
 }
 
 // Collection: customer_requests

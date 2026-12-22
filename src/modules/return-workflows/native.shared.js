@@ -109,6 +109,15 @@ export const remainingClaim = claim => exact(claim.claimedQtyBase)
   .minus(receivedClaim(claim)).minus(sum(claim.events.filter(e => e.kind === 'RELEASED'), 'quantityBase'))
   .plus(sum(claim.events.filter(e => e.kind === 'REACQUIRED'), 'quantityBase'));
 
+// A submitted request can only be replaced before warehouse work starts.
+export function canResubmitReturn(doc) {
+  if (doc.documentKind === 'SUPPLIER_RETURN') {
+    return Boolean(doc.header.stockOrder) && ['PENDING_APPROVAL', 'READY'].includes(doc.workflowStatus);
+  }
+  return doc.documentKind === 'CUSTOMER_RETURN' && doc.header.intakeMode === 'DIRECT' &&
+    ['PENDING_APPROVAL', 'OPEN'].includes(doc.workflowStatus) && !doc.pendingInspection && !doc.inspections?.length;
+}
+
 export function canWithdrawReturn(doc, user) {
   const supplier = doc.documentKind === 'SUPPLIER_RETURN';
   return same(doc.createdBy, user._id) &&
@@ -130,8 +139,8 @@ export async function customerReceivedQuantity(sourceLineId, session) {
  return claims.reduce((total, claim) => total.plus(receivedClaim(claim)), exact('0'));
 }
 
-export async function claimTotal(sourceId,kind,session) {
- const claims=await m.ReturnQuantityClaim.find({sourceLineId:sourceId,claimKind:kind}).session(session);
+export async function claimTotal(sourceId,kind,session,excludeLines) {
+ const claims=await m.ReturnQuantityClaim.find({sourceLineId:sourceId,claimKind:kind,...(excludeLines && {requestLineId:{$nin:excludeLines}})}).session(session);
   // Received claims remain charged to the original source; released portions can only be used again after reacquisition.
  return claimedQuantity(claims);
 }
@@ -227,8 +236,8 @@ export async function postedIssueLots(doc,itemId,session,transactions,context) {
  }
  return result.sort((a,b)=>a.manufacturerLot.localeCompare(b.manufacturerLot)||a.lotId.localeCompare(b.lotId));
 }
-export async function committedCustomerReturnLot(sourceLineId,lotId,session) {
- const docs=await m.CustomerReturn.find({'items.details.originalIssueLineId':sourceLineId,'items.lotId':lotId}).select('items').session(session);
+export async function committedCustomerReturnLot(sourceLineId,lotId,session,excludeReturnId) {
+ const docs=await m.CustomerReturn.find({'items.details.originalIssueLineId':sourceLineId,'items.lotId':lotId,...(excludeReturnId && {_id:{$ne:excludeReturnId}})}).select('items').session(session);
  const lineIds=docs.flatMap(doc=>doc.items.filter(item=>same(item.details?.originalIssueLineId,sourceLineId)&&same(item.lotId,lotId)).map(item=>item._id));
  const claims=await m.ReturnQuantityClaim.find({requestLineId:{$in:lineIds},claimKind:'CR'}).session(session);
  return claims.reduce((total,claim)=>total.plus(exact(claim.claimedQtyBase).minus(sum(claim.events.filter(event=>event.kind==='RELEASED'),'quantityBase')).plus(sum(claim.events.filter(event=>event.kind==='REACQUIRED'),'quantityBase'))),exact('0'));

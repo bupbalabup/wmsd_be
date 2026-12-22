@@ -38,7 +38,7 @@ export function purchaseWarehouseFilter(user, id) {
   return all ? {} : { 'header.warehouseId': { $in: user.warehouseIds ?? [] } };
 }
 
-const purchaseIdFilter = id => (/^[a-f\d]{24}$/i.test(id) ? { $or: [{ _id: id }, { documentNo: id }] } : { documentNo: id });
+export const purchaseIdFilter = id => (/^[a-f\d]{24}$/i.test(id) ? { $or: [{ _id: id }, { documentNo: id }] } : { documentNo: id });
 
 // List filters accept a PO _id or documentNo; historical POs keep an ObjectId _id, so linked headers store that.
 export async function purchaseOrderRef(id) {

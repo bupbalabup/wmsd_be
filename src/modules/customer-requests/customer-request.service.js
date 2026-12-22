@@ -1,10 +1,8 @@
 import * as m from "../../models/runtime.js";
-import { notifyApprovers, notifySubmitter } from "../notifications/request-approval.js";
-import { requiresCustomerRequestApproval } from "../../models/customer-request.model.js";
+import { normalizeCustomerRequest } from "../../models/customer-request.model.js";
 import { exact } from "../../models/model-utils.js";
 import {
   ERROR_CODES,
-  forbiddenError,
   validationError,
 } from "../../shared/utils/ApiError.js";
 import {
@@ -21,7 +19,6 @@ import {
   checkVersion,
   command,
   newId,
-  same,
   saveVersion,
 } from "../../shared/utils/document-command.js";
 import {
@@ -44,7 +41,6 @@ import {
 import { remainingReservation } from "../../shared/utils/stock.js";
 import { releaseReservationTree } from "../../shared/utils/stock-reservation-tree.js";
 import {
-  authorizeCustomerRequestRead,
   authorizeCustomerRequestWrite,
   authorizeSalesFulfillment,
   salesIssueWarehouse,
@@ -280,23 +276,6 @@ async function applyDraft(order, input, session) {
   order.items = await buildDraftItems(input.lines, session, order.items);
   order.header.set(header);
   order.note = input.note ?? null;
-  markEdited(order);
-}
-
-function markEdited(order) {
-  order.requiresApproval = true;
-  if (order.reviewStatus === "REVISION_REQUIRED") return;
-  order.reviewStatus = null;
-  order.reviewPurpose = null;
-  order.reviewReason = null;
-}
-
-function submitChanges(order, purpose) {
-  order.workflowStatus = "PENDING_APPROVAL";
-  order.requiresApproval = true;
-  order.reviewStatus = "PENDING";
-  order.reviewPurpose = purpose;
-  order.reviewReason = null;
 }
 
 export function updateDraftCustomerRequest(user, id, input) {
@@ -306,10 +285,7 @@ export function updateDraftCustomerRequest(user, id, input) {
     input,
     "UPDATE_CUSTOMER_REQUEST",
     "customer_request:update",
-    async (order, session) => {
-      await applyDraft(order, input, session);
-      if (input.submitForPurchase) submitChanges(order, "PURCHASE");
-    },
+    (order, session) => applyDraft(order, input, session),
   );
 }
 
@@ -334,12 +310,12 @@ function orderCommand(
       checkVersion(order, input.expectedVersion);
       const statusBefore = order.workflowStatus;
       const before = customerRequestSnapshot(order);
+      normalizeCustomerRequest(order);
       const extra = await work(order, session, actor);
       order.updatedBy = actor._id;
       const document = await saveVersion(order, input.expectedVersion, session);
       return {
         document,
-        ...(document.workflowStatus === "PENDING_APPROVAL" && { notify: notifyApprovers }),
         auditChanges: await snapshotChanges(before, document, session),
         versionBefore: input.expectedVersion,
         statusBefore,
@@ -366,7 +342,6 @@ async function checkConfirmationStock(order, session) {
 
 function confirmOrder(order, actor) {
   order.workflowStatus = "CONFIRMED";
-  order.requiresApproval = false;
   order.confirmedAt = new Date();
   order.confirmedBy = actor._id;
 }
@@ -382,75 +357,7 @@ export function confirmCustomerRequest(user, id, input) {
       // Validate availability against the submitted lines before committing either change.
       await applyDraft(order, input.draft, session);
       await checkConfirmationStock(order, session);
-      if (requiresCustomerRequestApproval(order))
-        submitChanges(order, "CONFIRM");
-      else confirmOrder(order, actor);
-    },
-  );
-}
-
-function reviewChanges(user, id, input, action, decide) {
-  return orderCommand(
-    user,
-    id,
-    input,
-    action,
-    "customer_request:approve",
-    async (order, session, actor) => {
-      if (
-        order.workflowStatus !== "PENDING_APPROVAL" ||
-        order.reviewStatus !== "PENDING"
-      )
-        throw validationError("Yêu cầu khách hàng không ở trạng thái chờ duyệt");
-      if (same(order.createdBy, actor._id) || same(order.updatedBy, actor._id))
-        throw forbiddenError(
-          "Người duyệt phải khác người lập và người gửi duyệt",
-        );
-      // The submitter may be another Sales user in the creator's warehouse.
-      const submittedBy = order.updatedBy;
-      const result = await decide(order, session, actor);
-      return { ...result, notify: notifySubmitter(submittedBy, result?.reason) };
-    },
-    (orderId, actor, session) =>
-      authorizeCustomerRequestRead(actor, orderId, session),
-  );
-}
-
-export function approveCustomerRequest(user, id, input) {
-  return reviewChanges(
-    user,
-    id,
-    input,
-    "APPROVE_CUSTOMER_REQUEST",
-    async (order, session, actor) => {
-      if (order.reviewPurpose === "CONFIRM") {
-        // A pending request has not committed stock. Other orders may have consumed it.
-        await checkConfirmationStock(order, session);
-        confirmOrder(order, actor);
-      } else if (order.reviewPurpose === "PURCHASE") {
-        order.workflowStatus = "DRAFT";
-        order.requiresApproval = false;
-      } else {
-        throw validationError("Không xác định được mục đích gửi duyệt");
-      }
-      order.reviewStatus = "APPROVED";
-      order.reviewReason = null;
-    },
-  );
-}
-
-export function requestCustomerRequestRevision(user, id, input) {
-  return reviewChanges(
-    user,
-    id,
-    input,
-    "REQUEST_CUSTOMER_REQUEST_REVISION",
-    (order) => {
-      order.workflowStatus = "DRAFT";
-      order.requiresApproval = true;
-      order.reviewStatus = "REVISION_REQUIRED";
-      order.reviewReason = input.reason;
-      return { reason: input.reason };
+      confirmOrder(order, actor);
     },
   );
 }
@@ -574,7 +481,7 @@ export function reopenCustomerRequest(user, id, input) {
       order.confirmedAt = undefined;
       order.confirmedBy = undefined;
       order.workflowStatus = "DRAFT";
-      markEdited(order);
+      normalizeCustomerRequest(order);
       return { resultRefs };
     },
   );

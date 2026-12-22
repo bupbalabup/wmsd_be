@@ -6,7 +6,7 @@ import { command, checkVersion, saveVersion, same, hash, newId } from '../../sha
 import { nextDocumentFields } from '../../shared/utils/document-number.js';
 import { copyItem, sourceLink } from '../../shared/utils/document-copy.js';
 import { dto, transaction } from '../../shared/utils/persistence.js';
-import { requirePermission, requireWarehouseAccess, hasPermission, isOwner } from '../../shared/utils/access.js';
+import { requirePermission, requireWarehouseAccess, hasPermission, isAssignedWarehouse, isOwner } from '../../shared/utils/access.js';
 import { currentRole } from '../../shared/utils/userRole.js';
 import { validationError, notFoundError, forbiddenError } from '../../shared/utils/ApiError.js';
 import { escapeRegex } from '../../shared/utils/domain.js';
@@ -26,7 +26,6 @@ const active = doc => !['CANCELLED', 'CLOSED', 'COMPLETED', 'DELIVERED'].include
 const ref = (doc, item) => ({ documentType: doc.constructor.collection.name, documentId: doc._id, itemId: item._id });
 const manual = issue => !!issue.header.referenceNo;
 const sales = actor => currentRole(actor)?.code === 'SALES';
-// 20/12/2026: only Warehouse Staff create "other" issues and their pickings (Owner inherits goods_issue:create but does not issue).
 const warehouseStaff = actor => currentRole(actor)?.code === 'WAREHOUSE';
 const otherIssue = issue => manual(issue) && issue.header.issueKind === 'OTHER';
 async function deliverySource(actor, id, session, write = false) {
@@ -648,14 +647,14 @@ export async function getIssue(user, id) {
           canCancel: direct.canCancel(user, issue),
           canPost: direct.canWorkIssue(user, issue, 'goods_issue:post') } };
     }
-    const operate = isOwner(user) || (user.warehouseIds || []).some(w => same(w, issue.header.warehouseId));
+    const operate = warehouseStaff(user) && isAssignedWarehouse(user, issue.header.warehouseId);
     const mayEdit = sales(user)
       ? manual(issue) && same(issue.createdBy, user._id) && issue.workflowStatus === 'PENDING_APPROVAL'
       : operate && issue.workflowStatus === 'DRAFT';
     const canEdit = mayEdit && hasPermission(user, 'goods_issue:update') && !tasks.length;
     const canCancel = mayEdit && hasPermission(user, 'goods_issue:update') && tasks.every(t => ['OPEN', 'CANCELLED'].includes(t.workflowStatus)) && !postings.length;
     // 20/12/2026: an "other" issue draft is picked by Warehouse Staff from free stock on pickable storage bins.
-    const canCreatePicking = otherIssue(issue) && operate && warehouseStaff(user) && hasPermission(user, 'goods_issue:create') && issue.workflowStatus === 'DRAFT' && !tasks.length;
+    const canCreatePicking = otherIssue(issue) && operate && hasPermission(user, 'goods_issue:create') && issue.workflowStatus === 'DRAFT' && !tasks.length;
     const stagingLocations = canCreatePicking ? await m.WarehouseLocation.find({ warehouseId: issue.header.warehouseId, isActive: true, locationType: 'STAGING' }).select('code name').session(session) : [];
     const stockSources = [];
     if (canCreatePicking) {

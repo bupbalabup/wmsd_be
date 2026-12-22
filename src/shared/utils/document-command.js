@@ -10,6 +10,7 @@ import {
 } from "./ApiError.js";
 import { appendAudit } from "./audit.js";
 import { withAuditActor } from "./audit-actor-context.js";
+import { NOTIFICATION_RULE_EVENT_TYPES } from "../../modules/notifications/event-types.js";
 
 export const same = (left, right) =>
   left != null && right != null && String(left) === String(right);
@@ -197,22 +198,24 @@ export async function command(
                 : [],
             session,
           });
-          await new SystemEvent({
-            eventKey: operationKey,
-            handlerCode: "BUSINESS_NOTIFICATION",
-            eventType: code,
-            sourceType: subjectType,
-            sourceId: document._id,
-            sourceVersion: document.version ?? 1,
-            payload: {
-              operationId: String(operation._id),
-              ...(notificationContext && { notificationContext }),
-            },
-            payloadVersion: 1,
-            status: "PENDING",
-            attempts: 0,
-            occurredAt: new Date(),
-          }).save({ session });
+          if (NOTIFICATION_RULE_EVENT_TYPES.has(code)) {
+            await new SystemEvent({
+              eventKey: operationKey,
+              handlerCode: "BUSINESS_NOTIFICATION",
+              eventType: code,
+              sourceType: subjectType,
+              sourceId: document._id,
+              sourceVersion: document.version ?? 1,
+              payload: {
+                operationId: String(operation._id),
+                ...(notificationContext && { notificationContext }),
+              },
+              payloadVersion: 1,
+              status: "PENDING",
+              attempts: 0,
+              occurredAt: new Date(),
+            }).save({ session });
+          }
           return receipt(operation, false);
         });
       });

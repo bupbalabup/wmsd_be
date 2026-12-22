@@ -1,5 +1,4 @@
 import * as m from '../../models/runtime.js';
-import { same } from '../../shared/utils/document-command.js';
 
 const send = (title, permission, userId, warehouseId, message) => ({
   title, permission, userId, warehouseId, ...(message ? { message } : {}),
@@ -20,19 +19,35 @@ const recountMessage = (doc, context) => {
   const detail = [count ? `Cần đếm lại ${count} dòng` : 'Vui lòng kiểm tra các dòng cần đếm lại', note].filter(Boolean).join(': ');
   return slipMessage(doc, detail);
 };
-const submitted = ({ op }) => op.resultCode === 'SUBMITTED'
-  ? [send('Yêu cầu bổ sung hàng chờ duyệt', 'replenishment_request:approve')] : [];
 const po = title => () => [send(title, 'goods_receipt_inspection:create')];
-const direct = title => async ({ doc }) => {
-  if (doc.header.fulfillmentMode !== 'DIRECT') return [];
-  const order = await m.CustomerRequest.findById(doc.header.customerRequestId).select('createdBy');
-  return order ? [send(title, null, order.createdBy, doc.header.warehouseId)] : [];
-};
+
+async function directSalesContext(doc) {
+  if (doc.header?.fulfillmentMode !== 'DIRECT') return null;
+  const order = await m.CustomerRequest.findById(doc.header.customerRequestId)
+    .select('createdBy documentNo').lean();
+  const userIds = [...new Set([doc.createdBy, order?.createdBy].filter(Boolean).map(String))];
+  return { order, userIds };
+}
 
 const putaway = ({ doc }) => [{
   ...send('Kho có yêu cầu cất hàng mới', 'stock_transfer:receive', null, doc.header.warehouseId, doc.documentNo),
   roleCode: 'WAREHOUSE', includeActor: true,
 }];
+
+async function putawayNoticeFromRefs({ op }) {
+  const taskId = op.resultRefs?.find(row => row.documentType === 'transfer_orders')?.documentId;
+  if (!taskId) return [];
+  const task = await m.TransferOrder.findOne({
+    _id: taskId, 'header.taskKind': 'PUTAWAY', workflowStatus: 'OPEN',
+  }).lean();
+  if (!task) return [];
+  return [{
+    ...send('Kho có yêu cầu cất hàng mới', 'stock_transfer:receive', null, task.header.warehouseId, task.documentNo),
+    roleCode: 'WAREHOUSE',
+    includeActor: true,
+    source: { sourceType: 'transfer_orders', sourceId: task._id, sourceVersion: task.version },
+  }];
+}
 
 async function customerReceiptNotice({ op, doc }) {
   const ref = op.resultRefs?.find(row => row.documentType === 'goods_receipts');
@@ -48,17 +63,54 @@ async function customerReceiptNotice({ op, doc }) {
 }
 
 export const rules = {
-  POST_GOODS_ISSUE: direct('Hàng đã xuất kho'),
-  CREATE_REPLENISHMENT: submitted,
-  SUBMIT_REPLENISHMENT: submitted,
+  RELEASE_GOODS_ISSUE: async ({ doc }) => {
+    if (doc.header?.fulfillmentMode !== 'DIRECT') return [];
+    const order = await m.CustomerRequest.findById(doc.header.customerRequestId)
+      .select('documentNo').lean();
+    return [{
+      ...send(
+        'Phiếu xuất bán chờ xuất kho',
+        'goods_issue:post',
+        null,
+        doc.header.warehouseId,
+        slipMessage(doc, order?.documentNo ? `Từ ${order.documentNo}` : ''),
+      ),
+      roleCode: 'WAREHOUSE',
+    }];
+  },
+  CANCEL_GOODS_ISSUE: async ({ doc }) => {
+    const ctx = await directSalesContext(doc);
+    if (!ctx?.userIds.length) return [];
+    const detail = [
+      ctx.order?.documentNo ? `Từ ${ctx.order.documentNo}` : '',
+      doc.cancelReason ? `Lý do: ${doc.cancelReason}` : '',
+    ].filter(Boolean).join(' · ');
+    return [{
+      ...send('Phiếu xuất bán đã bị hủy', null, null, doc.header.warehouseId, slipMessage(doc, detail)),
+      userIds: ctx.userIds,
+    }];
+  },
+  POST_GOODS_ISSUE: async ({ doc }) => {
+    const ctx = await directSalesContext(doc);
+    if (!ctx?.userIds.length) return [];
+    return [{
+      ...send(
+        'Hàng đã xuất kho',
+        null,
+        null,
+        doc.header.warehouseId,
+        slipMessage(doc, ctx.order?.documentNo ? `Từ ${ctx.order.documentNo}` : ''),
+      ),
+      userIds: ctx.userIds,
+    }];
+  },
   UPDATE_REPLENISHMENT: ({ op, doc }) => op.statusBefore === 'APPROVED' ? [
-    send('Đề nghị đã duyệt được sửa, chờ duyệt lại', 'replenishment_request:approve', null, doc.header?.warehouseId, doc.documentNo),
     send('Đề nghị đã sửa sau duyệt, tạm chưa lập đơn được', 'purchase_order:create', null, doc.header?.warehouseId, doc.documentNo),
   ] : [],
-  REVIEW_REPLENISHMENT: ({ op, doc }) => [
-    requester('Yêu cầu bổ sung hàng đã có quyết định', doc),
-    ...(op.resultCode === 'APPROVED' ? [send('Có thể lập đơn mua hàng', 'purchase_order:create')] : []),
-  ],
+  REVIEW_REPLENISHMENT: ({ op }) =>
+    op.resultCode === 'APPROVED'
+      ? [send('Có thể lập đơn mua hàng', 'purchase_order:create')]
+      : [],
   CONFIRM_PURCHASE_ORDER: po('Đơn mua hàng đã xác nhận'),
   RESCHEDULE_PO_EXPECTED_ON: po('Đơn mua hàng đã đổi ngày dự kiến'),
   REOPEN_PURCHASE_ORDER: po('Đơn mua hàng đã mở lại để nhận tiếp'),
@@ -70,6 +122,7 @@ export const rules = {
     ? send('Phiếu nhập khác đã duyệt, chờ ghi nhập', 'goods_receipt_other:post', null, doc.header.warehouseId)
     : send('Phiếu nhập khác đã trả về nháp', 'goods_receipt_other:create', null, doc.header.warehouseId)],
   POST_PURCHASE_RECEIPT: putaway,
+  POST_OTHER_RECEIPT: putaway,
   RECEIVE_GOODS_INSPECTION: putaway,
   CREATE_TRANSFER_REQUIREMENT: putaway,
   CREATE_STOCKTAKE: ({ doc }) => stocktakeCounters('Kho có phiếu kiểm kê mới', doc, slipMessage(doc, doc.header?.reason)),
@@ -107,10 +160,16 @@ export const rules = {
     ? [requester('Đề nghị khách trả đã được duyệt', doc), { ...send('Phiếu khách trả chờ kiểm tra', 'customer_return:inspect'), targetAction: 'inspect' }]
     : [requester(op.resultCode === 'REJECTED' ? 'Đề nghị khách trả đã bị từ chối' : 'Chủ cửa hàng yêu cầu sửa đề nghị khách trả', doc)],
   INSPECT_CR: customerReceiptNotice,
-  INSPECT_AND_RECEIVE_CR: ({ op, doc }) => op.resultRefs?.some(row => row.documentType === 'goods_receipts')
-    ? [requester('Đã ghi nhận hàng khách trả', doc)] : [],
+  INSPECT_AND_RECEIVE_CR: async ({ op, doc }) => [
+    ...(op.resultRefs?.some(row => row.documentType === 'goods_receipts')
+      ? [requester('Đã ghi nhận hàng khách trả', doc)] : []),
+    ...(await putawayNoticeFromRefs({ op })),
+  ],
   REASSESS_CR: customerReceiptNotice,
-  RECEIVE_CR: ({ op, doc }) => op.resultCode === 'COMPLETED' ? [requester('Đã ghi nhận hàng khách trả', doc)] : [],
+  RECEIVE_CR: async ({ op, doc }) => [
+    ...(op.resultCode === 'COMPLETED' ? [requester('Đã ghi nhận hàng khách trả', doc)] : []),
+    ...(await putawayNoticeFromRefs({ op })),
+  ],
   HANDBACK_CR: ({ doc }) => [requester('Đã bàn giao lại hàng cho khách', doc)],
   CREATE_SR: () => [send('Đề nghị trả nhà cung cấp chờ chủ cửa hàng duyệt', 'supplier_return:review')],
   SUBMIT_DRAFT_SR: () => [send('Đề nghị trả nhà cung cấp chờ chủ cửa hàng duyệt', 'supplier_return:review')],
@@ -123,6 +182,7 @@ export const rules = {
     ? [{ ...send('Phiếu trả nhà cung cấp chờ kiểm hàng', 'supplier_return:dispatch'),
       ...(doc.header.inspectionRequired && { targetAction: 'supplier' }) }] : [],
   DISPATCH_SR: () => [send('Đã xuất hàng trả nhà cung cấp, chờ biên nhận', 'supplier_return:record_agreement')],
+  POST_SR: ({ doc }) => [requester('Đã xuất trả hàng nhà cung cấp', doc)],
   ACK_SR: ({ doc }) => [requester('Nhà cung cấp đã phản hồi phiếu trả hàng', doc)],
   CLOSE_SR: ({ op, doc }) => op.resultCode === 'COMPLETED'
     ? [requester('Phiếu trả nhà cung cấp đã đóng', doc)] : [],

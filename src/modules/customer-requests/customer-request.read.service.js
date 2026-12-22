@@ -10,7 +10,7 @@ import {
   WarehouseLocation,
 } from "../../models/runtime.js";
 import { exact } from "../../models/model-utils.js";
-import { requiresCustomerRequestApproval } from "../../models/customer-request.model.js";
+import { normalizeCustomerRequest } from "../../models/customer-request.model.js";
 import { currentSalesReplenishmentFilter } from "../../models/replenishment-request.model.js";
 import {
   canAccessWarehouse,
@@ -53,7 +53,9 @@ export async function listCustomerRequests(user, query) {
     ] }];
   }
   if (query.status) {
-    filter.workflowStatus = { $in: query.status.split(",") };
+    const statuses = query.status.split(",");
+    if (statuses.includes("DRAFT")) statuses.push("PENDING_APPROVAL");
+    filter.workflowStatus = { $in: statuses };
   }
   if (query.neededFrom || query.neededTo) {
     filter["header.neededOn"] = {
@@ -72,7 +74,7 @@ export async function listCustomerRequests(user, query) {
     "documentNo documentKind workflowStatus version createdAt header.customerName header.customerPhone header.neededOn requiresApproval reviewPurpose reviewStatus reviewReason",
   );
   for (const item of result.items) {
-    item.requiresApproval = requiresCustomerRequestApproval(item);
+    normalizeCustomerRequest(item);
     if (item.header) delete item.header.flow;
   }
   return result;
@@ -83,7 +85,7 @@ export async function getCustomerRequest(user, id) {
   return transaction(async (session) => {
     const order = await authorizeCustomerRequestRead(user, id, session);
     const { currencyCode: _currency, ...result } = redactPrices(dto(order));
-    result.requiresApproval = requiresCustomerRequestApproval(order);
+    normalizeCustomerRequest(result);
     if (result.header) delete result.header.flow;
 
     const holds = new Map(result.items.map((item) => [item._id, []]));

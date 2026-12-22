@@ -7,6 +7,7 @@ import { requirePermission } from "../../shared/utils/access.js";
 import { appendAudit } from "../../shared/utils/audit.js";
 import { calendarDateRange, calendarDateString, escapeRegex } from "../../shared/utils/domain.js";
 import { notificationEmailEnabled } from "../notifications/email.js";
+import { NOTIFICATION_RULE_EVENT_TYPES } from "../notifications/event-types.js";
 
 // Server monitoring for administrators (user decision 23/11/2026). Request metrics are kept in memory per
 // process/instance (they reset on restart and are not merged across Cloudflare instances); error logs are in DB.
@@ -57,12 +58,27 @@ export async function monitorOverview(user) {
   const last5m = metrics.recent.filter((r) => r.at >= Date.now() - 5 * 60_000);
   let memory = null;
   try { memory = process.memoryUsage(); } catch { /* not available on this runtime */ }
+  const startAtRaw = process.env.NOTIFICATIONS_START_AT;
+  const startAt = startAtRaw ? new Date(startAtRaw) : null;
+  const notificationWorkerEnabled = Boolean(startAt && Number.isFinite(+startAt));
+  const activeEventMatch = {
+    status: { $in: ["PENDING", "PROCESSING", "FAILED"] },
+    $or: [
+      {
+        handlerCode: "BUSINESS_NOTIFICATION",
+        eventType: { $in: [...NOTIFICATION_RULE_EVENT_TYPES] },
+        "payload.demo": { $ne: true },
+        ...(notificationWorkerEnabled && { occurredAt: { $gte: startAt } }),
+      },
+      { handlerCode: "SUPPLIER_ORDER_EMAIL" },
+    ],
+  };
   const [db, openErrors, errors24h, emailCounts, eventCounts, lastScan] = await Promise.all([
     database(),
     ErrorLog.countDocuments({ resolvedAt: null }),
     ErrorLog.countDocuments({ lastSeenAt: { $gte: since } }),
-    Notification.aggregate([{ $match: { "emailDelivery.status": { $in: ["PENDING", "FAILED", "SENT"] } } }, { $group: { _id: "$emailDelivery.status", n: { $sum: 1 } } }]),
-    SystemEvent.aggregate([{ $match: { status: { $in: ["PENDING", "PROCESSING", "FAILED"] } } }, { $group: { _id: "$status", n: { $sum: 1 } } }]),
+    Notification.aggregate([{ $match: { "emailDelivery.status": { $in: ["PENDING", "PROCESSING", "FAILED", "SENT"] } } }, { $group: { _id: "$emailDelivery.status", n: { $sum: 1 } } }]),
+    SystemEvent.aggregate([{ $match: activeEventMatch }, { $group: { _id: "$status", n: { $sum: 1 } } }]),
     AppSetting.findOne({ key: "LOW_STOCK_LAST_SCAN" }).lean(),
   ]);
   const durations = metrics.recent.map((r) => r.ms);
@@ -89,6 +105,8 @@ export async function monitorOverview(user) {
     errors: { open: openErrors, last24h: errors24h },
     background: {
       emailEnabled: notificationEmailEnabled(),
+      notificationWorkerEnabled,
+      notificationsStartAt: notificationWorkerEnabled ? startAt.toISOString() : null,
       emails: Object.fromEntries(emailCounts.map((c) => [c._id, c.n])),
       events: Object.fromEntries(eventCounts.map((c) => [c._id, c.n])),
       lowStockLastScan: lastScan?.value?.at ?? null,

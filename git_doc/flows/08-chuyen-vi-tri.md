@@ -17,14 +17,14 @@ Warehouse Staff chuyển một lô từ ô lưu trữ này sang ô khác trong c
 
 **Trong bước 2.** Nếu chỉ chuyển được một phần, lệnh ở `PARTIAL`. Tiếp tục bước 2 cho phần dư, có thể đổi ô đích. Hủy phần còn lại cần lý do và giữ nguyên các lượt đã xác nhận. Đây là các trường hợp của cùng một lệnh, không có bước 3 trên Hình 3.
 
-**Phạm vi quyền.** Hình 3 thể hiện Warehouse Staff. Nhân viên cùng kho có thể xác nhận tiếp. Store Owner có quyền có thể lập lệnh và chỉ xác nhận lệnh của mình. Quyền sửa và hủy được mô tả tại CV-01, CV-05 và CV-06.
+**Phạm vi quyền.** Warehouse Staff lập và xử lý lệnh trong kho được giao. Store Owner chỉ xem danh sách, chi tiết và lịch sử, kể cả với lệnh cũ do mình lập. Quyền sửa và hủy được mô tả tại CV-01, CV-05 và CV-06.
 
 ## Quy tắc nghiệp vụ
 
 | Mã | Bước | Điều kiện |
 |---|---|---|
 | CV-01 | 1 | Chỉ người lập được sửa OPEN. Lệnh đã có chuyến xác nhận không thể sửa kế hoạch gốc. |
-| CV-02 | 2 | Warehouse Staff đang hoạt động cùng kho có thể xác nhận lệnh của nhau. Store Owner chỉ xác nhận lệnh do mình lập. |
+| CV-02 | 2 | Warehouse Staff đang hoạt động cùng kho có thể tiếp tục xác nhận lệnh đang mở, kể cả lệnh do Store Owner lập trước đây. |
 | CV-03 | 2 | Mỗi lượng thực chuyển là số nguyên dương theo đơn vị gốc, phù hợp quy cách. Không tách hộp nguyên tùy ý. Tổng một dòng không vượt lượng còn lại. Không lặp một ô đích trong cùng dòng và lượt. |
 | CV-04 | 1–2 | Lần đầu chuyển một dòng khi lệnh OPEN phải có ô đã lên kế hoạch. Muốn đổi hoàn toàn trước lần đầu, người lập sửa kế hoạch. Khi PARTIAL có thể chọn ô khác cho phần dư. |
 | CV-05 | 2 | Thông thường chỉ người lập hủy. Nếu người lập không còn tài khoản, bị khóa, mất quyền xử lý hoặc mất quyền kho, Warehouse Staff cùng kho có thể hủy thay. Không mở quyền sửa thay. |

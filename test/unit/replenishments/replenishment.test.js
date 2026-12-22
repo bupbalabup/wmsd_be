@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  ApprovalHistory, AuditLog, Notification, OperationRecord, Product, ProductBatch, PurchaseOrder, PurchaseReceipt,
-  ReplenishmentRequest, Role, User, Warehouse, WarehouseLocation,
+  ApprovalHistory, AuditLog, CustomerRequest, InventoryBalance, Notification, OperationRecord, Product, ProductBatch,
+  PurchaseOrder, PurchaseReceipt, ReplenishmentRequest, Role, SalesGoodsIssue, StockHoldingPoint, StockReservation,
+  StocktakeLocationLock, TransferOrder, User, Warehouse, WarehouseLocation,
 } from '../../../src/models/runtime.js';
 import { canReadReplenishment } from '../../../src/modules/replenishments/replenishment.access.js';
 import {
   cancelReplenishment, createReplenishment, reviewReplenishment,
   submitReplenishment, updateReplenishment,
 } from '../../../src/modules/replenishments/replenishment.commands.js';
+import { availableStocks, evaluateLines, suggestLines } from '../../../src/modules/replenishments/replenishment.evaluation.js';
 import { listReplenishmentsSchema, reviewReplenishmentSchema } from '../../../src/modules/replenishments/replenishment.validation.js';
 import { getReplenishment, listReplenishments } from '../../../src/modules/replenishments/replenishment.service.js';
 import { captureSaves, captureVersionWrites, mockCommand, mockDocumentNumbers, mockTransaction, query, read } from '../../helpers/unit-persistence.js';
@@ -97,9 +99,12 @@ function rrInput(overrides = {}) {
 }
 
 function mockEmptySupply(t, { requests = [], currentProduct = product, activeWarehouse = warehouse } = {}) {
-  for (const Model of [Warehouse, WarehouseLocation, ProductBatch, ReplenishmentRequest, PurchaseOrder, PurchaseReceipt]) {
+  for (const Model of [
+    Warehouse, WarehouseLocation, ProductBatch, ReplenishmentRequest, PurchaseOrder, PurchaseReceipt, CustomerRequest,
+  ]) {
     read(t, Model, 'find', Model === ReplenishmentRequest ? requests : []);
   }
+  read(t, CustomerRequest, 'distinct', []);
   read(t, Product, 'findOne', currentProduct);
   read(t, Product, 'findById', currentProduct);
   read(t, Warehouse, 'findOne', activeWarehouse);
@@ -460,6 +465,24 @@ test('UT-MTD-RR-23 sửa RR đã duyệt chưa có PO sẽ gửi lại và bỏ 
   assert.equal(String($set.submissions.at(-1).lines[0].qtyBase), '12');
 });
 
+test('sửa RR đã duyệt tạo thông báo in-app tiêu đề chi tiết cho Owner và giữ emailDelivery SKIPPED', async (t) => {
+  const user = actor('SALES');
+  const doc = replenishment(user, { workflowStatus: 'APPROVED', version: 2 });
+  doc.header.approvedRevision = 1;
+  doc.header.latestDecisionId = id();
+  doc.items[0].approvedQtyBase = '10';
+  mockExisting(t, user, doc);
+  mockEmptySupply(t);
+  read(t, PurchaseOrder, 'findOne', null);
+  read(t, Warehouse, 'findById', warehouse);
+
+  await updateReplenishment(user, doc._id, editInput(doc, '12'));
+  assert.equal(Notification.prototype.save.mock.callCount(), 1);
+  const notice = Notification.prototype.save.mock.calls[0].this;
+  assert.equal(notice.title, 'Đề nghị đã duyệt được sửa, chờ duyệt lại');
+  assert.equal(notice.emailDelivery.status, 'SKIPPED');
+});
+
 test('UT-MTD-RR-25 updateReplenishment gửi lại bản sửa sau khi Chủ cửa hàng yêu cầu chỉnh sửa', async (t) => {
   const user = actor('SALES');
   const doc = replenishment(user, { version: 2 });
@@ -615,4 +638,156 @@ test('UT-MTD-RR-24 Thủ kho mặc định bị chặn đọc RR trước khi tr
   await assert.rejects(getReplenishment(user, doc._id), { statusCode: 403 });
   assert.equal(list.mock.callCount(), 0);
   assert.equal(detail.mock.callCount(), 0);
+});
+
+function mockSupplyWithCommitments(
+  t,
+  { batches, balances, reservations = [], orders = [], thresholds = [], otherWarehouses = [] },
+) {
+  const locId = id();
+  const pointId = id();
+  const currentProduct = { ...product, stockThresholds: thresholds };
+  const matchesId = (value, clause) => {
+    if (!clause) return true;
+    if (clause.$in) return clause.$in.some((item) => String(item) === String(value));
+    return String(clause) === String(value);
+  };
+  mockTransaction(t);
+  read(t, WarehouseLocation, 'find', [
+    { _id: locId, warehouseId: warehouse._id, code: 'A1', name: 'Ô A1', locationType: 'STORAGE', isPickable: true },
+  ]);
+  t.mock.method(ProductBatch, 'find', (filter = {}) =>
+    query(batches.filter((batch) => matchesId(batch._id, filter._id))));
+  t.mock.method(ProductBatch, 'findOne', (filter = {}) =>
+    query(batches.find((batch) => matchesId(batch._id, filter._id)) ?? null));
+  read(t, StocktakeLocationLock, 'find', []);
+  read(t, StockHoldingPoint, 'find', [{ _id: pointId, locationId: locId }]);
+  t.mock.method(InventoryBalance, 'find', (filter = {}) =>
+    query(balances.filter((balance) => matchesId(balance.batchId, filter.batchId))));
+  read(t, StockReservation, 'find', reservations);
+  read(t, TransferOrder, 'find', []);
+  read(t, CustomerRequest, 'find', orders);
+  read(t, CustomerRequest, 'distinct', orders.map((order) => order._id));
+  read(t, SalesGoodsIssue, 'find', []);
+  read(t, Warehouse, 'exists', { _id: warehouse._id });
+  read(t, Warehouse, 'find', otherWarehouses);
+  for (const Model of [ReplenishmentRequest, PurchaseOrder, PurchaseReceipt]) read(t, Model, 'find', []);
+  read(t, Product, 'find', [currentProduct]);
+  read(t, Product, 'findById', currentProduct);
+  return { pointId };
+}
+
+function makeBatch(overrides = {}) {
+  return {
+    _id: id(), productId: product._id, identificationStatus: 'VERIFIED',
+    manufacturerLot: `LOT-${String(id()).slice(-6)}`, piecesPerCarton: 10, createdAt: new Date('2026-12-01'),
+    ...overrides,
+  };
+}
+
+function makeBalance(batchId, pointId, quantityBase) {
+  return {
+    _id: id(), holdingPointId: pointId, batchId, quantityBase: String(quantityBase),
+    qualityStatus: 'GOOD', ownerType: 'STORE',
+  };
+}
+
+function makeCommittedOrder(qtyBase, workflowStatus = 'CONFIRMED') {
+  return {
+    _id: id(), documentNo: `CRQ-${String(id()).slice(-6)}`, workflowStatus, createdBy: id(), version: 1,
+    items: [{ _id: id(), productId: product._id, productNameSnapshot: product.name, qtyBase: String(qtyBase), closedShortQtyBase: '0' }],
+  };
+}
+
+test('UT-RR-CRQ-01 suggestLines trừ cam kết CustomerRequest CONFIRMED chưa khóa ô', async (t) => {
+  const user = actor('SALES');
+  const lot = makeBatch();
+  const balance = makeBalance(lot._id, id(), '100');
+  const { pointId } = mockSupplyWithCommitments(t, {
+    batches: [lot],
+    balances: [balance],
+    orders: [makeCommittedOrder('80')],
+    thresholds: [{ warehouseId: warehouse._id, minimumQty: '50', targetQty: '70' }],
+  });
+  balance.holdingPointId = pointId;
+
+  const [suggestion] = await suggestLines(user, {
+    warehouseId: String(warehouse._id),
+    lines: [{ productId: String(product._id) }],
+  });
+  assert.equal(suggestion.status, 'OK');
+  assert.equal(suggestion.availableQtyBase, '20');
+  assert.equal(suggestion.suggestedQtyBase, '30');
+});
+
+test('UT-RR-CRQ-02 suggestLines cộng bù phần khả dụng âm vào lượng gợi ý', async (t) => {
+  const user = actor('SALES');
+  const lot = makeBatch();
+  const balance = makeBalance(lot._id, id(), '20');
+  const { pointId } = mockSupplyWithCommitments(t, {
+    batches: [lot],
+    balances: [balance],
+    orders: [makeCommittedOrder('30')],
+    thresholds: [{ warehouseId: warehouse._id, minimumQty: '50', targetQty: '70' }],
+  });
+  balance.holdingPointId = pointId;
+
+  const [suggestion] = await suggestLines(user, {
+    warehouseId: String(warehouse._id),
+    lines: [{ productId: String(product._id) }],
+  });
+  assert.equal(suggestion.status, 'OK');
+  assert.equal(suggestion.availableQtyBase, '-10');
+  assert.equal(suggestion.suggestedQtyBase, '60');
+});
+
+test('UT-RR-CRQ-03 evaluateLines theo lotId dùng min(lotFree, productNetAvailable) và không bật STOCK_SUFFICIENT giả', async (t) => {
+  const user = actor('SALES');
+  const lotA = makeBatch({ manufacturerLot: 'LOT-A' });
+  const lotB = makeBatch({ manufacturerLot: 'LOT-B' });
+  const balA = makeBalance(lotA._id, id(), '30');
+  const balB = makeBalance(lotB._id, id(), '20');
+  const { pointId } = mockSupplyWithCommitments(t, {
+    batches: [lotA, lotB],
+    balances: [balA, balB],
+    orders: [makeCommittedOrder('45')],
+    thresholds: [{ warehouseId: warehouse._id, minimumQty: '10', targetQty: '20' }],
+  });
+  balA.holdingPointId = pointId;
+  balB.holdingPointId = pointId;
+
+  const [evaluation] = await evaluateLines(user, {
+    warehouseId: String(warehouse._id),
+    neededOn: '2026-12-21',
+    lines: [{
+      productId: String(product._id),
+      lotId: String(lotA._id),
+      enteredUnit: 'Viên',
+      enteredQty: '10',
+      source: { triggerType: 'MANUAL_OTHER' },
+    }],
+  });
+  assert.equal(evaluation.availableQtyBase, '5');
+  assert.equal(evaluation.warnings.includes('STOCK_SUFFICIENT'), false);
+});
+
+test('UT-RR-CRQ-04 availableStocks với cặp (productId, warehouseId) trùng lặp không trừ lặp committed', async (t) => {
+  const lot = makeBatch();
+  const balance = makeBalance(lot._id, id(), '100');
+  const { pointId } = mockSupplyWithCommitments(t, {
+    batches: [lot],
+    balances: [balance],
+    orders: [makeCommittedOrder('40')],
+  });
+  balance.holdingPointId = pointId;
+
+  const pair = { productId: product._id, warehouseId: warehouse._id };
+  const result = await availableStocks([pair, pair]);
+  assert.equal(result.get(`${product._id}:${warehouse._id}`).toFixed(), '60');
+});
+
+test('UT-RR-CRQ-05 schema ReplenishmentRequest chấp nhận availableQtySnapshot âm', async () => {
+  const doc = replenishment(actor('SALES'));
+  doc.items[0].details.availableQtySnapshot = '-10';
+  await assert.doesNotReject(() => doc.validate());
 });

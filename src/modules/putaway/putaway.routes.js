@@ -5,7 +5,7 @@ import * as controller from './putaway.controller.js';
 
 const router = Router();
 const readPermission = checkPermission('stock_transfer:read');
-router.use(authenticate);
+router.use(authenticate, checkPermission('stock_transfer:receive'));
 
 router.post('/documents/:id/internal-requirements', controller.createRequirement);
 router.post('/tasks/:id/confirm', controller.confirmTask);

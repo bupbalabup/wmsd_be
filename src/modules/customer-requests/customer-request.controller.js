@@ -102,8 +102,6 @@ const runStatus = (handler) =>
   });
 
 export const confirm = runStatus(service.confirmCustomerRequest);
-export const approve = runStatus(service.approveCustomerRequest);
-export const requestRevision = runStatus(service.requestCustomerRequestRevision);
 export const reopen = runStatus(service.reopenCustomerRequest);
 export const closeShort = runStatus(service.closeShortCustomerRequest);
 export const update = runStatus(service.updateDraftCustomerRequest);

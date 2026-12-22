@@ -3,7 +3,8 @@ import test from 'node:test';
 import { Types } from 'mongoose';
 import * as models from '../../../src/models/runtime.js';
 import { createCustomerReturn, reviewCustomerRequest, reviewSupplierRequest, changeReturnDraft, eligibility, inspectCustomerReturn, receiveCustomerReturn } from '../../../src/modules/return-workflows/native.service.js';
-import { customerCreateSchema, requestReviewSchema } from '../../../src/modules/return-workflows/native.validation.js';
+import { combineSaleSources } from '../../../src/modules/return-workflows/native.lookup.js';
+import { lookupSchema, customerCreateSchema, requestReviewSchema } from '../../../src/modules/return-workflows/native.validation.js';
 import { claimTotal, remainingClaim, standaloneSaleReturnAllowance, validateCartonQuantity } from '../../../src/modules/return-workflows/native.shared.js';
 import { combineAcceptedCartonsAndPieces, correctionState, reopenArrival } from '../../../src/modules/return-workflows/customer-arrivals.js';
 import { prepareCustomerPosting } from '../../../src/modules/return-workflows/posting-drafts.js';
@@ -126,12 +127,55 @@ for (const supplier of [false, true]) {
     await assert.rejects(changeReturnDraft(Model, other, doc._id, input, 'edit'), { statusCode: 404 });
   });
 
+  test(`${Model.modelName} only original creator can resubmit after approval`, async t => {
+    const doc = pending(), other = actor(creator.roleId.code);
+    doc.workflowStatus = supplier ? 'READY' : 'OPEN';
+    mockCommand(t, other);
+    read(t, Model, 'findById', doc);
+    await assert.rejects(changeReturnDraft(Model, other, doc._id, input, 'submit'), { statusCode: 404 });
+  });
+
+  test(`${Model.modelName} blocks editing after warehouse starts`, async t => {
+    const doc = pending();
+    doc.workflowStatus = supplier ? 'ISSUE_DRAFT' : 'OPEN';
+    if (!supplier) doc.pendingInspection = { savedBy: keeper._id, savedAt: new Date() };
+    mockCommand(t, creator);
+    read(t, Model, 'findById', doc);
+    await assert.rejects(changeReturnDraft(Model, creator, doc._id, input, 'submit'), /Trạng thái/);
+  });
+
+  test(`${Model.modelName} cannot bypass reapproval by saving changes as draft`, async t => {
+    const doc = pending();
+    doc.workflowStatus = supplier ? 'READY' : 'OPEN';
+    mockCommand(t, creator);
+    read(t, Model, 'findById', doc);
+    await assert.rejects(changeReturnDraft(Model, creator, doc._id, input, 'edit'), /Trạng thái/);
+  });
+
   test(`${Model.modelName} rejection cannot be resubmitted`, async t => {
     const doc = pending();
     doc.workflowStatus = 'REJECTED';
     mockCommand(t, creator);
     read(t, Model, 'findById', doc);
     await assert.rejects(changeReturnDraft(Model, creator, doc._id, input, 'submit'), /Trạng thái/);
+  });
+}
+
+for (const status of ['OPEN', 'PENDING_APPROVAL']) {
+  test(`sales resubmits ${status} with a replacement claim`, async t => {
+    const { line, claims } = issueFixture(t);
+    const doc = returnDocument({ status });
+    const prior = { _id: id(), requestLineId: doc.items[0]._id, version: 1, claimedQtyBase: '4', events: [], validate: async () => {} };
+    read(t, models.ReturnQuantityClaim, 'find', [prior]);
+    read(t, models.ReturnQuantityClaim, 'findOne', prior);
+    read(t, models.ReturnQuantityClaim, 'updateOne', { matchedCount: 1 });
+    read(t, models.CustomerReturn, 'findById', doc);
+    captureVersionWrites(t, models.CustomerReturn);
+    const result = await changeReturnDraft(models.CustomerReturn, sales, doc._id,
+      request(line, '3', {}, { expectedVersion: doc.version }), 'submit');
+    assert.equal(result.workflowStatus, 'PENDING_APPROVAL');
+    assert.equal(remainingClaim(prior).toString(), '0');
+    assert.equal(String(claims[0].claimedQtyBase), '3');
   });
 }
 
@@ -402,4 +446,22 @@ test('UTC-CR-021 gộp hộp và viên lẻ cùng dòng, cùng lý do', () => {
   assert.equal(merged[0].qtyReceived, '8');
   assert.deepEqual(merged[0].portions, [{ packagingState: 'SEALED', quantityBase: '4' }, ...loose.portions]);
   assert.deepEqual(merged.slice(1), [otherReason, otherLine]);
+});
+
+test('Customer lookup accepts names and combines location splits without mixing lots or prices', () => {
+  assert.ok(lookupSchema.safeParse({ query: { kind: 'return-orders', customerName: 'Trung' } }).success);
+  const source = (_id, qty, left, lotId = 'L1', price = '40000') => ({
+    _id, documentKind: 'GI_SALE', documentId: 'PXB1', productId: 'P1', qtyBase: qty, availableQty: left,
+    salePrice: { amount: price }, baseUnitsPerPackage: '4',
+    sourceLots: [{ lotId, quantityBase: qty, availableQty: left, claimedQty: String(+qty - +left) }],
+    returnAllowance: { basis: 'ISSUE', basisQty: qty, claimedQty: String(+qty - +left), receivedQty: '0' },
+  });
+  const rows = combineSaleSources([source('a', '64', '24'), source('b', '52', '52'), source('c', '4', '4', 'L2'),
+    source('d', '4', '4', 'L1', '45000'), { ...source('e', '4', '4'), documentId: 'PXB2' }]);
+  assert.equal(rows.length, 4);
+  assert.equal(rows[0].qtyBase, '116');
+  assert.equal(rows[0].availableQty, '76');
+  assert.equal(rows[0].sourceLots[0].availableQty, '76');
+  assert.equal(rows[0].returnAllowance.claimedQty, '40');
+  assert.deepEqual(rows[0].allocations, [{ salesIssueLineId: 'a', availableQty: '24' }, { salesIssueLineId: 'b', availableQty: '52' }]);
 });

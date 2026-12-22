@@ -462,7 +462,7 @@ export async function locationMovementOptions(user, warehouseId) {
   requirePermission(user, "stock_relocation:create");
   const warehouses = await Warehouse.find({
     isActive: true,
-    ...(isOwner(user) ? {} : { _id: { $in: user.warehouseIds || [] } }),
+    _id: { $in: user.warehouseIds || [] },
   })
     .select("_id code name isActive clearHeightMm")
     .lean();
@@ -676,9 +676,6 @@ export function confirmLocationMovement(user, id, input) {
     async (session, actor) => {
       const document = await task(id, actor, session);
       checkVersion(document, input.expectedVersion);
-      // Warehouse staff share confirmations. Owners retain their own orders only.
-      if (isOwner(actor) && !same(document.createdBy, actor._id))
-        throw forbiddenError("Chủ cửa hàng chỉ được xác nhận lệnh do mình lập");
       if (!["OPEN", "PARTIAL"].includes(document.workflowStatus))
         throw validationError("Lệnh không còn mở");
       const snapshotBefore = await relocationSnapshot(document, session);

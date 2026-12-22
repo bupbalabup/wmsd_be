@@ -59,7 +59,7 @@ function assertVolume(location, warehouse, { occupied, reserved }, requested) {
  * location run one after the other and the second sees the first one's reservation.
  */
 export function reserveDestinations(user, id, input) {
-  return command(user, 'RESERVE_PUTAWAY_DESTINATIONS', 'stock_transfer:read', id, input, taskReplay, async (session, actor) => {
+  return command(user, 'RESERVE_PUTAWAY_DESTINATIONS', 'stock_transfer:receive', id, input, taskReplay, async (session, actor) => {
     const task = await taskReplay(id, actor, session);
     if (task.header.taskKind !== 'PUTAWAY' || !task.header.requirementId) throw notFoundError();
     checkVersion(task, input.expectedVersion);
@@ -171,7 +171,7 @@ export const RELEASE_REASON_CODES = ['PLAN_CHANGED', 'LOCATION_UNAVAILABLE', 'GO
  * reserveDestinations still releases every active reservation of the TO (closeReason CANCELLED).
  */
 export function releaseDestinationReservation(user, id, reservationId, input) {
-  return command(user, 'RELEASE_PUTAWAY_RESERVATION', 'stock_transfer:read', id, { ...input, reservationId }, taskReplay, async (session, actor) => {
+  return command(user, 'RELEASE_PUTAWAY_RESERVATION', 'stock_transfer:receive', id, { ...input, reservationId }, taskReplay, async (session, actor) => {
     const task = await taskReplay(id, actor, session);
     if (task.header.taskKind !== 'PUTAWAY' || !task.header.requirementId) throw notFoundError();
     checkVersion(task, input.expectedVersion);

@@ -49,6 +49,26 @@ export function orderSideBase(poItem, count, cartonCodes) {
 export function receivedCount(poItem, rows, cartonCodes) {
   if (!countsInCartons(poItem, cartonCodes))
     return rows.reduce((sum, row) => sum.plus(String(row.qtyBase)), exact("0"));
+  let total = exact("0");
+  for (const [size, base] of baseByCartonSize(poItem, rows))
+    total = total.plus(base.div(size).toDecimalPlaces(SCALE));
+  return total;
+}
+
+/** Display parts use each receipt's carton size, independent of the PO conversion. */
+export function receivedParts(poItem, rows, cartonCodes) {
+  if (!countsInCartons(poItem, cartonCodes)) return null;
+  let cartons = exact("0");
+  let looseBase = exact("0");
+  for (const [size, base] of baseByCartonSize(poItem, rows)) {
+    const whole = base.divToInt(size);
+    cartons = cartons.plus(whole);
+    looseBase = looseBase.plus(base.minus(whole.mul(size)));
+  }
+  return { cartons: cartons.toFixed(), looseBase: looseBase.toFixed() };
+}
+
+function baseByCartonSize(poItem, rows) {
   const bySize = new Map();
   for (const row of rows) {
     const size = exact(
@@ -61,8 +81,5 @@ export function receivedCount(poItem, rows, cartonCodes) {
       (bySize.get(size) ?? exact("0")).plus(String(row.qtyBase)),
     );
   }
-  let total = exact("0");
-  for (const [size, base] of bySize)
-    total = total.plus(base.div(size).toDecimalPlaces(SCALE));
-  return total;
+  return bySize;
 }

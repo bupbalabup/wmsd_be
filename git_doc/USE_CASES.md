@@ -4,6 +4,8 @@
 
 Các UC xem chi tiết đơn, phiếu và kế hoạch kiểm kê bao gồm [xem lịch sử chứng từ](PROJECT_GUIDE.md#lịch-sử-chứng-từ) theo quyền của chứng từ đó.
 
+Một tài khoản chỉ dùng một [vai trò](PROJECT_GUIDE.md#trách-nhiệm). Store Owner xem lệnh chuyển vị trí (UC-64, UC-65) và duyệt các chứng từ thuộc thẩm quyền. Chỉ Warehouse Staff cùng kho thao tác chuyển vị trí và cất hàng (UC-66 đến UC-74), ghi sổ xuất kho (UC-91). Accountant tạo và sửa nhà cung cấp (UC-32, UC-33), Store Owner quản lý trạng thái (UC-34).
+
 Tra [sáu quy trình chính theo sơ đồ](README.md) để theo dõi toàn bộ nghiệp vụ. Bảng dưới đây dẫn đến phần xử lý cụ thể của từng UC. Một UC có thể đi qua nhiều quyền. Đăng nhập và hồ sơ dùng đường dẫn xác thực. Tìm nhanh và xuất dữ liệu áp dụng quyền của chức năng nguồn. Không suy ra quyền người dùng chỉ từ mã UC. Ghi sổ và đảo phiếu nhập khác cũng dùng UC-38 và UC-39.
 
 | Mã | Tên use case | Nhóm | Nghiệp vụ chính |

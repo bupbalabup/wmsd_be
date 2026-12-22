@@ -11,10 +11,13 @@ import { optional } from "./schema-helpers.js";
 export function createNotificationEmailDeliverySchema() {
   const schema = new Schema(
     {
-      status: code(["PENDING", "SENT", "FAILED", "SKIPPED"]),
+      status: code(["PENDING", "PROCESSING", "SENT", "FAILED", "SKIPPED"]),
       attempts: integer(0),
       sentAt: date(false),
       lastError: optional(500),
+      leaseToken: optional(100),
+      leaseUntil: date(false),
+      nextAttemptAt: date(false),
     },
     embeddedOptions,
   );

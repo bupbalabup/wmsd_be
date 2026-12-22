@@ -18,7 +18,7 @@ Các [tuyến đọc lịch sử](../src/modules/document-activity/activity.rout
 | Accountant | Đơn mua, nhà cung cấp, đề nghị trả nhà cung cấp và xác minh tham chiếu | Không trực tiếp điều chỉnh số đếm. |
 | Administrator | Tài khoản, gán vai trò, phạm vi kho và theo dõi kỹ thuật | Quyền quản trị không cấp quyền nghiệp vụ kho. |
 
-Mỗi tài khoản mang một vai trò. Tra [danh mục quyền hiệu lực](../src/config/permissions.js) rồi kiểm tra [quyền kho](../src/shared/utils/access.js) và điều kiện trong từng service. Một mục UC của danh mục chỉ giúp truy vết. Store Owner có phạm vi đọc rộng hơn nhưng vẫn bị giới hạn bởi từng nghiệp vụ.
+Mỗi tài khoản mang đúng một vai trò. [Danh mục quyền](../src/config/permissions.js) liệt kê các vai trò được cấp từng quyền. Store Owner không kế thừa quyền của vai trò khác. Quyền xem chung, lập đơn mua trực tiếp và duyệt chứng từ vẫn áp dụng theo danh mục. Sau khi kiểm tra quyền thao tác, service kiểm tra thêm [phạm vi kho](../src/shared/utils/access.js), trạng thái và người thực hiện. Mã UC chỉ dùng để truy vết.
 
 ## Chứng từ và giao dịch
 
@@ -44,6 +44,14 @@ Mỗi tài khoản mang một vai trò. Tra [danh mục quyền hiệu lực](..
 ## Thông báo lỗi
 
 [Middleware lỗi](../src/middlewares/errorHandler.js) trả trạng thái HTTP, thông báo tiếng Việt, mã lỗi và trường liên quan khi có. Với lỗi kiểm tra dữ liệu, giữ vị trí trường, dòng và tên sheet để người nhập sửa đúng chỗ. Không trả stack cho trình duyệt. Lỗi máy chủ được ghi nội bộ để [tra cứu sự cố](flows/15-bao-cao.md).
+
+## Kiểm thử dữ liệu mua hàng cũ
+
+Bộ kiểm thử [chuyển đổi phiếu mua hàng](../test/phase4-migration.integration.test.js) dùng [bản lưu script ngày 07/12/2026](../test/helpers/purchase-flow-2026-12-07.js) trong thư mục test. Chỉ chạy trên replica set MongoDB cục bộ với database riêng do `openDatabase()` tạo. Đặt `RUN_NATIVE_API_TESTS=1` rồi chạy `node --test test/phase4-migration.integration.test.js`. Không dùng script này để cập nhật dữ liệu vận hành.
+
+## Kiểm thử giao diện NameUi
+
+Vitest sử dụng jsdom 26.1.0, cùng phiên bản với môi trường Jest của dự án. Chạy `pnpm test:coverage --maxWorkers=2 --testTimeout=180000` để đối chiếu với CI. GitHub Actions phân chia các file test thành mười phần chạy song song, lưu báo cáo blob rồi dùng `vitest run --merge-reports=ci-reports --coverage` để tổng hợp kết quả và LCOV phục vụ kiểm tra độ bao phủ. Các ca T6-01a và T6-01c chờ nút tạo yêu cầu mua hàng xuất hiện sau khi API kiểm tra tồn kho trả dữ liệu mới rồi kiểm tra việc lưu nháp và lượng thiếu. Testing Library sử dụng thời gian chờ truy vấn bất đồng bộ 5 giây để các yêu cầu trì hoãn hoàn thành trên CI. Test T7-02 và hai ca Công việc trong ngày kiểm tra đường dẫn của đề nghị trả hàng sau khi dữ liệu tải xong. Cuối mỗi file test, `test/setup.ts` dọn cây React và chờ công việc còn lại trước khi đóng môi trường jsdom. Kiểm thử phân trang báo cáo tồn kho đọc hàng và ô từ bảng HTML để tránh lặp phép truy vấn accessibility tốn thời gian, vẫn kiểm tra số thứ tự, dữ liệu từng ô và file Excel.
 
 ## Đọc và cập nhật tài liệu
 

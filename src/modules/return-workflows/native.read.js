@@ -219,6 +219,7 @@ export async function detail(user,resource,id){
  } : {};
  const canReview=isReturnRequest&&doc.workflowStatus==='PENDING_APPROVAL'&&s.isOwner(user)&&!same(doc.createdBy,user._id)
   &&hasPermission(user,resource==='supplier-returns'?'supplier_return:review':'customer_return:review');
+ const canModify=isReturnRequest&&same(doc.createdBy,user._id)&&hasPermission(user,resource==='supplier-returns'?'supplier_return:create':'customer_return:create');
  const canWithdraw=s.canWithdrawReturn(doc,user);
  const withdrawBlock=same(doc.createdBy,user._id)&&!canWithdraw
   ? resource==='customer-returns'&&['OPEN','INSPECTED','ACCEPTED','PARTIAL'].includes(doc.workflowStatus)&&
@@ -257,7 +258,7 @@ export async function detail(user,resource,id){
     packageUnit:item.packagingSnapshot?.packageUnit??lotPackageUnits.get(String(item.lotId))};
  };
  for(const document of related) for(const item of document.items??[]) Object.assign(item,itemDisplay(item));
- const result={...serialize(doc),...references,requestReview:requestReview||undefined,canEditDraft:doc.workflowStatus==='DRAFT'&&same(doc.createdBy,user._id)&&hasPermission(user,resource==='supplier-returns'?'supplier_return:create':'customer_return:create'),warehouseName:warehouse?.name,counterpartyName:doc.header.customerName || supplier?.name,items:doc.items.map(item=>{
+ const result={...serialize(doc),...references,requestReview:doc.workflowStatus==='PENDING_APPROVAL'?undefined:requestReview||undefined,canEditDraft:canModify&&doc.workflowStatus==='DRAFT',canResubmit:canModify&&s.canResubmitReturn(doc),warehouseName:warehouse?.name,counterpartyName:doc.header.customerName || supplier?.name,items:doc.items.map(item=>{
   const product=productById.get(String(item.productId));
   return {...serialize(item),...itemDisplay(item),sourceBinCode:supplierBins.get(String(item.details?.sourceBalanceId)),
     ...(resource==='supplier-returns'&&{sourcePhysicalQty:supplierPhysical.get(String(item.details?.sourceBalanceId))??'0'}),
@@ -270,7 +271,7 @@ export async function detail(user,resource,id){
  if(!hasPermission(user,'customer_return:inspect'))delete result.pendingInspection;return presentReturn(user,resource,result);
 }
 export async function listExternal(user,query){
- requirePermission(user,'external_reference:read');const filter=currentRole(user)?.code==='OWNER'?{}:{warehouseId:{$in:user.warehouseIds??[]}};
+ requirePermission(user,'external_reference:read');const filter={warehouseId:{$in:user.warehouseIds??[]}};
  if(query.search){const re=query.search.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');filter.$or=['sourceSystem','referenceNo','correlationId'].map(field=>({[field]:{$regex:re,$options:'i'}}));}
  if(query.status)filter.status={$in:query.status};const page=query.page??1,limit=query.limit??25;
  const [items,total]=await Promise.all([m.ExternalReference.find(filter).select('-items -evidenceIds').sort({createdAt:-1,_id:-1}).skip((page-1)*limit).limit(limit),m.ExternalReference.countDocuments(filter)]);

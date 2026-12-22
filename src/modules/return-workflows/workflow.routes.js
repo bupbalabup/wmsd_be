@@ -59,7 +59,7 @@ for(const [resource,permission,schema] of [
 
 for (const [step, schema] of [
  ['issue',v.supplierStockIssueSchema], ['pick',v.supplierStockPickSchema],
- ['pack',v.supplierStockPackSchema], ['post',v.supplierStockPostSchema], ['cancel',v.supplierStockPostSchema],
+ ['pack',v.supplierStockPackSchema], ['post',v.supplierStockPostSchema], ['cancel',v.supplierStockIssueSchema],
 ]) router.post('/supplier-returns/:id/stock/'+step,authenticate,checkPermission('supplier_return:dispatch'),
  validate(schema),controller.supplierStockAction(step));
 

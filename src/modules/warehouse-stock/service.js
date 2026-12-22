@@ -14,10 +14,11 @@ import { stockQuantities } from '../../shared/utils/stock-availability-read.js';
 import { productAvailability } from '../../shared/utils/product-availability.js';
 import { skuOrNamePattern } from '../../shared/utils/product-search.js';
 import { productCartonFactors } from '../../shared/utils/conversions.js';
-import { ApiError, ERROR_CODES, notFoundError, validationError } from '../../shared/utils/ApiError.js';
+import { ApiError, ERROR_CODES, forbiddenError, notFoundError, validationError } from '../../shared/utils/ApiError.js';
 import { appendAudit } from '../../shared/utils/audit.js';
 import { stockMovementMatch } from '../../shared/utils/movement-list.js';
 import { lotMovementDocuments } from '../lots/lot-movement-documents.js';
+import { UNIT } from '../../shared/utils/units.js';
 const escape = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export const warehouseScope = user => isOwner(user) ? {} : { _id: { $in: user.warehouseIds || [] } };
 async function scopeContext(user, query = {}, session, scopedWarehouses) {
@@ -791,7 +792,7 @@ export async function movements(user,query,id) {
   pipeline.push(
     { $project: {
       operation: 1, occurredAt: 1, recordedAt: 1, performedBy: 1, sourceType: 1, sourceId: 1,
-      'movements._id': 1, 'movements.quantityBase': 1,
+      'movements._id': 1, 'movements.quantityBase': 1, 'movements.sourceLineId': 1,
       'movements.fromBalanceId': 1, 'movements.fromBefore': 1, 'movements.fromAfter': 1,
       'movements.toBalanceId': 1, 'movements.toBefore': 1, 'movements.toAfter': 1,
     } },
@@ -813,6 +814,42 @@ export async function movements(user,query,id) {
   return { items: serialize(rows), total: result.total[0]?.value ?? 0, page: query.page, limit: query.limit, warehouses: ctx.warehouses.map(dto) };
 }
 
+// A single source line may post several movements. Only convert the quantity of this movement.
+function movementQuantities(transaction, line, batch, unit) {
+  const qty = exact(transaction.movements.quantityBase);
+  const base = line?.baseUnitSnapshot || unit;
+  const original = [{ quantity: qty.toFixed(), unit: base }];
+  if (!line || base !== UNIT.PIECE || (line.lotId && String(line.lotId) !== String(batch?._id))) return original;
+
+  const state = line.details?.packagingState ?? line.packagingState;
+  const sealed = line.details?.cartonQtyBase ?? line.cartonQtyBase;
+  if (state === 'LOOSE' || state === 'OPEN') return original;
+  // Dispatch and putaway lines store base units even when their source screen shows cartons.
+  const byLot = transaction.operation === 'PGI' || transaction.operation.endsWith('_PUTAWAY');
+  if (sealed == null && state !== 'SEALED' && !byLot && line.enteredUnit !== UNIT.CARTON) return original;
+
+  const snapshot = line.packagingSnapshot;
+  const factor = exact((line.enteredUnit === UNIT.CARTON ? line.baseUnitsPerUnit : null)
+    ?? snapshot?.baseUnitsPerPackage ?? batch?.piecesPerCarton ?? 0);
+  if (!factor.gt(0)) return original;
+  let packed = qty.minus(qty.mod(factor));
+  if (sealed != null) {
+    const recorded = exact(sealed);
+    if (recorded.isZero()) return original;
+    // A mixed line's split cannot be assigned to an individual partial posting.
+    if (line.qtyBase != null && !qty.eq(String(line.qtyBase))) {
+      if (!recorded.eq(String(line.qtyBase))) return original;
+    } else {
+      if (recorded.gt(qty) || !recorded.mod(factor).isZero()) return original;
+      packed = recorded;
+    }
+  }
+  if (!packed.gt(0)) return original;
+  const result = [{ quantity: packed.div(factor).toFixed(), unit: snapshot?.packageUnit || UNIT.CARTON }];
+  if (packed.lt(qty)) result.push({ quantity: qty.minus(packed).toFixed(), unit: base });
+  return result;
+}
+
 async function movementRows(user, ctx, balanceIds, items) {
   if (!items.length) return [];
   const byId = rows => new Map(rows.map(row => [String(row._id), row]));
@@ -828,10 +865,10 @@ async function movementRows(user, ctx, balanceIds, items) {
     m.InventoryBalance.find({ _id: { $in: [...ids] } }).select('holdingPointId batchId qualityStatus ownerType').lean(),
     m.User.find({ _id: { $in: [...new Set(items.map(row => row.performedBy).filter(Boolean).map(String))] } })
       .select('fullName username').lean(),
-    lotMovementDocuments(user, items, { includeReason: true }),
+    lotMovementDocuments(user, items, { includeReason: true, includeLine: true }),
   ]);
   const batches = await m.ProductBatch.find({ _id: { $in: balances.map(b => b.batchId) } })
-    .select('productId manufacturerLot').lean();
+    .select('productId manufacturerLot piecesPerCarton').lean();
   const products = await m.Product.find({ _id: { $in: batches.map(b => b.productId) } })
     .select('name sku baseUnit').lean();
   const points = byId(ctx.points), locations = byId(ctx.locations), warehouses = byId(ctx.warehouses);
@@ -861,13 +898,15 @@ async function movementRows(user, ctx, balanceIds, items) {
     const move = t.movements;
     const from = endpoints.get(String(move.fromBalanceId)), to = endpoints.get(String(move.toBalanceId));
     const performer = actorById.get(String(t.performedBy));
-    const doc = documentFor(t);
+    const { document: doc, line } = documentFor(t) ?? {};
+    const endpoint = from ?? to;
     return {
       id: String(move._id), transactionId: String(t._id), operation: t.operation,
       occurredAt: t.occurredAt, recordedAt: t.recordedAt,
       performedBy: performer?.fullName ?? performer?.username ?? null,
       source: doc ? { ...doc, type: t.sourceType } : null,
       quantityBase: String(move.quantityBase),
+      displayQuantities: movementQuantities(t, line, batchById.get(endpoint?.batchId), endpoint?.unit),
       from: from ? { ...from, before: String(move.fromBefore), after: String(move.fromAfter) } : null,
       to: to ? { ...to, before: String(move.toBefore), after: String(move.toAfter) } : null,
     };
@@ -881,6 +920,7 @@ async function movementRows(user, ctx, balanceIds, items) {
  */
 export async function overview(user) {
   requirePermission(user, 'inventory:read');
+  if (currentRole(user)?.code !== 'WAREHOUSE') throw forbiddenError();
   const ctx = await scopeContext(user);
   const storage = ctx.locations.filter(location => location.locationType === 'STORAGE' && location.isActive !== false);
   const storageIds = new Set(storage.map(location => String(location._id)));

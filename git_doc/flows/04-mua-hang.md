@@ -15,7 +15,7 @@ Có hai cách bắt đầu mua hàng. Khi kho nhận hàng, cả hai cách đề
 
 | Bước | Người thực hiện | Thao tác và kết quả |
 |---|---|---|
-| 1. Create Replenishment Request | Sales Staff | Đối chiếu nhu cầu, hàng hiện có và hàng dự kiến về. Khi mở từ [yêu cầu khách hàng thiếu hàng](09-ban-hang.md), kiểm tra lại ghi chú và lượng thiếu đã điền sẵn. Có thể lưu nháp để làm tiếp. Store Owner chỉ nhận đề nghị sau khi người lập gửi duyệt. |
+| 1. Create Replenishment Request | Sales Staff | Đối chiếu nhu cầu, hàng hiện có và hàng dự kiến về. Gợi ý nhập bổ sung (`suggestLines`) và cảnh báo `STOCK_SUFFICIENT` (`evaluateLines`) dùng tồn khả dụng sau cam kết `CustomerRequest` (`CONFIRMED`, `PARTIAL`), chống trừ trùng với lượng đã giữ trên phiếu xuất theo [TON-02](03-ton-kho.md); giá trị có thể âm để gợi ý bù cả phần hụt cam kết và đạt mức tồn tối thiểu. Khi mở từ [yêu cầu khách hàng thiếu hàng](09-ban-hang.md), kiểm tra lại ghi chú và lượng thiếu đã điền sẵn. Có thể lưu nháp để làm tiếp. Store Owner chỉ nhận đề nghị sau khi người lập gửi duyệt. |
 | 2. Review Replenishment Request | Store Owner | Duyệt thì sang bước 5. Cần sửa thì sang bước 3. Từ chối thì sang bước 4. |
 | 3. Edit Replenishment Request | Sales Staff | Chỉnh đề nghị theo ý kiến của chủ cửa hàng và gửi lại bước 2. |
 | 4. View Reject Reason | Sales Staff | Xem lý do từ chối. Kết thúc đề nghị này. Nếu đề nghị gắn với yêu cầu khách hàng, xem lựa chọn tại Hình 1, bước 11 hoặc 12. |
@@ -36,6 +36,7 @@ Có hai cách bắt đầu mua hàng. Khi kho nhận hàng, cả hai cách đề
 - **Còn hàng sẽ giao.** Khi đợt tiếp theo tới, quay lại bước 7. Phần đã nhập nhưng chưa cất thì tiếp tục bước 9 trên lệnh cũ.
 - **Đã nhận đủ.** Hình 4a và 4b dẫn nhánh “No” tới bước 10. Trong ứng dụng, [ghi sổ đợt nhận cuối](../../src/modules/goods-receipts/purchase-receipt.service.js) tự chuyển PO nhận đủ sang `COMPLETED` ngay tại bước 8. Kế toán không cần bấm đóng và kho vẫn phải cất hàng.
 - **Còn thiếu nhưng không giao tiếp.** [closeRemainder](../../src/modules/purchase-orders/purchase-order.commands.js) chỉ xử lý phần còn mở của PO `OPEN` hoặc `PARTIAL`. Khi mọi dòng đã giải quyết và có chốt thiếu, PO là `CLOSED`. Đây là trường hợp cần thao tác tại bước 10.
+- Với đơn mua theo hộp, phần đã nhận và phần trên phiếu nháp tách hộp nguyên và viên lẻ theo quy cách của hàng nhận. Kế toán nhập số hộp nguyên và số viên lẻ khi chốt phần còn thiếu theo quy cách trên đơn mua.
 
 ## Quy tắc nghiệp vụ
 
@@ -43,7 +44,7 @@ Có hai cách bắt đầu mua hàng. Khi kho nhận hàng, cả hai cách đề
 
   Với đề nghị đang chờ duyệt, đã được trả về để sửa hoặc đã được duyệt mà chưa gắn đơn mua, người lập bấm **Lưu và gửi duyệt lại** để chuyển bản mới sang `SUBMITTED`. Quyết định và số lượng đã duyệt ở bản trước hết hiệu lực. Kế toán chỉ lập đơn mua sau khi Store Owner duyệt bản mới.
 
-  Mỗi lần gửi hoặc gửi lại đề nghị mua hàng, Store Owner nhận thông báo qua chuông **Thông báo**. Khi Store Owner duyệt hoặc yêu cầu sửa, người gửi nhận kết quả kèm mã đề nghị và lý do nếu cần sửa. Chọn thông báo để mở chi tiết. Lưu nháp chưa gửi duyệt không phát thông báo.
+  Mỗi lần gửi hoặc gửi lại đề nghị mua hàng, Store Owner nhận thông báo in-app (`emailDelivery.status = SKIPPED`) qua chuông **Thông báo**. Riêng trường hợp sửa đề nghị đã duyệt (`UPDATE_REPLENISHMENT` từ trạng thái `APPROVED`), Store Owner nhận thông báo "Đề nghị đã duyệt được sửa, chờ duyệt lại" và Kế toán (`purchase_order:create`) nhận thông báo "Đề nghị đã sửa sau duyệt, tạm chưa lập đơn được". Khi Store Owner duyệt hoặc yêu cầu sửa, người gửi nhận kết quả kèm mã đề nghị và lý do nếu cần sửa; nếu đã duyệt thì Kế toán nhận thêm thông báo có thể lập đơn mua hàng. Chọn thông báo để mở chi tiết. Lưu nháp chưa gửi duyệt không phát thông báo.
 
   Khi Sales Staff chọn **Tạo yêu cầu mua hàng** trên yêu cầu khách hàng đang sửa, hệ thống lưu và gửi duyệt bản sửa của yêu cầu khách hàng trước khi mở `/replenishments/create`. Đề nghị bổ sung vẫn cần người lập kiểm tra và gửi duyệt. Store Owner duyệt từng chứng từ riêng. Duyệt đề nghị chỉ cho phép mua trong hạn mức đã duyệt, còn xác nhận giao hàng phụ thuộc vào [tình trạng yêu cầu khách hàng và tồn khả dụng](09-ban-hang.md).
 
