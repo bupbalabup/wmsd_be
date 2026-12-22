@@ -51,7 +51,7 @@ Bộ kiểm thử [chuyển đổi phiếu mua hàng](../test/phase4-migration.i
 
 ## Kiểm thử giao diện NameUi
 
-Vitest sử dụng jsdom 26.1.0, cùng phiên bản với môi trường Jest của dự án. Chạy `pnpm test:coverage --maxWorkers=2 --testTimeout=60000` để đối chiếu với CI. Ca T6-01a chờ nút tạo yêu cầu mua hàng xuất hiện sau khi API kiểm tra tồn kho trả dữ liệu mới rồi kiểm tra việc lưu nháp và lượng thiếu.
+Vitest sử dụng jsdom 26.1.0, cùng phiên bản với môi trường Jest của dự án. Chạy `pnpm test:coverage --maxWorkers=2 --testTimeout=60000` để đối chiếu với CI. Các ca T6-01a và T6-01c chờ nút tạo yêu cầu mua hàng xuất hiện sau khi API kiểm tra tồn kho trả dữ liệu mới rồi kiểm tra việc lưu nháp và lượng thiếu. Testing Library sử dụng thời gian chờ truy vấn bất đồng bộ 5 giây để các yêu cầu trì hoãn hoàn thành trên CI.
 
 ## Đọc và cập nhật tài liệu
 
