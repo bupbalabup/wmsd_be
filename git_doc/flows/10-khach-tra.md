@@ -20,7 +20,7 @@ Khi lập, sửa đề nghị hoặc nhận hàng, chọn **Hộp** hoặc **Vi�
 
 | Bước | Người thực hiện | Thao tác và kết quả |
 |---|---|---|
-| 1. Create Customer Return Request | Sales Staff | Tìm khách theo số điện thoại, chọn yêu cầu khách hàng hoàn tất và các dòng đã xuất. Kiểm tra lô và lượng còn được trả. Màn hình lập, sửa và xem đơn khách trả không hiển thị giá bán, thành tiền hoặc tổng tiền hoàn dự kiến. Nhập lượng, lý do rồi gửi duyệt. |
+| 1. Create Customer Return Request | Sales Staff | Tìm khách theo tên hoặc số điện thoại, chọn yêu cầu khách hàng hoàn tất và các dòng đã xuất. Kiểm tra lô và lượng còn được trả. Màn hình lập, sửa và xem đơn khách trả không hiển thị giá bán, thành tiền hoặc tổng tiền hoàn dự kiến. Nhập lượng, lý do rồi gửi duyệt. |
 | Duyệt đề nghị? | Store Owner khác người lập | **Duyệt** chuyển sang bước 2 (`OPEN`). **Từ chối** kết thúc đề nghị. **Yêu cầu sửa** đưa về bản nháp. |
 | Sửa bản nháp? | Sales Staff đã lập đề nghị | Sửa và gửi lại cho Store Owner hoặc hủy nháp. Người lập cũng có thể rút đề nghị đủ điều kiện trước khi kho bắt đầu nhập. |
 | 2. Create Goods Receipt | Warehouse Staff | Đối chiếu hàng thực nhận với lô đã xuất. Ở cột Thực nhận, nhập số hộp nguyên và số viên lẻ trên cùng dòng theo quy cách lô. Ví dụ, nếu một hộp có 4 viên thì 1 hộp và 4 viên lẻ được giữ riêng khi xác nhận. Nếu thiếu quy cách, nhập theo đơn vị gốc. |
@@ -40,6 +40,10 @@ Khi lập, sửa đề nghị hoặc nhận hàng, chọn **Hộp** hoặc **Vi�
 - `REJECT` chuyển sang `REJECTED`. Không sửa, gửi lại hoặc nhập kho. Phân biệt với từ chối hàng sau khi kiểm thực tế, khi đó có thể phải bàn giao lại cho khách.
 - `REVISE` chuyển sang `DRAFT`. Chỉ người lập còn quyền `customer_return:create` được sửa, hủy hoặc gửi lại. Khi gửi lại, hệ thống kiểm tra lại hạn mức và chuyển về `PENDING_APPROVAL`.
 
+**Sửa và gửi duyệt lại.** Chỉ nhân viên bán hàng lập đề nghị khách trả trực tiếp có quyền tạo trong kho tương ứng được sửa khi `canResubmit=true`. Áp dụng cho `PENDING_APPROVAL` và `OPEN` trước khi có bản kiểm nháp hoặc bất kỳ đợt nhận nào. Mở trang sửa rồi quay lại vẫn giữ hiệu lực quyết định hiện tại.
+
+`GET /api/customer-returns/:id/draft/review` loại phần hạn mức của chính đơn đang sửa. **Lưu và gửi duyệt lại** gọi `POST /api/customer-returns/:id/draft/submit` kèm phiên bản và khóa chống lặp. Hệ thống kiểm tra lại từng dòng xuất và lô, thay phần hạn mức cũ bằng hạn mức mới trong cùng giao dịch. Thành công đưa đơn về `PENDING_APPROVAL`, lưu lịch sử và thông báo chủ cửa hàng. Kho phải chờ duyệt mới. Nếu lưu thất bại, quyết định và hạn mức không đổi. Khi phiên bản đã thay đổi, tải lại đơn.
+
 Cả hai quyết định không duyệt phải có `reason` từ 1 đến 2.000 ký tự sau khi bỏ khoảng trắng hai đầu. Hệ thống ghi lịch sử, thông báo cho người lập và giải phóng lượng đang giữ theo nguồn bán. Không phát sinh bút toán kho.
 
 ## Quy tắc nghiệp vụ
@@ -54,14 +58,13 @@ Cả hai quyết định không duyệt phải có `reason` từ 1 đến 2.000 
 
 Đã bán 12 hộp, đã nhận trả 3 và có yêu cầu khác đang giữ 2 hộp chưa nhận. Nếu các điều kiện khác đều đạt thì yêu cầu mới còn tối đa 7 hộp. Duyệt yêu cầu chưa làm tăng tồn vật lý.
 
-## Video thực hành ngày 21/12/2026
+## Video thực hành ngày 22/12/2026
 
-[Xem video 01–07 · Khách trả hàng](https://wmsd-returns-study.acutefjord128.chatgpt.site/#cfull)
+[Khách trả hàng · Video 01–08](https://wmsd-returns-demo.kh-ng-gian-l-8977.chatgpt.site/#cfull)
 
-- 01 · Bán hàng nhập 1 hộp và 4 viên BS610, tổng cộng 8 viên. Chủ cửa hàng duyệt, kho tạo phiếu từ màn hình nhập kho chung, lưu nháp, nhập và cất hàng.
-- 02–03 · Yêu cầu sửa ngày dự kiến, gửi lại, từ chối, thử vượt giới hạn và thu hồi.
-- 04–05 · Kho nhận 2 trong 4 viên. Bán hàng chốt thiếu nếu khách dừng trả, hoặc kho nhận nốt 2 viên ở đợt sau.
-- 06–07 · Hoàn tác lần nhận và mở phiếu thay thế, hủy nháp đề nghị có lý do.
+- 01 · Tìm khách theo tên. Hai dòng xuất 16 và 13 hộp cùng lô hiển thị tổng 29 hộp, còn 19 hộp. Kho nhận 6 và 13 hộp theo dòng gốc.
+- 02–03 · Chủ cửa hàng yêu cầu sửa. Người lập sửa 2 hộp thành 1 hộp rồi gửi lại. Video 03 minh họa sửa sau duyệt và duyệt lại. Thu hồi trước khi kho bắt đầu nhận sẽ hủy đề nghị.
+- 04–08 · Vượt hạn mức, thu hồi, chốt thiếu, nhận hai đợt, hoàn tác lần nhận và hủy nháp.
 
 ## Đối chiếu với ứng dụng
 
@@ -79,7 +82,9 @@ Danh sách chưa lọc có nút mở các đề nghị quá hẹn và nhóm từ
 
 Danh sách và biểu mẫu dùng chung bố cục với **Yêu cầu khách hàng**. Trên điện thoại, chọn mã đề nghị hoặc **Xem** để mở chi tiết. **Về danh sách** giữ bộ lọc và số trang. Khi tạo đề nghị theo chứng từ bán, chọn **Yêu cầu khách hàng** rồi tìm yêu cầu đã hoàn tất.
 
-Khi tạo, sửa hoặc xem đề nghị, góc phải đầu trang hiển thị hai bước liền nhau và tô đậm bước hiện tại. Bản nháp hiển thị **Nháp** → Chờ duyệt. Sau khi gửi, màn hình hiển thị bước trước và bước hiện tại, ví dụ Đang mở → **Hoàn tất**. Nếu thiếu chỗ, cả cặp xuống dòng bên dưới nút quay lại. Các trạng thái ngoài luồng chính hiển thị bằng nhãn riêng.
+Thanh trạng thái đề nghị hiển thị **Nháp → Chờ duyệt → Đang mở → Hoàn tất**. Phiếu nhập có thanh trạng thái riêng.
+
+Khi chọn yêu cầu đã hoàn tất hoặc mở từ phiếu xuất, giao diện gửi `groupSources=true`. Các dòng khác vị trí nhưng cùng phiếu xuất, sản phẩm, lô duy nhất, giá bán và quy cách được gộp khi chọn. Ví dụ xuất 16 và 13 hộp, đã dùng hạn mức 10 hộp thì hiển thị 29 hộp, còn 19 hộp. Khi gửi, hệ thống phân bổ lại theo hạn mức từng dòng gốc để truy vết. Dòng có nhiều lô vẫn hiển thị riêng. Tìm theo tên dùng `customerName`, theo điện thoại dùng `customerPhone`.
 
 Trên máy tính, sản phẩm và chứng từ liên quan nằm bên trái. Thông tin và các nút theo quyền nằm bên phải. Dưới danh sách sản phẩm, người có quyền có thể chọn **Đính kèm ảnh (tùy chọn)** để tải ảnh JPEG hoặc PNG tối đa 5 MB. Đề nghị và phiếu kiểm dùng `GET /api/return-workflows/:id/evidence/:evidenceId/thumbnail` để lấy bản JPEG tối đa 128 × 128 px theo quyền xem chứng cứ. Trình duyệt chỉ yêu cầu ảnh gốc khi bấm phóng to. Nếu ảnh không tải được, chọn **Thử lại** ngay tại ảnh đó. Chọn **Đóng** để quay lại. Tệp PDF đã lưu vẫn tải xuống như trước. Trên điện thoại, cuộn xuống dưới danh sách để xem thông tin và thao tác.
 

@@ -102,6 +102,37 @@ async function sourceContextForPage(rows, Model, purpose) {
   };
 }
 
+// A sale can have a separate issue line for each storage bin. Keep each claim tied to its original line.
+export function combineSaleSources(rows) {
+  const groups = new Map();
+  for (const row of rows) {
+    const lot = row.sourceLots?.length === 1 && row.sourceLots[0];
+    const key = row.documentKind === 'GI_SALE' && lot && lot.lotId
+      ? JSON.stringify([row.documentId, row.productId, lot.lotId, row.baseUnitSnapshot, row.baseUnitsPerPackage,
+          row.packageUnit, row.salePrice, row.returnAllowance.basis])
+      : String(row._id);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  }
+  return [...groups.values()].map(group => {
+    const row = group[0];
+    if (group.length === 1) return row;
+    const lots = group.map(item => item.sourceLots[0]);
+    const allowances = group.map(item => item.returnAllowance);
+    const allocations = group.map(item => ({
+      salesIssueLineId: item._id,
+      availableQty: exact(item.availableQty).lt(item.sourceLots[0].availableQty) ? item.availableQty : item.sourceLots[0].availableQty,
+    }));
+    const availableQty = s.sum(allocations, 'availableQty').toFixed();
+    return { ...row, allocations, availableQty, qtyBase: s.sum(group).toFixed(),
+      sourceLots: [{ ...lots[0], availableQty, quantityBase: s.sum(lots, 'quantityBase').toFixed(),
+        claimedQty: s.sum(lots, 'claimedQty').toFixed() }],
+      returnAllowance: { basis: row.returnAllowance.basis, basisQty: s.sum(allowances, 'basisQty').toFixed(),
+        claimedQty: s.sum(allowances, 'claimedQty').toFixed(), receivedQty: s.sum(allowances, 'receivedQty').toFixed() },
+    };
+  });
+}
+
 async function sourceLookup(user, query) {
   const purpose = query.purpose;
   const stages = [{ $match: { ...scope(user, query), workflowStatus: 'POSTED', ...(purpose === 'customer-returns' && { documentKind: 'GI_SALE' }), ...(query.documentId && { _id: oid(query.documentId) }) } }, { $unwind: '$items' }];
@@ -128,6 +159,7 @@ async function sourceLookup(user, query) {
       { documentKind: 'GI_SALE', 'header.issueKind': 'SALE', 'header.referenceNo': { $exists: true, $ne: '' }, 'header.customerRequestId': null, 'header.fulfillmentMode': null },
     ] } });
     const customerPhone = phoneMatch(query.customerPhone);
+    const customerName = query.customerName && { $regex: escape(query.customerName), $options: 'i' };
     if (purpose === 'customer-returns') {
       stages.push({ $set: {
         customerName: { $ifNull: [first('directSale.header.customerName'), first('sale.header.customerName'), '$customerName'] },
@@ -135,13 +167,12 @@ async function sourceLookup(user, query) {
         customerAddress: { $ifNull: [first('directSale.header.deliveryAddressSnapshot'), first('sale.header.deliveryAddressSnapshot')] },
         orderStatus: { $ifNull: [first('directSale.workflowStatus'), first('sale.workflowStatus')] },
       } });
-      if (customerPhone) stages.push({ $match: { $or: [
-        { customerPhone },
-      ] } });
+      if (customerPhone) stages.push({ $match: { customerPhone } });
+      if (customerName) stages.push({ $match: { customerName } });
     }
     if (query.customerRequestId) stages.push({ $match: { customerRequestId: oid(query.customerRequestId) } });
     if (query.kind === 'return-orders') {
-      if (customerPhone) stages.push({ $match: { orderStatus: 'COMPLETED' } });
+      if (customerPhone || customerName) stages.push({ $match: { orderStatus: 'COMPLETED' } });
       stages.push({ $match: { customerRequestId: { $ne: null } } },
         { $group: { _id: '$customerRequestId', documentNo: { $first: '$orderNo' }, name: { $first: '$customerName' },
           customerName: { $first: { $ifNull: ['$customerName', first('customer.name')] } },
@@ -154,15 +185,20 @@ async function sourceLookup(user, query) {
     if (query.withoutCustomerRequest) stages.push({ $match: { customerRequestId: null, 'header.issueKind': 'SALE', 'header.referenceNo': { $exists: true, $ne: '' }, 'header.customerRequestId': null, 'header.fulfillmentMode': null } });
     if (purpose === 'customer-returns' && !query.customerRequestId) stages.push({ $unionWith: { coll: m.ExternalReference.collection.name, pipeline: [
       { $match: { ...scope(user, query, 'warehouseId'), referenceKind: 'HISTORICAL_DELIVERY', status: 'VERIFIED', 'evidenceIds.0': { $exists: true },
-        ...(customerPhone && { customerPhone }), ...(query.documentId && { _id: oid(query.documentId) }) } },
+        ...(customerPhone && { customerPhone }), ...(customerName && { customerName }), ...(query.documentId && { _id: oid(query.documentId) }) } },
       { $unwind: '$items' }, { $set: { documentNo: '$referenceNo', documentKind: 'HISTORICAL_DELIVERY', header: { warehouseId: '$warehouseId' }, 'items.qtyBase': '$items.eligibleQty', 'items.baseUnitSnapshot': '$items.baseUnitSnapshot', sourceKind: 'HISTORICAL' } },
     ] } });
   }
   if (query.supplierId) stages.push({ $match: { supplierId: oid(query.supplierId) } });
   if (query.lotId) stages.push({ $match: { 'items.lotId': oid(query.lotId) } });
   stages.push({ $project: sourceProjection }, ...productContext);
-  const result = await page(Model, stages, query, ['documentNo', 'referenceNo', 'name', 'productName', 'productCode', 'manufacturerLot']);
-  if (!result.items.length) return result;
+  const fields = ['documentNo', 'referenceNo', 'name', 'productName', 'productCode', 'manufacturerLot'];
+  const grouped = purpose === 'customer-returns' && query.groupSources && (query.customerRequestId || query.documentId);
+  // Resolve the selected document before paging so a location split cannot straddle pages.
+  const result = grouped
+    ? { items: await Model.aggregate([...stages, { $sort: { documentNo: 1, _id: 1 } }]), page: query.page, limit: query.limit }
+    : await page(Model, stages, query, fields);
+  if (!result.items.length) return { ...result, total: 0 };
   const pageData = await sourceContextForPage(result.items, Model, purpose);
   async function loadQuantities(row) {
     let issueLots;
@@ -234,13 +270,19 @@ async function sourceLookup(user, query) {
     row.name = row.name || row.productName;
     delete row.batch; delete row.product;
   }
+  if (grouped) {
+    const search = query.search && new RegExp(escape(query.search), 'i');
+    const rows = combineSaleSources(result.items).filter(row => !search || fields.some(field => search.test(row[field] ?? '')));
+    const offset = (query.page - 1) * query.limit;
+    return { ...result, items: rows.slice(offset, offset + query.limit), total: rows.length };
+  }
   return result;
 }
 export async function lookup(user, query) {
   authorize(user, query);
   if (query.warehouseId) requireWarehouseAccess(user, query.warehouseId);
   if (query.kind === 'return-orders') {
-    if (!query.customerRequestId && !query.customerPhone) return { items: [], total: 0, page: query.page, limit: query.limit };
+    if (!query.customerRequestId && !query.customerPhone && !query.customerName) return { items: [], total: 0, page: query.page, limit: query.limit };
     return serialize(await sourceLookup(user, { ...query, purpose: 'customer-returns' }));
   }
   if (query.kind === 'sources') return serialize(await sourceLookup(user, query));

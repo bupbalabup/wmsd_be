@@ -23,12 +23,12 @@ const input = {
   frequency: 'MONTHLY', startDate, scope: { locationIds: [String(location._id)] }, assignedCounterIds: [String(counter._id)],
 };
 
-function mockDetail(t, slips) {
+function mockDetail(t, slips, historical = []) {
   mockTransaction(t);
   read(t, models.StocktakePlan, 'findById', plan);
   read(t, models.Stocktake, 'find', slips);
   read(t, models.Warehouse, 'find', [warehouse]);
-  read(t, models.WarehouseLocation, 'find', [location]);
+  t.mock.method(models.WarehouseLocation, 'find', filter => query(filter._id ? historical : [location]));
 }
 
 function mockCreate(t, locations = [location]) {
@@ -74,10 +74,13 @@ test('UTC-BH-014 mốc đến hạn, ngưỡng nhắc và kế hoạch tạm d�
 
 // Plans no longer assign counters (15/12/2026): any Warehouse Staff of the warehouse counts.
 test('UTC-BH-015 chi tiết có hai phiếu theo kỳ, danh mục vị trí và không còn người đếm được giao', async (t) => {
-  const rows = [1, 0].map(period => ({ _id: id(), workflowStatus: 'PLANNED', header: { planPeriodNo: period } }));
-  mockDetail(t, rows);
+  const old = { _id: id(), code: 'B-02', isActive: false };
+  const rows = [1, 0].map(period => ({ _id: id(), workflowStatus: 'COMPLETED',
+    header: { planPeriodNo: period, scopeLocationIds: period ? [location._id, old._id] : [old._id] } }));
+  mockDetail(t, rows, [old]);
   const result = await getStocktakePlan(owner, plan._id);
   assert.deepEqual(result.slips.map(row => [row.id, row.periodNo]), rows.map(row => [String(row._id), row.header.planPeriodNo]));
+  assert.deepEqual(result.slips.map(row => row.locationCodes), [['A-01', 'B-02'], ['B-02']]);
   assert.equal(result.lookups.locations[0].id, String(location._id));
   assert.equal('counters' in result.lookups, false);
   assert.equal('assignedCounterIds' in result, false);

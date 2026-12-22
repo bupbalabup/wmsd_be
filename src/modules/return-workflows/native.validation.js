@@ -45,12 +45,13 @@ export const lookupSchema=z.object({query:z.object({
  kind:z.enum(['suppliers','lots','locations','balances','sources','documents','document-lines','evidence','stocktakes','return-orders','supplier-stock-products']),
  page:z.coerce.number().int().min(1).max(10000).default(1),limit:z.coerce.number().int().min(1).max(25).default(10),
  search:z.string().trim().max(100).optional(),warehouseId:id.optional(),supplierId:id.optional(),lotId:id.optional(),balanceId:id.optional(),documentId:documentIdentifier.optional(),customerRequestId:documentIdentifier.optional(),
- withoutCustomerRequest:z.literal('true').optional(),
+ withoutCustomerRequest:z.literal('true').optional(),groupSources:z.literal('true').optional(),
+ customerName:z.string().trim().min(1).max(160).optional(),
  productId:id.optional(),stockOrderPick:z.enum(['true','lots']).optional(),
  customerPhone:z.string().trim().max(30).refine(v=>Boolean(phoneKey(v)),'Số điện thoại không hợp lệ').optional(),
  purpose:z.enum(['customer-returns','failed-deliveries','supplier-returns','external-references']).optional(),
  locationKinds:z.string().regex(/^(STAGING|RECEIVING|STORAGE|QUARANTINE|CUSTODY)(,(STAGING|RECEIVING|STORAGE|QUARANTINE|CUSTODY))*$/).optional(),
-}).strict().refine(q=>!q.stockOrderPick||(q.kind==='balances'&&q.warehouseId&&q.supplierId&&q.productId),'Chọn kho, nhà cung cấp và sản phẩm để lấy hàng trả').refine(q=>q.kind!=='return-orders'||Boolean(q.warehouseId||q.customerRequestId||q.customerPhone),'Nhập số điện thoại hoặc chọn chứng từ').refine(q=>!(q.customerRequestId||q.withoutCustomerRequest)||(q.kind==='return-orders'&&q.customerRequestId&&!q.withoutCustomerRequest)||(q.kind==='sources'&&q.purpose==='customer-returns'&&!(q.customerRequestId&&q.withoutCustomerRequest)),'Chọn bộ lọc yêu cầu mua phù hợp cho khách trả hàng').refine(query=>query.kind!=='sources'||Boolean(query.purpose&&query.purpose!=='external-references'),'Chọn mục đích hợp lệ')});
+}).strict().refine(q=>!q.stockOrderPick||(q.kind==='balances'&&q.warehouseId&&q.supplierId&&q.productId),'Chọn kho, nhà cung cấp và sản phẩm để lấy hàng trả').refine(q=>q.kind!=='return-orders'||Boolean(q.warehouseId||q.customerRequestId||q.customerPhone||q.customerName),'Nhập tên, số điện thoại hoặc chọn chứng từ').refine(q=>!(q.customerRequestId||q.withoutCustomerRequest)||(q.kind==='return-orders'&&q.customerRequestId&&!q.withoutCustomerRequest)||(q.kind==='sources'&&q.purpose==='customer-returns'&&!(q.customerRequestId&&q.withoutCustomerRequest)),'Chọn bộ lọc yêu cầu mua phù hợp cho khách trả hàng').refine(query=>query.kind!=='sources'||Boolean(query.purpose&&query.purpose!=='external-references'),'Chọn mục đích hợp lệ')});
 const mutation=body=>z.object({params,body:z.object(body).strict()});
 const legacySupplierBody=z.object({idempotencyKey:key,inspectionRequired:z.literal(true).optional(),saveDraft:z.literal(true).optional(),plannedDate,warehouseId:id,supplierId:id,relatedStocktakeId:documentIdentifier.optional(),note,lines:unique({originLineId:id,balanceId:id,qtyBase:qty})}).strict();
 const stockSupplierBody=z.object({
@@ -63,7 +64,7 @@ export const supplierStockPickSchema=mutation({expectedVersion:base.expectedVers
  lines:z.array(z.object({lineId:id,balanceId:id,qtyBase:qty,cartonQtyBase:zero.optional()}).strict()).min(1).max(100)});
 // Accept the old field for clients retrying a command sent before automatic staging.
 export const supplierStockPackSchema=mutation({expectedVersion:base.expectedVersion,idempotencyKey:key,stagingLocationId:id.optional()});
-export const supplierStockPostSchema=mutation({expectedVersion:base.expectedVersion,idempotencyKey:key});
+export const supplierStockPostSchema=z.union([supplierStockPickSchema,supplierStockIssueSchema]);
 export const agreementSchema=mutation({...base,evidenceIds:optionalEvidenceIds,reference:note,lines:unique({lineId:id,qtyBase:zero})});
 export const dispatchSchema=mutation({...base,evidenceIds:optionalEvidenceIds,recipientName:note,postingDraftId:documentIdentifier.optional(),lines:unique({lineId:id,qtyBase:qty})});
 export const ackSchema=mutation({...base,evidenceIds:optionalEvidenceIds,supersedesAcknowledgementId:documentIdentifier.optional(),lines:unique({lineId:id,qtyBase:qty,outcome:z.enum(['ACCEPTED','REJECTED','DAMAGED'])})});

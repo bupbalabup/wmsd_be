@@ -7,7 +7,7 @@ import { requirePermission, requireWarehouseAccess } from '../../shared/utils/ac
 import { validationError, notFoundError } from '../../shared/utils/ApiError.js';
 import { nextDocumentFields } from '../../shared/utils/document-number.js';
 import { dto } from '../../shared/utils/persistence.js';
-import { remainingReservation, pendingTaskQuantity } from '../../shared/utils/stock.js';
+import { remainingReservation, pendingTaskLines } from '../../shared/utils/stock.js';
 
 // Counting and reconciliation occur while frozen. A new count invalidates the selected
 // set; UC-127 close checks the latest count and exact approval content.
@@ -26,25 +26,24 @@ export async function stocktakeOptions(user) {
     const stockByLocation = await stocktakeLocationOptions(locations.map(l => l._id));
     return { ...stockByLocation, warehouses: warehouses.map(dto), locations: locations.map(dto), lockedLocationIds: locked.map(l => String(l.locationId)), products: products.map(p => ({ id: String(p._id), sku: p.sku, name: p.name })) };
 }
-// Products that already have a balance row at each location (the same rows activation would snapshot),
-// so the planner can offer only products that exist in the chosen locations.
+// Quick picks need positive stock. Keep all balance rows for the separate blocker checks.
 async function stocktakeLocationOptions(locationIds) {
     const points = await m.StockHoldingPoint.find({ type: 'LOCATION', locationId: { $in: locationIds } }).select('_id locationId').lean();
     const pointLocation = new Map(points.map(point => [String(point._id), String(point.locationId)]));
-    const balances = await m.InventoryBalance.find({ holdingPointId: { $in: points.map(point => point._id) } }).select('holdingPointId batchId').lean();
+    const balances = await m.InventoryBalance.find({ holdingPointId: { $in: points.map(point => point._id) } }).select('holdingPointId batchId quantityBase').lean();
     const batches = await m.ProductBatch.find({ _id: { $in: [...new Set(balances.map(balance => String(balance.batchId)))] } }).select('_id productId').lean();
     const batchProduct = new Map(batches.map(batch => [String(batch._id), String(batch.productId)]));
     const byLocation = {};
     for (const balance of balances) {
         const locationId = pointLocation.get(String(balance.holdingPointId)), productId = batchProduct.get(String(balance.batchId));
-        if (locationId && productId)
+        if (locationId && productId && exact(balance.quantityBase).gt(0))
             (byLocation[locationId] ??= new Set()).add(productId);
     }
     const blockers = await stocktakeBlockers(balances, pointLocation);
     return {
         stockedProductIdsByLocation: Object.fromEntries(Object.entries(byLocation).map(([locationId, ids]) => [locationId, [...ids]])),
         blockersByLocation: Object.fromEntries(Object.entries(blockers).map(([locationId, rows]) => [
-            locationId, rows.map(({ batchId, reason }) => ({ productId: batchProduct.get(String(batchId)), reason })),
+            locationId, rows.map(({ batchId, ...details }) => ({ productId: batchProduct.get(String(batchId)), ...details })),
         ])),
     };
 }
@@ -53,34 +52,55 @@ async function stocktakeBlockers(balances, pointLocation, session) {
     const balanceIds = balances.map(balance => balance._id);
     const byId = new Map(balances.map(balance => [String(balance._id), balance]));
     const blockers = {};
-    const add = (balanceId, reason) => {
+    const add = (balanceId, reason, moveId) => {
         const balance = byId.get(String(balanceId));
         if (!balance) return;
         const locationId = pointLocation.get(String(balance.holdingPointId));
-        if (locationId) (blockers[String(locationId)] ??= []).push({ batchId: balance.batchId, reason });
+        if (locationId) (blockers[String(locationId)] ??= []).push({ batchId: balance.batchId, reason, ...(moveId && { moveId: String(moveId) }) });
     };
     const reservations = (await m.StockReservation.find({ balanceId: { $in: balanceIds } }).session(session).lean())
         .filter(row => remainingReservation(row).gt(0));
-    const supplierReturns = reservations.filter(row => row.demandRef.documentType === m.SupplierReturn.collection.name);
-    const returns = await m.SupplierReturn.find({ _id: { $in: supplierReturns.map(row => row.demandRef.documentId) } })
-        .select('documentNo').session(session).lean();
-    const returnCodes = new Map(returns.map(row => [String(row._id), row.documentNo || String(row._id)]));
-    for (const row of reservations) {
-        const isReturn = row.demandRef.documentType === m.SupplierReturn.collection.name;
-        const code = returnCodes.get(String(row.demandRef.documentId));
-        add(row.balanceId, isReturn
-            ? ['đang giữ hàng để trả nhà cung cấp', code && ('phiếu ' + code)].filter(Boolean).join(', ')
-            : 'đang có hàng được giữ cho chứng từ khác');
+    const pending = (await pendingTaskLines(balanceIds, session)).filter(line => line.remaining.gt(0));
+    if (!pending.length && !reservations.length) return blockers;
+
+    const affected = [...reservations, ...pending].map(row => byId.get(String(row.balanceId)).batchId);
+    const batches = await m.ProductBatch.find({ _id: { $in: affected } }).select('productId').session(session).lean();
+    const products = await m.Product.find({ _id: { $in: batches.map(b => b.productId) } }).select('sku baseUnit').session(session).lean();
+    const byProduct = new Map(products.map(p => [String(p._id), p]));
+    const byBatch = new Map(batches.map(b => [String(b._id), byProduct.get(String(b.productId))]));
+    const quantity = (balanceId, qty) => {
+        const product = byBatch.get(String(byId.get(String(balanceId)).batchId));
+        return [qty.toFixed().replace('.', ','), product?.baseUnit, product?.sku].filter(Boolean).join(' ');
+    };
+    const destinationIds = pending.map(line => line.item.details.toLocationId).filter(Boolean);
+    const destinations = destinationIds.length
+        ? await m.WarehouseLocation.find({ _id: { $in: destinationIds } }).select('code').session(session).lean() : [];
+    const codes = new Map(destinations.map(l => [String(l._id), l.code]));
+    const taskNames = { RELOCATE: 'Lệnh chuyển vị trí', PUTAWAY: 'Lệnh cất hàng', PICK: 'Lệnh soạn hàng', UNPICK: 'Lệnh hoàn soạn', QUARANTINE: 'Lệnh cách ly' };
+    const statuses = { OPEN: 'đang mở', DRAFT: 'nháp', PARTIAL: 'đã thực hiện một phần' };
+    const taskKey = (balanceId, taskId) => JSON.stringify([String(balanceId), String(taskId)]);
+    const reported = new Set();
+    for (const { task, item, balanceId, remaining } of pending) {
+        const kind = task.header?.taskKind;
+        const destination = codes.get(String(item.details.toLocationId));
+        const title = (taskNames[kind] ?? 'Lệnh kho') + ' ' + (task.documentNo || task._id);
+        const reason = title + ' (' + statuses[task.workflowStatus] + ') còn phải chuyển ' + quantity(balanceId, remaining)
+            + (destination ? ' đến ' + destination : '');
+        add(balanceId, reason, kind === 'RELOCATE' ? task._id : undefined);
+        reported.add(taskKey(balanceId, task._id));
     }
-    const tasks = await m.TransferOrder.find({
-        workflowStatus: { $in: ['OPEN', 'DRAFT', 'PARTIAL'] },
-        'items.details.sourceBalanceId': { $in: balanceIds },
-    }).select('items.details.sourceBalanceId').session(session).lean();
-    const taskBalanceIds = new Set(tasks.flatMap(task => task.items.map(item => String(item.details?.sourceBalanceId))));
-    for (const id of taskBalanceIds) {
-        const balance = byId.get(id);
-        if (balance && (await pendingTaskQuantity(balance._id, session)).gt(0))
-            add(id, 'còn công việc chuyển kho chưa hoàn tất');
+    const documentNames = { supplier_returns: 'Phiếu trả nhà cung cấp', supplier_return_issues: 'Phiếu xuất trả nhà cung cấp',
+        customer_requests: 'Yêu cầu khách hàng', sales_goods_issues: 'Phiếu xuất bán', transfer_orders: 'Lệnh kho' };
+    const supplierReturns = reservations.filter(row => row.demandRef.documentType === m.SupplierReturn.collection.name);
+    const returns = supplierReturns.length ? await m.SupplierReturn.find({ _id: { $in: supplierReturns.map(row => row.demandRef.documentId) } })
+        .select('documentNo').session(session).lean() : [];
+    const returnCodes = new Map(returns.map(row => [String(row._id), row.documentNo]));
+    for (const row of reservations) {
+        const { documentType, documentId } = row.demandRef;
+        // The transfer itself may be both the demand and the execution of the same hold.
+        if (documentType === 'transfer_orders' && reported.has(taskKey(row.balanceId, documentId))) continue;
+        const code = returnCodes.get(String(documentId)) || String(documentId);
+        add(row.balanceId, (documentNames[documentType] ?? 'Chứng từ') + ' ' + code + ' đang giữ ' + quantity(row.balanceId, remainingReservation(row)));
     }
     return blockers;
 }
@@ -215,7 +235,7 @@ export function activateStocktake(user, id, input) {
         const balances = await m.InventoryBalance.find({ holdingPointId: { $in: points.map(point => point._id) }, ...batchFilter }).session(session);
         const blockers = await stocktakeBlockers(balances, pointLocation, session);
         const affected = Object.entries(blockers).map(([id, rows]) =>
-            'Vị trí ' + locationCodes.get(id) + ' ' + [...new Set(rows.map(row => row.reason))].join(', '));
+            'Vị trí ' + locationCodes.get(id) + ': ' + rows.map(row => row.reason).join('; '));
         if (affected.length)
             throw validationError('Chưa thể kích hoạt phiếu kiểm kho. ' + affected.join('. ') +
                 '. Xử lý các vướng mắc hoặc sửa phạm vi phiếu rồi thử lại.');
@@ -535,6 +555,8 @@ export function reconcileStocktake(user, id, input) {
             if (!newest || newest.attemptNo <= row.afterAttemptNo)
                 throw validationError('Còn dòng được yêu cầu đếm lại chưa có kết quả mới');
         }
+        // Preserve the request size for the notification worker before clearing the pending lines.
+        const recountCount = header.recountLines.length;
         header.recountLines = [];
         const selectedCounts = snapshots.map(snapshot => ({ snapshotId: snapshot._id, countId: latest.get(String(snapshot._id))._id }));
         // Differences are derived by readers from snapshots, selected counts and book quantities.
@@ -542,7 +564,11 @@ export function reconcileStocktake(user, id, input) {
         header.lastReconciledBy = actor._id;
         header.lastReconciledAt = new Date();
         document.workflowStatus = 'RECONCILING';
-        return { document: await saveVersion(document, input.expectedVersion, session), versionBefore: input.expectedVersion, resultRefs: [], reason: 'Đối chiếu kiểm kê' };
+        return {
+            document: await saveVersion(document, input.expectedVersion, session), versionBefore: input.expectedVersion,
+            notificationContext: { recountCount, counterName: actor.fullName || actor.username },
+            reason: 'Đối chiếu kiểm kê',
+        };
     });
 }
 

@@ -250,10 +250,19 @@ export async function getStocktakePlan(user, id) {
         throw notFoundError();
     requireWarehouseAccess(user, plan.header.warehouseId);
     const [slips, warehouses, locations] = await Promise.all([
-        m.Stocktake.find({ 'header.planId': plan._id }).sort({ 'header.planPeriodNo': -1 }).select('documentNo workflowStatus version header.planPeriodNo header.planPeriodDueAt header.plannedAt header.completedAt').lean(),
+        m.Stocktake.find({ 'header.planId': plan._id }).sort({ 'header.planPeriodNo': -1 }).select('documentNo workflowStatus version header.planPeriodNo header.planPeriodDueAt header.plannedAt header.completedAt header.scopeLocationIds').lean(),
         m.Warehouse.find({ _id: plan.header.warehouseId }).select('_id code name').lean(),
         m.WarehouseLocation.find({ warehouseId: plan.header.warehouseId, isActive: true, $or: [{ _id: { $in: plan.header.scope.locationIds } }, { areaCode: { $in: plan.header.scope.areaCodes } }] }).select('_id code name areaCode').lean(),
     ]);
+    // A slip may cover locations no longer active or included in the current plan.
+    const locationCodes = new Map(locations.map(row => [String(row._id), row.code]));
+    const missingIds = [...new Set(slips.flatMap(row => row.header.scopeLocationIds ?? []).map(String))]
+        .filter(id => !locationCodes.has(id));
+    if (missingIds.length) {
+        const historical = await m.WarehouseLocation.find({ warehouseId: plan.header.warehouseId, _id: { $in: missingIds } })
+            .select('_id code').lean();
+        for (const row of historical) locationCodes.set(String(row._id), row.code);
+    }
     // Earlier periods whose slips are all CANCELLED can be generated again (POST /:id/generate with periodNo).
     const byPeriod = new Map();
     for (const row of slips)
@@ -261,7 +270,12 @@ export async function getStocktakePlan(user, id) {
     return {
         ...present(plan),
         regenerablePeriodNos: [...byPeriod].filter(([periodNo, cancelled]) => cancelled && periodNo < plan.header.nextPeriodNo).map(([periodNo]) => periodNo).sort((a, b) => a - b),
-        slips: slips.map(row => ({ id: String(row._id), documentNo: row.documentNo, workflowStatus: row.workflowStatus, version: row.version, periodNo: row.header.planPeriodNo, dueAt: row.header.planPeriodDueAt?.toISOString() ?? null, plannedAt: row.header.plannedAt?.toISOString() ?? null, completedAt: row.header.completedAt?.toISOString() ?? null })),
+        slips: slips.map(row => ({
+            id: String(row._id), documentNo: row.documentNo, workflowStatus: row.workflowStatus, version: row.version,
+            periodNo: row.header.planPeriodNo, dueAt: row.header.planPeriodDueAt?.toISOString() ?? null,
+            plannedAt: row.header.plannedAt?.toISOString() ?? null, completedAt: row.header.completedAt?.toISOString() ?? null,
+            locationCodes: row.header.scopeLocationIds?.map(id => locationCodes.get(String(id)) ?? null),
+        })),
         lookups: {
             warehouses: warehouses.map(row => ({ id: String(row._id), code: row.code, name: row.name })),
             locations: locations.map(row => ({ id: String(row._id), code: row.code, name: row.name, areaCode: row.areaCode ?? null })),

@@ -159,40 +159,43 @@ export async function balanceAt(pointFields, source, qualityStatus, session) {
     }).save({ session }))
   );
 }
-export async function pendingTaskQuantity(balanceId, session, excludeTaskId) {
+// Keep the source line and order so stocktake warnings can identify each unfinished task.
+export async function pendingTaskLines(balanceIds, session, excludeTaskId) {
   const tasks = await TransferOrder.find({
     ...(excludeTaskId && { _id: { $ne: excludeTaskId } }),
     workflowStatus: { $in: ["OPEN", "DRAFT", "PARTIAL"] },
-    "items.details.sourceBalanceId": balanceId,
-  })
-    .session(session)
-    .lean();
+    "items.details.sourceBalanceId": { $in: balanceIds },
+  }).select("documentNo workflowStatus header.taskKind items._id items.details.sourceBalanceId items.details.toLocationId items.qtyBase")
+    .session(session).lean();
+  if (!tasks.length) return [];
   const transactions = await StockTransaction.find({
     sourceType: "transfer_orders",
     sourceId: { $in: tasks.map((t) => t._id) },
-  })
-    .session(session)
-    .lean();
-  return tasks.reduce(
-    (total, task) =>
-      total.plus(
-        task.items
-          .filter((item) => same(item.details?.sourceBalanceId, balanceId))
-          .reduce((n, item) => {
-            const actual = transactions
-              .filter((t) => same(t.sourceId, task._id))
-              .flatMap((t) => t.movements)
-              .filter(
-                (m) =>
-                  same(m.sourceLineId, item._id) &&
-                  same(m.fromBalanceId, balanceId),
-              )
-              .reduce((v, m) => v.plus(String(m.quantityBase)), exact("0"));
-            return n.plus(exact(item.qtyBase).minus(actual));
-          }, exact("0")),
-      ),
-    exact("0"),
-  );
+  }).select("sourceId movements").session(session).lean();
+  const moved = new Map();
+  const key = (task, line, balance) => JSON.stringify([task, line, balance].map(String));
+  for (const tx of transactions) {
+    for (const move of tx.movements) {
+      const id = key(tx.sourceId, move.sourceLineId, move.fromBalanceId);
+      moved.set(id, (moved.get(id) ?? exact("0")).plus(String(move.quantityBase)));
+    }
+  }
+  const wanted = new Set(balanceIds.map(String));
+  const lines = [];
+  for (const task of tasks) {
+    for (const item of task.items) {
+      const balanceId = item.details?.sourceBalanceId;
+      if (!wanted.has(String(balanceId))) continue;
+      const actual = moved.get(key(task._id, item._id, balanceId)) ?? exact("0");
+      lines.push({ task, item, balanceId, remaining: exact(item.qtyBase).minus(actual) });
+    }
+  }
+  return lines;
+}
+
+export async function pendingTaskQuantity(balanceId, session, excludeTaskId) {
+  const lines = await pendingTaskLines([balanceId], session, excludeTaskId);
+  return lines.reduce((total, line) => total.plus(line.remaining), exact("0"));
 }
 export async function freeQuantity(balance, session, excludeTaskId) {
   const reservations = await StockReservation.find({

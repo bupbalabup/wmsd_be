@@ -1,4 +1,32 @@
+## 2026-12-09 — Kết nối MongoDB khi chạy backend Node
+
+Ưu tiên MONGODB_URI_LOCAL và dùng MONGODB_URI khi chưa cấu hình biến local. Backend dừng khởi động nếu thiếu cấu hình hoặc kết nối thất bại để tránh truy vấn đăng nhập bị treo.
+
+## 22/12/2026
+
+### Ổn định kiểm thử giao diện NameUi
+
+Đồng bộ phiên bản jsdom với Jest và cập nhật cả hai lockfile. T6-01a chờ nút tạo yêu cầu mua hàng sau khi thay đổi số lượng, giữ các kiểm tra dữ liệu lưu nháp và đường dẫn điều hướng. Ca này chạy đạt riêng, build và lint đạt. Hai ca T6-01a và T6-01c đều đạt khi chạy lại, thời gian chờ truy vấn bất đồng bộ của Testing Library là 5 giây. Frontend main `aca5888a` chia bộ kiểm thử thành năm phần, giới hạn thời gian từng ca 180 giây và tổng hợp báo cáo coverage bằng Vitest. Đã kiểm tra cục bộ việc tạo blob, đọc lại kết quả và tạo LCOV. CI đang chạy. Sửa thêm T7-02 để chờ liên kết đề nghị khách trả và kiểm tra đúng URL, cùng xử lý tác vụ React còn sót trước khi jsdom kết thúc. Các ca liên quan đã đạt khi chạy riêng trên frontend `cda6f2ea`. Frontend `e205362b` điều chỉnh hai kiểm thử Công việc trong ngày chờ liên kết và cân bằng thời gian bằng mười nhóm chạy song song. Ba ca kiểm thử lịch và quyền truy cập đã chạy đạt riêng. Frontend `fef86cc3` tối ưu cách kiểm tra hàng và ô bảng của báo cáo tồn kho. Toàn bộ 13 ca StockBalancePagination đạt cục bộ trong 102 giây. Backend CI `51009059855` đã đạt.
+
+### Kiểm thử xác nhận yêu cầu bán và dữ liệu mua hàng cũ
+
+T3 kiểm tra đơn đã mở lại được xác nhận trực tiếp, giữ đúng nhu cầu, không khóa ô và nhả lượng khi hủy. Bộ kiểm thử chuyển đổi dùng bản lưu của script đã gỡ khỏi ứng dụng, giới hạn ở database thử nghiệm. Đã chạy `npm run test:coverage` với MongoDB replica set và các cờ CI. Có 729 kiểm thử đạt, 5 kiểm thử vai trò tùy chỉnh được bỏ qua, không có lỗi. Không đổi logic vận hành.
+
+### Tích hợp hai luồng trả hàng với main
+
+Đã kiểm tra trên backend `48004d4` và frontend `07d4f2ff`. Khi bật MongoDB, backend có 724 kiểm thử đạt, 5 lỗi và 5 bỏ qua. Bản main sạch có cùng 5 lỗi ở nhóm chuyển đổi dữ liệu mua hàng cũ và T3 về trạng thái xác nhận bán hàng. Frontend có 369 kiểm thử đạt, 1 lỗi và 11 bỏ qua. T6-01a về nút tạo yêu cầu mua hàng cũng lỗi trên main sạch. Build và lint giao diện đạt.
+
+### Sửa đề nghị và gửi duyệt lại
+
+[Trang thực hành](https://wmsd-returns-demo.kh-ng-gian-l-8977.chatgpt.site) có 8 video quay mới và 7 video ngoại lệ từ 21/12. Đã kiểm tra phát, chuyển mốc và bố cục 390 px trên cả 15 video. Trên dữ liệu mẫu, người lập ở cả hai luồng sửa được bản nháp và gửi lại sau khi chủ cửa hàng yêu cầu sửa. Người lập được sửa đơn chờ duyệt và đơn đã duyệt trước khi kho xử lý. Đã thay hai video sau duyệt bằng thao tác sửa và gửi lại. Thử với MongoDB và Chrome trên dữ liệu mẫu, bao gồm người khác cùng vai trò, vượt hạn mức, từ chối, yêu cầu sửa, gửi trùng và thao tác đồng thời với kho. Mỗi lần tranh chấp chỉ một thao tác thành công, thao tác còn lại nhận 409. Build và lint giao diện đạt. 85 kiểm thử giao diện liên quan và 429 kiểm thử backend đạt, 5 bỏ qua. Trang video độc lập với triển khai ứng dụng kho.
+
 ## 21/12/2026
+
+### Gộp dòng xuất bán và xuất trả trực tiếp
+
+- Khách trả hàng hỗ trợ tìm tên hoặc điện thoại. Khi chọn yêu cầu hoặc mở từ phiếu, các dòng tương thích khác vị trí được gộp để chọn và phân bổ về dòng gốc khi lưu.
+- Xuất trả tồn kho trừ tồn ngay tại ô đã chọn. Hai luồng dùng thanh trạng thái chung trên đề nghị và phiếu kho. Vẫn xử lý phiếu cũ đã lấy hoặc tập kết.
+- Kiểm tra trên bản sao cục bộ bằng Chrome và MongoDB. Đã gửi 19 hộp trên 29 hộp bán ra, phân bổ 6 và 13. Xuất trả giảm từ 24 xuống 20 viên, thử lại không trừ lặp và vượt hạn mức bị chặn. Backend đạt 419 kiểm thử, bỏ qua 5. Giao diện đạt 84 kiểm thử trả hàng, nhập và xuất kho. Lint và build giao diện đạt. Chưa triển khai lên máy chủ hoặc quay lại video.
 
 ### Tích hợp bộ chọn đơn vị trả hàng với main
 
@@ -23,6 +51,10 @@ Hai luồng dùng ô số lượng và danh sách đơn vị như đơn mua. Khi
 Đã chạy trên Chrome với dữ liệu mẫu riêng ở 390, 1280 và 1440 px, từ đề nghị và màn hình lập phiếu chung. Đã kiểm tra nháp, lịch, phân quyền, sửa và từ chối, hạn mức, nhận nhiều đợt, chốt thiếu, đảo và sửa lần nhận, hủy sau lấy hoặc tập kết, xuất thiếu, ảnh đính kèm và gửi đồng thời. Hai lần gửi cùng khóa chỉ ghi kho một lần. Hủy sau tập kết khôi phục lượng khả dụng tại ô nguồn.
 
 Đạt 310 kiểm thử giao diện, bỏ qua 11, với giới hạn 180 giây mỗi ca. Đạt 366 kiểm thử đơn vị máy chủ, bỏ qua 5, và 14 kiểm thử bổ sung về trả hàng. Đã kiểm tra bản dựng, kiểu và ESLint. Chưa kiểm tra dịch vụ lưu ảnh từ xa hoặc môi trường triển khai.
+
+### Thông báo kiểm kho
+
+Chủ cửa hàng thấy người kích hoạt phiếu và phân biệt được lần gửi kết quả đầu tiên với lần gửi lại. Thông báo cho thủ kho giữ số dòng và lý do tại thời điểm yêu cầu đếm lại, kể cả khi phiếu đã chuyển trạng thái.
 
 ### Phân quyền lập, duyệt và xử lý kho cho hai luồng trả hàng
 
