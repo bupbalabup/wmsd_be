@@ -34,6 +34,7 @@ import {
   transaction,
   updateCatalogue,
 } from "../../shared/utils/persistence.js";
+import { assertNoConfirmedOrders, confirmedOrdersOfProduct } from "./product-open-orders.js";
 import { UNITS, findUnit } from '../../shared/utils/units.js';
 
 const dto = (row, categoryMap = null) => {
@@ -404,9 +405,15 @@ export async function updateProduct(user, id, input) {
     throw error;
   });
 }
+export async function productOpenOrders(user, id) {
+  requirePermission(user, "product:update");
+  const row = await product(id);
+  return { orders: await confirmedOrdersOfProduct(row._id) };
+}
 export async function changeProductStatus(user, id, input) {
   requirePermission(user, "product:update");
   return transaction(async (session) => {
+    if (!input.isActive) await assertNoConfirmedOrders(id, session);
     const row = await updateCatalogue(
       Product,
       id,

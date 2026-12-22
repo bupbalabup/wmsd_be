@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { AppSetting, Category, Conversion, Product, ProductBatch } from '../../../src/models/runtime.js';
+import { AppSetting, Category, Conversion, CustomerRequest, Product, ProductBatch, PurchaseOrder } from '../../../src/models/runtime.js';
 import { changeProductStatus, createProduct, getProduct, listProducts, updateProduct } from '../../../src/modules/products/product.service.js';
 import { createProductSchema } from '../../../src/modules/products/product.validation.js';
 import { captureCatalogueWrites, captureSaves, mockCatalogueAudit, mockTransaction, read } from '../../helpers/unit-persistence.js';
@@ -104,10 +104,45 @@ test('UT-MTD-CAT-08 ngừng sản phẩm chỉ đổi trạng thái và ghi audi
   const owner = actor('OWNER');
   const doc = productDoc();
   const { audits, writes } = mockProductEdit(t, owner, doc);
+  read(t, CustomerRequest, 'find', []);
+  read(t, PurchaseOrder, 'find', []);
   const result = await changeProductStatus(owner, doc._id, { isActive: false, expectedUpdatedAt: updatedAt.toISOString(), reason: 'Dừng bán' });
   assert.equal(result.isActive, false);
   assert.deepEqual(Object.keys(writes.mock.calls[0].arguments[1].$set).sort(), ['isActive', 'updatedAt']);
   assert.equal(audits[0].reason, 'Dừng bán');
+});
+
+for (const [name, Model, documentNo, workflowStatus, kind] of [
+  ['yêu cầu khách hàng đã xác nhận', CustomerRequest, 'YCKH-KTEST-261222-000001', 'CONFIRMED', 'CUSTOMER_REQUEST'],
+  ['đơn mua đang nhận dở', PurchaseOrder, 'ĐMH-KTEST-261222-000001', 'PARTIAL', 'PURCHASE_ORDER'],
+]) {
+  test(`changeProductStatus chặn ngừng bán khi còn ${name}`, async (t) => {
+    const owner = actor('OWNER');
+    const doc = productDoc();
+    const { writes } = mockProductEdit(t, owner, doc);
+    read(t, CustomerRequest, 'find', []);
+    read(t, PurchaseOrder, 'find', []);
+    const finds = read(t, Model, 'find', [{ _id: documentNo, documentNo, workflowStatus }]);
+    await assert.rejects(
+      changeProductStatus(owner, doc._id, { isActive: false, expectedUpdatedAt: updatedAt.toISOString(), reason: 'Dừng bán' }),
+      (error) => {
+        assert.equal(error.statusCode, 409);
+        assert.equal(error.code, 'PRODUCT_HAS_CONFIRMED_ORDERS');
+        assert.deepEqual(error.details.orders, [{ kind, id: documentNo, documentNo, status: workflowStatus }]);
+        return true;
+      },
+    );
+    assert.ok(finds.mock.calls[0].arguments[0].workflowStatus.$in.includes(workflowStatus));
+    assert.equal(writes.mock.callCount(), 0);
+  });
+}
+
+test('changeProductStatus mở bán lại không phụ thuộc đơn đang mở', async (t) => {
+  const owner = actor('OWNER');
+  const doc = productDoc({ isActive: false });
+  mockProductEdit(t, owner, doc);
+  const result = await changeProductStatus(owner, doc._id, { isActive: true, expectedUpdatedAt: updatedAt.toISOString() });
+  assert.equal(result.isActive, true);
 });
 
 for (const [caseId, minimumQty, targetQty, valid] of [

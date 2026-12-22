@@ -19,7 +19,7 @@
 - **DM-02.** Mã lô của nhà sản xuất phải phân biệt được trong cùng sản phẩm. Lô chưa xác minh không thể được dùng như lô đủ điều kiện bán.
 - **DM-03.** Dùng Hộp, Viên hoặc Mét vuông theo đơn vị gốc và hệ số hợp lệ. Không gộp quy cách của hai lô. Khi hệ số đã được dùng, tạo phiên bản phù hợp cho lần sau và bảo toàn dữ liệu chứng từ trước đó.
 - **DM-04.** Khi nhập danh mục từ Excel, kiểm tra trước các dòng. Việc tạo lô đi kèm cần quyền tạo lô. Không suy ra số dư kho từ danh mục sản phẩm.
-- **DM-05.** Ngừng sử dụng sản phẩm hoặc nhà cung cấp vẫn phải giữ liên kết trên phiếu đã phát sinh.
+- **DM-05.** Ngừng sử dụng sản phẩm hoặc nhà cung cấp vẫn phải giữ liên kết trên phiếu đã phát sinh. Không cho ngừng sản phẩm còn trong yêu cầu khách hàng `CONFIRMED`, `PARTIAL` hoặc đơn mua `OPEN`, `PARTIAL`, vì sản phẩm đã ngừng không xuất hay cất hàng được nữa. Hộp thoại **Ngừng bán** tải `GET /api/products/:id/open-orders`, liệt kê các đơn đang chặn và khóa nút xác nhận. Máy chủ kiểm tra lại khi đổi trạng thái, trả HTTP 409 với mã `PRODUCT_HAS_CONFIRMED_ORDERS` và danh sách đơn. Mở bán lại không bị chặn.
 
 ## Tác động tồn kho
 
