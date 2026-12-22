@@ -7,7 +7,7 @@
 import { consumeDestinationReservations, putawaySourceForWrite, reservationDto } from './destination-reservations.js';
 import { assertStorageDimensions } from '../../shared/utils/location-space.js';
 import { putawayRows, taskPostings, postedItemIds, putawayConfirmationSummary } from './putaway-progress.js';
-import { putawayFinished, stagingProgress } from './staging-supply.js';
+import { closeDrainedPutaways, putawayFinished, stagingProgress } from './staging-supply.js';
 import { exact } from '../../models/model-utils.js';
 import {
   stocktakeLocks, guardLocations, beginStock, balanceAt, moveStock, verifyCapacity, sourceContext, locationAt, INBOUND_LOCATION_TYPES,
@@ -311,6 +311,8 @@ function confirmTaskCommand(user, id, input) {
     // Check the resulting balances and remaining holds together. A failure rolls back all changes.
     await verifyCapacity(locations, session, moving.map(item => item.details.toLocationId));
     await posting.save({ session });
+    // 22/12/2026: another receipt of the same lot may have nothing left in the shared staging balance.
+    await closeDrainedPutaways(moving.map(item => item.details.sourceBalanceId), actor, session);
     return { document: saved, versionBefore: input.expectedVersion, stockTransactionId: posting._id };
   });
 }
