@@ -319,7 +319,8 @@ export function saveWarehouse(user, id, input) {
   );
 }
 export async function warehouseDetail(user, id) {
-  requirePermission(user, "warehouse_location:read");
+  // 22/12/2026 (user request): Sales choose pick locations on the 3D map of their own warehouse when issuing goods.
+  requirePermission(user, ["warehouse_location:read", "customer_request:update"]);
   const row = await warehouseReplay(id, user);
   const locations = await m.WarehouseLocation.find({ warehouseId: row._id })
     .select(
