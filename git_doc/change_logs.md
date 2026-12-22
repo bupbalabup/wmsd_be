@@ -2,7 +2,7 @@
 
 ### Ổn định kiểm thử giao diện NameUi
 
-Đồng bộ phiên bản jsdom với Jest và cập nhật cả hai lockfile. T6-01a chờ nút tạo yêu cầu mua hàng sau khi thay đổi số lượng, giữ các kiểm tra dữ liệu lưu nháp và đường dẫn điều hướng. Ca này chạy đạt riêng, build và lint đạt. Frontend main `413dc110`, CI đang chạy. Backend CI `50998208028` đã đạt.
+Đồng bộ phiên bản jsdom với Jest và cập nhật cả hai lockfile. T6-01a chờ nút tạo yêu cầu mua hàng sau khi thay đổi số lượng, giữ các kiểm tra dữ liệu lưu nháp và đường dẫn điều hướng. Ca này chạy đạt riêng, build và lint đạt. Hai ca T6-01a và T6-01c đều đạt khi chạy lại, thời gian chờ truy vấn bất đồng bộ của Testing Library là 5 giây. Frontend main `42417726`, CI đang chạy. Backend CI `50998208028` đã đạt.
 
 ### Kiểm thử xác nhận yêu cầu bán và dữ liệu mua hàng cũ
 
