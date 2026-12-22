@@ -1,6 +1,7 @@
 import { catchAsync } from '../../shared/utils/catchAsync.js';
 import { formatApiResponse } from '../../shared/utils/ApiResponse.js';
 import * as userService from './user.service.js';
+import { userOpenWork } from './user-open-work.js';
 
 export const listUsers = catchAsync(async (req, res) => {
   const result = await userService.listUsers(req.query);
@@ -15,6 +16,11 @@ export const getActorProfile = catchAsync(async (req, res) => {
 export const getUserById = catchAsync(async (req, res) => {
   const result = await userService.getUserById(req.params.id);
   formatApiResponse(res, { data: result });
+});
+
+/** Unfinished documents to warn about before locking the account. */
+export const getOpenWork = catchAsync(async (req, res) => {
+  formatApiResponse(res, { data: await userOpenWork(req.params.id) });
 });
 
 export const createUser = catchAsync(async (req, res) => {
