@@ -5,7 +5,7 @@ import * as models from '../../../src/models/runtime.js';
 import { createCustomerReturn, reviewCustomerRequest, reviewSupplierRequest, changeReturnDraft, eligibility, inspectCustomerReturn, receiveCustomerReturn } from '../../../src/modules/return-workflows/native.service.js';
 import { combineSaleSources } from '../../../src/modules/return-workflows/native.lookup.js';
 import { lookupSchema, customerCreateSchema, requestReviewSchema } from '../../../src/modules/return-workflows/native.validation.js';
-import { claimTotal, remainingClaim, standaloneSaleReturnAllowance, validateCartonQuantity } from '../../../src/modules/return-workflows/native.shared.js';
+import { canResubmitReturn, claimTotal, remainingClaim, standaloneSaleReturnAllowance, validateCartonQuantity } from '../../../src/modules/return-workflows/native.shared.js';
 import { combineAcceptedCartonsAndPieces, correctionState, reopenArrival } from '../../../src/modules/return-workflows/customer-arrivals.js';
 import { prepareCustomerPosting } from '../../../src/modules/return-workflows/posting-drafts.js';
 import { transaction } from '../../../src/shared/utils/persistence.js';
@@ -176,8 +176,21 @@ for (const status of ['OPEN', 'PENDING_APPROVAL']) {
     assert.equal(result.workflowStatus, 'PENDING_APPROVAL');
     assert.equal(remainingClaim(prior).toString(), '0');
     assert.equal(String(claims[0].claimedQtyBase), '3');
+    const { before, after } = models.AuditLog.prototype.save.mock.calls[0].this.changes.find(({ field }) => field === 'returnRequest');
+    assert.deepEqual([before.status, before.lines[0].quantity], [status, '4']);
+    assert.deepEqual([after.status, after.lines[0].quantity], ['PENDING_APPROVAL', '3']);
+    assert.equal(after.lines[0].sourceLineId, String(line._id));
   });
 }
+
+test('canResubmitReturn cho sửa đề nghị trả NCC theo lô đến khi có thỏa thuận hoặc biên bản kiểm', () => {
+  const legacy = (workflowStatus, extra = {}) => ({ documentKind: 'SUPPLIER_RETURN', header: {}, workflowStatus, ...extra });
+  assert.equal(canResubmitReturn(legacy('PENDING_APPROVAL')), true);
+  assert.equal(canResubmitReturn(legacy('AGREEMENT_PENDING')), true);
+  assert.equal(canResubmitReturn(legacy('AGREEMENT_PENDING', { agreements: [{}] })), false);
+  assert.equal(canResubmitReturn(legacy('AGREEMENT_PENDING', { preDispatchInspections: [{}] })), false);
+  assert.equal(canResubmitReturn(legacy('READY')), false);
+});
 
 test('sales author can resubmit the returned draft with a new claim', async t => {
   const { line, claims } = issueFixture(t);

@@ -2,6 +2,7 @@ import { eligible, checkDependentDocuments } from '../stock-reversals/stock-reve
 import { transferCustodyStock } from '../custody/custody-stock.js';
 import { newDocument } from '../../shared/utils/purchase-core.js';
 import { copyItem } from '../../shared/utils/document-copy.js';
+import { notifyStockLoss } from '../../shared/utils/sales-commitment-notifications.js';
 import { restorableDispatchBalances } from '../../shared/utils/stock.js';
 import { m, beginStock, savePosted, saveVersion, guardLocations, source, sourceContext, receiveStock, verifyCapacity, exact, same, validationError, returnDocumentUnits, returnPackagingSnapshot } from './native.shared.js';
 
@@ -49,6 +50,7 @@ export async function reverseCustomerReceiptStock(parent, receipt, input, actor,
   }
   receipt.workflowStatus = 'REVERSED';
   await saveVersion(receipt, receipt.version, session);
+  await notifyStockLoss(posting, `Đảo phiếu nhập ${receipt.documentNo}`, session);
   return reversal;
 }
 

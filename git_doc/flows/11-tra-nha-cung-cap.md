@@ -38,7 +38,7 @@ Chủ cửa hàng xem lịch sử, duyệt, yêu cầu sửa hoặc từ chối.
 - `REJECT` chuyển sang `REJECTED`. Không sửa, gửi lại hoặc xuất trả. Trạng thái `REFUSED` dành cho trường hợp nhà cung cấp từ chối toàn bộ.
 - `REVISE` chuyển sang `DRAFT`. Chỉ người lập còn quyền `supplier_return:create` được sửa, hủy hoặc gửi lại. Khi gửi lại, hệ thống kiểm tra lại hạn mức và chuyển về `PENDING_APPROVAL`.
 
-**Sửa và gửi duyệt lại.** Chỉ kế toán lập đơn trả tồn kho (`stockOrder=true`) có quyền tạo trong kho tương ứng được sửa khi `canResubmit=true`. Áp dụng cho `PENDING_APPROVAL` và `READY`. Phiếu xuất đang xử lý khóa sửa. Hủy phiếu nháp đưa đơn về `READY`. Mở trang sửa rồi quay lại vẫn giữ hiệu lực quyết định hiện tại.
+**Sửa và gửi duyệt lại.** Chỉ kế toán lập đề nghị có quyền tạo trong kho tương ứng được sửa khi `canResubmit=true`. Áp dụng cho `PENDING_APPROVAL` và `READY`. Đề nghị theo lô trước đây (không có `stockOrder`) sửa được ở `PENDING_APPROVAL` và `AGREEMENT_PENDING` khi chưa ghi thỏa thuận hoặc biên bản kiểm. Khi gửi lại, hệ thống bỏ phần giữ chỗ cũ rồi giữ theo bản mới. Phiếu xuất đang xử lý khóa sửa. Hủy phiếu nháp đưa đơn về `READY`. Mở trang sửa rồi quay lại vẫn giữ hiệu lực quyết định hiện tại.
 
 `GET /api/supplier-returns/:id/draft/review` loại phần hạn mức của chính đơn đang sửa. **Lưu và gửi duyệt lại** gọi `POST /api/supplier-returns/:id/draft/submit` kèm phiên bản và khóa chống lặp. Hệ thống kiểm tra lại tồn khả dụng và hạn mức mua trong cùng giao dịch. Thành công đưa đơn về `PENDING_APPROVAL`, lưu lịch sử và thông báo chủ cửa hàng. Kho phải chờ duyệt mới. Nếu lưu thất bại, quyết định và hạn mức không đổi. Khi phiên bản đã thay đổi, tải lại đơn.
 
@@ -51,7 +51,7 @@ Cả hai quyết định không duyệt phải có `reason` từ 1 đến 2.000 
 
   Nếu hai nhà cung cấp cùng giao một mã lô của cùng sản phẩm, điều kiện này chỉ xác minh lô từng được nhập từ nhà cung cấp đã chọn. Tồn đã gộp không phân biệt từng viên theo nhà cung cấp.
 - **NCC-03 · Bước 4–6.** Từ `ISSUE_DRAFT`, gửi các dòng nguồn cùng phiên bản và khóa chống lặp khi ghi sổ. Hệ thống kiểm tra lại lô, ô, tồn khả dụng và hạn mức trước khi trừ tồn trong cùng giao dịch. Phiếu cũ `PICKED` hoặc `PACKED` tiếp tục dùng lượng đã giữ.
-- **NCC-04 · Bước 6.** Luồng hàng tồn kết thúc khi ghi sổ xuất. Không yêu cầu một bước thỏa thuận hoặc xác nhận riêng sau xuất. Hàng giữ hộ nhà cung cấp đi theo [chứng từ giữ hộ](05-nhap-mua.md).
+- **NCC-04 · Bước 6.** Luồng hàng tồn kết thúc khi ghi sổ xuất. Không yêu cầu một bước thỏa thuận hoặc xác nhận riêng sau xuất. Hàng giữ hộ nhà cung cấp đi theo [chứng từ giữ hộ](05-nhap-mua.md). Nếu lượng xuất trả làm thiếu hàng cho yêu cầu khách hàng đã xác nhận, hệ thống gửi [thông báo hụt hàng cho Sales Staff](09-ban-hang.md#thông-báo-hụt-hàng). Thông báo không chặn phiếu xuất.
 - **NCC-05 · Đề nghị gắn dòng nhập.** Với đề nghị chọn trực tiếp dòng nhập và số dư nguồn, hàng thuộc cửa hàng có chất lượng khác GOOD được trả thẳng từ số dư đó, ví dụ hàng khách trả đang ở ô cách ly. Không chọn phiếu giữ hàng lỗi và dòng đề nghị không lưu `defectHoldId`. Lượng trả không vượt tồn tự do của số dư, tức tồn vật lý trừ phần đã giữ và lệnh kho đang chờ. Đề nghị trả tồn kho ở bước 1 vẫn chỉ lấy hàng GOOD theo NCC-01.
 
 ## Hủy phiếu xuất trước khi ghi sổ
@@ -78,7 +78,7 @@ Kho có thể lấy ít hơn lượng được duyệt. Phần không xuất hi�
 
 Nút **Lịch sử** mở nhật ký đề nghị và các lần kiểm hàng. `GET /api/supplier-returns/:id/activity` áp dụng quyền `supplier_return:read`, phạm vi kho và giới hạn người xem như trang chi tiết. Trên phiếu xuất, thêm `?documentId=<id phiếu xuất>`. Người xem cần thêm `goods_issue:read`. Hệ thống kiểm tra phiếu thuộc đề nghị và chỉ trả thao tác của phiếu đó.
 
-Nhật ký xếp lần mới nhất lên đầu, kèm người thao tác, vai trò, thời điểm và lý do nếu có. **Xem dữ liệu trước / sau** cho phép đối chiếu trạng thái, ngày hẹn, ghi chú và dòng hàng khi có dữ liệu đã lưu. Không suy diễn nội dung cũ từ phiên bản hiện tại.
+Nhật ký xếp lần mới nhất lên đầu, kèm người thao tác, vai trò, thời điểm và lý do nếu có. **Xem dữ liệu trước / sau** đối chiếu trạng thái, nhà cung cấp, chứng từ kiểm kê, ngày hẹn, ghi chú và từng dòng hàng (lô, số lượng, đơn giá trả, lý do) khi có dữ liệu đã lưu, đánh dấu ô đã đổi, dòng mới và dòng bị bỏ. Đơn giá trả chỉ hiện với Store Owner và Accountant. Không suy diễn nội dung cũ từ phiên bản hiện tại.
 
 **Lịch bàn giao.** Người lập có thể nhập **Ngày dự kiến bàn giao** khi lập, sửa hoặc gửi đề nghị trả tồn kho. `POST /api/supplier-returns` và các thao tác `draft/edit`, `draft/submit` nhận `plannedDate` dạng `YYYY-MM-DD` cho `stockOrder: true`. Bỏ trường để giữ ngày cũ, gửi `null` để xóa. Ngày mới không được trước hôm nay theo giờ Việt Nam. Không cần đặt hẹn để xuất trả.
 
