@@ -32,6 +32,8 @@ Chủ cửa hàng xem lịch sử, duyệt, yêu cầu sửa hoặc từ chối.
 
 ## Xét duyệt đề nghị
 
+Nếu trình duyệt không tải được mô-đun giao diện hoặc CSS khi mở chi tiết, trang thử tải lại ngay một lần rồi chờ 1,5 giây trước lần cuối. Quy tắc này áp dụng cho đường dẫn chi tiết không có tham số hoặc chỉ có `queue`, `from`. Nếu vẫn lỗi, bấm **Tải lại trang**. Việc tải lại không gửi quyết định duyệt. Nếu mất kết nối sau khi xác nhận, kiểm tra trạng thái và lịch sử trước khi thao tác tiếp.
+
 `POST /api/supplier-returns/:id/review` yêu cầu `supplier_return:review`, trạng thái `PENDING_APPROVAL`, `expectedVersion`, `idempotencyKey` và `decision`. Chỉ chủ cửa hàng khác người lập được quyết định. Màn chi tiết dùng `canReview` để hiển thị thao tác và `requestReview` để hiển thị quyết định, lý do gần nhất.
 
 - `APPROVE` duyệt toàn bộ. Đề nghị theo nguồn cần thỏa thuận chuyển sang `AGREEMENT_PENDING` để kế toán xác minh.
