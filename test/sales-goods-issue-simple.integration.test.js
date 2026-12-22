@@ -211,6 +211,56 @@ describe('Lệnh xuất kho cho yêu cầu khách hàng SIMPLE (PLAN_xuat_kho_ba
     assert.equal(openQty(await issueHolds(issue._id)), 24);
   });
 
+  test('X-01d Sales tự chọn vị trí lấy: đúng ô đã chọn, chặn ô không có hàng, ô thiếu và tổng lệch; dòng không chọn vẫn phân bổ tự động', async () => {
+    const { product, balances: [first, second] } = await shelfStock([10, 10]);
+    const other = await shelfStock(10);
+    const order = await confirmedOrder([lineOf(product, 14), lineOf(other.product, 4)]);
+    const detail = await crqDetail(order);
+    assert.equal(detail.goodsIssueWarehouseId, String(fx.warehouse._id));
+    assert.deepEqual(detail.lineProgress[0].pickSources.map((row) => [row.id, row.availableQtyBase]).sort(),
+      [[String(first._id), '10'], [String(second._id), '10']].sort());
+    const map = expectStatus(await api('GET', `/warehouse-catalogue/${enc(fx.warehouse._id)}`, undefined, fx.sales));
+    assert.ok(map.locations.some((row) => row.id === detail.lineProgress[0].pickSources[0].locationId), 'Sales mở được bản đồ kho của mình');
+
+    const create = async (sources, extra = []) => post(`/customer-requests/${enc(order._id)}/goods-issues`, {
+      idempotencyKey: key(), expectedVersion: (await load(order._id)).version,
+      lines: [...extra, { customerRequestLineId: String(order.items[0]._id), qtyBase: '12',
+        sources: sources.map(([balance, qtyBase]) => ({ sourceBalanceId: String(balance._id), qtyBase })) }],
+    });
+    expectStatus(await create([[second, '10']]), 400);
+    expectStatus(await create([[second, '6'], [second, '6']]), 400);
+    expectStatus(await create([[second, '12']]), 409);
+    expectStatus(await create([[second, '10'], [other.balance, '2']]), 409);
+    assert.equal(await m.SalesGoodsIssue.countDocuments({ 'header.customerRequestId': order._id }), 0);
+    assert.equal(openQty(await holdsOn(second)), 0, 'lần lập bị từ chối không giữ hàng');
+
+    const receipt = expectOk(await create([[second, '10'], [first, '2']], [{ customerRequestLineId: String(order.items[1]._id), qtyBase: '4' }]));
+    const issue = await issueDoc(receipt.id);
+    assert.deepEqual(issue.items.map((row) => [String(row.customerRequestItemId), String(row.sourceBalanceId), String(row.qtyBase)]), [
+      [String(order.items[1]._id), String(other.balance._id), '4'],
+      [String(order.items[0]._id), String(second._id), '10'],
+      [String(order.items[0]._id), String(first._id), '2'],
+    ]);
+    assert.deepEqual([openQty(await holdsOn(first)), openQty(await holdsOn(second))], [2, 10]);
+    await releaseDraft(issue._id);
+    expectOk(await postIssue(issue._id));
+    assert.deepEqual([String((await m.InventoryBalance.findById(first._id)).quantityBase), String((await m.InventoryBalance.findById(second._id)).quantityBase)], ['8', '0']);
+  });
+
+  test('X-01e Yêu cầu theo hộp: mỗi vị trí đã chọn phải lấy nguyên hộp', async () => {
+    const { product, balances: [a, b] } = await shelfStock([24, 24], 12);
+    const order = await confirmedOrder([lineOf(product, 2, 'Hộp')]);
+    const create = async (sources) => post(`/customer-requests/${enc(order._id)}/goods-issues`, {
+      idempotencyKey: key(), expectedVersion: (await load(order._id)).version,
+      lines: [{ customerRequestLineId: String(order.items[0]._id), qtyBase: '24', sources }],
+    });
+    expectStatus(await create([{ sourceBalanceId: String(a._id), qtyBase: '14' }, { sourceBalanceId: String(b._id), qtyBase: '10' }]), 400);
+    const issue = await issueDoc(expectOk(await create([
+      { sourceBalanceId: String(a._id), qtyBase: '12' }, { sourceBalanceId: String(b._id), qtyBase: '12' },
+    ])).id);
+    assert.deepEqual(issue.items.map((row) => String(row.qtyBase)), ['12', '12']);
+  });
+
   test('X-02 Sales cùng xem và phát hành phiếu Nháp, khóa đúng ô theo dòng (K1), gửi lại cùng key không tạo thêm, phát hành thì kho mới thấy', async () => {
     const { product, balance } = await shelfStock(10);
     const order = await confirmedOrder([lineOf(product, 10)]);

@@ -19,6 +19,7 @@ import {
   same,
 } from "../../shared/utils/document-command.js";
 import { dto } from "../../shared/utils/persistence.js";
+import { notifyStockLoss } from "../../shared/utils/sales-commitment-notifications.js";
 import { copyItem } from "../../shared/utils/document-copy.js";
 import {
   guardLocations,
@@ -372,6 +373,7 @@ export function reverseReceipt(user, id, input, kind = "GR_PURCHASE") {
       reversal.postedBy = actor._id;
       reversal.postedAt = new Date();
       await reversal.save({ session });
+      await notifyStockLoss(posting, `Đảo phiếu nhập ${receipt.documentNo}`, session);
       return {
         document: reversal,
         stockTransactionId: posting._id,

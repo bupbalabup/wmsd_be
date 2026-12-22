@@ -21,7 +21,7 @@ Thư tạo tài khoản và cấp lại mật khẩu mở trang đăng nhập. T
 
 | Mã | Trường hợp | Quyết định |
 |---|---|---|
-| TK-01 | Khóa tài khoản | Cần lý do. Administrator không tự khóa tài khoản của mình. Tài khoản bị khóa không đăng nhập được. |
+| TK-01 | Khóa tài khoản | Cần lý do. Hộp thoại khóa tải `GET /api/users/:id/open-work` (quyền `user:update`), cảnh báo tổng số và danh sách phiếu đang dở do tài khoản lập, được giao hoặc đang thao tác. Administrator phải xác nhận đã xem mới khóa được. Cảnh báo này không thay cho các điều kiện chặn TK-02 đến TK-05. Administrator không tự khóa tài khoản của mình. Tài khoản bị khóa không đăng nhập được. |
 | TK-02 | Việc cá nhân | Lệnh cá nhân đang OPEN hoặc PARTIAL như lấy hàng và tồn đầu kỳ nháp của người lập cần hoàn tất hoặc hủy theo nghiệp vụ trước khi mất quyền. |
 | TK-03 | Việc chung | Kiểm tra RELOCATE và PUTAWAY đang OPEN hoặc PARTIAL, kiểm kê PLANNED, COUNTING hoặc RECONCILING, phiếu OTHER ở DRAFT, PENDING_APPROVAL hoặc APPROVED. |
 | TK-04 | Nhân viên cuối cùng | Khi còn việc chung, phải còn ít nhất một Warehouse Staff khác hoạt động trong kho. Nếu không, trả HTTP 409, mã `LAST_WAREHOUSE_STAFF` và mã chứng từ. Store Owner không thay thế điều kiện này. |

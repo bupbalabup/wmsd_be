@@ -4,6 +4,12 @@
 
 ## 22/12/2026
 
+### Tải trang xét duyệt trả hàng khi mạng gián đoạn
+
+NameUi `f6534b71` bổ sung một lần thử sau 1,5 giây nếu tài nguyên của trang chi tiết trả hàng vẫn không tải được sau lần thử đầu. [Khách trả](flows/10-khach-tra.md) và [Trả nhà cung cấp](flows/11-tra-nha-cung-cap.md) ghi cách xử lý khi hết lượt. Không tự gửi lại quyết định duyệt.
+
+Đã tái hiện lỗi bằng cách ngắt hai lượt tải mô-đun trong trình duyệt thử nghiệm. Bản dựng mới mở được cả hai đề nghị BV23-K39 và BV23-N39 sau hai lỗi, dừng sau lỗi thứ ba. Đạt 31 kiểm thử frontend, kiểm tra lint các tệp thay đổi và build. Không có log kỹ thuật của lần lỗi ban đầu để kết luận nguyên nhân chính xác.
+
 ### Ổn định kiểm thử giao diện NameUi
 
 Đồng bộ phiên bản jsdom với Jest và cập nhật cả hai lockfile. T6-01a chờ nút tạo yêu cầu mua hàng sau khi thay đổi số lượng, giữ các kiểm tra dữ liệu lưu nháp và đường dẫn điều hướng. Ca này chạy đạt riêng, build và lint đạt. Hai ca T6-01a và T6-01c đều đạt khi chạy lại, thời gian chờ truy vấn bất đồng bộ của Testing Library là 5 giây. Frontend main `aca5888a` chia bộ kiểm thử thành năm phần, giới hạn thời gian từng ca 180 giây và tổng hợp báo cáo coverage bằng Vitest. Đã kiểm tra cục bộ việc tạo blob, đọc lại kết quả và tạo LCOV. CI đang chạy. Sửa thêm T7-02 để chờ liên kết đề nghị khách trả và kiểm tra đúng URL, cùng xử lý tác vụ React còn sót trước khi jsdom kết thúc. Các ca liên quan đã đạt khi chạy riêng trên frontend `cda6f2ea`. Frontend `e205362b` điều chỉnh hai kiểm thử Công việc trong ngày chờ liên kết và cân bằng thời gian bằng mười nhóm chạy song song. Ba ca kiểm thử lịch và quyền truy cập đã chạy đạt riêng. Frontend `fef86cc3` tối ưu cách kiểm tra hàng và ô bảng của báo cáo tồn kho. Toàn bộ 13 ca StockBalancePagination đạt cục bộ trong 102 giây. Backend CI `51009059855` đã đạt.

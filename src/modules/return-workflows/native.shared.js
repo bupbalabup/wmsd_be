@@ -109,10 +109,17 @@ export const remainingClaim = claim => exact(claim.claimedQtyBase)
   .minus(receivedClaim(claim)).minus(sum(claim.events.filter(e => e.kind === 'RELEASED'), 'quantityBase'))
   .plus(sum(claim.events.filter(e => e.kind === 'REACQUIRED'), 'quantityBase'));
 
+export function canSeeReturnPrices(user, resource) {
+  const role = currentRole(user)?.code;
+  return ['OWNER', 'ACCOUNTANT'].includes(role) || (resource === 'customer-returns' && role === 'SALES');
+}
+
 // A submitted request can only be replaced before warehouse work starts.
 export function canResubmitReturn(doc) {
   if (doc.documentKind === 'SUPPLIER_RETURN') {
-    return Boolean(doc.header.stockOrder) && ['PENDING_APPROVAL', 'READY'].includes(doc.workflowStatus);
+    if (doc.header.stockOrder) return ['PENDING_APPROVAL', 'READY'].includes(doc.workflowStatus);
+    return ['PENDING_APPROVAL', 'AGREEMENT_PENDING'].includes(doc.workflowStatus)
+      && !doc.agreements?.length && !doc.preDispatchInspections?.length;
   }
   return doc.documentKind === 'CUSTOMER_RETURN' && doc.header.intakeMode === 'DIRECT' &&
     ['PENDING_APPROVAL', 'OPEN'].includes(doc.workflowStatus) && !doc.pendingInspection && !doc.inspections?.length;

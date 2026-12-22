@@ -126,6 +126,12 @@ router.put(
   validate(validation.updateProductSchema),
   controller.update,
 );
+router.get(
+  "/:id/open-orders",
+  checkPermission("product:update"),
+  validate(validation.productIdSchema),
+  controller.openOrders,
+);
 router.patch(
   "/:id/status",
   checkPermission("product:update"),

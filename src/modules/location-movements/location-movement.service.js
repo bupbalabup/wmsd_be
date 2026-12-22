@@ -66,7 +66,7 @@ import {
   moveStock,
   verifyCapacity,
   splitPortions,
-  stocktakeLockedLocations,
+  stocktakeLocks,
 } from "../../shared/utils/stock.js";
 import { UNITS } from '../../shared/utils/units.js';
 export { pendingTaskQuantity } from "../../shared/utils/stock.js";
@@ -482,7 +482,7 @@ export async function locationMovementOptions(user, warehouseId) {
     .lean();
   // Stocktake-locked locations (any role): their balances are not offered as relocation sources; the location stays listed with lockedByStocktake.
   const occupiedRacks = await rackContents(locations);
-  const frozen = await stocktakeLockedLocations(
+  const frozen = await stocktakeLocks(
     locations.map((row) => row._id),
   );
   const frozenPoints = new Set(
@@ -531,6 +531,7 @@ export async function locationMovementOptions(user, warehouseId) {
       occupiedBatchId:occupiedRacks.get(String(row._id))?.batchId,occupiedBatchIds:occupiedRacks.get(String(row._id))?.batchIds,occupiedProductIds:occupiedRacks.get(String(row._id))?.productIds,occupiedVolumeMm3:occupiedRacks.get(String(row._id))?.occupiedVolumeMm3,
       clearHeightMm:String(warehouses.find(w=>String(w._id)===String(row.warehouseId))?.clearHeightMm??0),
       lockedByStocktake: frozen.has(String(row._id)),
+      stocktakeLock: frozen.get(String(row._id)),
     })),
     holdingPoints: points.map(dto),
     // 11/12/2026: committedQtyBase = already planned by open tasks or pinned by a direct sales issue (relocationItems counts the same).

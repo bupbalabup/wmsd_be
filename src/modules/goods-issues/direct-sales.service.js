@@ -152,7 +152,7 @@ async function appendIssueLine(issue, order, item, row, actor, key, session) {
   await createIssueLineHold(issue, issue.items.at(-1), quantity, actor._id, key, session);
 }
 
-async function assertCartonQuantity(item, quantity, factor) {
+function assertCartonQuantity(item, quantity, factor) {
   if (factor && !quantity.mod(factor).isZero()) {
     const unit = findUnit(item.enteredUnit);
     throw validationError(`Số ${unit?.name ?? item.enteredUnit} phải là số nguyên`);
@@ -188,6 +188,43 @@ function shelfLots(sources, factor) {
   return [...lots.values()].map(({ quantity, ...lot }) => ({ ...lot, qtyBase: quantity.toFixed() }));
 }
 
+/** Every balance a line can be picked from, in the order the server would suggest it. */
+function pickSources(sources, factor) {
+  return sources.flatMap((source) => {
+    const available = cartonFree(source.free, factor);
+    return available.gt(0) ? [sourceOption(source, available)] : [];
+  });
+}
+
+function sourceOption(source, available) {
+  return {
+    id: String(source.balance._id),
+    locationId: String(source.locationId),
+    locationCode: source.locationCode,
+    locationName: source.locationName,
+    lotId: String(source.batch._id),
+    lotCode: source.batch.manufacturerLot,
+    piecesPerCarton: sourceCartonSize(source),
+    availableQtyBase: available.toFixed(),
+  };
+}
+
+/** Allocations for the places the user chose: each must hold this product, be sellable and have enough free stock. */
+function chosenAllocations(row, candidates) {
+  const total = row.sources.reduce((sumBase, source) => sumBase.plus(source.qtyBase), exact(0));
+  if (!total.eq(row.quantity)) throw validationError('Tổng số lượng ở các vị trí đã chọn phải bằng số lượng giao lần này');
+  return row.sources.map(({ sourceBalanceId, qtyBase }) => {
+    const quantity = exact(qtyBase);
+    const source = candidates.find((candidate) => same(candidate.balance._id, sourceBalanceId));
+    if (!source) throw new s.ApiError(409, 'Vị trí đã chọn không còn hàng của sản phẩm này để xuất. Tải lại để chọn vị trí khác');
+    assertCartonQuantity(row.item, quantity, row.factor);
+    if (quantity.gt(source.free)) {
+      throw new s.ApiError(409, `Vị trí ${source.locationName} không còn đủ hàng cho số lượng đã chọn. Tải lại để chọn lại`);
+    }
+    return { source, qty: quantity };
+  });
+}
+
 async function warehouseForIssue(user, order, session) {
   const assignment = await salesIssueWarehouse(user, session);
   if (assignment.warehouseId && order.header?.warehouseId && !same(assignment.warehouseId, order.header.warehouseId)) {
@@ -210,7 +247,7 @@ export async function salesIssueAvailability(user, order, session) {
     String(item._id),
     read(groups.get(String(item.productId)) ?? [], cartonFactor(item, cartonCodes)),
   ]));
-  return { pickable: byLine(pickableQuantity), lots: byLine(shelfLots) };
+  return { warehouseId, pickable: byLine(pickableQuantity), lots: byLine(shelfLots), sources: byLine(pickSources) };
 }
 
 export function createFromCustomerRequest(user, id, input) {
@@ -235,8 +272,8 @@ export function createFromCustomerRequest(user, id, input) {
       const factor = cartonFactor(item, cartonCodes);
       await s.lockSource(order, item, session);
       if (quantity.gt(quantities.get(String(item._id)).orderableQtyBase)) throw validationError('Vượt số lượng yêu cầu khách hàng còn được lập lệnh xuất');
-      await assertCartonQuantity(item, quantity, factor);
-      requested.push({ item, quantity, factor });
+      assertCartonQuantity(item, quantity, factor);
+      requested.push({ item, quantity, factor, sources: row.sources });
     }
     const sources = await sortByWarehouseLotAge(
       await salesShelfSources(requested.map((row) => row.item.productId), warehouseId, session),
@@ -245,7 +282,8 @@ export function createFromCustomerRequest(user, id, input) {
     const groups = Map.groupBy(sources, (row) => row.productId);
     const allocations = [];
     const shortages = [];
-    for (const { item, quantity, factor } of requested) {
+    for (const row of requested) {
+      const { item, quantity, factor } = row;
       const candidates = groups.get(String(item.productId)) ?? [];
       const pickable = pickableQuantity(candidates, factor);
       if (quantity.gt(pickable)) {
@@ -257,7 +295,8 @@ export function createFromCustomerRequest(user, id, input) {
         });
         continue;
       }
-      for (const { source, qty } of suggestLots(candidates, quantity, factor)) {
+      const picks = row.sources ? chosenAllocations(row, candidates) : suggestLots(candidates, quantity, factor);
+      for (const { source, qty } of picks) {
         source.free = source.free.minus(qty);
         allocations.push({ item, locationId: source.locationId, sourceBalanceId: source.balance._id, qtyBase: qty.toFixed() });
       }
@@ -357,7 +396,7 @@ export async function updateDraft(issue, order, actor, input, session) {
     const quantity = exact(row.qtyBase);
     await s.lockSource(order, crqItem, session);
     await s.assertWholeQuantity(item.productId, row.qtyBase, session);
-    await assertCartonQuantity(crqItem, quantity, cartonFactor(crqItem, cartonCodes));
+    assertCartonQuantity(crqItem, quantity, cartonFactor(crqItem, cartonCodes));
     addProductQuantity(deltas, crqItem._id, quantity.minus(String(item.qtyBase)));
     updates.set(row.lineId, row);
   }
@@ -471,14 +510,7 @@ export async function draftSourceOptions(issue, order, reservations, session) {
       const available = cartonFree(free, factor);
       if (!available.gt(0)) return [];
       return [{
-        id: String(source.balance._id),
-        locationId: String(source.locationId),
-        locationCode: source.locationCode,
-        locationName: source.locationName,
-        lotId: String(source.batch._id),
-        lotCode: source.batch.manufacturerLot,
-        piecesPerCarton: sourceCartonSize(source),
-        availableQtyBase: available.toFixed(),
+        ...sourceOption(source, available),
         label: `${source.locationName} · ${source.batch.manufacturerLot} · ${available.toFixed()}`,
       }];
     });

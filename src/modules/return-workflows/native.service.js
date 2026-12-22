@@ -7,6 +7,7 @@ import { vnDay } from '../../shared/utils/vn-date.js';
 import { attachStored } from './native.read.js';
 import { buildSupplierStockOrder, executeStockOrder, stockDraftReview } from './supplier-stock-return.js';
 import { returnSnapshot, voucherResult } from './return-activity.js';
+import { notifyStockLoss } from '../../shared/utils/sales-commitment-notifications.js';
 import * as s from './native.shared.js';
 import { allocateArrival, combineAcceptedCartonsAndPieces, correctionState, currentArrival, multiArrival, pendingCorrection, reopenArrival, settleArrival, unarrivedLines } from './customer-arrivals.js';
 const {m,exact,sum,same,ref,source,copy,copyReturnLine,fromBalance,envelope,scoped,replay,command,newId,checkVersion,saveVersion,evidence,requirePermission,requireWarehouseAccess,validationError,notFoundError,sourceContext,guardLocations,beginStock,takeStock,postIn,savePosted,verifyCapacity,serialize,hasPermission}=s;
@@ -320,7 +321,7 @@ async function buildSupplierReturn(input,session,actor,operationId,existing){
   doc.header.relatedStocktakeId=stocktake._id;
  }else doc.header.relatedStocktakeId=undefined;
  for(const row of input.lines){const {balance,location}=await sourceContext(row.balanceId,session),origin=await supplierOrigin(row,input.supplierId,actor,session);
-  await s.assertWholeQuantity(origin.item.productId,row.qtyBase,session);await s.lockSource(origin.doc,origin.item,session);const historicalRequests=await m.SupplierReturn.find({'items.details.originLineId':origin.item._id,workflowStatus:{$nin:['CANCELLED','REJECTED','REFUSED','DRAFT']}}).session(session);const committedSource=historicalRequests.reduce((n,d)=>n.plus(sum(d.items.filter(i=>same(i.details.originLineId,origin.item._id)).map(i=>({qtyBase:d.workflowStatus==='COMPLETED'?exact(i.details.agreedQty??'0').minus(String(i.details.shortClosedQty??'0')).toFixed():i.qtyBase})))),exact('0'));const validSource=await s.supplierSourceAvailable(origin.doc,origin.item._id,session);if(exact(row.qtyBase).plus(committedSource).gt(validSource))throw validationError('Supplier source quantity already claimed or reversed');
+  await s.assertWholeQuantity(origin.item.productId,row.qtyBase,session);await s.lockSource(origin.doc,origin.item,session);const historicalRequests=await m.SupplierReturn.find({_id:{$ne:doc._id},'items.details.originLineId':origin.item._id,workflowStatus:{$nin:['CANCELLED','REJECTED','REFUSED','DRAFT']}}).session(session);const committedSource=historicalRequests.reduce((n,d)=>n.plus(sum(d.items.filter(i=>same(i.details.originLineId,origin.item._id)).map(i=>({qtyBase:d.workflowStatus==='COMPLETED'?exact(i.details.agreedQty??'0').minus(String(i.details.shortClosedQty??'0')).toFixed():i.qtyBase})))),exact('0'));const validSource=await s.supplierSourceAvailable(origin.doc,origin.item._id,session);if(exact(row.qtyBase).plus(committedSource).gt(validSource))throw validationError('Supplier source quantity already claimed or reversed');
   if(!location||!same(location.warehouseId,input.warehouseId)||!same(balance.batchId,origin.item.lotId)||(balance.ownerType!=='STORE'&&!(balance.ownerType==='SUPPLIER'&&same(balance.ownerId,input.supplierId))))throw validationError('Nguồn sai kho, lô hoặc chủ hàng');await guardLocations([location._id],session);
   const reserved=sum((await m.StockReservation.find({balanceId:balance._id}).session(session)).map(r=>({qtyBase:s.remainingReservation(r)})));
   const pending=await unreservedPendingTaskQuantity(balance._id,session);
@@ -404,7 +405,7 @@ export const dispatchSupplierReturn=(user,id,input)=>operation(m.SupplierReturn,
    const r=await copyReturnLine(item,row.qtyBase,issue.items.length+1,{...(row.condition&&{note:row.condition}),sources:[source(doc,item,'SUPPLIER_DISPATCH',row.qtyBase)]},session);issue.items.push(r);
    const ctx=await sourceContext(item.details.sourceBalanceId,session);if(ctx.balance.ownerType!==ownerType||(ownerType==='SUPPLIER'&&!same(ctx.balance.ownerId,doc.header.supplierId)))throw validationError('Chủ hàng đã thay đổi');
    await takeStock(ctx.balance._id,row.qtyBase,r._id,posting,actor,session,{reservationDocumentId:doc._id,allowOpening:true,captureReversal:true});
-  }issue.evidenceIds=input.evidenceIds;await savePosted(issue,posting,actor,session);created.push(issue);
+  }issue.evidenceIds=input.evidenceIds;await savePosted(issue,posting,actor,session);await notifyStockLoss(posting,`Trả nhà cung cấp ${issue.documentNo}`,session);created.push(issue);
  }
  if(inspection){inspection.status='DISPATCHED';inspection.dispatchIds=created.map(issue=>String(issue._id));}
  doc.workflowStatus=supplierReturnState(doc,[...issues,...created]);return voucherResult(created);
@@ -452,7 +453,8 @@ export function changeReturnDraft(Model,user,id,input,action){
   if(doc.workflowStatus!=='DRAFT'){
    if(action!=='submit'||!s.canResubmitReturn(doc))throw validationError('Trạng thái không cho phép sửa và gửi duyệt lại');
    // Release and rebuild in this transaction. Failed validation preserves the prior approval and claims.
-   if(!supplier)await releaseCustomerClaims(doc,actor,session);
+   if(supplier)await releaseSupplierReservations(doc,session);
+   else await releaseCustomerClaims(doc,actor,session);
   }
   if(action==='cancel'){
    doc.workflowStatus='CANCELLED';doc.cancelledBy=actor._id;doc.cancelledAt=new Date();doc.cancelReason=input.note;
@@ -560,9 +562,12 @@ export function reviewReturnDraft(Model, user, id) {
    if (supplier) {
     const balance = await m.InventoryBalance.findById(item.details.sourceBalanceId).session(session);
     const reserved = await m.StockReservation.find({ balanceId: item.details.sourceBalanceId }).session(session);
+    // The stock this request already holds is available to its own new version.
+    const held = rows => sum(rows.map(reservation => ({ qtyBase: s.remainingReservation(reservation) })));
+    const own = held(reserved.filter(reservation => same(reservation.demandRef?.documentId, doc._id)));
     rows.push({ lineId: String(item._id), physical: balance && String(balance.quantityBase),
-     reserved: sum(reserved.map(reservation => ({ qtyBase: s.remainingReservation(reservation) }))).toFixed(),
-     available: balance ? (await freeQuantity(balance, session)).toFixed() : undefined });
+     reserved: held(reserved).minus(own).toFixed(),
+     available: balance ? (await freeQuantity(balance, session)).plus(own).toFixed() : undefined });
    } else {
     const source = await returnSource({ salesIssueLineId: item.details.originalIssueLineId,
      historicalExternalLineId: item.details.historicalExternalLineId }, user, session);

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  CustodyReceipt, GoodsArrival, GoodsInspection, GoodsReceipt, InternalTransferRequirement,
+  CustodyReceipt, CustomerRequest, GoodsArrival, GoodsInspection, GoodsReceipt, InternalTransferRequirement,
   Product, ProductBatch, PurchaseOrder, PurchaseReceipt, StockReservation, StockReversal,
   StocktakeCount, StockTransaction, Supplier, TransferOrder, User, Warehouse, WarehouseLocation, models,
 } from '../../../src/models/runtime.js';
@@ -319,6 +319,8 @@ test('UT-MTD-GR-18 đảo đúng phiếu và ghi giảm đúng 6 viên', async (
   const receiptWrites = captureVersionWrites(t, PurchaseReceipt);
   captureVersionWrites(t, PurchaseOrder);
   const reversals = captureSaves(t, StockReversal);
+  t.mock.method(Product, 'updateOne', () => query({ matchedCount: 1 }));
+  read(t, CustomerRequest, 'find', []);
   const result = await reverseReceipt(user, stock.receipt._id, { expectedVersion: 2, expectedPoVersion: 1, operationKey: 'reverse-gr', reason: 'Nhập sai' });
   assert.equal(result.workflowStatus, 'POSTED');
   assert.equal(receiptWrites.mock.calls[0].arguments[1].$set.workflowStatus, 'REVERSED');

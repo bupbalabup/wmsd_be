@@ -16,7 +16,7 @@
 ## Quy tắc nghiệp vụ
 
 - **CAT-01.** UC-72 chỉ cho tạo thủ công phần việc thiếu từ PURCHASE và OTHER hợp lệ, đã ghi sổ và chưa đảo. CUSTOMER_RETURN mở lệnh đã tạo lúc ghi sổ. Phiếu không có hàng tốt không cần lệnh.
-- **CAT-02.** Chỉ xét ô STORAGE cùng kho, hoạt động, kệ hoàn chỉnh và không bị khóa kiểm kê. Loại ô không đủ dữ liệu để tính chỗ trống. Không quy đổi ô không rõ kích thước thành ô vô hạn.
+- **CAT-02.** Chỉ xét ô STORAGE cùng kho, hoạt động, kệ hoàn chỉnh và không bị khóa kiểm kê. Loại ô không đủ dữ liệu để tính chỗ trống. Không quy đổi ô không rõ kích thước thành ô vô hạn. Nếu ô đã chọn bị khóa trước khi giữ chỗ hoặc xác nhận cất, thông báo lỗi nêu tên ô và số phiếu kiểm kê theo KK-03 của [kiểm kê](13-kiem-ke.md).
 - **CAT-03.** Kiểm tra một đơn vị hàng bằng cách sắp xếp ba cạnh hàng và ba cạnh ô từ nhỏ đến lớn. Mỗi cạnh hàng phải nhỏ hơn hoặc bằng cạnh ô tương ứng. Cho phép xoay. Không mô phỏng cách xếp nhiều kiện trong không gian 3D.
 - **CAT-04.** Dùng mm và mm³. Chiều cao hữu dụng lấy theo tầng kệ hoặc chiều cao sử dụng của kho. Tính trên tất cả lô có số dư dương và phần giữ chỗ còn hiệu lực.
 - **CAT-05.** Trừ chỗ đã giữ của công việc khác. Khi thay kế hoạch của cùng lệnh, không trừ trùng phần đang thay. Giữ chỗ không di chuyển tồn. Nhả chỗ phải có lý do. Khi xác nhận, tính phần đã tiêu thụ và phần còn hiệu lực.
@@ -25,7 +25,7 @@
 - **CAT-08.** Cộng mọi dòng cùng đích trong lượt, kiểm tra lại sức chứa lúc giữ chỗ và ghi nhận. Một ô vi phạm thì không ghi dở lượt đó. Áp dụng cùng giới hạn cho [chuyển vị trí](08-chuyen-vi-tri.md).
 
 - **CAT-09.** Bộ chọn vị trí hiển thị hai thước Thể tích và Tải trọng gồm phần đã dùng, phần đang giữ và lượng sắp cất. Phần vượt sức chứa được tô riêng và ghi bằng chữ. Khi lượng chọn vượt chỗ của một ô, sơ đồ 3D tô cảnh báo cho ô đó và nêu lượng còn nhận được cùng phần vượt. Người dùng phải đọc cảnh báo rồi bấm **Chọn** để lấy ô đó. Lượng được đặt vẫn theo CAT-06 và CAT-08. Vượt tải trọng ở MONITOR chỉ cảnh báo.
-- **CAT-10.** Hàng ở ô tập kết đã bán được ([TON-01](03-ton-kho.md)), nên phiếu xuất bán có thể lấy hoặc giữ một phần trước khi cất. Lượng còn chờ cất của mỗi dòng là phần nhỏ hơn giữa lượng chưa cất theo sổ và lượng còn tự do trên số dư tập kết của dòng đó. Màn cất hàng nêu phần đã xuất bán hoặc đang giữ cho phiếu xuất. Một dòng coi như xong khi đã cất đủ hoặc số dư tập kết của nó về 0. Khi phiếu xuất bán ghi sổ làm hết hàng ở ô tập kết, lệnh cất còn mở tự thành CONFIRMED, yêu cầu nội bộ thành COMPLETED và giữ chỗ còn lại được nhả.
+- **CAT-10.** Hàng ở ô tập kết đã bán được ([TON-01](03-ton-kho.md)), nên phiếu xuất bán có thể lấy hoặc giữ một phần trước khi cất. Mỗi lệnh chỉ cất hàng của phiếu nhập mình. Khi nhiều phiếu nhập cùng lô còn hàng chung ở ô tập kết, phần đã xuất bán hoặc đang giữ được trừ vào lượng còn phải cất của phiếu nhập ghi sổ trước, hết mới tới phiếu sau. Số lượng nhập trên phiếu và sổ nhập không đổi. Màn cất hàng nêu phần đã xuất bán hoặc đang giữ cho phiếu xuất. Một dòng coi như xong khi phần của phiếu nhập đó không còn ở ô tập kết, vì đã cất hoặc đã xuất bán. Hàng mới giữ, chưa xuất, vẫn tính là còn ở ô. Khi phiếu xuất bán hoặc lượt cất hàng ghi sổ, lệnh cất còn mở mà phiếu nhập không còn hàng ở ô tập kết tự thành CONFIRMED, yêu cầu nội bộ thành COMPLETED và giữ chỗ còn lại được nhả.
 
 ## Tính lượng tối đa có thể nhận
 

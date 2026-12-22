@@ -303,6 +303,8 @@ function mockStorage(
 ) {
   mockCommand(t, user);
   const postings = captureSaves(t, StockTransaction);
+  // No other receipt shares this staging balance.
+  read(t, StockTransaction, "distinct", []);
   mockTask(t, docs, postings, history);
   const source = stock(user, stagePoint, staged);
   const target = stock(user, binPoint, occupied);

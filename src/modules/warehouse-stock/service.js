@@ -35,7 +35,7 @@ import {
   remainingReservation,
   verifyCapacity,
   guardWarehouses,
-  stocktakeLockedLocations,
+  stocktakeLocks,
 } from "../../shared/utils/stock.js";
 import { stockQuantities } from "../../shared/utils/stock-availability-read.js";
 import { productAvailability } from "../../shared/utils/product-availability.js";
@@ -319,7 +319,8 @@ export function saveWarehouse(user, id, input) {
   );
 }
 export async function warehouseDetail(user, id) {
-  requirePermission(user, "warehouse_location:read");
+  // 22/12/2026 (user request): Sales choose pick locations on the 3D map of their own warehouse when issuing goods.
+  requirePermission(user, ["warehouse_location:read", "customer_request:update"]);
   const row = await warehouseReplay(id, user);
   const locations = await m.WarehouseLocation.find({ warehouseId: row._id })
     .select(
@@ -337,7 +338,7 @@ export async function warehouseDetail(user, id) {
       { includeReservations: true },
     ),
     // 20/12/2026 (user request): the 3D map draws a lock barrier on cells frozen by a stocktake and refuses them.
-    stocktakeLockedLocations(locations.map((location) => location._id)),
+    stocktakeLocks(locations.map((location) => location._id)),
   ]);
   return {
     ...dto(row),
@@ -347,6 +348,7 @@ export async function warehouseDetail(user, id) {
       return {
         ...dto(location),
         lockedByStocktake: frozen.has(String(location._id)),
+        stocktakeLock: frozen.get(String(location._id)),
         ...mapCapacity(location, row, held, load),
         ...(location.locationType === "STORAGE" && {
           fill: binFill(location, row, held, load),
