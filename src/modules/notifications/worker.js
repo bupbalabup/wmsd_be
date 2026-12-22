@@ -12,7 +12,7 @@ async function deliver(event) {
   if (!op) throw new Error('Notification operation is missing');
   const source = await resolveSource(event, op);
   if (!source) return;
-  const notices = await rules[event.eventType]({ ...source, op });
+  const notices = await rules[event.eventType]({ ...source, op, notificationContext: event.payload.notificationContext });
   for (const notice of notices) {
     if (Array.isArray(notice.userIds) && !notice.userIds.length) continue;
     const warehouseId = notice.warehouseId ?? source.doc.header?.warehouseId;

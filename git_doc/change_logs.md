@@ -1,4 +1,12 @@
+## 2026-12-09 — Kết nối MongoDB khi chạy backend Node
+
+Ưu tiên MONGODB_URI_LOCAL và dùng MONGODB_URI khi chưa cấu hình biến local. Backend dừng khởi động nếu thiếu cấu hình hoặc kết nối thất bại để tránh truy vấn đăng nhập bị treo.
+
 ## 21/12/2026
+
+### Thông báo kiểm kho
+
+Chủ cửa hàng thấy người kích hoạt phiếu và phân biệt được lần gửi kết quả đầu tiên với lần gửi lại. Thông báo cho thủ kho giữ số dòng và lý do tại thời điểm yêu cầu đếm lại, kể cả khi phiếu đã chuyển trạng thái.
 
 ### Phân quyền lập, duyệt và xử lý kho cho hai luồng trả hàng
 

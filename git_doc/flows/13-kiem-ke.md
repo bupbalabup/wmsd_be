@@ -8,7 +8,7 @@
 
 **Đường đi khi không cần đếm lại.** 1 → 2 → 3 → 4 → 5 → 6 → 8.
 
-Store Owner xác định những vị trí cần kiểm kê. Nhân viên kho đếm theo số liệu đã chụp tại thời điểm kích hoạt. Chủ cửa hàng quyết định đếm lại hay chốt từng dòng.
+Store Owner xác định những vị trí cần kiểm kê. Nhân viên kho đếm theo số liệu đã chụp tại thời điểm kích hoạt. Chủ cửa hàng có thể yêu cầu đếm lại từng dòng hoặc ghi nhận kết quả toàn bộ phiếu.
 
 | Bước | Người thực hiện | Thao tác và kết quả |
 |---|---|---|
@@ -19,7 +19,7 @@ Store Owner xác định những vị trí cần kiểm kê. Nhân viên kho đ�
 | 5. Submit Stocktake Results | Warehouse Staff | Khi các dòng cần đếm đã đủ, gửi kết quả. Phiếu chuyển sang `RECONCILING`. Các ô vẫn khóa và số dư chưa thay đổi. |
 | 6. Review Differences | Store Owner | So sánh số sổ đã chụp với lần đếm mới nhất. Cần đếm lại thì chọn dòng và sang bước 7. Nếu đủ căn cứ chốt, sang bước 8. |
 | 7. Recount Selected Lines | Warehouse Staff | Chỉ đếm lại các dòng được yêu cầu. Quay lại bước 5 để gửi rồi qua bước 6 để đối chiếu lại. |
-| 8. Approve Differences | Store Owner | Chốt từng nhóm hoặc tất cả dòng đủ điều kiện. Dòng khớp không sinh điều chỉnh. Dòng lệch được duyệt mới cập nhật tồn. Chốt hết thì phiếu `COMPLETED` và mở khóa. |
+| 8. Approve Differences | Store Owner | Ghi nhận toàn bộ phiếu trong một giao dịch. Chỉ dòng lệch làm thay đổi tồn. Phiếu chuyển sang `COMPLETED` và mở khóa mọi vị trí. Nếu có lỗi, giao dịch được hoàn tác và phiếu vẫn khóa. |
 
 **Vòng đếm lại.** Bước 6 → 7 → 5 → 6 có thể lặp nhiều lần. Mọi Warehouse Staff còn quyền tại kho đều có thể tiếp tục. Hệ thống lưu người thực hiện và thời điểm của từng lần đếm.
 
@@ -28,9 +28,11 @@ Store Owner xác định những vị trí cần kiểm kê. Nhân viên kho đ�
 - **KK-01 · Bước 1–2.** Kế hoạch đang hoạt động mới được sinh phiếu trong kỳ đủ điều kiện. Mỗi kỳ chỉ có một phiếu chưa hủy. Sửa kế hoạch không thay đổi phạm vi phiếu đã sinh.
 - **KK-02 · Bước 2–8.** Không chỉ định người đếm. Mọi Warehouse Staff đang hoạt động cùng kho có thể tiếp tục. Lưu người kích hoạt, người thực hiện mỗi lần đếm và người gửi. Store Owner không đếm thay và không duyệt dòng do mình đếm.
 - **KK-03 · Bước 3–4.** Vị trí phải hợp lệ khi kích hoạt. Không cho xuất hoặc chuyển khỏi ô đang bị khóa. Số 0 là kết quả đếm, còn bỏ trống là chưa đếm. Không dùng số dư hiện tại để thay số sổ đã ghi nhận.
+  - Chủ cửa hàng nhận thông báo khi thủ kho kích hoạt phiếu, gửi kết quả lần đầu hoặc gửi lại sau khi đếm lại. Lần gửi lại ghi rõ số dòng đã đếm lại.
+  - Khi chủ cửa hàng yêu cầu đếm lại, thủ kho thuộc kho của phiếu nhận thông báo kèm số dòng và lý do nếu có. Các thông báo đều có mã phiếu và cho phép mở trực tiếp phiếu kiểm kho.
 - **KK-04 · Bước 4 và 7.** Nếu phát hiện hàng ngoài sổ, đối chiếu sản phẩm, lô và phạm vi rồi ghi dòng có số sổ 0. Nếu vị trí đã xác nhận trống, sửa xác nhận có lý do và giữ lịch sử. Không nhân đôi dòng đã có.
 - **KK-05 · Bước 5–6.** Chênh lệch = lượng thực đếm mới nhất − lượng sổ khi kích hoạt. Gửi kết quả không bắt buộc người đếm nhập lý do cho mọi chênh lệch. Chưa hoàn tất chỉ vì tất cả dòng đều khớp.
-- **KK-06 · Bước 6–8.** Không đếm lại dòng đã chốt. Dòng khớp không sinh điều chỉnh. Dòng lệch đã duyệt chỉ ghi một lần. Không có bước lập hay duyệt phương án xử lý chênh lệch.
+- **KK-06 · Bước 6–8.** Chỉ yêu cầu đếm lại mới được chọn dòng. API ghi nhận kết quả yêu cầu `all: true` và từ chối danh sách dòng. Với phiếu cũ đã chốt một phần, hệ thống giữ nguyên các dòng đã ghi nhận, không cho đếm lại các dòng đó và chốt tất cả dòng còn lại trong một lần.
 - **KK-07 · Bước 2–8.** Khi còn PLANNED, COUNTING hoặc RECONCILING, không thu hồi quyền của nhân viên kho cuối cùng. Xem [quyền truy cập](14-tai-khoan.md).
 - **KK-08 · Bước 4–8.** Kiểm kê chỉ xử lý chênh lệch số lượng. Không lập phiếu hàng lỗi trong lúc đếm và không có phần hàng bị chặn chờ bàn giao khi chốt hoặc hủy phiếu. Hàng nghi lỗi vẫn được đếm vào lượng thực tế. Nếu cần trả nhà cung cấp, lập đề nghị theo [trả nhà cung cấp](11-tra-nha-cung-cap.md) và có thể liên kết mã kiểm kê.
 

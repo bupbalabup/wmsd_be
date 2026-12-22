@@ -155,6 +155,7 @@ export async function command(
             auditChanges = [],
             reason,
             notify,
+            notificationContext,
           } = await work(session, actor, operationId);
           const subjectType = document.constructor.collection.name;
           const operation = await new OperationRecord({
@@ -203,7 +204,10 @@ export async function command(
             sourceType: subjectType,
             sourceId: document._id,
             sourceVersion: document.version ?? 1,
-            payload: { operationId: String(operation._id) },
+            payload: {
+              operationId: String(operation._id),
+              ...(notificationContext && { notificationContext }),
+            },
             payloadVersion: 1,
             status: "PENDING",
             attempts: 0,
