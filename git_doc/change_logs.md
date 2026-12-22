@@ -1,5 +1,9 @@
 ## 22/12/2026
 
+### Ổn định kiểm thử giao diện NameUi
+
+Đồng bộ phiên bản jsdom với Jest và cập nhật cả hai lockfile. T6-01a chờ nút tạo yêu cầu mua hàng sau khi thay đổi số lượng, giữ các kiểm tra dữ liệu lưu nháp và đường dẫn điều hướng. Ca này chạy đạt riêng, build và lint đạt. Frontend main `413dc110`, CI đang chạy. Backend CI `50998208028` đã đạt.
+
 ### Kiểm thử xác nhận yêu cầu bán và dữ liệu mua hàng cũ
 
 T3 kiểm tra đơn đã mở lại được xác nhận trực tiếp, giữ đúng nhu cầu, không khóa ô và nhả lượng khi hủy. Bộ kiểm thử chuyển đổi dùng bản lưu của script đã gỡ khỏi ứng dụng, giới hạn ở database thử nghiệm. Đã chạy `npm run test:coverage` với MongoDB replica set và các cờ CI. Có 729 kiểm thử đạt, 5 kiểm thử vai trò tùy chỉnh được bỏ qua, không có lỗi. Không đổi logic vận hành.

@@ -49,6 +49,10 @@ Mỗi tài khoản mang đúng một vai trò. [Danh mục quyền](../src/confi
 
 Bộ kiểm thử [chuyển đổi phiếu mua hàng](../test/phase4-migration.integration.test.js) dùng [bản lưu script ngày 07/12/2026](../test/helpers/purchase-flow-2026-12-07.js) trong thư mục test. Chỉ chạy trên replica set MongoDB cục bộ với database riêng do `openDatabase()` tạo. Đặt `RUN_NATIVE_API_TESTS=1` rồi chạy `node --test test/phase4-migration.integration.test.js`. Không dùng script này để cập nhật dữ liệu vận hành.
 
+## Kiểm thử giao diện NameUi
+
+Vitest sử dụng jsdom 26.1.0, cùng phiên bản với môi trường Jest của dự án. Chạy `pnpm test:coverage --maxWorkers=2 --testTimeout=60000` để đối chiếu với CI. Ca T6-01a chờ nút tạo yêu cầu mua hàng xuất hiện sau khi API kiểm tra tồn kho trả dữ liệu mới rồi kiểm tra việc lưu nháp và lượng thiếu.
+
 ## Đọc và cập nhật tài liệu
 
 Bắt đầu tại [route API](../src/routes.js), theo controller đến service, model rồi đến màn hình gọi API trong NameUi. So sánh kết quả quan sát được với điều kiện và ví dụ trong chương tương ứng. Khi có khác biệt, ghi rõ điểm chưa thống nhất để người phụ trách quyết định. Chỉ cập nhật bản hiện hành đã xác minh.
