@@ -1,6 +1,6 @@
 // Phase 4 — script dọn phiếu cũ 1.1b (PLAN_doi_luong_mua_nhap_hang_2026-12-07.md, bản 15, D17/D20/D26/D27).
 // Black-box: legacy rows are built in a throwaway database, then the script is run as a CLI
-// (`MONGODB_URI=<test db> node src/migrations/purchase-flow-2026-12-07.js --dry-run|--apply|--check`).
+// (`MONGODB_URI=<test db> node test/helpers/purchase-flow-2026-12-07.js --dry-run|--apply|--check`).
 // Run: RUN_NATIVE_API_TESTS=1 node --test test/phase4-migration.integration.test.js
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,7 +14,7 @@ import {
   createDraft, receive, line, stockAt, okStatus,
 } from './helpers/phase4-fixture.js';
 
-const SCRIPT = 'src/migrations/purchase-flow-2026-12-07.js';
+const SCRIPT = 'test/helpers/purchase-flow-2026-12-07.js';
 const REASON = 'Đổi quy trình 07/12/2026';
 const backendRoot = fileURLToPath(new URL('../', import.meta.url));
 
@@ -163,6 +163,7 @@ describe('Phase 4 — script dọn phiếu cũ (1.1b)', { skip: !enabled && 'set
   test('--check trước khi dọn → thoát mã 1, không ghi', async () => {
     const res = await runScript(db.uri, ['--check']);
     assert.equal(res.code, 1, res.stdout + res.stderr);
+    assert.equal(res.stderr, '', res.stderr);
     await snapshotUnchanged();
   });
 
