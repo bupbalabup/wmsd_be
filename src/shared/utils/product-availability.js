@@ -33,12 +33,12 @@ export async function productAvailability(productIds, session, { excludeOrderId,
     : [];
   const committedOrdersSet = new Set(committedOrderIds.map(String));
   const result = new Map(ids.map(id => [id, {
-    onHand: exact(0), staging: exact(0), storage: exact(0), otherUse: exact(0), committed: committed.get(id) ?? exact(0),
+    onHand: exact(0), staging: exact(0), storage: exact(0), otherUse: exact(0), stocktakeLocked: exact(0), committed: committed.get(id) ?? exact(0),
     incomingDocs: [...(incoming.get(id)?.values() ?? [])], lotsByWarehouse: new Map(),
     ...(includePlaces && { places: [] }),
   }]));
 
-  for (const { productId, balance, free, salesHolds, warehouseId, batch, locationCode, locationName, locationType, staging, blocked } of balances) {
+  for (const { productId, balance, free, salesHolds, warehouseId, batch, locationCode, locationName, locationType, staging, blocked, stocktakeLockedFree } of balances) {
     const row = result.get(productId);
     let committedHeld = exact(0);
     for (const [orderId, quantity] of salesHolds ?? []) {
@@ -58,6 +58,7 @@ export async function productAvailability(productIds, session, { excludeOrderId,
     if (staging) row.staging = row.staging.plus(quantity);
     else row.storage = row.storage.plus(quantity);
     row.otherUse = row.otherUse.plus(quantity.minus(free).minus(blocked ? 0 : committedHeld));
+    row.stocktakeLocked = row.stocktakeLocked.plus(stocktakeLockedFree);
     if (!free.gt(0)) continue;
     const lots = row.lotsByWarehouse.get(String(warehouseId)) ?? new Map();
     addProductQuantity(lots, balance.batchId, free);

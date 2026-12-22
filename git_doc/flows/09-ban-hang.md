@@ -42,6 +42,12 @@ Khi thiếu hàng, bước 8 lưu đơn khách hàng ở trạng thái nháp và
 
 Với phiếu xuất bán trực tiếp (`DIRECT`), khi Sales Staff phát hành (`RELEASE_GOODS_ISSUE`), Warehouse Staff thuộc kho nhận thông báo phiếu chờ xuất. Khi phiếu bị hủy (`CANCEL_GOODS_ISSUE`) hoặc hoàn tất ghi sổ xuất (`POST_GOODS_ISSUE`), người lập phiếu và người lập yêu cầu khách hàng nhận thông báo (trừ chính người thực hiện thao tác). Khi ghi sổ phiếu nhập khác (`POST_OTHER_RECEIPT`) hoặc nhận hàng khách trả vào khu tập kết (`RECEIVE_CR`, `INSPECT_AND_RECEIVE_CR`) sinh lệnh cất `PUTAWAY`, Warehouse Staff nhận thêm thông báo yêu cầu cất hàng mới.
 
+### Thông báo hụt hàng
+
+Khi duyệt chênh lệch kiểm kê, ghi sổ xuất trả nhà cung cấp hoặc đảo phiếu nhập làm tồn không còn đủ cho các yêu cầu `CONFIRMED` hoặc `PARTIAL`, hệ thống tạo thông báo `SALES_SHORTAGE` cho từng yêu cầu bị ảnh hưởng. Người lập yêu cầu nhận thông báo. Nếu người lập không còn hoạt động hoặc không còn quyền tại kho, mọi Sales Staff đang hoạt động của kho nhận thay.
+
+Thông báo nêu chứng từ gây hụt, lượng thiếu của từng sản phẩm, các yêu cầu khác cùng bị ảnh hưởng (tối đa 10 mã) và dẫn tới yêu cầu. Lượng thiếu là tổng của kho theo sản phẩm, không phải riêng một yêu cầu. Hàng đang về không được tính bù. Hàng chỉ bị khóa để kiểm kê chưa được tính là hụt. Thông báo không tự hủy hoặc sửa yêu cầu; Sales Staff quyết định lập [đề nghị bổ sung](04-mua-hang.md), chốt phần thiếu hoặc hủy.
+
 ## Quy tắc nghiệp vụ
 
 Sales Staff chỉ xem và xử lý yêu cầu thuộc kho được phân công, kể cả yêu cầu nháp do đồng nghiệp cùng kho lập. Điều kiện này áp dụng cho danh sách, tìm kiếm, thông báo, trang chi tiết và lịch sử. Hệ thống lưu kho của người lập vào `header.warehouseId` khi tạo đơn. Đơn giữ nguyên kho này nếu người lập chuyển kho. Đơn cũ chưa lưu kho dùng kho duy nhất được gán cho người lập và lưu lại kho khi cập nhật đơn. Nếu không xác định được kho, Sales Staff không thấy đơn. Tài khoản Sales Staff chưa được phân công kho không thể xem hoặc tạo yêu cầu. Tùy trạng thái, họ có thể sửa, kiểm tra khả dụng, xác nhận, mở lại, lập đề nghị bổ sung, lập phiếu xuất, chốt phần thiếu hoặc hủy yêu cầu. Hệ thống giữ nguyên người lập và ghi nhận người thực hiện từng thao tác. Nếu một người đã lưu thay đổi, người còn lại cần tải lại phiên bản mới trước khi lưu tiếp. [Đề nghị bổ sung](04-mua-hang.md) vẫn có quyền riêng, kể cả khi liên kết với yêu cầu khách hàng.

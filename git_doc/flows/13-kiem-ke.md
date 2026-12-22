@@ -27,10 +27,10 @@ Store Owner xác định những vị trí cần kiểm kê. Nhân viên kho đ�
 
 - **KK-01 · Bước 1–2.** Kế hoạch đang hoạt động mới được sinh phiếu trong kỳ đủ điều kiện. Mỗi kỳ chỉ có một phiếu chưa hủy. Sửa kế hoạch không thay đổi phạm vi phiếu đã sinh.
 - **KK-02 · Bước 2–8.** Không chỉ định người đếm. Mọi Warehouse Staff đang hoạt động cùng kho có thể tiếp tục. Lưu người kích hoạt, người thực hiện mỗi lần đếm và người gửi. Store Owner không đếm thay và không duyệt dòng do mình đếm.
-- **KK-03 · Bước 3–4.** Vị trí phải hợp lệ khi kích hoạt. Không cho xuất hoặc chuyển khỏi ô đang bị khóa. Số 0 là kết quả đếm, còn bỏ trống là chưa đếm. Không dùng số dư hiện tại để thay số sổ đã ghi nhận.
+- **KK-03 · Bước 3–4.** Vị trí phải hợp lệ khi kích hoạt. Không cho xuất hoặc chuyển khỏi ô đang bị khóa. Số 0 là kết quả đếm, còn bỏ trống là chưa đếm. Không dùng số dư hiện tại để thay số sổ đã ghi nhận. Thao tác chạm vào ô đang khóa bị từ chối với mã `ERR-STK-400-001`. Thông báo nêu tên ô và số phiếu kiểm kê đang khóa. `details.locations` trả `locationId`, `locationName`, `stocktakeId`, `stocktakeNo` để màn hình dẫn tới phiếu cần hoàn thành.
 - **KK-04 · Bước 4 và 7.** Nếu phát hiện hàng ngoài sổ, đối chiếu sản phẩm, lô và phạm vi rồi ghi dòng có số sổ 0. Nếu vị trí đã xác nhận trống, sửa xác nhận có lý do và giữ lịch sử. Không nhân đôi dòng đã có.
 - **KK-05 · Bước 5–6.** Chênh lệch = lượng thực đếm mới nhất − lượng sổ khi kích hoạt. Gửi kết quả không bắt buộc người đếm nhập lý do cho mọi chênh lệch. Chưa hoàn tất chỉ vì tất cả dòng đều khớp.
-- **KK-06 · Bước 6–8.** Không đếm lại dòng đã chốt. Dòng khớp không sinh điều chỉnh. Dòng lệch đã duyệt chỉ ghi một lần. Không có bước lập hay duyệt phương án xử lý chênh lệch.
+- **KK-06 · Bước 6–8.** Không đếm lại dòng đã chốt. Dòng khớp không sinh điều chỉnh. Dòng lệch đã duyệt chỉ ghi một lần. Không có bước lập hay duyệt phương án xử lý chênh lệch. Nếu duyệt chênh lệch làm tồn không còn đủ cho yêu cầu khách hàng đã xác nhận, hệ thống gửi [thông báo hụt hàng cho Sales Staff](09-ban-hang.md#thông-báo-hụt-hàng).
 - **KK-07 · Bước 2–8.** Khi còn PLANNED, COUNTING hoặc RECONCILING, không thu hồi quyền của nhân viên kho cuối cùng. Xem [quyền truy cập](14-tai-khoan.md).
 - **KK-08 · Bước 4–8.** Kiểm kê chỉ xử lý chênh lệch số lượng. Không lập phiếu hàng lỗi trong lúc đếm và không có phần hàng bị chặn chờ bàn giao khi chốt hoặc hủy phiếu. Hàng nghi lỗi vẫn được đếm vào lượng thực tế. Nếu cần trả nhà cung cấp, lập đề nghị theo [trả nhà cung cấp](11-tra-nha-cung-cap.md) và có thể liên kết mã kiểm kê.
 

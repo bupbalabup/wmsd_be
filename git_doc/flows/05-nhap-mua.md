@@ -19,7 +19,7 @@
 - **NM-02.** Phiếu nháp có thể sửa hoặc hủy kèm lý do. Phiếu đã ghi sổ cần nghiệp vụ đảo khi đủ điều kiện. Không sửa đè giao dịch cũ.
 - **NM-03.** Hệ thống chọn STAGING hoạt động có mã đứng đầu trong kho nhận. Người nhận không phải chọn ô lưu trữ. Việc nhập không yêu cầu tính trước tổng chỗ trống của cả kho.
 - **NM-04.** Nhận một phần để PO ở PARTIAL. Nhận đủ kết thúc bằng COMPLETED. Có phần đã đóng thiếu thì khi xử lý hết đơn sẽ là CLOSED.
-- **NM-05.** Kiểm tra giao dịch gốc và mọi phụ thuộc trước khi đảo. Nếu hàng đã được dùng, kiểm kê hoặc giữ cho việc khác, xử lý phụ thuộc trước. Đảo thành công lưu liên kết gốc, cập nhật tiến độ và hủy việc cất chưa dùng nếu đủ điều kiện.
+- **NM-05.** Kiểm tra giao dịch gốc và mọi phụ thuộc trước khi đảo. Nếu hàng đã được dùng, kiểm kê hoặc giữ cho việc khác, xử lý phụ thuộc trước. Đảo thành công lưu liên kết gốc, cập nhật tiến độ và hủy việc cất chưa dùng nếu đủ điều kiện. Nếu đảo phiếu làm thiếu hàng cho yêu cầu đã xác nhận, hệ thống gửi [thông báo hụt hàng cho Sales Staff](09-ban-hang.md#thông-báo-hụt-hàng).
 - **NM-06.** Hàng nhận giữ hộ nhà cung cấp có chủ sở hữu riêng. Việc kiểm tra lại, quyết định và xuất trả hoặc tiếp nhận phải dùng đúng chứng từ giữ hộ. Không cộng vào lượng bán được của cửa hàng.
 - **NM-07.** Giao dịch nhập chỉ có ô đích, không có ô nguồn, nên tổng tồn kho tăng đúng lượng thực nhận. Chi tiết phiếu đã ghi sổ trả `destinationLocationCode`, `destinationLocationName` và `destinationLocationType` cho từng dòng. Cất hàng sau đó chỉ chuyển ô, không tăng thêm tồn. Lượng bán được tính theo [TON-01](03-ton-kho.md).
 

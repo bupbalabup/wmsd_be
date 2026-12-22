@@ -118,6 +118,8 @@ export async function sellableBalances(
         salesHolds,
         productId: String(batch.productId),
         free: blocked ? free.times(0) : free,
+        // Usable again once the stocktake releases the location.
+        stocktakeLockedFree: locked.has(String(locationId)) && (staging || isPickable) ? free : free.times(0),
       },
     ];
   });

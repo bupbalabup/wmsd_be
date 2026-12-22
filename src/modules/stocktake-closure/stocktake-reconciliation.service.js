@@ -5,6 +5,7 @@ import { command, checkVersion, saveVersion, same } from '../../shared/utils/doc
 import { validationError } from '../../shared/utils/ApiError.js';
 import { sourceContext, beginStock, receiveStock, splitPortions, retainPortions, remainingReservation, verifyCapacity } from '../../shared/utils/stock.js';
 import { copyItem, sourceLink } from '../../shared/utils/document-copy.js';
+import { notifyStockLoss } from '../../shared/utils/sales-commitment-notifications.js';
 import { scoped } from './stocktake-commands.service.js';
 
 // Simplified reconciliation (user decision 22 Nov 2026 following lecturer feedback). After the counter
@@ -219,6 +220,7 @@ export function approveStocktakeDifferences(user, id, input) {
                 await saveVersion(lock, lock.version, session);
             }
         }
+        await notifyStockLoss(posting, `Kiểm kê ${document.documentNo}`, session);
         return {
             document: await saveVersion(document, input.expectedVersion, session), versionBefore: input.expectedVersion,
             stockTransactionId: posting?.movements.length ? posting._id : undefined, reason: 'Duyệt chênh lệch kiểm kê',
