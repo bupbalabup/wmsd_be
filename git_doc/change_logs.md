@@ -1,5 +1,9 @@
 ## 22/12/2026
 
+### Kiểm thử xác nhận yêu cầu bán và dữ liệu mua hàng cũ
+
+T3 kiểm tra đơn đã mở lại được xác nhận trực tiếp, giữ đúng nhu cầu, không khóa ô và nhả lượng khi hủy. Bộ kiểm thử chuyển đổi dùng bản lưu của script đã gỡ khỏi ứng dụng, giới hạn ở database thử nghiệm. Đã chạy `npm run test:coverage` với MongoDB replica set và các cờ CI. Có 729 kiểm thử đạt, 5 kiểm thử vai trò tùy chỉnh được bỏ qua, không có lỗi. Không đổi logic vận hành.
+
 ### Tích hợp hai luồng trả hàng với main
 
 Đã kiểm tra trên backend `48004d4` và frontend `07d4f2ff`. Khi bật MongoDB, backend có 724 kiểm thử đạt, 5 lỗi và 5 bỏ qua. Bản main sạch có cùng 5 lỗi ở nhóm chuyển đổi dữ liệu mua hàng cũ và T3 về trạng thái xác nhận bán hàng. Frontend có 369 kiểm thử đạt, 1 lỗi và 11 bỏ qua. T6-01a về nút tạo yêu cầu mua hàng cũng lỗi trên main sạch. Build và lint giao diện đạt.
