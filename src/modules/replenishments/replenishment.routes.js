@@ -2,7 +2,11 @@ import { Router } from "express";
 import { authenticate } from "../../middlewares/auth.js";
 import checkPermission from "../../middlewares/permission.js";
 import { validate } from "../../middlewares/validate.js";
-import { productOptionBatchSchema, productOptionParamsSchema, productSearchSchema } from "../../shared/utils/product-options.validation.js";
+import {
+  productOptionBatchSchema,
+  productOptionParamsSchema,
+  productSearchSchema,
+} from "../../shared/utils/product-options.validation.js";
 import { CANCEL_PERMISSIONS, READ_PERMISSION } from "./replenishment.access.js";
 import * as controller from "./replenishment.controller.js";
 import * as validation from "./replenishment.validation.js";
@@ -10,15 +14,27 @@ import * as validation from "./replenishment.validation.js";
 const router = Router();
 router.use(authenticate);
 
-router.post('/evaluate', validate(validation.evaluateReplenishmentSchema), controller.evaluate);
-router.post('/suggestions', validate(validation.suggestReplenishmentSchema), controller.suggestions);
 router.post(
-  '/:id/cancel',
+  "/evaluate",
+  validate(validation.evaluateReplenishmentSchema),
+  controller.evaluate,
+);
+router.post(
+  "/suggestions",
+  validate(validation.suggestReplenishmentSchema),
+  controller.suggestions,
+);
+router.post(
+  "/:id/cancel",
   checkPermission(CANCEL_PERMISSIONS),
   validate(validation.cancelReplenishmentSchema),
   controller.cancel,
 );
-router.post('/:id/close', validate(validation.closeReplenishmentSchema), controller.close);
+router.post(
+  "/:id/close",
+  validate(validation.closeReplenishmentSchema),
+  controller.close,
+);
 
 router.get(
   "/options/lots",
@@ -30,7 +46,11 @@ router.get(
   validate(productSearchSchema),
   controller.searchProducts,
 );
-router.post("/options/products", validate(productOptionBatchSchema), controller.productBatch);
+router.post(
+  "/options/products",
+  validate(productOptionBatchSchema),
+  controller.productBatch,
+);
 router.get(
   "/options/products/:productId",
   validate(productOptionParamsSchema),
