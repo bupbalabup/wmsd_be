@@ -1,4 +1,20 @@
+## 22/12/2026
+
+### Tích hợp hai luồng trả hàng với main
+
+Đã kiểm tra trên backend `48004d4` và frontend `07d4f2ff`. Khi bật MongoDB, backend có 724 kiểm thử đạt, 5 lỗi và 5 bỏ qua. Bản main sạch có cùng 5 lỗi ở nhóm chuyển đổi dữ liệu mua hàng cũ và T3 về trạng thái xác nhận bán hàng. Frontend có 369 kiểm thử đạt, 1 lỗi và 11 bỏ qua. T6-01a về nút tạo yêu cầu mua hàng cũng lỗi trên main sạch. Build và lint giao diện đạt.
+
+### Sửa đề nghị và gửi duyệt lại
+
+[Trang thực hành](https://wmsd-returns-demo.kh-ng-gian-l-8977.chatgpt.site) có 8 video quay mới và 7 video ngoại lệ từ 21/12. Đã kiểm tra phát, chuyển mốc và bố cục 390 px trên cả 15 video. Trên dữ liệu mẫu, người lập ở cả hai luồng sửa được bản nháp và gửi lại sau khi chủ cửa hàng yêu cầu sửa. Người lập được sửa đơn chờ duyệt và đơn đã duyệt trước khi kho xử lý. Đã thay hai video sau duyệt bằng thao tác sửa và gửi lại. Thử với MongoDB và Chrome trên dữ liệu mẫu, bao gồm người khác cùng vai trò, vượt hạn mức, từ chối, yêu cầu sửa, gửi trùng và thao tác đồng thời với kho. Mỗi lần tranh chấp chỉ một thao tác thành công, thao tác còn lại nhận 409. Build và lint giao diện đạt. 85 kiểm thử giao diện liên quan và 429 kiểm thử backend đạt, 5 bỏ qua. Trang video độc lập với triển khai ứng dụng kho.
+
 ## 21/12/2026
+
+### Gộp dòng xuất bán và xuất trả trực tiếp
+
+- Khách trả hàng hỗ trợ tìm tên hoặc điện thoại. Khi chọn yêu cầu hoặc mở từ phiếu, các dòng tương thích khác vị trí được gộp để chọn và phân bổ về dòng gốc khi lưu.
+- Xuất trả tồn kho trừ tồn ngay tại ô đã chọn. Hai luồng dùng thanh trạng thái chung trên đề nghị và phiếu kho. Vẫn xử lý phiếu cũ đã lấy hoặc tập kết.
+- Kiểm tra trên bản sao cục bộ bằng Chrome và MongoDB. Đã gửi 19 hộp trên 29 hộp bán ra, phân bổ 6 và 13. Xuất trả giảm từ 24 xuống 20 viên, thử lại không trừ lặp và vượt hạn mức bị chặn. Backend đạt 419 kiểm thử, bỏ qua 5. Giao diện đạt 84 kiểm thử trả hàng, nhập và xuất kho. Lint và build giao diện đạt. Chưa triển khai lên máy chủ hoặc quay lại video.
 
 ### Tích hợp bộ chọn đơn vị trả hàng với main
 

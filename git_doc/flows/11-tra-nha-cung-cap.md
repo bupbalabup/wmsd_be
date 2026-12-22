@@ -21,14 +21,14 @@ Chủ cửa hàng xem lịch sử, duyệt, yêu cầu sửa hoặc từ chối.
 | Sửa bản nháp? | Người lập (Accountant) | Sửa thì sang bước 3, hủy nháp thì kết thúc. Người lập có thể rút đề nghị còn chờ duyệt. |
 | 3. Edit Supplier Return Request | Accountant | Chỉnh đề nghị và gửi lại bước 2. Kho chỉ chuẩn bị hàng sau khi được duyệt. |
 | 4. Create Goods Issue | Warehouse Staff | Lập phiếu xuất nháp liên kết đề nghị đã duyệt. Đề nghị chuyển sang `ISSUE_DRAFT`. |
-| 5. Pick and Pack Goods | Warehouse Staff | Lấy theo lô, ô và lượng thực tế. Hệ thống giữ hàng khi lấy (`PICKED`). Xác nhận đóng gói chuyển hàng tới khu tập kết đang hoạt động (`PACKED`). Thiếu khu tập kết thì dừng ở bước này. |
-| 6. Post Goods Issue | Warehouse Staff | Xác nhận xuất kho một lần. WMSD trừ lượng đã đóng gói khỏi khu tập kết, ghi sổ phiếu, hoàn tất yêu cầu và gửi thông báo (`POST_SR`) cho người lập/Accountant trong cùng quy trình nghiệp vụ. Accountant xem chứng từ đã hoàn tất. |
+| 5. Select stock | Warehouse Staff | Chọn lô, vị trí nguồn và lượng thực xuất. Thao tác chọn chưa giữ hoặc chuyển tồn. |
+| 6. Post Goods Issue | Warehouse Staff | Bấm **Xuất kho**. WMSD trừ trực tiếp tại từng ô nguồn, ghi sổ phiếu, hoàn tất yêu cầu và gửi thông báo (`POST_SR`) cho người lập/Accountant trong cùng quy trình nghiệp vụ. Accountant xem chứng từ đã hoàn tất. |
 
 **Giá tham chiếu.** WMSD hiện số phiếu và ngày nhập gần nhất còn hiệu lực của sản phẩm từ nhà cung cấp tại kho đã chọn. Giá lấy từ đúng dòng đơn mua của phiếu đó, quy về một viên. Nếu thiếu liên kết hoặc giá, kế toán nhập tay. Mở lại nháp vẫn giữ giá đã nhập. Phiếu tham chiếu không giới hạn các lô đủ điều kiện xuất trả.
 
 **Quy cách.** Khi đổi đơn vị, số đã gõ giữ nguyên và thành tiền được tính lại. Với quy cách 4 viên/hộp, để trả 1 hộp và 2 viên, kế toán nhập **6 Viên**. Đơn giá 42.000 đồng/viên cho thành tiền 252.000 đồng. Đơn lưu quy cách lúc lập. Khi lấy hàng, kho dùng quy cách của lô đã chọn và nhấn **+** để thêm phần viên lẻ nếu cần. Nếu thiếu quy cách thì dùng đơn vị gốc.
 
-**Điểm kết thúc.** Nhánh hủy và nhánh từ chối kết thúc trước khi lập phiếu xuất. Nhánh được duyệt kết thúc tại bước 6. Lấy và đóng gói là hai thao tác cùng thuộc bước 5.
+**Điểm kết thúc.** Nhánh hủy và nhánh từ chối kết thúc trước khi lập phiếu xuất. Nhánh được duyệt kết thúc tại bước 6.
 
 ## Xét duyệt đề nghị
 
@@ -38,6 +38,10 @@ Chủ cửa hàng xem lịch sử, duyệt, yêu cầu sửa hoặc từ chối.
 - `REJECT` chuyển sang `REJECTED`. Không sửa, gửi lại hoặc xuất trả. Trạng thái `REFUSED` dành cho trường hợp nhà cung cấp từ chối toàn bộ.
 - `REVISE` chuyển sang `DRAFT`. Chỉ người lập còn quyền `supplier_return:create` được sửa, hủy hoặc gửi lại. Khi gửi lại, hệ thống kiểm tra lại hạn mức và chuyển về `PENDING_APPROVAL`.
 
+**Sửa và gửi duyệt lại.** Chỉ kế toán lập đơn trả tồn kho (`stockOrder=true`) có quyền tạo trong kho tương ứng được sửa khi `canResubmit=true`. Áp dụng cho `PENDING_APPROVAL` và `READY`. Phiếu xuất đang xử lý khóa sửa. Hủy phiếu nháp đưa đơn về `READY`. Mở trang sửa rồi quay lại vẫn giữ hiệu lực quyết định hiện tại.
+
+`GET /api/supplier-returns/:id/draft/review` loại phần hạn mức của chính đơn đang sửa. **Lưu và gửi duyệt lại** gọi `POST /api/supplier-returns/:id/draft/submit` kèm phiên bản và khóa chống lặp. Hệ thống kiểm tra lại tồn khả dụng và hạn mức mua trong cùng giao dịch. Thành công đưa đơn về `PENDING_APPROVAL`, lưu lịch sử và thông báo chủ cửa hàng. Kho phải chờ duyệt mới. Nếu lưu thất bại, quyết định và hạn mức không đổi. Khi phiên bản đã thay đổi, tải lại đơn.
+
 Cả hai quyết định không duyệt phải có `reason` từ 1 đến 2.000 ký tự sau khi bỏ khoảng trắng hai đầu. Hệ thống ghi lịch sử, thông báo cho người lập và giải phóng phần giữ chỗ còn lại nếu có. Không phát sinh bút toán kho.
 
 ## Quy tắc nghiệp vụ
@@ -46,31 +50,29 @@ Cả hai quyết định không duyệt phải có `reason` từ 1 đến 2.000 
 - **NCC-02 · Bước 5.** Danh sách lô dùng cùng điều kiện nguồn nhập với bước 1. Khi xác nhận lấy, máy chủ kiểm tra lại theo nhà cung cấp trên đơn đã duyệt. Chỉ chọn lô đã xác minh ở ô STORAGE hoạt động, cho phép lấy, đúng kho và không bị khóa. Không lặp tổ hợp sản phẩm, lô, ô cho cùng lần lấy.
 
   Nếu hai nhà cung cấp cùng giao một mã lô của cùng sản phẩm, điều kiện này chỉ xác minh lô từng được nhập từ nhà cung cấp đã chọn. Tồn đã gộp không phân biệt từng viên theo nhà cung cấp.
-- **NCC-03 · Bước 4–6.** Chỉ thao tác theo đúng trạng thái. Trước khi đóng gói và ghi sổ, lượng giữ thực tế phải khớp với phiếu. Nếu lượng giữ đã thay đổi, dừng để đối chiếu lại.
+- **NCC-03 · Bước 4–6.** Từ `ISSUE_DRAFT`, gửi các dòng nguồn cùng phiên bản và khóa chống lặp khi ghi sổ. Hệ thống kiểm tra lại lô, ô, tồn khả dụng và hạn mức trước khi trừ tồn trong cùng giao dịch. Phiếu cũ `PICKED` hoặc `PACKED` tiếp tục dùng lượng đã giữ.
 - **NCC-04 · Bước 6.** Luồng hàng tồn kết thúc khi ghi sổ xuất. Không yêu cầu một bước thỏa thuận hoặc xác nhận riêng sau xuất. Hàng giữ hộ nhà cung cấp đi theo [chứng từ giữ hộ](05-nhap-mua.md).
 - **NCC-05 · Đề nghị gắn dòng nhập.** Với đề nghị chọn trực tiếp dòng nhập và số dư nguồn, hàng thuộc cửa hàng có chất lượng khác GOOD được trả thẳng từ số dư đó, ví dụ hàng khách trả đang ở ô cách ly. Không chọn phiếu giữ hàng lỗi và dòng đề nghị không lưu `defectHoldId`. Lượng trả không vượt tồn tự do của số dư, tức tồn vật lý trừ phần đã giữ và lệnh kho đang chờ. Đề nghị trả tồn kho ở bước 1 vẫn chỉ lấy hàng GOOD theo NCC-01.
 
 ## Hủy phiếu xuất trước khi ghi sổ
 
-Tại phiếu xuất, chọn **Hủy phiếu xuất**. Khi mới lập nháp, hệ thống chỉ hủy phiếu. Nếu đã lấy hàng, hệ thống bỏ giữ tồn ở ô nguồn. Nếu đã tập kết, nhân viên đối chiếu từng lô và vị trí lấy trên bảng sản phẩm, đưa hàng về đúng ô rồi xác nhận. Giao dịch `UNPACK_SR` chuyển lượng đã giữ từ khu tập kết về các ô nguồn. Ô bị khóa, không đủ chỗ hoặc lượng giữ thay đổi sẽ làm giao dịch thất bại. Khi đó giữ hàng ở khu tập kết hoặc đưa lại đó nếu đã chuyển, đối chiếu tồn rồi thử lại.
+Tại phiếu xuất, chọn **Hủy phiếu xuất**. Khi mới lập nháp, hệ thống chỉ hủy phiếu. Với phiếu cũ đã lấy hàng, hệ thống bỏ giữ tồn ở ô nguồn. Nếu đã tập kết, nhân viên đối chiếu từng lô và vị trí lấy trên bảng sản phẩm, đưa hàng về đúng ô rồi xác nhận. Giao dịch `UNPACK_SR` chuyển lượng đã giữ từ khu tập kết về các ô nguồn. Ô bị khóa, không đủ chỗ hoặc lượng giữ thay đổi sẽ làm giao dịch thất bại. Khi đó giữ hàng ở khu tập kết hoặc đưa lại đó nếu đã chuyển, đối chiếu tồn rồi thử lại.
 
 Phiếu cũ giữ trạng thái `CANCELLED`. Đề nghị đã duyệt trở về `READY` và có thể lập phiếu mới. Không áp dụng thao tác này sau khi ghi sổ.
 
 ## Tác động tồn kho
 
-Hạn mức mua còn 25 hộp nhưng chỉ còn 18 hộp khả dụng thì tối đa trả 18. Đóng gói chuyển vị trí của hàng trong kho. Ghi sổ xuất mới làm tổng tồn giảm.
+Hạn mức mua còn 25 hộp nhưng chỉ còn 18 hộp khả dụng thì tối đa trả 18. Tổng tồn giảm khi ghi sổ xuất.
 
 Kho có thể lấy ít hơn lượng được duyệt. Phần không xuất hiển thị trên đơn đã hoàn tất. Nếu cần trả thêm, kế toán lập đề nghị mới. Khi tính hạn mức trả tiếp, chỉ tính lượng đã xuất còn hiệu lực trên phiếu đã ghi sổ. Không cộng giao dịch chuyển ra tập kết (`PACK_SR`) cùng phiếu. Ví dụ mua 40 viên, hai lần xuất 2 viên thì còn hạn mức mua 36 viên. Tồn khả dụng hoặc yêu cầu khác có thể giới hạn thêm.
 
-## Video thực hành ngày 21/12/2026
+## Video thực hành ngày 22/12/2026
 
-[Xem video 08–14 · Trả nhà cung cấp](https://wmsd-returns-study.acutefjord128.chatgpt.site/#sfull)
+[Trả nhà cung cấp · Video 09–15](https://wmsd-returns-demo.kh-ng-gian-l-8977.chatgpt.site/#sfull)
 
-- 08 · Kế toán lập đề nghị trả 4 viên BS610 cho An Bình. Chủ cửa hàng duyệt, kho tạo phiếu từ màn hình xuất kho chung, lấy 1 hộp, đóng gói và xuất.
-- 09–10 · Yêu cầu sửa ngày dự kiến, gửi lại, từ chối, thử vượt tồn và thu hồi.
-- 11 · Chỉ lấy và xuất 2 trong 4 viên đã duyệt. Đơn hoàn tất theo số thực xuất.
-- 12–13 · Hủy phiếu trước khi lấy, sau khi lấy và sau khi đóng gói. Đề nghị vẫn được duyệt.
-- 14 · Sửa ngày trên bản nháp và gửi duyệt.
+- 09 · Kế toán đề nghị trả 2 hộp. Chủ cửa hàng duyệt. Kho lập phiếu, chọn lô, vị trí và xuất trực tiếp 8 viên.
+- 10–12 · Kế toán sửa bản nháp theo yêu cầu của chủ cửa hàng và gửi lại. Video 11 minh họa kế toán sửa đơn đã duyệt và chủ cửa hàng duyệt lại. Video 12 minh họa vượt tồn và thu hồi khi chờ duyệt.
+- 13–15 · Thử xuất 3 hộp khi đã duyệt 2 hộp, điều chỉnh còn 1 hộp và xuất. Hủy phiếu nháp vẫn giữ phê duyệt. Kiểm tra ngày bàn giao khi sửa nháp.
 
 ## Đối chiếu với ứng dụng
 
@@ -80,9 +82,9 @@ Nhật ký xếp lần mới nhất lên đầu, kèm người thao tác, vai tr
 
 **Lịch bàn giao.** Người lập có thể nhập **Ngày dự kiến bàn giao** khi lập, sửa hoặc gửi đề nghị trả tồn kho. `POST /api/supplier-returns` và các thao tác `draft/edit`, `draft/submit` nhận `plannedDate` dạng `YYYY-MM-DD` cho `stockOrder: true`. Bỏ trường để giữ ngày cũ, gửi `null` để xóa. Ngày mới không được trước hôm nay theo giờ Việt Nam. Không cần đặt hẹn để xuất trả.
 
-Sau khi gửi duyệt, đề nghị có ngày hẹn hiện trong **Công việc trong ngày → Trả hàng NCC**. Từ lịch có thể mở đề nghị để xem hai bước liền nhau ở góc phải đầu trang. Các nhánh ngoài trình tự trả tồn kho dùng nhãn trạng thái riêng. Lịch không thay thế bước duyệt hoặc ghi sổ.
+Sau khi gửi duyệt, đề nghị có ngày hẹn hiện trong **Công việc trong ngày → Trả hàng NCC**. Từ lịch có thể mở đề nghị để xem thanh trạng thái từ nháp đến hoàn tất. Các nhánh ngoài trình tự trả tồn kho dùng nhãn trạng thái riêng. Lịch không thay thế bước duyệt hoặc ghi sổ.
 
-**Lập từ danh sách xuất kho.** Warehouse Staff chọn **Phiếu xuất kho → Tạo phiếu xuất → Xuất trả nhà cung cấp**. Bộ chọn gọi `GET /api/supplier-returns?status=READY&stockOrder=true&compact=true`. Người lập cần quyền xem đề nghị, `goods_issue:create` và `supplier_return:dispatch`. Kiểm tra nhà cung cấp, kho, ngày hẹn và số lượng đã duyệt rồi chọn **Tạo phiếu xuất trả**. Sau khi xác nhận, hệ thống mở phiếu vừa tạo để lấy hàng, đóng gói và xuất. Mở từ đề nghị gốc cũng dùng thao tác này.
+**Lập từ danh sách xuất kho.** Warehouse Staff chọn **Phiếu xuất kho → Tạo phiếu xuất → Xuất trả nhà cung cấp**. Bộ chọn gọi `GET /api/supplier-returns?status=READY&stockOrder=true&compact=true`. Người lập cần quyền xem đề nghị, `goods_issue:create` và `supplier_return:dispatch`. Kiểm tra nhà cung cấp, kho, ngày hẹn và số lượng đã duyệt rồi chọn **Tạo phiếu xuất trả**. Sau khi xác nhận, hệ thống mở phiếu vừa tạo để chọn vị trí và xuất. Mở từ đề nghị gốc cũng dùng thao tác này.
 
 Khi chủ cửa hàng yêu cầu sửa, đề nghị về nháp và rời lịch. Gửi lại với ngày mới sẽ chuyển lịch sang ngày đó. Đề nghị bị từ chối rời lịch. Khi đã xuất, chọn **Hiện cả việc đã xong** để xem lại.
 
@@ -90,7 +92,7 @@ Khi chủ cửa hàng yêu cầu sửa, đề nghị về nháp và rời lịch
 
 Danh sách, khung mặt hàng, tổng tiền và thông tin đề nghị dùng chung thành phần với đơn mua. Trên máy tính, khi người dùng lập đề nghị trả tồn kho, các nút **Lưu nháp** và **Gửi chủ cửa hàng duyệt** nằm dưới tổng tiền ở cột phải. Chi tiết đề nghị có hai thẻ **Thông tin chung** và **Theo dõi tình trạng** phía trên các thẻ **Tiến độ mặt hàng** và **Chứng từ liên quan**. Người có quyền chọn **Đính kèm ảnh (tùy chọn)** ngay trên dãy thẻ để tải ảnh JPEG hoặc PNG tối đa 5 MB. Đề nghị và phiếu kiểm dùng `GET /api/return-workflows/:id/evidence/:evidenceId/thumbnail` để lấy bản JPEG tối đa 128 × 128 px theo quyền xem chứng cứ. Trình duyệt chỉ yêu cầu ảnh gốc khi bấm phóng to. Nếu ảnh không tải được, chọn **Thử lại** ngay tại ảnh đó. Chọn **Đóng** để quay lại. Tệp PDF đã lưu vẫn tải xuống như trước. Nếu đề nghị có thỏa thuận, **Xem thỏa thuận** mở bảng trong **Chứng từ liên quan**. Trên điện thoại, danh sách dùng chung thẻ chứng từ với đơn mua. Chọn mã đề nghị để mở chi tiết. **Quay lại** giữ bộ lọc và số trang.
 
-Phiếu xuất trả tồn kho dùng chung đầu trang, bảng chọn nguồn và thẻ lấy hàng trên điện thoại với xuất bán. Kho đối chiếu **Số lượng theo dòng** trước khi chọn sản phẩm, lô, vị trí và số lượng. Chỉ chọn được vị trí sau khi có lô. Dùng **Thêm lô và vị trí** nếu lấy từ nhiều ô. Xem lại từng dòng trong hộp thoại **Xác nhận lấy hàng**. Thanh thao tác và hộp thoại xác nhận dùng chung với xuất bán. Phiếu xuất bán trực tiếp gộp vị trí và lô trong một ô chọn. Phiếu xuất trả tách hai ô để lọc theo lô trước khi chọn vị trí.
+Phiếu xuất trả tồn kho dùng chung đầu trang, bảng chọn nguồn và thẻ lấy hàng trên điện thoại với xuất bán. Kho đối chiếu **Số lượng theo dòng** trước khi chọn sản phẩm, lô, vị trí và số lượng. Chỉ chọn được vị trí sau khi có lô. Dùng **Thêm lô và vị trí** nếu lấy từ nhiều ô. Kiểm tra số lượng trước khi bấm **Xuất kho**. Không có hộp thoại xác nhận hoặc bước tập kết. Phiếu có thanh trạng thái riêng. Phiếu xuất bán trực tiếp gộp vị trí và lô trong một ô chọn. Phiếu xuất trả tách hai ô để lọc theo lô trước khi chọn vị trí.
 
 Danh sách `GET /api/supplier-returns` bổ sung `counterpartyName` từ nhà cung cấp của từng đề nghị trong trang hiện tại. Trên điện thoại, chọn kho và nhà cung cấp trước khi thêm mặt hàng. Mở phiếu xuất từ đề nghị để xem trạng thái, thông tin phiếu và số lượng theo dòng. Lịch sử ghi riêng từng bước lập phiếu, lấy hàng, đóng gói, hủy hoặc ghi sổ.
 

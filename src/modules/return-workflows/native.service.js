@@ -448,8 +448,12 @@ export function changeReturnDraft(Model,user,id,input,action){
  const permission=supplier?'supplier_return:create':'customer_return:create';
  const code=supplier?'SR':'CR';
  return operation(Model,user,id,input,`${action.toUpperCase()}_DRAFT_${code}`,permission,async(doc,session,actor,operationId)=>{
-  requireState(doc,['DRAFT']);
   if(!same(doc.createdBy,actor._id))throw notFoundError();
+  if(doc.workflowStatus!=='DRAFT'){
+   if(action!=='submit'||!s.canResubmitReturn(doc))throw validationError('Trạng thái không cho phép sửa và gửi duyệt lại');
+   // Release and rebuild in this transaction. Failed validation preserves the prior approval and claims.
+   if(!supplier)await releaseCustomerClaims(doc,actor,session);
+  }
   if(action==='cancel'){
    doc.workflowStatus='CANCELLED';doc.cancelledBy=actor._id;doc.cancelledAt=new Date();doc.cancelReason=input.note;
    return {};
@@ -548,8 +552,9 @@ export function reviewReturnDraft(Model, user, id) {
  return s.transaction(async session => {
   const doc = await scoped(Model, id, user, session, supplier ? 'supplier_return:create' : 'customer_return:create');
   if (!same(doc.createdBy, user._id)) throw notFoundError();
-  requireState(doc,['DRAFT']);
+  if(!s.canResubmitReturn(doc))requireState(doc,['DRAFT']);
   if(supplier&&doc.header.stockOrder)return stockDraftReview(doc,session);
+  const ownLines = doc.items.map(item => item._id);
   const rows = [];
   for (const item of doc.items) {
    if (supplier) {
@@ -561,9 +566,9 @@ export function reviewReturnDraft(Model, user, id) {
    } else {
     const source = await returnSource({ salesIssueLineId: item.details.originalIssueLineId,
      historicalExternalLineId: item.details.historicalExternalLineId }, user, session);
-    const claimed = await s.claimTotal(source.item._id, 'CR', session);
+    const claimed = await s.claimTotal(source.item._id, 'CR', session, ownLines);
     const lot = source.sourceLots?.find(candidate => same(candidate.lotId, item.lotId));
-    const lotRemaining = lot && exact(lot.quantityBase).minus(await s.committedCustomerReturnLot(source.item._id, item.lotId, session));
+    const lotRemaining = lot && exact(lot.quantityBase).minus(await s.committedCustomerReturnLot(source.item._id, item.lotId, session, doc._id));
     const sourceAvailable = exact(source.allowance).minus(claimed);
     let available = sourceAvailable;
     if (lotRemaining && lotRemaining.lt(available)) available = lotRemaining;
