@@ -20,12 +20,14 @@ const scope = z.object({
     locationIds: z.array(objectId).max(5000).optional(), areaCodes: z.array(z.string().trim().min(1).max(50)).max(200).optional(),
     batchIds: z.array(objectId).max(5000).optional(), productIds: z.array(objectId).max(5000).optional(),
 }).strict().refine(value => value.locationIds?.length || value.areaCodes?.length, 'Chọn vị trí hoặc khu vực');
+const frequency = z.enum(['MONTHLY', 'QUARTERLY', 'YEARLY']);
 const createBody = z.object({
     idempotencyKey: text.max(70), warehouseId: objectId, title: z.string().trim().min(1).max(200), reason: text.optional(),
-    frequency: z.enum(['MONTHLY', 'QUARTERLY', 'YEARLY']), startDate: datetime, endDate: datetime.optional(), reminderDays: z.number().int().min(0).max(90).optional(),
+    frequency, startDate: datetime, endDate: datetime.optional(), reminderDays: z.number().int().min(0).max(90).optional(),
     assignedCounterIds: z.array(objectId).optional(), scope, note: z.string().max(2000).optional(),
 }).strict();
 const updateBody = operation.extend({
+    frequency: frequency.optional(), startDate: datetime.optional(),
     title: z.string().trim().min(1).max(200).optional(), reason: text.optional(), endDate: datetime.nullable().optional(), reminderDays: z.number().int().min(0).max(90).optional(),
     assignedCounterIds: z.array(objectId).optional(), scope: scope.optional(), note: z.string().max(2000).optional(),
 }).strict();

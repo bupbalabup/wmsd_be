@@ -118,7 +118,7 @@ Tra [sáu quy trình chính theo sơ đồ](README.md) để theo dõi toàn b�
 | UC-116 | Update Stocktake Session | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
 | UC-117 | Activate Stocktake Session | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
 | UC-118 | Print Stocktake Count Sheet | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
-| UC-119 | Record Stocktake Count | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
+| UC-119 | Record Stocktake Count | FE-07 | [Nhiều nhân viên ghi số đếm theo từng dòng](flows/13-kiem-ke.md) |
 | UC-120 | Record Discovered Stock | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
 | UC-121 | Correct Empty Location | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
 | UC-122 | Attach Stocktake Evidence | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
@@ -129,7 +129,7 @@ Tra [sáu quy trình chính theo sơ đồ](README.md) để theo dõi toàn b�
 | UC-129 | View Stocktake Plan List | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
 | UC-130 | View Stocktake Plan Details | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
 | UC-131 | Create Stocktake Plan | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
-| UC-132 | Update Stocktake Plan | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
+| UC-132 | Update Stocktake Plan | FE-07 | [Cập nhật kế hoạch và điều kiện thay đổi lịch kiểm kê](flows/13-kiem-ke.md) |
 | UC-133 | Change Stocktake Plan Status | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
 | UC-134 | Generate Stocktake Session from Plan | FE-07 | [Kế hoạch, kiểm đếm và xử lý chênh lệch](flows/13-kiem-ke.md) |
 | UC-135 | Sign in to the system | FE-08 | [Tài khoản, phân quyền và thu hồi quyền kho](flows/14-tai-khoan.md) |

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as models from '../../../src/models/runtime.js';
-import { createStocktake, reconcileStocktake, scoped, stocktakeOptions } from '../../../src/modules/stocktake-closure/stocktake-commands.service.js';
+import { createStocktake, recordCount, reconcileStocktake, scoped, stocktakeOptions } from '../../../src/modules/stocktake-closure/stocktake-commands.service.js';
 import { approveStocktakeDifferences, recountStocktake } from '../../../src/modules/stocktake-closure/stocktake-reconciliation.service.js';
 import { approveBody, recountBody } from '../../../src/modules/stocktake-closure/stocktake-closure.routes.js';
 import { rules } from '../../../src/modules/notifications/rules.js';
@@ -112,8 +112,71 @@ for (const legacy of [false, true]) {
   });
 }
 
+const countInput = {
+  expectedVersion: 1, idempotencyKey: 'count-line', targetType: 'STOCK',
+  snapshotId: String(snapshot._id), countedQtyBase: '8',
+};
+
+function mockSharedCount(t, latest = null) {
+  const doc = mockNotificationCommand(t, counter, 'COUNTING');
+  doc.version = 2;
+  read(t, models.StocktakeSnapshot, 'findOne', snapshot);
+  read(t, models.StocktakeCount, 'findOne', latest);
+  read(t, models.ProductBatch, 'findById', batch);
+  read(t, models.Product, 'findById', product);
+  return { doc, counts: captureSaves(t, models.StocktakeCount) };
+}
+
+test('Chấp nhận phiên bản cũ khi chỉ dòng khác thay đổi, ghi đúng người đếm', async t => {
+  const { counts } = mockSharedCount(t);
+  const result = await recordCount(counter, slip._id, countInput);
+  assert.equal(result.version, 3);
+  assert.equal(String(counts[0].countedBy), String(counter._id));
+  assert.equal(counts[0].attemptNo, 1);
+});
+
+test('Hai người cùng đếm lần đầu trên một dòng, từ chối người lưu sau', async t => {
+  const { counts } = mockSharedCount(t, { _id: id(), attemptNo: 1, countedBy: id() });
+  await assert.rejects(recordCount(counter, slip._id, countInput), { statusCode: 409 });
+  assert.equal(counts.length, 0);
+});
+
+test('Không ghi đè dòng đã sửa dù phiên bản phiếu mới nhất', async t => {
+  const { counts } = mockSharedCount(t, { _id: id(), attemptNo: 2, countedBy: id() });
+  await assert.rejects(recordCount(counter, slip._id, {
+    ...countInput, expectedVersion: 2, previousCountId: String(id()), recountReason: 'Sửa số đếm',
+  }), { statusCode: 409 });
+  assert.equal(counts.length, 0);
+});
+
+test('Cho sửa dòng có đúng lần đếm trước khi dòng khác đã thay đổi', async t => {
+  const previousCountId = String(id());
+  const { counts } = mockSharedCount(t, { _id: previousCountId, attemptNo: 1, countedBy: id() });
+  await recordCount(counter, slip._id, { ...countInput, previousCountId, recountReason: 'Sửa số đếm' });
+  assert.equal(counts[0].attemptNo, 2);
+  assert.equal(String(counts[0].previousCountId), previousCountId);
+});
+
+test('Không nhận bản nhập của vòng trước khi chủ cửa hàng vừa yêu cầu đếm lại', async t => {
+  const previousCountId = String(id());
+  const { doc, counts } = mockSharedCount(t, { _id: previousCountId, attemptNo: 1 });
+  doc.header.recountLines = [{ snapshotId: snapshot._id, afterAttemptNo: 1 }];
+  await assert.rejects(recordCount(counter, slip._id, {
+    ...countInput, previousCountId, recountAfterAttemptNo: null, recountReason: 'Sửa số đếm',
+  }), { statusCode: 409 });
+  assert.equal(counts.length, 0);
+});
+
+test('Sau khi gửi kết quả, không nhận số đếm từ máy khác', async t => {
+  const { doc, counts } = mockSharedCount(t);
+  doc.workflowStatus = 'RECONCILING';
+  await assert.rejects(recordCount(counter, slip._id, countInput), /không nhận thêm kết quả/);
+  assert.equal(counts.length, 0);
+});
+
 function mockDetail(t, countedQty) {
   mockTransaction(t);
+  read(t, models.User, 'find', [{ ...counter, fullName: 'Thủ kho A' }]);
   read(t, models.Stocktake, 'findById', slip);
   read(t, models.StocktakeSnapshot, 'find', [snapshot]);
   read(t, models.StocktakeCount, 'find', countedQty == null ? [] : [{
@@ -167,6 +230,7 @@ test('UTC-BH-003 biên trang và số phiếu trên một trang', () => {
 test('UTC-BH-004 hiển thị chênh lệch 8 so với 10 theo đơn vị gốc', async (t) => {
   mockDetail(t, '8');
   const { lines: [line] } = await getStocktake(counter, slip._id);
+  assert.equal(line.countedByName, 'Thủ kho A');
   assert.deepEqual([line.status, line.differenceBase, line.uomCode, line.sku], ['DIFFERENCE', '-2', 'Viên', product.sku]);
 });
 

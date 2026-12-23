@@ -12,7 +12,7 @@ Store Owner xác định những vị trí cần kiểm kê. Nhân viên kho đ�
 
 | Bước | Người thực hiện | Thao tác và kết quả |
 |---|---|---|
-| 1. Create Stocktake Plan | Store Owner | Chọn kho, vị trí, ngày bắt đầu và chu kỳ tháng, quý hoặc năm. Lập kế hoạch chưa khóa ô. |
+| 1. Create Stocktake Plan | Store Owner | Chọn vị trí, ngày bắt đầu và chu kỳ tháng, quý hoặc năm. Lập kế hoạch chưa khóa ô. Trước khi tạo phiếu đầu tiên, chủ cửa hàng được đổi ngày bắt đầu và tần suất. Hệ thống tính lại hạn kỳ đầu và kiểm tra ngày kết thúc phải bao gồm ít nhất kỳ thứ hai nếu có đặt ngày kết thúc. Khi đã tạo phiếu, hai trường này bị khóa kể cả khi phiếu bị hủy. |
 | 2. Create Stocktake Session | Store Owner | Tạo phiếu cho kỳ cần đếm và xác định phạm vi. Phiếu ở trạng thái `PLANNED`. Kiểm kê đột xuất bắt đầu tại đây. |
 | 3. Activate Stocktake Session | Warehouse Staff | Kích hoạt phiếu. Hệ thống chụp số sổ và khóa các ô trong phạm vi. Phiếu chuyển sang `COUNTING`. |
 | 4. Count and Enter Actual Quantity | Warehouse Staff | Đếm theo ô, sản phẩm, lô và đơn vị. Nhập số thực đếm, xác nhận ô trống và ghi hàng phát hiện thêm. Hệ thống lưu từng lần đếm. |
@@ -31,6 +31,8 @@ Store Owner xác định những vị trí cần kiểm kê. Nhân viên kho đ�
   - Chủ cửa hàng nhận thông báo khi thủ kho kích hoạt phiếu, gửi kết quả lần đầu hoặc gửi lại sau khi đếm lại. Lần gửi lại ghi rõ số dòng đã đếm lại.
   - Khi chủ cửa hàng yêu cầu đếm lại, thủ kho thuộc kho của phiếu nhận thông báo kèm số dòng và lý do nếu có. Các thông báo đều có mã phiếu và cho phép mở trực tiếp phiếu kiểm kho.
 - **KK-04 · Bước 4 và 7.** Nếu phát hiện hàng ngoài sổ, đối chiếu sản phẩm, lô và phạm vi rồi ghi dòng có số sổ 0. Nếu vị trí đã xác nhận trống, sửa xác nhận có lý do và giữ lịch sử. Không nhân đôi dòng đã có.
+  - Nhiều nhân viên cùng kho có thể lưu các dòng khác nhau trên cùng phiếu. Mỗi lần đếm ghi người thực hiện và thời điểm. Khi sửa, hệ thống đối chiếu lần đếm trước của chính dòng đó. Nếu người khác đã lưu trước, yêu cầu cũ bị từ chối với mã 409.
+  - Khi gửi kết quả, hệ thống vẫn kiểm tra phiên bản toàn phiếu. Chỉ kết quả đã lưu mới được gửi. Sau khi gửi thành công, mọi nhân viên đều bị khóa nhập cho đến khi có yêu cầu đếm lại.
 - **KK-05 · Bước 5–6.** Chênh lệch = lượng thực đếm mới nhất − lượng sổ khi kích hoạt. Gửi kết quả không bắt buộc người đếm nhập lý do cho mọi chênh lệch. Chưa hoàn tất chỉ vì tất cả dòng đều khớp.
 - **KK-06 · Bước 6–8.** Chỉ yêu cầu đếm lại mới được chọn dòng. API ghi nhận kết quả yêu cầu `all: true` và từ chối danh sách dòng. Với phiếu cũ đã chốt một phần, hệ thống giữ nguyên các dòng đã ghi nhận, không cho đếm lại các dòng đó và chốt tất cả dòng còn lại trong một lần. Dòng khớp không sinh điều chỉnh. Dòng lệch đã duyệt chỉ ghi một lần. Không có bước lập hay duyệt phương án xử lý chênh lệch. Nếu duyệt chênh lệch làm tồn không còn đủ cho yêu cầu khách hàng đã xác nhận, hệ thống gửi [thông báo hụt hàng cho Sales Staff](09-ban-hang.md#thông-báo-hụt-hàng).
 - **KK-07 · Bước 2–8.** Khi còn PLANNED, COUNTING hoặc RECONCILING, không thu hồi quyền của nhân viên kho cuối cùng. Xem [quyền truy cập](14-tai-khoan.md).

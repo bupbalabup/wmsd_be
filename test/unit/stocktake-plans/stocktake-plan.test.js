@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as models from '../../../src/models/runtime.js';
-import { createStocktakePlan, getStocktakePlan, listStocktakePlans } from '../../../src/modules/stocktake-plans/stocktake-plan.service.js';
+import { createStocktakePlan, getStocktakePlan, listStocktakePlans, updateStocktakePlan } from '../../../src/modules/stocktake-plans/stocktake-plan.service.js';
 import { dueState, occurrence } from '../../../src/modules/stocktake-plans/stocktake-plan.schedule.js';
 import { captureSaves, mockCommand, mockDocumentNumbers, mockTransaction, query, read } from '../../helpers/unit-persistence.js';
 import { actor, id, warehouse } from '../../helpers/unit-purchasing.js';
@@ -22,6 +22,56 @@ const input = {
   idempotencyKey: 'stocktake-plan-test', warehouseId: String(warehouse._id), title: 'Kiểm hàng tháng',
   frequency: 'MONTHLY', startDate, scope: { locationIds: [String(location._id)] }, assignedCounterIds: [String(counter._id)],
 };
+
+function mockUpdate(t, overrides = {}) {
+  mockCommand(t, owner);
+  t.mock.timers.enable({ apis: ['Date'], now });
+  const doc = new models.StocktakePlan({
+    ...plan, documentNo: plan._id, createdBy: owner._id,
+    header: { ...plan.header, title: input.title, frequency: 'MONTHLY', startDate, nextPeriodNo: 0,
+      nextDueAt: new Date(startDate), generatedCount: 0, ...overrides },
+  });
+  read(t, models.StocktakePlan, 'findById', doc);
+  read(t, models.StocktakePlan, 'findOneAndUpdate', doc);
+  return doc;
+}
+
+const update = { expectedVersion: 1, idempotencyKey: 'update-plan' };
+test('Đổi lịch trước phiếu đầu tiên tính lại hạn, chấp nhận ngày cuối tháng của kỳ 2', async t => {
+  const doc = mockUpdate(t);
+  const next = '2027-01-31T01:00:00.000Z';
+  await updateStocktakePlan(owner, plan._id, { ...update, startDate: next, frequency: 'QUARTERLY', endDate: '2027-04-30T16:00:00Z' });
+  assert.equal(doc.header.startDate.toISOString(), next);
+  assert.equal(doc.header.nextDueAt.toISOString(), next);
+  assert.equal(doc.header.frequency, 'QUARTERLY');
+  assert.equal(doc.header.nextPeriodNo, 0);
+});
+
+test('Đổi tần suất phải kiểm tra cả ngày kết thúc cũ', async t => {
+  mockUpdate(t, { endDate: new Date('2027-01-01T16:00:00Z') });
+  await assert.rejects(updateStocktakePlan(owner, plan._id, { ...update, frequency: 'YEARLY' }), /thứ 2/);
+  assert.equal(models.StocktakePlan.findOneAndUpdate.mock.callCount(), 0);
+});
+
+test('Không cho dời ngày bắt đầu về quá khứ', async t => {
+  mockUpdate(t);
+  await assert.rejects(updateStocktakePlan(owner, plan._id, { ...update, startDate: '2026-11-25T01:00:00Z' }), /quá khứ/);
+});
+
+for (const change of [{ startDate: '2027-02-01T01:00:00Z' }, { frequency: 'YEARLY' }]) {
+  test('Đã tạo phiếu thì khóa ' + Object.keys(change)[0], async t => {
+    mockUpdate(t, { generatedCount: 1 });
+    await assert.rejects(updateStocktakePlan(owner, plan._id, { ...update, ...change }), { statusCode: 409 });
+    assert.equal(models.StocktakePlan.findOneAndUpdate.mock.callCount(), 0);
+  });
+}
+
+test('Đã tạo phiếu vẫn sửa được tên và số ngày nhắc', async t => {
+  const doc = mockUpdate(t, { generatedCount: 1 });
+  await updateStocktakePlan(owner, plan._id, { ...update, title: 'Kiểm kê dãy A', reminderDays: 4 });
+  assert.equal(doc.header.title, 'Kiểm kê dãy A');
+  assert.equal(doc.header.reminderDays, 4);
+});
 
 function mockDetail(t, slips, historical = []) {
   mockTransaction(t);
