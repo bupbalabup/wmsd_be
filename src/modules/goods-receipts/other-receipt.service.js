@@ -38,6 +38,7 @@ import { evidenceFor } from "../../shared/utils/purchase-core.js";
 
 import { draftAt, receiptChanges, receiptHistory } from "./other-receipt-history.js";
 
+// Bọc runCommand cho phiếu nhập khác (OTHER) để tự động chụp snapshot phiên bản vào auditChanges trong cùng transaction.
 function command(user, code, permission, id, input, authorizeReplay, work) {
   return runCommand(user, code, permission, id, input, authorizeReplay, async (session, actor) => {
     const result = await work(session, actor);
@@ -45,15 +46,18 @@ function command(user, code, permission, id, input, authorizeReplay, work) {
   });
 }
 
+// Chặn thao tác nếu tài khoản hiện tại không phải vai trò OWNER.
 const owner = (actor) => {
   if (currentRole(actor)?.code !== "OWNER") throw forbiddenError();
 };
+// Tải phiếu nhập khác (OTHER) theo id và bắt buộc người thao tác có quyền truy cập kho của phiếu.
 async function scoped(id, actor, session) {
   const doc = await OtherGoodsReceipt.findById(id).session(session);
   if (!doc) throw notFoundError();
   requireWarehouseAccess(actor, doc.header.warehouseId);
   return doc;
 }
+// Callback kiểm tra lại quyền kho của phiếu OTHER khi gửi trùng operationKey (replay idempotent).
 const replay = (id, actor, session) => scoped(id, actor, session);
 
 async function defaultQuarantineLocation(warehouseId, session) {

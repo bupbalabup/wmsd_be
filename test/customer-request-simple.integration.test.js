@@ -2437,8 +2437,12 @@ describe('Phase 1–3 — Yêu cầu khách hàng SIMPLE (PLAN_ban_hang_2026-12-
       assert.equal(rrDetail.customerRequest.id, String(linkedOrder._id));
       assert.equal(rrDetail.customerRequest.flow, undefined);
       assert.equal('flow' in rrDetail.customerRequest, false);
-      // Sharing the CRQ does not expose another salesperson's draft replenishment.
-      expectStatus(await api('GET', rrPath, undefined, actor === fx.sales ? salesB : fx.sales), 404);
+      // Phương án A: đồng nghiệp Sales cùng kho đọc được RR nháp; khác kho bị 403; Owner vẫn nhận 404 với nháp chưa gửi.
+      const colleague = actor === fx.sales ? salesB : fx.sales;
+      const sharedDraft = expectStatus(await api('GET', rrPath, undefined, colleague));
+      assert.equal(sharedDraft.canEdit, true);
+      expectStatus(await api('GET', rrPath, undefined, salesElsewhere), 403);
+      expectStatus(await api('GET', rrPath, undefined, fx.owner), 404);
     }
   });
 

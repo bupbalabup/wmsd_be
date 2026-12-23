@@ -15,7 +15,7 @@ Có hai cách bắt đầu mua hàng. Khi kho nhận hàng, cả hai cách đề
 
 | Bước | Người thực hiện | Thao tác và kết quả |
 |---|---|---|
-| 1. Create Replenishment Request | Sales Staff | Đối chiếu nhu cầu, hàng hiện có và hàng dự kiến về. Gợi ý nhập bổ sung (`suggestLines`) và cảnh báo `STOCK_SUFFICIENT` (`evaluateLines`) dùng tồn khả dụng sau cam kết `CustomerRequest` (`CONFIRMED`, `PARTIAL`), chống trừ trùng với lượng đã giữ trên phiếu xuất theo [TON-02](03-ton-kho.md); giá trị có thể âm để gợi ý bù cả phần hụt cam kết và đạt mức tồn tối thiểu. Khi mở từ [yêu cầu khách hàng thiếu hàng](09-ban-hang.md), kiểm tra lại ghi chú và lượng thiếu đã điền sẵn. Có thể lưu nháp để làm tiếp. Store Owner chỉ nhận đề nghị sau khi người lập gửi duyệt. |
+| 1. Create Replenishment Request | Sales Staff | Đối chiếu nhu cầu, hàng hiện có và hàng dự kiến về. Gợi ý nhập bổ sung (`suggestLines`) và cảnh báo `STOCK_SUFFICIENT` (`evaluateLines`) dùng tồn khả dụng sau cam kết `CustomerRequest` (`CONFIRMED`, `PARTIAL`), chống trừ trùng với lượng đã giữ trên phiếu xuất theo [TON-02](03-ton-kho.md); giá trị có thể âm để gợi ý bù cả phần hụt cam kết và đạt mức tồn tối thiểu. Khi mở từ [yêu cầu khách hàng thiếu hàng](09-ban-hang.md), kiểm tra lại ghi chú và lượng thiếu đã điền sẵn. Có thể lưu nháp để làm tiếp. Store Owner chỉ nhận đề nghị sau khi đề nghị được gửi duyệt. |
 | 2. Review Replenishment Request | Store Owner | Duyệt thì sang bước 5. Cần sửa thì sang bước 3. Từ chối thì sang bước 4. |
 | 3. Edit Replenishment Request | Sales Staff | Chỉnh đề nghị theo ý kiến của chủ cửa hàng và gửi lại bước 2. |
 | 4. View Reject Reason | Sales Staff | Xem lý do từ chối. Kết thúc đề nghị này. Nếu đề nghị gắn với yêu cầu khách hàng, xem lựa chọn tại Hình 1, bước 11 hoặc 12. |
@@ -40,9 +40,9 @@ Có hai cách bắt đầu mua hàng. Khi kho nhận hàng, cả hai cách đề
 
 ## Quy tắc nghiệp vụ
 
-- **MUA-01 · Bước 1–4.** Đề nghị đi từ DRAFT sang SUBMITTED. Quyết định APPROVE cho kết quả APPROVED, REVISE trả về DRAFT và REJECT cho kết quả REJECTED. Người duyệt phải khác người lập. Bản đã sửa cần được duyệt theo nội dung mới trước khi mua. Đề nghị chưa từng gửi (chưa có `header.submittedAt`) chỉ người lập xem, sửa và thấy trong danh sách hoặc tìm kiếm. Đề nghị đã gửi rồi bị trả về sửa vẫn hiện với Store Owner.
+- **MUA-01 · Bước 1–4.** Đề nghị đi từ DRAFT sang SUBMITTED. Quyết định APPROVE cho kết quả APPROVED, REVISE trả về DRAFT và REJECT cho kết quả REJECTED. Người duyệt phải khác cả người lập (`createdBy`) và người gửi (`header.submittedBy`). Bản đã sửa cần được duyệt theo nội dung mới trước khi mua. Sales có đồng thời `replenishment_request:read` và `replenishment_request:update` trong cùng kho được xem mọi đề nghị trong kho (kể cả nháp chưa gửi và phiếu đã kết thúc), được **sửa** (`DRAFT`, `SUBMITTED`, `APPROVED` chưa có đơn mua còn liên kết trực tiếp), **gửi duyệt** (`DRAFT`) và **rút/hủy** (`DRAFT`, `SUBMITTED`) đề nghị của đồng nghiệp; người lập ban đầu vẫn giữ nguyên, còn lịch sử, lần gửi và người hủy ghi đúng tài khoản thực hiện. Store Owner và Accountant vẫn chỉ thấy đề nghị đã từng gửi (`header.submittedAt`), kể cả khi đề nghị bị trả về sửa.
 
-  Với đề nghị đang chờ duyệt, đã được trả về để sửa hoặc đã được duyệt mà chưa gắn đơn mua, người lập bấm **Lưu và gửi duyệt lại** để chuyển bản mới sang `SUBMITTED`. Quyết định và số lượng đã duyệt ở bản trước hết hiệu lực. Kế toán chỉ lập đơn mua sau khi Store Owner duyệt bản mới.
+  Với đề nghị đang chờ duyệt, đã được trả về để sửa hoặc đã được duyệt mà chưa gắn đơn mua, Sales cùng kho có quyền cập nhật bấm **Lưu và gửi duyệt lại** để chuyển bản mới sang `SUBMITTED`. Quyết định và số lượng đã duyệt ở bản trước hết hiệu lực. Kế toán chỉ lập đơn mua sau khi Store Owner duyệt bản mới.
 
   Nút **Lịch sử** trên chi tiết đề nghị liệt kê thay đổi của từng lần tạo, sửa, gửi, duyệt, hủy hoặc đóng. **Xem dữ liệu trước / sau** đối chiếu kho, ngày cần hàng, lý do, ghi chú, trạng thái và từng dòng hàng, đánh dấu ô đã đổi, dòng mới và dòng bị bỏ. Thao tác trước khi hệ thống lưu dữ liệu này chỉ hiện người thực hiện và thời điểm.
 

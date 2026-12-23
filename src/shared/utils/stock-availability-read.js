@@ -129,6 +129,7 @@ export async function stockQuantities(
   );
 }
 
+// Bản rút gọn chỉ dùng cho luồng đọc không có transaction (không nhận session); khác với freeQuantities(balances, session) trong stock.js.
 export async function freeQuantities(balances) {
   return new Map(
     [...(await stockQuantities(balances))].map(([id, quantities]) => [

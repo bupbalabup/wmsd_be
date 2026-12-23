@@ -26,7 +26,12 @@ import {
   orderSideBase,
   receivedCount,
 } from "../../shared/utils/po-line-count.js";
-import { replenishmentScope } from "./replenishment.access.js";
+import {
+  EDITABLE_STATUSES,
+  UPDATE_PERMISSION,
+  replenishmentScope,
+  sameId,
+} from "./replenishment.access.js";
 import { readRequest } from "./replenishment.commands.js";
 import { creationDateRange } from "./replenishment.validation.js";
 import {
@@ -68,6 +73,7 @@ function remainingApprovedLines(rr) {
   });
 }
 
+// Chuyển dòng RR sang DTO, rút gọn danh sách PO liên kết (bỏ mảng items cho nhẹ payload danh sách) và đính kèm remainingLines.
 function stripPoItems(row, remainingLines = remainingApprovedLines(row)) {
   const purchaseOrders = (row.purchaseOrders || []).map((po) => ({
     _id: po._id,
@@ -177,7 +183,9 @@ export async function listReplenishments(user, query) {
   if (query.status) filter.workflowStatus = query.status;
   if (query.search) {
     const productIds = await findProductIdsBySkuOrName(query.search);
-    const searchClauses = [{ documentNo: new RegExp(escapeRegex(query.search), "i") }];
+    const searchClauses = [
+      { documentNo: new RegExp(escapeRegex(query.search), "i") },
+    ];
     if (productIds.length) {
       searchClauses.push({ "items.productId": { $in: productIds } });
     }
@@ -368,9 +376,17 @@ export async function getReplenishment(user, id) {
     ],
   })
     .select(
-      "_id documentNo workflowStatus items._id items.requestItemId items.sources items.qtyBase items.enteredQty items.enteredUnit items.baseUnitSnapshot items.baseUnitsPerUnit items.packagingSnapshot",
+      "_id documentNo workflowStatus replenishmentRequestId items._id items.requestItemId items.sources items.qtyBase items.enteredQty items.enteredUnit items.baseUnitSnapshot items.baseUnitsPerUnit items.packagingSnapshot",
     )
     .lean();
+
+  const hasBlockingPurchaseOrder = purchaseOrders.some((po) =>
+    sameId(po.replenishmentRequestId, document._id),
+  );
+  const canEdit =
+    hasPermission(user, UPDATE_PERMISSION) &&
+    EDITABLE_STATUSES.includes(document.workflowStatus) &&
+    !hasBlockingPurchaseOrder;
 
   const activePurchaseOrders = purchaseOrders.filter(
     (po) => po.workflowStatus !== "CANCELLED",
@@ -492,7 +508,10 @@ export async function getReplenishment(user, id) {
             .lean()
         : [],
       customerRequestSourceIds.length
-        ? CustomerRequest.find({ ...requestScope, _id: { $in: customerRequestSourceIds } })
+        ? CustomerRequest.find({
+            ...requestScope,
+            _id: { $in: customerRequestSourceIds },
+          })
             .select("_id documentNo workflowStatus version createdBy")
             .lean()
         : [],
@@ -608,6 +627,7 @@ export async function getReplenishment(user, id) {
 
   return {
     ...baseDoc,
+    canEdit,
     ...(customerRequest && {
       customerRequest: {
         id: String(customerRequest._id),

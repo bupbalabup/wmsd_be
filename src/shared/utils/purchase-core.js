@@ -46,6 +46,7 @@ export async function purchaseOrderRef(id) {
   return po?._id ?? id;
 }
 
+// Tìm chứng từ mua hàng/nhập/chuyển theo _id hoặc documentNo (giới hạn theo kind nếu có) rồi kiểm tra quyền truy cập kho.
 export async function findPurchase(id, user, session, { kind, readOnly = false } = {}) {
   let document;
   const filter = purchaseIdFilter(id);
@@ -60,6 +61,7 @@ export async function findPurchase(id, user, session, { kind, readOnly = false }
   return document;
 }
 
+// Chỉ kiểm tra hợp lệ danh sách attachmentId (không trùng, đã ATTACHED và thuộc đúng chứng từ), không trả dữ liệu.
 export async function evidenceFor(user, document, ids, session, required = false) {
   if (required && !ids?.length) throw validationError('Thiếu bằng chứng');
   if (new Set(ids || []).size !== (ids || []).length) throw validationError('Bằng chứng trùng');
@@ -74,8 +76,10 @@ export async function evidenceFor(user, document, ids, session, required = false
   }
 }
 
+// Callback kiểm tra lại sự tồn tại và phạm vi kho của chứng từ mua hàng khi replay lệnh trùng operationKey.
 export const replayPurchase = (id, user, session) => findPurchase(id, user, session);
 
+// Tải PO, đối chiếu expectedVersion và bắt buộc PO đang ở trạng thái OPEN hoặc PARTIAL để nhận hàng.
 export async function activePo(user, id, expectedVersion, session) {
   const po = await findPurchase(id, user, session, { kind: 'PO' });
   checkVersion(po, expectedVersion);

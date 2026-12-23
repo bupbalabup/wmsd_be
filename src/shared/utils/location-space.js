@@ -411,7 +411,7 @@ export async function weightReadiness(warehouseId, session) {
   };
 }
 
-/** Only additions need to account for remaining destination reservations. */
+// Đánh dấu trong WeakMap theo session rằng ô đích có nhận thêm hàng, để bước verifyCapacity tính cả lượng giữ chỗ đích còn lại.
 const increases = new WeakMap();
 export function noteIncrease(session, locationId) {
   if (!session) return;
@@ -419,6 +419,7 @@ export function noteIncrease(session, locationId) {
   locations.add(String(locationId));
   increases.set(session, locations);
 }
+// Lấy tập ID các ô đã được noteIncrease đánh dấu nhận thêm hàng trong transaction hiện tại.
 export function increasedLocations(session) {
   return increases.get(session) ?? new Set();
 }

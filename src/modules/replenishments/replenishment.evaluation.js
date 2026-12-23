@@ -30,12 +30,13 @@ import {
 } from "../../shared/utils/po-line-count.js";
 import {
   canReadRelated,
+  canReadReplenishment,
   canAccessWarehouse,
   idString,
 } from "./replenishment.access.js";
-import { currentRole } from "../../shared/utils/userRole.js";
 
 export const activeRequests = ["DRAFT", "SUBMITTED", "APPROVED"];
+// Helper tính toán chính xác bằng Decimal: number đổi null về 0, positive kẹp số âm về 0 (không trả boolean), sum cộng dồn mảng.
 const number = (value) => exact(value == null ? "0" : String(value));
 const positive = (value) => (number(value).gt(0) ? number(value) : exact("0"));
 const sum = (rows) => rows.reduce((n, v) => n.plus(number(v)), exact("0"));
@@ -65,6 +66,7 @@ function pendingRequestQuantity(request, item, purchaseOrders = []) {
   );
   return positive(quantity.minus(covered));
 }
+// Tạo ApiError 409 (ERR-RR-409-004) kèm dữ liệu đánh giá mới nhất để buộc người dùng xác nhận và giải trình cảnh báo.
 export function reviewRequired(
   evaluations,
   message = "Cần xác nhận và giải trình các cảnh báo bổ sung hàng",
@@ -122,6 +124,7 @@ export async function resolveSource(line, warehouseId, user, session) {
   return source;
 }
 
+// Tính tổng lượng hàng còn nằm trên các RR đang mở (chưa được phủ bởi PO) cho cùng sản phẩm và kho để cảnh báo trùng đề nghị.
 async function openRequests(
   user,
   productId,
@@ -149,9 +152,6 @@ async function openRequests(
     list.push(po);
     ordersByRequest.set(key, list);
   }
-  const canReadOthers = ["OWNER", "ACCOUNTANT"].includes(
-    currentRole(user)?.code,
-  );
   let pending = exact("0");
   const relatedRequests = [];
   for (const rr of requests) {
@@ -163,7 +163,7 @@ async function openRequests(
     );
     if (!qty.gt(0)) continue;
     pending = pending.plus(qty);
-    if (canReadOthers || same(rr.createdBy, user._id))
+    if (canReadReplenishment(user, rr))
       relatedRequests.push({
         id: String(rr._id),
         documentNo: rr.documentNo,
@@ -435,10 +435,8 @@ export async function evaluateLines(user, input, session, options = {}) {
     );
     if (
       !own ||
-      !canAccessWarehouse(user, own.header.warehouseId) ||
-      !same(own.header.warehouseId, input.warehouseId) ||
-      (!same(own.createdBy, user._id) &&
-        !["OWNER", "ACCOUNTANT"].includes(currentRole(user)?.code))
+      !canReadReplenishment(user, own) ||
+      !same(own.header.warehouseId, input.warehouseId)
     )
       throw validationError("Phiếu đang sửa không thuộc phạm vi");
   }
@@ -568,9 +566,8 @@ export async function suggestLines(user, input, session, options = {}) {
     );
     if (
       !own ||
-      !canAccessWarehouse(user, own.header.warehouseId) ||
-      (!same(own.createdBy, user._id) &&
-        !["OWNER", "ACCOUNTANT"].includes(currentRole(user)?.code))
+      !canReadReplenishment(user, own) ||
+      !same(own.header.warehouseId, input.warehouseId)
     )
       throw validationError("Phiếu đang sửa không thuộc phạm vi");
   }

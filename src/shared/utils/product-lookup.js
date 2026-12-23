@@ -3,16 +3,13 @@ import { normalizeCode } from './domain.js';
 
 const collation = { locale: 'vi', strength: 2 };
 
-// In-memory equivalent of the products' vi/strength-2 collation, also folding NFD text from macOS/Excel.
+// Chuẩn hóa chuỗi Unicode NFC và chữ thường để so khớp tương đương collation vi/strength-2 (kể cả text NFD từ macOS/Excel).
 export const fold = value => String(value ?? '').trim().normalize('NFC').toLowerCase();
 
+// Ghép cặp hãng sản xuất và màu sắc để hiển thị thông báo phân biệt các sản phẩm trùng SKU.
 const label = product => `${product.manufacturerCode}/${product.color}`;
 
-/**
- * Picks the one product for a row among the candidates sharing its SKU.
- * Manufacturer and colour are optional while the SKU has a single product.
- * Returns { product } or { error: { field: 'sku', message } }; a candidate may carry extra flags.
- */
+// Chọn đúng một sản phẩm khớp hãng/màu trong nhóm cùng SKU; trả về { product } hoặc { error } nếu thiếu thông tin phân biệt.
 export function pickProduct(candidates, { manufacturerCode, color }) {
   const matches = candidates.filter(product =>
     (!manufacturerCode || fold(product.manufacturerCode) === fold(manufacturerCode)) &&

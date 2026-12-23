@@ -5,7 +5,7 @@ import {
   PurchaseOrder, PurchaseReceipt, ReplenishmentRequest, Role, SalesGoodsIssue, StockHoldingPoint, StockReservation,
   StocktakeLocationLock, TransferOrder, User, Warehouse, WarehouseLocation,
 } from '../../../src/models/runtime.js';
-import { canReadReplenishment } from '../../../src/modules/replenishments/replenishment.access.js';
+import { canReadReplenishment, replenishmentScope } from '../../../src/modules/replenishments/replenishment.access.js';
 import {
   cancelReplenishment, createReplenishment, reviewReplenishment,
   submitReplenishment, updateReplenishment,
@@ -20,16 +20,23 @@ import { packagingSnapshot } from '../../helpers/unit-stock.js';
 const warehouseId = '64b000000000000000000001';
 const requesterId = '64b000000000000000000002';
 const lineId = '64b000000000000000000003';
-const request = { createdBy: requesterId, header: { warehouseId } };
+const request = { createdBy: requesterId, workflowStatus: 'DRAFT', header: { warehouseId } };
 const requester = { _id: requesterId, isActive: true, roleId: { code: 'SALES' }, warehouseIds: [warehouseId] };
 
 test('UT-MTD-RR-01 canReadReplenishment cho Sales đọc RR do mình lập tại kho được giao', () => {
   assert.equal(canReadReplenishment(requester, request), true);
 });
 
-test('UT-MTD-RR-02 canReadReplenishment từ chối RR của người khác dù cùng kho', () => {
+test('UT-MTD-RR-02 canReadReplenishment cho Sales có quyền cập nhật đọc RR cùng kho ở mọi trạng thái, chặn khác kho và tài khoản chỉ đọc', () => {
   const colleague = { ...requester, _id: '64b000000000000000000004' };
-  assert.equal(canReadReplenishment(colleague, request), false);
+  for (const workflowStatus of ['DRAFT', 'SUBMITTED', 'APPROVED', 'CLOSED', 'REJECTED', 'CANCELLED']) {
+    assert.equal(canReadReplenishment(colleague, { ...request, workflowStatus }), true, workflowStatus);
+  }
+  const otherWarehouse = { ...colleague, warehouseIds: ['64b000000000000000000099'] };
+  assert.equal(canReadReplenishment(otherWarehouse, request), false);
+  const accountant = { _id: '64b000000000000000000008', isActive: true, roleId: { code: 'ACCOUNTANT' }, warehouseIds: [warehouseId] };
+  assert.equal(canReadReplenishment(accountant, request), false);
+  assert.equal(canReadReplenishment(accountant, { ...request, header: { ...request.header, submittedAt: new Date('2026-12-19T02:00:00Z') } }), true);
 });
 
 test('UT-MTD-RR-03 canReadReplenishment từ chối RR do mình lập sau khi mất quyền vào kho', () => {
@@ -267,6 +274,38 @@ test('UTC-RR-020 / UT-MTD-RR-17 không tự duyệt RR', async (t) => {
   assert.equal(decisions.length, 0);
 });
 
+test('reviewReplenishment chặn người gửi tự duyệt và ghi đúng requestedBy theo người gửi thực tế', async (t) => {
+  const creator = actor('SALES');
+  const owner = actor('OWNER');
+  const selfSubmitted = replenishment(creator);
+  selfSubmitted.header.submittedBy = owner._id;
+  const selfReview = mockReview(t, owner, selfSubmitted);
+  await assert.rejects(reviewReplenishment(owner, selfSubmitted._id, reviewInput(selfSubmitted)), {
+    statusCode: 403, message: 'Người duyệt phải khác người gửi duyệt',
+  });
+  assert.equal(selfReview.writes.mock.callCount(), 0);
+  assert.equal(selfReview.decisions.length, 0);
+});
+
+test('reviewReplenishment ghi ApprovalHistory.requestedBy và gửi thông báo về người gửi (submittedBy)', async (t) => {
+  const creator = actor('SALES');
+  const submitter = actor('SALES');
+  const owner = actor('OWNER');
+  const doc = replenishment(creator, { version: 2 });
+  doc.header.submittedBy = submitter._id;
+  const writes = mockExisting(t, owner, doc);
+  read(t, Product, 'find', [product]);
+  read(t, User, 'findOne', { ...submitter });
+  const decisions = captureSaves(t, ApprovalHistory);
+
+  const result = await reviewReplenishment(owner, doc._id, reviewInput(doc));
+  assert.equal(result.workflowStatus, 'APPROVED');
+  assert.equal(writes.mock.callCount(), 1);
+  assert.equal(String(decisions[0].requestedBy), String(submitter._id));
+  const notice = Notification.prototype.save.mock.calls[0].this;
+  assert.equal(String(notice.recipientId), String(submitter._id));
+});
+
 for (const [caseId, quantity, reason] of [
   ['UTC-RR-018', '6', 'Giảm ngân sách'],
   ['UTC-RR-024', '11'],
@@ -420,15 +459,90 @@ test('UTC-RR-009 sửa nháp giữ ID dòng L1 và bỏ dòng L2', async (t) => 
   assert.deepEqual(after.lines.map((row) => [row.lineId, row.quantity]), [[lineId, '15']]);
 });
 
-test('UTC-RR-010 Sales không sửa được RR của người khác cùng kho', async (t) => {
-  const user = actor('SALES');
-  const doc = replenishment(actor('SALES'), { workflowStatus: 'DRAFT' });
-  const writes = mockExisting(t, user, doc);
-  await assert.rejects(updateReplenishment(user, doc._id, editInput(doc)), {
-    statusCode: 404, message: 'Không tìm thấy dữ liệu',
+test('UTC-RR-010 Sales đồng nghiệp cùng kho sửa được RR nháp của người khác và giữ nguyên createdBy', async (t) => {
+  const creator = actor('SALES');
+  const colleague = actor('SALES');
+  const doc = replenishment(creator, { workflowStatus: 'DRAFT' });
+  const writes = mockExisting(t, colleague, doc);
+  mockEmptySupply(t);
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-11T05:00:00Z') });
+  read(t, PurchaseOrder, 'findOne', null);
+
+  const result = await updateReplenishment(colleague, doc._id, editInput(doc));
+  assert.deepEqual([result.workflowStatus, result.version], ['DRAFT', 2]);
+  const { $set } = writes.mock.calls[0].arguments[1];
+  assert.equal(String($set.createdBy), String(creator._id));
+  assert.equal(String($set.updatedBy), String(colleague._id));
+});
+
+test('Sales khác kho không sửa được RR của đồng nghiệp', async (t) => {
+  const creator = actor('SALES');
+  const outsider = actor('SALES', [id()]);
+  const doc = replenishment(creator, { workflowStatus: 'DRAFT' });
+  const writes = mockExisting(t, outsider, doc);
+  await assert.rejects(updateReplenishment(outsider, doc._id, editInput(doc)), {
+    statusCode: 403,
   });
   assert.equal(writes.mock.callCount(), 0);
 });
+
+for (const status of ['REJECTED', 'CLOSED', 'CANCELLED']) {
+  test(`Sales đồng nghiệp cùng kho không sửa được RR ở trạng thái ${status}`, async (t) => {
+    const colleague = actor('SALES');
+    const doc = replenishment(actor('SALES'), { workflowStatus: status });
+    const writes = mockExisting(t, colleague, doc);
+    await assert.rejects(updateReplenishment(colleague, doc._id, editInput(doc)), {
+      statusCode: 400, message: 'Yêu cầu không còn được sửa',
+    });
+    assert.equal(writes.mock.callCount(), 0);
+  });
+}
+
+test('Sales đồng nghiệp cùng kho gửi duyệt được RR nháp của người khác, giữ createdBy và ghi submittedBy', async (t) => {
+  const creator = actor('SALES');
+  const colleague = actor('SALES');
+  const doc = replenishment(creator, { workflowStatus: 'DRAFT' });
+  const writes = mockExisting(t, colleague, doc);
+  mockEmptySupply(t);
+  read(t, Warehouse, 'findById', warehouse);
+
+  const result = await submitReplenishment(colleague, doc._id, { expectedVersion: 1, operationKey: 'rr-submit-colleague' });
+  assert.deepEqual([result.workflowStatus, result.version], ['SUBMITTED', 2]);
+  const { $set } = writes.mock.calls[0].arguments[1];
+  assert.equal(String($set.createdBy), String(creator._id));
+  assert.equal(String($set.header.submittedBy), String(colleague._id));
+  assert.equal(String($set.submissions.at(-1).submittedBy), String(colleague._id));
+});
+
+for (const status of ['DRAFT', 'SUBMITTED']) {
+  test(`Sales đồng nghiệp cùng kho rút/hủy được RR ${status} của người khác`, async (t) => {
+    const creator = actor('SALES');
+    const colleague = actor('SALES');
+    const doc = replenishment(creator, { workflowStatus: status });
+    const writes = mockExisting(t, colleague, doc);
+    read(t, PurchaseOrder, 'exists', null);
+
+    const result = await cancelReplenishment(colleague, doc._id, {
+      expectedVersion: 1, operationKey: `rr-cancel-colleague-${status}`, reason: 'Không còn nhu cầu',
+    });
+    assert.equal(result.workflowStatus, 'CANCELLED');
+    const { $set } = writes.mock.calls[0].arguments[1];
+    assert.equal(String($set.createdBy), String(creator._id));
+    assert.equal(String($set.cancelledBy), String(colleague._id));
+  });
+}
+
+for (const status of ['REJECTED', 'CLOSED', 'CANCELLED']) {
+  test(`Sales đồng nghiệp không rút/hủy được RR ở trạng thái ${status}`, async (t) => {
+    const colleague = actor('SALES');
+    const doc = replenishment(actor('SALES'), { workflowStatus: status });
+    const writes = mockExisting(t, colleague, doc);
+    await assert.rejects(cancelReplenishment(colleague, doc._id, {
+      expectedVersion: 1, operationKey: `rr-cancel-terminal-${status}`, reason: 'Hủy nhầm',
+    }), { statusCode: 400, message: 'Yêu cầu không thể rút/hủy ở trạng thái hiện tại' });
+    assert.equal(writes.mock.callCount(), 0);
+  });
+}
 
 test('UTC-RR-011 sửa RR đã gửi và lưu snapshot của phiên bản mới', async (t) => {
   const user = actor('SALES');
@@ -593,7 +707,7 @@ test('UTC-RR-032 từ chối hủy nháp khi lý do chỉ có khoảng trắng',
   assert.equal(writes.mock.callCount(), 0);
 });
 
-test('UTC-RR-033 danh sách RR lọc theo người lập và quyền trong cùng kho', async (t) => {
+test('UTC-RR-033 danh sách RR lọc theo quyền trong cùng kho (Sales có update thấy chung)', async (t) => {
   const creator = actor('SALES');
   const colleague = actor('SALES');
   const first = replenishment(creator);
@@ -610,7 +724,7 @@ test('UTC-RR-033 danh sách RR lọc theo người lập và quyền trong cùng
   read(t, Product, 'find', [product]);
   read(t, ProductBatch, 'find', []);
   for (const [user, expected] of [
-    [creator, [first.id]], [colleague, [second.id]],
+    [creator, [first.id, second.id]], [colleague, [first.id, second.id]],
     [actor('ACCOUNTANT'), [first.id, second.id]], [actor('OWNER'), [first.id, second.id]],
   ]) {
     const result = await listReplenishments(user, { page: 1, limit: 10 });
@@ -619,17 +733,65 @@ test('UTC-RR-033 danh sách RR lọc theo người lập và quyền trong cùng
   }
   const filters = aggregate.mock.calls.map(({ arguments: [[{ $match }]] }) => $match);
   for (const filter of filters.slice(0, 3)) assert.deepEqual(filter['header.warehouseId'].$in.map(String), [String(warehouse._id)]);
+  assert.equal(filters[0].createdBy, undefined);
+  assert.equal(filters[1].createdBy, undefined);
   assert.equal(filters[2].createdBy, undefined);
+  assert.ok(Array.isArray(filters[2].$or));
+  assert.ok(Array.isArray(filters[3].$or));
   assert.equal(filters[3]['header.warehouseId'], undefined);
+  assert.equal(replenishmentScope(creator).createdBy, undefined);
+  assert.ok(Array.isArray(replenishmentScope(actor('ACCOUNTANT')).$or));
+  assert.ok(Array.isArray(replenishmentScope(actor('OWNER')).$or));
 });
 
-test('UTC-RR-034 xem chi tiết RR của người khác trong cùng kho trả 404', async (t) => {
-  const doc = replenishment(actor('SALES'));
+function mockDetail(t, user, doc, purchaseOrders = []) {
   mockTransaction(t);
   read(t, ReplenishmentRequest, 'findById', doc);
-  await assert.rejects(getReplenishment(actor('SALES'), doc._id), {
-    statusCode: 404, message: 'Không tìm thấy dữ liệu',
-  });
+  read(t, Warehouse, 'findById', warehouse);
+  read(t, PurchaseOrder, 'find', purchaseOrders);
+  read(t, User, 'find', [user]);
+  read(t, Product, 'find', [product]);
+  for (const Model of [ApprovalHistory, AuditLog, PurchaseReceipt, ProductBatch]) read(t, Model, 'find', []);
+}
+
+test('UTC-RR-034 xem chi tiết RR của người khác cùng kho trả cờ canEdit theo quyền, trạng thái và PO chặn sửa', async (t) => {
+  const creator = actor('SALES');
+  const colleague = actor('SALES');
+  const accountant = actor('ACCOUNTANT');
+
+  const submitted = replenishment(creator, { workflowStatus: 'SUBMITTED' });
+  mockDetail(t, colleague, submitted);
+  const submittedDetail = await getReplenishment(colleague, submitted._id);
+  assert.equal(submittedDetail.id, submitted._id);
+  assert.equal(submittedDetail.canEdit, true);
+
+  const approvedBlocked = replenishment(creator, { workflowStatus: 'APPROVED' });
+  const livePo = purchaseOrder({ replenishmentRequestId: approvedBlocked._id });
+  livePo.items[0].requestItemId = approvedBlocked.items[0]._id;
+  mockDetail(t, colleague, approvedBlocked, [livePo]);
+  const blockedDetail = await getReplenishment(colleague, approvedBlocked._id);
+  assert.equal(blockedDetail.canEdit, false);
+
+  const approvedReopened = replenishment(creator, { workflowStatus: 'APPROVED' });
+  const cancelledPo = purchaseOrder({ workflowStatus: 'CANCELLED', replenishmentRequestId: undefined });
+  cancelledPo.items[0].requestItemId = approvedReopened.items[0]._id;
+  mockDetail(t, colleague, approvedReopened, [cancelledPo]);
+  const reopenedDetail = await getReplenishment(colleague, approvedReopened._id);
+  assert.equal(reopenedDetail.canEdit, true);
+  assert.equal(reopenedDetail.purchaseOrders[0].workflowStatus, 'CANCELLED');
+  assert.equal(reopenedDetail.purchaseOrders[0].replenishmentRequestId, undefined);
+
+  for (const status of ['REJECTED', 'CLOSED', 'CANCELLED']) {
+    const terminal = replenishment(creator, { workflowStatus: status });
+    mockDetail(t, colleague, terminal);
+    const detail = await getReplenishment(colleague, terminal._id);
+    assert.equal(detail.id, terminal._id);
+    assert.equal(detail.canEdit, false);
+  }
+
+  mockDetail(t, accountant, submitted);
+  const accountantDetail = await getReplenishment(accountant, submitted._id);
+  assert.equal(accountantDetail.canEdit, false);
 });
 
 test('UT-MTD-RR-24 Thủ kho mặc định bị chặn đọc RR trước khi truy vấn chứng từ', async (t) => {
@@ -795,4 +957,56 @@ test('UT-RR-CRQ-05 schema ReplenishmentRequest chấp nhận availableQtySnapsho
   const doc = replenishment(actor('SALES'));
   doc.items[0].details.availableQtySnapshot = '-10';
   await assert.doesNotReject(() => doc.validate());
+});
+
+test('Sales đồng nghiệp cùng kho gọi evaluateLines và suggestLines với requestId của người khác; sai kho bị chặn', async (t) => {
+  const creator = actor('SALES');
+  const colleague = actor('SALES');
+  const doc = replenishment(creator, { workflowStatus: 'DRAFT' });
+  mockEmptySupply(t);
+  read(t, ReplenishmentRequest, 'findById', doc);
+
+  const [evaluated] = await evaluateLines(colleague, {
+    warehouseId: String(warehouse._id),
+    requestId: String(doc._id),
+    neededOn: '2026-12-21',
+    lines: [{ productId: String(product._id), enteredUnit: 'Viên', enteredQty: '5', source: { triggerType: 'MANUAL_OTHER' } }],
+  });
+  assert.equal(evaluated.productId, String(product._id));
+
+  const [suggested] = await suggestLines(colleague, {
+    warehouseId: String(warehouse._id),
+    requestId: String(doc._id),
+    lines: [{ productId: String(product._id) }],
+  });
+  assert.equal(suggested.productId, String(product._id));
+
+  const otherWh = id();
+  const colleagueBoth = actor('SALES', [warehouse._id, otherWh]);
+  await assert.rejects(suggestLines(colleagueBoth, {
+    warehouseId: String(otherWh),
+    requestId: String(doc._id),
+    lines: [{ productId: String(product._id) }],
+  }), { statusCode: 400, message: 'Phiếu đang sửa không thuộc phạm vi' });
+});
+
+test('openRequests tính đủ tổng lượng nhưng ẩn RR nháp chưa gửi trong relatedRequests với Owner', async (t) => {
+  const creator = actor('SALES');
+  const colleague = actor('SALES');
+  const owner = actor('OWNER');
+  const unsentDraft = replenishment(creator, { workflowStatus: 'DRAFT' });
+  mockEmptySupply(t, { requests: [unsentDraft] });
+
+  const input = {
+    warehouseId: String(warehouse._id),
+    neededOn: '2026-12-21',
+    lines: [{ productId: String(product._id), enteredUnit: 'Viên', enteredQty: '5', source: { triggerType: 'MANUAL_OTHER' } }],
+  };
+  const [salesView] = await evaluateLines(colleague, input, undefined, { permission: 'replenishment_request:read' });
+  assert.equal(salesView.pendingRequestQtyBase, '10');
+  assert.deepEqual(salesView.relatedRequests.map((r) => r.id), [unsentDraft.id]);
+
+  const [ownerView] = await evaluateLines(owner, input, undefined, { permission: 'replenishment_request:read' });
+  assert.equal(ownerView.pendingRequestQtyBase, '10');
+  assert.deepEqual(ownerView.relatedRequests, []);
 });

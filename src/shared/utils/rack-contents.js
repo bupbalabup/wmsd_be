@@ -74,7 +74,7 @@ export async function rackContents(locations) {
  return contents;
 }
 
-/** Summarise destination holds without exposing transfer orders or treating planned stock as a pallet. */
+// Tổng hợp thể tích sức chứa và các nhóm giữ chỗ đích của ô kho cho bản đồ 3D (không phải hàm duyệt mảng map).
 export function mapCapacity(location, warehouse, contents, load) {
  const capacityVolumeMm3 = storageCapacityVolume(location, warehouse);
  const reserved = load?.reserved ?? [];
@@ -109,10 +109,7 @@ export function mapCapacity(location, warehouse, contents, load) {
  return info;
 }
 
-/**
- * 19/12/2026 (user request): fill state of a STORAGE location on the 3D map (binFillState). `load` is the locationLoads
- * entry read with includeReservations, so occupied and reserved rows carry their products (volume and unit weight).
- */
+// Tính trạng thái độ đầy của ô STORAGE trên bản đồ kho 3D từ dữ liệu tồn thực tế và giữ chỗ đích (locationLoads).
 export function binFill(location, warehouse, contents, load) {
  if(location.locationType!=='STORAGE')return undefined;
  const rows=[...(load?.occupied??[]),...(load?.reserved??[])].filter(row=>row.product);

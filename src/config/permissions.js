@@ -38,7 +38,7 @@ export const PERMISSION_CATALOGUE = [
   { code: 'notification:mark_read', description: 'Đánh dấu đã đọc thông báo của chính mình', uc: ['UC-161'], roles: [OWNER, WAREHOUSE, SALES, ACCOUNTANT] },
   { code: 'replenishment_request:read', description: 'Xem danh sách/chi tiết yêu cầu bổ sung hàng (RR)', uc: ['UC-01', 'UC-02'], roles: [OWNER, ACCOUNTANT, SALES] },
   { code: 'replenishment_request:create', description: 'Tạo yêu cầu bổ sung hàng', uc: ['UC-03'], roles: [SALES] },
-  { code: 'replenishment_request:update', description: 'Sửa/gửi lại RR nháp của mình', uc: ['UC-04', 'UC-06'], roles: [SALES] },
+  { code: 'replenishment_request:update', description: 'Sửa, gửi duyệt và rút/hủy đề nghị nhập hàng chưa duyệt trong phạm vi kho được giao', uc: ['UC-04', 'UC-06'], roles: [SALES] },
   { code: 'replenishment_request:approve', description: 'Duyệt/từ chối/trả lại RR (không phải người lập)', uc: ['UC-05'], roles: [OWNER] },
 
   { code: 'purchase_order:read', description: 'Xem PO (Warehouse chỉ trong phạm vi nhận hàng)', uc: ['UC-07', 'UC-08'], roles: [OWNER, ACCOUNTANT, WAREHOUSE] },

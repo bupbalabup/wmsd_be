@@ -63,6 +63,7 @@ export function isRrPo(po) {
   );
 }
 
+// Trả về mã quyền cần kiểm tra khi quản lý đơn: PO từ RR dùng purchase_order:update, PO trực tiếp dùng quyền riêng.
 export const poPermission = (po) =>
   isRrPo(po) ? "purchase_order:update" : PO_DIRECT_PERMISSION;
 
@@ -185,7 +186,7 @@ export async function incomingByProduct(productIds, warehouseIds, session) {
   return result;
 }
 
-// Status of a PO that still has something to receive: PARTIAL once any stock was posted.
+// Suy ra trạng thái nhận cho PO vẫn còn hàng chờ nhận: PARTIAL khi đã có lượng ghi sổ, ngược lại là OPEN.
 export const receivingStatus = (quantities) =>
   quantities.some((row) => exact(row.receivedQtyBase).gt(0))
     ? "PARTIAL"
@@ -254,7 +255,7 @@ export async function returnToDraftBlocker(po, session) {
   }
   return null;
 }
-// PO status follows posted stock only; this flags drafts still being received.
+// Trả về Set các purchaseOrderId đang có phiếu kiểm nhận nháp hoặc phiếu nhập mua nháp (trạng thái PO chỉ theo tồn đã ghi sổ).
 export async function openReceivingWorkIds(orders) {
   const poIds = orders
     .filter((o) => ["OPEN", "PARTIAL"].includes(o.workflowStatus))

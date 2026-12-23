@@ -145,6 +145,7 @@ export async function lockProducts(productIds, session) {
   }
 }
 
+// Khóa sản phẩm và kiểm tra việc giảm tồn có làm thiếu hàng đã cam kết cho yêu cầu khách hàng không (ném 409 nếu khả dụng âm).
 export async function assertNetDecrease(
   decreaseByProduct,
   session,

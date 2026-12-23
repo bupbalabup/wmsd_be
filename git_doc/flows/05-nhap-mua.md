@@ -9,7 +9,7 @@
 ## Cách xử lý
 
 1. Mở PO đang nhận được hàng. Xem số đã đặt, đã ghi sổ, phần đã đóng và nháp liên quan. Chọn đúng dòng sản phẩm.
-2. Nhập lượng thực nhận, đơn vị, lô và kết quả kiểm tra. Lưu nháp để đối chiếu hoặc sửa trước khi ghi sổ.
+2. Nhập lượng thực nhận, đơn vị, lô và kết quả kiểm tra. Khi tạo lô mới trên phiếu nhập mua, số đơn vị gốc mỗi thùng (`piecesPerCarton`) được điền sẵn theo lô đã xác minh gần nhất của sản phẩm, còn kích thước hộp tự tính theo kích thước một đơn vị gốc; nhân viên kho đối chiếu bao bì thực nhận và có thể sửa trước khi lưu. Lưu nháp để đối chiếu hoặc sửa trước khi ghi sổ.
 3. Ghi sổ phần được chấp nhận. Hệ thống ghi giao dịch nhập, tăng tồn tại ô STAGING mặc định đúng lượng thực nhận, cập nhật tiến độ PO và tạo việc cất hàng đủ điều kiện. Từ lúc này hàng đã thuộc tồn kho của kho nhận, được tính vào lượng bán được và có thể xuất ngay. Chi tiết phiếu hiển thị ô tập kết đã được ghi tăng.
 4. Mở [lệnh cất hàng](07-cat-hang.md) để đưa hàng lên kệ. Nếu còn thiếu, tiếp tục nhận bằng phiếu mới hoặc xử lý đóng thiếu trên PO.
 

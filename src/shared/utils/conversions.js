@@ -419,8 +419,8 @@ export function normalizedEnteredQty(
   return quantity.toFixed();
 }
 
-// BR-08 across every live PO line of one RR line: the total may pass the approval only by less than one carton of a whole-carton line,
-// and non-carton lines alone must stay strictly below the approved quantity when rounding is used.
+// Kiểm tra quy tắc BR-08 trên toàn bộ các dòng PO còn hiệu lực của cùng 1 dòng RR:
+// chỉ được vượt lượng duyệt ít hơn 1 thùng nguyên của dòng đặt thùng, và phần không tính thùng phải nhỏ hơn lượng duyệt.
 export function groupWithinApproved(lines, approvedBase) {
   const total = lines.reduce(
     (sum, line) => sum.plus(line.qtyBase.toString()),

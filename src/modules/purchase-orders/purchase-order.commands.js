@@ -103,6 +103,7 @@ async function orderedByRrLine(
 }
 const orderedTotal = (lines) =>
   lines.reduce((sum, row) => sum.plus(String(row.qtyBase)), exact("0"));
+// Cập nhật updatedAt của RR nguồn trong transaction để các thao tác đồng thời trên cùng RR chạy tuần tự, tránh xung đột.
 async function touchReplenishment(request, session) {
   const updatedAt = new Date(
     Math.max(Date.now(), (request.updatedAt?.getTime() ?? 0) + 1),
@@ -117,6 +118,7 @@ async function touchReplenishment(request, session) {
 const createPermission = (isRr) =>
   isRr ? "purchase_order:create" : PO_DIRECT_PERMISSION;
 
+// Khi client gửi trùng creationKey của PO, đọc lại chứng từ và kiểm tra lại quyền tạo tương ứng (RR hoặc trực tiếp).
 async function replayPoCreate(id, actor, session) {
   const po = await findPurchase(id, actor, session, { kind: "PO" });
   requirePermission(actor, createPermission(isRrPo(po)));
@@ -128,6 +130,7 @@ async function findManagedPurchaseOrder(id, actor, session) {
   return po;
 }
 
+// Tìm sản phẩm còn hoạt động để đưa vào PO; ném validationError nếu không tồn tại hoặc đã ngừng bán.
 async function activeProduct(productId, session) {
   const product = await Product.findOne({
     _id: productId,
@@ -154,6 +157,7 @@ function requireWholeQuantity(line, product, uomCode, enteredUom, isCarton) {
   }
 }
 
+// Tính hệ số quy đổi theo đơn vị tính giá và thành tiền lineAmount cho một dòng PO.
 async function pricedLine(product, line, qtyBase, session) {
   const priceFactor = await resolvePurchasePriceFactor(
     product,
@@ -173,6 +177,7 @@ async function pricedLine(product, line, qtyBase, session) {
   };
 }
 
+// Validate từng dòng PO trực tiếp (chống trùng sản phẩm, giữ nguyên quy đổi cũ nếu không đổi đơn vị) và tính sẵn thành tiền.
 async function directDraftItems(lines, previous, session, cartonCodes) {
   const items = [];
   const seenProducts = new Set();
@@ -222,6 +227,7 @@ async function directDraftItems(lines, previous, session, cartonCodes) {
   return items;
 }
 
+// Validate kho, nhà cung cấp, nguồn RR đã duyệt cùng hạn mức BR-08 rồi dựng mảng dòng hàng (kèm giá và quy đổi) cho PO nháp.
 async function draftItems(
   actor,
   input,

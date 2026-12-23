@@ -14,7 +14,12 @@ import {
 } from "../../models/runtime.js";
 import { exact } from "../../models/model-utils.js";
 import { checkBinCapacity } from "../../models/capacity.js";
-import { ApiError, ERROR_CODES, validationError, versionConflict } from "./ApiError.js";
+import {
+  ApiError,
+  ERROR_CODES,
+  validationError,
+  versionConflict,
+} from "./ApiError.js";
 import { newId, same, hash } from "./document-command.js";
 import { cartonUnitCode } from "./conversions.js";
 import {
@@ -31,8 +36,7 @@ export const remainingReservation = (row) =>
     .minus(String(row.releasedQty))
     .minus(String(row.movedQty));
 
-// Initialization and ordinary stock commands serialize on the same warehouse.
-// This also covers newly created bins outside an opening draft's original scope.
+// Tăng stockOperationVersion theo thứ tự ID để khóa tuần tự mọi lệnh tồn kho trên cùng kho, kể cả ô mới tạo.
 export async function guardWarehouses(ids, session) {
   for (const warehouseId of [
     ...new Set(ids.filter(Boolean).map(String)),
@@ -45,39 +49,70 @@ export async function guardWarehouses(ids, session) {
     if (!warehouse) throw validationError("Kho đã ngừng hoạt động");
   }
 }
+
 /** Locked locations -> the slip that locks them. Usable wherever only `has(locationId)` is needed. */
 export async function stocktakeLocks(locationIds, session) {
   const ids = [...new Set((locationIds || []).filter(Boolean).map(String))];
   if (!ids.length) return new Map();
-  const locks = await StocktakeLocationLock.find({ locationId: { $in: ids }, status: "LOCKED" })
-    .select("locationId stocktakeId").session(session).lean();
+  const locks = await StocktakeLocationLock.find({
+    locationId: { $in: ids },
+    status: "LOCKED",
+  })
+    .select("locationId stocktakeId")
+    .session(session)
+    .lean();
   if (!locks.length) return new Map();
-  const slips = await Stocktake.find({ _id: { $in: locks.map((lock) => lock.stocktakeId) } })
-    .select("documentNo").session(session).lean();
-  const numbers = new Map(slips.map((slip) => [String(slip._id), slip.documentNo]));
-  return new Map(locks.map((lock) => [String(lock.locationId), {
-    stocktakeId: String(lock.stocktakeId),
-    stocktakeNo: numbers.get(String(lock.stocktakeId)) ?? null,
-  }]));
+  const slips = await Stocktake.find({
+    _id: { $in: locks.map((lock) => lock.stocktakeId) },
+  })
+    .select("documentNo")
+    .session(session)
+    .lean();
+  const numbers = new Map(
+    slips.map((slip) => [String(slip._id), slip.documentNo]),
+  );
+  return new Map(
+    locks.map((lock) => [
+      String(lock.locationId),
+      {
+        stocktakeId: String(lock.stocktakeId),
+        stocktakeNo: numbers.get(String(lock.stocktakeId)) ?? null,
+      },
+    ]),
+  );
 }
+
 /** Names every locked location and its slip, so the warehouse knows which stocktake to finish first. */
 async function stocktakeLockedError(locationIds, session) {
   const locks = await stocktakeLocks(locationIds, session);
   const rows = await WarehouseLocation.find({ _id: { $in: [...locks.keys()] } })
-    .select("code name").sort({ code: 1 }).session(session).lean();
+    .select("code name")
+    .sort({ code: 1 })
+    .session(session)
+    .lean();
   const locations = rows.map((row) => ({
     locationId: String(row._id),
     locationName: row.name?.trim() || row.code,
     ...locks.get(String(row._id)),
   }));
   const bySlip = Map.groupBy(locations, (row) => row.stocktakeNo);
-  const text = [...bySlip].map(([slip, group]) =>
-    `Ô ${group.map((row) => row.locationName).join(", ")} đang khóa kiểm kê${slip ? ` theo phiếu ${slip}` : ""}`).join(". ");
-  return new ApiError(400, `${text}. Hãy hoàn thành phiếu kiểm kê rồi thực hiện lại.`, {
-    code: ERROR_CODES.STOCKTAKE_LOCKED,
-    details: { locations },
-  });
+  const text = [...bySlip]
+    .map(
+      ([slip, group]) =>
+        `Ô ${group.map((row) => row.locationName).join(", ")} đang khóa kiểm kê${slip ? ` theo phiếu ${slip}` : ""}`,
+    )
+    .join(". ");
+  return new ApiError(
+    400,
+    `${text}. Hãy hoàn thành phiếu kiểm kê rồi thực hiện lại.`,
+    {
+      code: ERROR_CODES.STOCKTAKE_LOCKED,
+      details: { locations },
+    },
+  );
 }
+
+// Khóa tuần tự kho và các vị trí bằng cách tăng operationVersion, đồng thời chặn vị trí ngừng hoạt động hoặc đang khóa kiểm kê.
 export async function guardLocations(ids, session) {
   const scoped = await WarehouseLocation.find({
     _id: { $in: ids.filter(Boolean) },
@@ -174,6 +209,7 @@ export async function sourceContext(id, session) {
   return { balance, point, batch, product, location };
 }
 
+// Tìm hoặc tự tạo mới StockHoldingPoint và InventoryBalance (tồn = 0) tương ứng cho ô/lô/chất lượng/chủ sở hữu (có ghi DB).
 export async function balanceAt(pointFields, source, qualityStatus, session) {
   let point = await StockHoldingPoint.findOne(pointFields).session(session);
   if (!point)
@@ -250,10 +286,8 @@ export async function freeQuantity(balance, session, excludeTaskId) {
     .minus(reserved)
     .minus(pending);
 }
-/**
- * Same result as freeQuantity() for many balances at once (Map balanceId -> Decimal) using a constant number of
- * queries instead of ~6 per balance. Used by read-only listings (low-stock alerts, owner dashboard).
- */
+// Tính lượng tồn rảnh (Map balanceId -> Decimal) theo lô cho nhiều balance bằng số query cố định, nhận session để dùng được trong transaction
+// (khác với freeQuantities ở stock-availability-read.js chỉ phục vụ luồng đọc không nhận session).
 export async function freeQuantities(balances, session) {
   const result = new Map();
   if (!balances.length) return result;
@@ -364,6 +398,7 @@ export async function unreservedPendingTaskQuantity(
   );
   return pending.gt(covered) ? pending.minus(covered) : exact("0");
 }
+// Khởi tạo document StockTransaction mới trong bộ nhớ (chưa lưu DB) kèm hash khóa chống trùng để gom các dòng movements.
 export function beginStock(document, user, operation, input) {
   const requestHash = hash({
     document: String(document._id),

@@ -251,7 +251,7 @@ export async function getCustomerRequest(user, id) {
     const replenishment = await ReplenishmentRequest.findOne(
       currentSalesReplenishmentFilter(order._id),
     )
-      .select("documentNo workflowStatus header.warehouseId createdBy")
+      .select("documentNo workflowStatus header.warehouseId header.submittedAt createdBy")
       .session(session)
       .lean();
     result.hasReplenishment = Boolean(replenishment);
