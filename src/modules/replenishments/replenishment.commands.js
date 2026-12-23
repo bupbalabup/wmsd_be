@@ -70,8 +70,10 @@ import {
 import { transaction } from "../../shared/utils/persistence.js";
 import {
   CANCEL_PERMISSIONS,
+  EDITABLE_STATUSES,
+  UPDATE_PERMISSION,
+  canReadReplenishment,
   idString,
-  visibleDraft,
 } from "./replenishment.access.js";
 
 export async function readRequest(id, user, session) {
@@ -81,13 +83,7 @@ export async function readRequest(id, user, session) {
     user,
     session,
   );
-  const role = currentRole(user)?.code;
-  if (
-    (["SALES", "WAREHOUSE"].includes(role) &&
-      !same(document.createdBy, user._id)) ||
-    !visibleDraft(user, document)
-  )
-    throw notFoundError();
+  if (!canReadReplenishment(user, document)) throw notFoundError();
   return document;
 }
 
@@ -360,24 +356,24 @@ async function submission(document, user, session) {
   });
   document.workflowStatus = "SUBMITTED";
 }
-const editableStatuses = ["DRAFT", "SUBMITTED", "APPROVED"];
-
-function requireRequestCreator(document, actor) {
-  if (!same(document.createdBy, actor._id))
-    throw forbiddenError("Chỉ người lập được sửa");
-}
 async function requireNoPurchaseOrder(requestId, session) {
   const po = await PurchaseOrder.findOne({ replenishmentRequestId: requestId })
     .select("documentNo")
     .session(session);
   if (po) throw validationError(`Đã có đơn mua ${po.documentNo}`);
 }
-export async function requireEditableRequest(user, requestId) {
-  const document = await readRequest(requestId, user);
-  requireRequestCreator(document, user);
-  if (!editableStatuses.includes(document.workflowStatus))
+
+async function assertEditableRequest(document, session) {
+  if (!EDITABLE_STATUSES.includes(document.workflowStatus))
     throw validationError("Yêu cầu không còn được sửa");
-  await requireNoPurchaseOrder(document._id);
+  await requireNoPurchaseOrder(document._id, session);
+}
+
+export async function requireEditableRequest(user, requestId, session) {
+  requirePermission(user, UPDATE_PERMISSION);
+  const document = await readRequest(requestId, user, session);
+  await assertEditableRequest(document, session);
+  return document;
 }
 
 export async function getReplenishmentOptions(
@@ -553,19 +549,15 @@ export function updateReplenishment(user, id, input) {
     id,
     input,
     async (subjectId, actor, session) => {
-      const document = await readRequest(subjectId, actor, session);
-      requirePermission(actor, "replenishment_request:update");
-      requireRequestCreator(document, actor);
+      requirePermission(actor, UPDATE_PERMISSION);
+      await readRequest(subjectId, actor, session);
     },
     async (session, actor) => {
       const document = await readRequest(id, actor, session);
       checkVersion(document, input.expectedVersion);
-      requireRequestCreator(document, actor);
       const before = replenishmentSnapshot(document);
       const statusBefore = document.workflowStatus;
-      if (!editableStatuses.includes(statusBefore))
-        throw validationError("Yêu cầu không còn được sửa");
-      await requireNoPurchaseOrder(document._id, session);
+      await assertEditableRequest(document, session);
       // Header first: a changed warehouse gets its own message before line evaluation refuses the scope.
       const nextHeader = await header(input, actor, session, document.header);
       document.items = await items(input, actor, session, document.items, id);
@@ -618,8 +610,6 @@ export function submitReplenishment(user, id, input) {
       const document = await readRequest(id, actor, session);
       const before = replenishmentSnapshot(document);
       checkVersion(document, input.expectedVersion);
-      if (!same(document.createdBy, actor._id))
-        throw forbiddenError("Chỉ người lập được gửi");
       if (document.workflowStatus !== "DRAFT")
         throw validationError("Yêu cầu không thể gửi ở trạng thái hiện tại");
       await assessSavedRequest(document, actor, session, input.evaluations);
@@ -649,6 +639,8 @@ export function reviewReplenishment(user, id, input) {
       checkVersion(document, input.expectedVersion);
       if (same(document.createdBy, actor._id))
         throw forbiddenError("Người duyệt phải khác người lập");
+      if (same(document.header.submittedBy, actor._id))
+        throw forbiddenError("Người duyệt phải khác người gửi duyệt");
       if (document.workflowStatus !== "SUBMITTED")
         throw validationError("Chỉ duyệt yêu cầu đã gửi");
       if (!input.reason?.trim())
@@ -721,7 +713,7 @@ export function reviewReplenishment(user, id, input) {
         decision: input.decision,
         reason: input.reason,
         itemDecisions,
-        requestedBy: document.createdBy,
+        requestedBy: document.header.submittedBy ?? document.createdBy,
         decidedBy: actor._id,
         decidedAt: new Date(),
         recordedAt: new Date(),
@@ -759,12 +751,9 @@ function authorizeCancellation(actor, document, status) {
     requirePermission(actor, "replenishment_request:approve");
     return;
   }
-  if (
-    !["DRAFT", "SUBMITTED"].includes(status) ||
-    !same(document.createdBy, actor._id)
-  )
-    throw forbiddenError("Chỉ người lập được rút yêu cầu chưa duyệt");
-  requirePermission(actor, "replenishment_request:update");
+  if (!["DRAFT", "SUBMITTED"].includes(status))
+    throw validationError("Yêu cầu không thể rút/hủy ở trạng thái hiện tại");
+  requirePermission(actor, UPDATE_PERMISSION);
 }
 
 export function cancelReplenishment(user, id, input) {
@@ -779,10 +768,7 @@ export function cancelReplenishment(user, id, input) {
       // Older cancellation receipts have no statusBefore. An approved RR keeps its approval revision when cancelled.
       const statusBefore =
         operation.statusBefore ??
-        (document.header.approvedRevision != null ||
-        !same(document.createdBy, actor._id)
-          ? "APPROVED"
-          : "DRAFT");
+        (document.header.approvedRevision != null ? "APPROVED" : "DRAFT");
       authorizeCancellation(actor, document, statusBefore);
     },
     async (session, actor) => {

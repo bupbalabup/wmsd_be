@@ -5,10 +5,19 @@ import { hasPermission } from "../../shared/utils/access.js";
 import { currentRole, rolePermissions } from "../../shared/utils/userRole.js";
 
 export const READ_PERMISSION = "replenishment_request:read";
+export const UPDATE_PERMISSION = "replenishment_request:update";
+export const EDITABLE_STATUSES = ["DRAFT", "SUBMITTED", "APPROVED"];
 export const CANCEL_PERMISSIONS = [
-  "replenishment_request:update",
+  UPDATE_PERMISSION,
   "replenishment_request:approve",
 ];
+
+export function canReadSharedReplenishments(user) {
+  return (
+    hasPermission(user, READ_PERMISSION) &&
+    hasPermission(user, UPDATE_PERMISSION)
+  );
+}
 export const idString = (value) => {
   if (value == null) return null;
   const text = String(value._id ?? value);
@@ -27,9 +36,13 @@ export function canAccessWarehouse(user, warehouseId) {
 }
 
 export function canReadReplenishment(user, document) {
+  if (
+    !hasPermission(user, READ_PERMISSION) ||
+    !canAccessWarehouse(user, document.header?.warehouseId)
+  )
+    return false;
+  if (canReadSharedReplenishments(user)) return true;
   return (
-    hasPermission(user, READ_PERMISSION) &&
-    canAccessWarehouse(user, document.header?.warehouseId) &&
     (!["SALES", "WAREHOUSE"].includes(currentRole(user)?.code) ||
       sameId(document.createdBy, user._id)) &&
     visibleDraft(user, document)
@@ -43,13 +56,14 @@ export const visibleDraft = (user, document) =>
 // authenticate/checkPermission authorize the request before this record filter.
 export function replenishmentScope(user) {
   const role = currentRole(user);
-  if (!role || !rolePermissions(user).includes(READ_PERMISSION))
+  if (!hasPermission(user, READ_PERMISSION))
     throw new ApiError(403, "Bạn không có quyền xem yêu cầu bổ sung hàng");
   const scope = { documentKind: "REPLENISHMENT" };
   if (role.code !== "OWNER")
     scope["header.warehouseId"] = {
       $in: (user.warehouseIds || []).map(objectId),
     };
+  if (canReadSharedReplenishments(user)) return scope;
   if (role.code === "SALES" || role.code === "WAREHOUSE")
     scope.createdBy = objectId(user._id);
   else

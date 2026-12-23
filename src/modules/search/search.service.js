@@ -4,6 +4,7 @@ import { hasPermission, isOwner } from "../../shared/utils/access.js";
 import { escapeRegex } from "../../shared/utils/domain.js";
 import { currentRole } from "../../shared/utils/userRole.js";
 import { customerRequestScopeFilter } from "../customer-requests/customer-request.access.js";
+import { replenishmentScope } from "../replenishments/replenishment.access.js";
 
 // UC-146. Global quick search. Each group is searched only when the caller holds its read
 // permission; documents are limited to the caller's assigned warehouses unless they are the store owner.
@@ -16,7 +17,6 @@ export const searchQuery = z.object({
 
 const DOCUMENT_GROUPS = [
   { key: "purchase_orders", label: "Đơn mua hàng", model: "PurchaseOrder", permission: "purchase_order:read", path: "/purchase-orders" },
-  { key: "replenishment_requests", label: "Đề nghị nhập hàng", model: "ReplenishmentRequest", permission: "replenishment_request:read", path: "/replenishments", privateDrafts: true },
   { key: "goods_receipts", label: "Phiếu nhập kho", model: "GoodsReceipt", permission: "goods_receipt_other:read", path: "/receipts" },
   { key: "sales_goods_issues", label: "Phiếu xuất kho", model: "SalesGoodsIssue", permission: "goods_issue:read", path: "/goods-issues", privateDrafts: true, labels: { RELEASED: "Chờ xuất", IN_PROGRESS: "Đang xuất" } },
   { key: "stocktakes", label: "Kiểm kê", model: "Stocktake", permission: "stocktake:read", path: "/stocktakes" },
@@ -78,6 +78,21 @@ export async function quickSearch(user, { q, limit }) {
   add("customer_requests", "Yêu cầu khách hàng", "customer_request:read", async () =>
     (await m.CustomerRequest.find({ documentNo: pattern, ...await customerRequestScopeFilter(user) }).sort({ createdAt: -1 }).limit(limit).select("documentNo workflowStatus createdAt").lean())
       .map((d) => item(d._id, d.documentNo, STATUS_LABELS[d.workflowStatus] || d.workflowStatus, `/customer-requests/${encodeURIComponent(String(d._id))}`)));
+  add("replenishment_requests", "Đề nghị nhập hàng", "replenishment_request:read", async () =>
+    (await m.ReplenishmentRequest.find({ documentNo: pattern, ...replenishmentScope(user) })
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .select("documentNo workflowStatus createdAt")
+      .lean())
+      .map((d) =>
+        item(
+          d._id,
+          d.documentNo,
+          STATUS_LABELS[d.workflowStatus] || d.workflowStatus,
+          `/replenishments/${encodeURIComponent(String(d._id))}`,
+        ),
+      ),
+  );
   for (const group of DOCUMENT_GROUPS) {
     const returns = group.model === "CustomerReturn" || group.model === "SupplierReturn";
     const returnScope = group.model === "CustomerReturn" && hasPermission(user, "customer_return:create")

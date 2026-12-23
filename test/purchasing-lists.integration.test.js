@@ -584,4 +584,173 @@ describe('Mua & nhập hàng — tìm theo sản phẩm và theo dõi RR', {
     await expectRows(fx.worker, PO, { ...filters, status: 'DRAFT' }, []);
     await expectRows(fx.worker, PO, { ...filters, outstanding: 'NO' }, []);
   });
+
+  describe('Phương án A — Sales cùng kho thao tác RR theo quyền cập nhật', () => {
+    async function colleagueOf(fx) {
+      const created = await m.User.create({
+        username: `sales-b-${key()}`, fullName: 'Sales B', passwordHash: 'test-only-unused',
+        roleId: fx.sales.roleId._id, warehouseIds: [fx.warehouse._id],
+      });
+      return m.User.findById(created._id).populate('roleId');
+    }
+
+    function draftBody(fx, overrides = {}) {
+      return {
+        ...scope(fx), neededOn: saigonDateOnly(), triggerReason: 'Bổ sung hàng', action: 'SAVE_DRAFT', creationKey: key(),
+        lines: [{
+          productId: id(fx.product), enteredUnit: 'Viên', enteredQty: '20',
+          independentNeedConfirmed: true, independentNeedReason: 'Nhu cầu riêng của khách hàng',
+        }],
+        ...overrides,
+      };
+    }
+
+    test('nháp chưa gửi: đồng nghiệp cùng kho tìm kiếm nhanh, xem, tải options/lots/evaluate/suggestions, sửa và gửi duyệt', async () => {
+      const fx = await createFixture();
+      const outside = await createFixture();
+      const salesB = await colleagueOf(fx);
+
+      const created = await post(fx.sales, RR, draftBody(fx));
+      const rr = await m.ReplenishmentRequest.findById(created.id).orFail();
+      const rrUrl = `${RR}/${encodeURIComponent(id(rr))}`;
+
+      await expectRows(salesB, RR, { ...scope(fx), status: 'DRAFT' }, [rr]);
+      await expectRows(salesB, RR, { ...scope(fx), search: rr.documentNo }, [rr]);
+
+      const searchQ = encodeURIComponent(rr.documentNo);
+      const salesBSearch = await api('GET', `/search?q=${searchQ}&limit=5`, undefined, salesB);
+      assert.equal(salesBSearch.status, 200, JSON.stringify(salesBSearch.body));
+      const salesBGroup = salesBSearch.body.data.groups.find(g => g.key === 'replenishment_requests');
+      assert.deepEqual(salesBGroup?.items.map(item => item.id), [id(rr)]);
+
+      for (const hiddenActor of [outside.sales, fx.owner]) {
+        const res = await api('GET', `/search?q=${searchQ}&limit=5`, undefined, hiddenActor);
+        assert.equal(res.status, 200, JSON.stringify(res.body));
+        const group = res.body.data.groups.find(g => g.key === 'replenishment_requests');
+        assert.ok(!group?.items.some(item => item.id === id(rr)), JSON.stringify(res.body));
+      }
+
+      const detail = await api('GET', rrUrl, undefined, salesB);
+      assert.equal(detail.status, 200, JSON.stringify(detail.body));
+      assert.equal(detail.body.data.canEdit, true);
+      assert.equal(String(detail.body.data.createdBy), id(fx.sales));
+
+      const options = await api('GET', `${RR}/options?mode=CREATE&requestId=${encodeURIComponent(id(rr))}`, undefined, salesB);
+      assert.equal(options.status, 200, JSON.stringify(options.body));
+      const lots = await api('GET', `${RR}/options/lots?${new URLSearchParams({
+        productId: id(fx.product), warehouseId: id(fx.warehouse), requestId: id(rr),
+      })}`, undefined, salesB);
+      assert.equal(lots.status, 200, JSON.stringify(lots.body));
+      const evaluated = await api('POST', `${RR}/evaluate`, {
+        ...scope(fx), requestId: id(rr), neededOn: saigonDateOnly(),
+        lines: [{ productId: id(fx.product), enteredUnit: 'Viên', enteredQty: '30', source: { triggerType: 'MANUAL_OTHER' } }],
+      }, salesB);
+      assert.equal(evaluated.status, 200, JSON.stringify(evaluated.body));
+      const suggested = await api('POST', `${RR}/suggestions`, {
+        ...scope(fx), requestId: id(rr), lines: [{ productId: id(fx.product) }],
+      }, salesB);
+      assert.equal(suggested.status, 200, JSON.stringify(suggested.body));
+
+      const updated = await api('PUT', rrUrl, {
+        ...scope(fx), neededOn: saigonDateOnly(), triggerReason: 'Sales B chỉnh lại',
+        expectedVersion: rr.version, operationKey: key(),
+        lines: [{
+          id: id(rr.items[0]), productId: id(fx.product), enteredUnit: 'Viên', enteredQty: '30',
+          independentNeedConfirmed: true, independentNeedReason: 'Cập nhật theo khách hàng',
+        }],
+      }, salesB);
+      assert.equal(updated.status, 200, JSON.stringify(updated.body));
+      assert.deepEqual([updated.body.data.workflowStatus, updated.body.data.version], ['DRAFT', 2]);
+      const afterEdit = await m.ReplenishmentRequest.findById(rr._id).orFail();
+      assert.equal(String(afterEdit.createdBy), id(fx.sales));
+      assert.equal(String(afterEdit.updatedBy), id(salesB));
+
+      const submitted = await post(salesB, path(RR, afterEdit, 'submit'), command(afterEdit));
+      assert.deepEqual([submitted.workflowStatus, submitted.version], ['SUBMITTED', 3]);
+      const afterSubmit = await m.ReplenishmentRequest.findById(rr._id).orFail();
+      assert.equal(String(afterSubmit.createdBy), id(fx.sales));
+      assert.equal(String(afterSubmit.header.submittedBy), id(salesB));
+      assert.equal(String(afterSubmit.submissions.at(-1).submittedBy), id(salesB));
+
+      const approved = await post(fx.owner, path(RR, afterSubmit, 'review'), command(afterSubmit, {
+        decision: 'APPROVE', reason: 'Đồng ý sau khi Sales B gửi',
+        lines: afterSubmit.items.map(item => ({ lineId: id(item), approvedQtyBase: '30' })),
+      }));
+      assert.equal(approved.workflowStatus, 'APPROVED');
+      const history = await m.ApprovalHistory.findOne({ subjectId: rr._id }).sort({ recordedAt: -1 }).orFail();
+      assert.equal(String(history.requestedBy), id(salesB));
+      const notice = await m.Notification.findOne({ sourceId: rr._id, recipientId: salesB._id, sourceVersion: approved.version });
+      assert.ok(notice, 'Thông báo duyệt phải gửi cho người gửi duyệt thực tế (Sales B)');
+    });
+
+    test('rút/hủy nháp của đồng nghiệp không bị 404 sau hủy và replay idempotent', async () => {
+      const fx = await createFixture();
+      const salesB = await colleagueOf(fx);
+      const created = await post(fx.sales, RR, draftBody(fx));
+      const rr = await m.ReplenishmentRequest.findById(created.id).orFail();
+      const cancelBody = command(rr, { reason: 'Hủy nháp trùng' });
+
+      const cancelled = await post(salesB, path(RR, rr, 'cancel'), cancelBody);
+      assert.equal(cancelled.workflowStatus, 'CANCELLED');
+      const saved = await m.ReplenishmentRequest.findById(rr._id).orFail();
+      assert.equal(String(saved.createdBy), id(fx.sales));
+      assert.equal(String(saved.cancelledBy), id(salesB));
+
+      const detail = await api('GET', `${RR}/${encodeURIComponent(id(rr))}`, undefined, salesB);
+      assert.equal(detail.status, 200, JSON.stringify(detail.body));
+      assert.equal(detail.body.data.workflowStatus, 'CANCELLED');
+      assert.equal(detail.body.data.canEdit, false);
+
+      const replayed = await post(salesB, path(RR, rr, 'cancel'), cancelBody);
+      assert.equal(replayed.replayed, true);
+      assert.equal(replayed.workflowStatus, 'CANCELLED');
+    });
+
+    test('APPROVED có PO chặn sửa → hủy PO cuối → đồng nghiệp sửa gửi duyệt lại, xung đột 409 và replay PUT', async () => {
+      const fx = await createFixture();
+      const salesB = await colleagueOf(fx);
+      const rr = await approve(fx);
+      const rrUrl = `${RR}/${encodeURIComponent(id(rr))}`;
+      const po = await order(fx, rr, [20]);
+
+      const blockedDetail = await api('GET', rrUrl, undefined, salesB);
+      assert.equal(blockedDetail.status, 200, JSON.stringify(blockedDetail.body));
+      assert.equal(blockedDetail.body.data.canEdit, false);
+
+      const editBody = {
+        ...scope(fx), neededOn: saigonDateOnly(), triggerReason: 'Điều chỉnh sau hủy PO',
+        expectedVersion: rr.version, operationKey: key(),
+        lines: [{
+          id: id(rr.items[0]), productId: id(fx.product), enteredUnit: 'Viên', enteredQty: '50',
+          independentNeedConfirmed: true, independentNeedReason: 'Cập nhật lại số lượng',
+        }],
+      };
+      const blockedUpdate = await api('PUT', rrUrl, editBody, salesB);
+      assert.equal(blockedUpdate.status, 400, JSON.stringify(blockedUpdate.body));
+
+      await post(fx.accountant, path(PO, po, 'cancel'), command(po, { reason }));
+
+      const reopenedDetail = await api('GET', rrUrl, undefined, salesB);
+      assert.equal(reopenedDetail.status, 200, JSON.stringify(reopenedDetail.body));
+      assert.equal(reopenedDetail.body.data.canEdit, true);
+      const cancelledPo = reopenedDetail.body.data.purchaseOrders.find(row => id(row) === id(po));
+      assert.equal(cancelledPo?.workflowStatus, 'CANCELLED');
+      assert.equal(cancelledPo?.replenishmentRequestId, undefined);
+
+      const updated = await api('PUT', rrUrl, editBody, salesB);
+      assert.equal(updated.status, 200, JSON.stringify(updated.body));
+      assert.deepEqual([updated.body.data.workflowStatus, updated.body.data.version], ['SUBMITTED', rr.version + 1]);
+      const saved = await m.ReplenishmentRequest.findById(rr._id).orFail();
+      assert.equal(saved.header.approvedRevision, undefined);
+      assert.equal(String(saved.header.submittedBy), id(salesB));
+
+      const conflict = await api('PUT', rrUrl, { ...editBody, operationKey: key() }, fx.sales);
+      assert.equal(conflict.status, 409, JSON.stringify(conflict.body));
+
+      const replayed = await api('PUT', rrUrl, editBody, salesB);
+      assert.equal(replayed.status, 200, JSON.stringify(replayed.body));
+      assert.equal(replayed.body.data.replayed, true);
+      assert.equal(replayed.body.data.version, rr.version + 1);
+    });
+  });
 });

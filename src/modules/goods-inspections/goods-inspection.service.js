@@ -459,6 +459,7 @@ export async function inspectionContext(user, id) {
     identificationStatus: "VERIFIED",
   })
     .select("-calibre")
+    .sort({ createdAt: 1, _id: 1 })
     .lean();
   const products = await Product.find(
     { _id: { $in: po.items.map((row) => row.productId) } },
